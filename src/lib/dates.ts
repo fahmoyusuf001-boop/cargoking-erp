@@ -1,0 +1,98 @@
+export function isoDate(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (typeof value === "string") {
+    const m = value.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+    const dmy = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (dmy) {
+      const dd = dmy[1].padStart(2, "0");
+      const mm = dmy[2].padStart(2, "0");
+      return `${dmy[3]}-${mm}-${dd}`;
+    }
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString().slice(0, 10);
+  }
+  return value.toISOString().slice(0, 10);
+}
+
+export function parseISODate(iso: string): Date {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+}
+
+export function addDays(iso: string, days: number): string {
+  const dt = parseISODate(iso);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function daysBetween(fromIso: string, toIso: string): number {
+  const ms = parseISODate(toIso).getTime() - parseISODate(fromIso).getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+export function nairobiToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+export function etaMonthKey(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  return iso.slice(0, 7);
+}
+
+export function formatMonthLabel(key: string): string {
+  const [y, m] = key.split("-").map(Number);
+  if (!y || !m) return key;
+  const name = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(
+    new Date(Date.UTC(y, m - 1, 1)),
+  );
+  return `${name} ${y}`;
+}
+
+export function shiftMonth(key: string, delta: number): string {
+  const [y, m] = key.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${mm}`;
+}
+
+export function monthRange(key: string): { start: Date; end: Date } {
+  const [y, m] = key.split("-").map(Number);
+  const start = new Date(Date.UTC(y, m - 1, 1));
+  const end = new Date(Date.UTC(y, m, 1));
+  return { start, end };
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9,
+  september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+export function parseMonthQuery(input: string, today = nairobiToday()): string | null {
+  const q = input.trim().toLowerCase().replace(/,/g, "");
+  if (!q) return null;
+  if (q === "this month" || q === "current") return today.slice(0, 7);
+  const iso = q.match(/^(\d{4})-(\d{2})$/);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+  const slash = q.match(/^(\d{1,2})\/(\d{4})$/);
+  if (slash) return `${slash[2]}-${slash[1].padStart(2, "0")}`;
+  const named = q.match(/^([a-z]+)\s+(\d{4})$/);
+  if (named && MONTHS[named[1]]) {
+    return `${named[2]}-${String(MONTHS[named[1]]).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+export function formatDisplayDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
