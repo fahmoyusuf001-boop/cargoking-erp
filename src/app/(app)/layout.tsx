@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { NavLink } from "@/components/nav-link";
-import { can } from "@/lib/permissions";
+import { officeLinks } from "@/lib/permissions";
+import { roleLabel } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +9,8 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const links: { href: string; label: string }[] = [];
-  if (can(user, "CLEARING", "view") || can(user, "ACCOUNTS", "view")) links.push({ href: "/updates", label: "Updates" });
-  if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
+  const links = officeLinks(user);
+  const search = links.find((link) => link.href !== "/" && link.href !== "/admin")?.href ?? "/";
 
   return (
     <div className="shell">
@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </nav>
         <div className="who">
           <b>{user.name}</b>
-          {user.roleKeys.join(" · ")}
+          {user.roleKeys.map((key) => roleLabel(key)).join(" · ")}
           <form action="/api/auth/logout" method="post">
             <button className="btn secondary tiny" style={{ marginTop: 8, color: "white", borderColor: "transparent" }} type="submit">
               Sign out
@@ -41,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <div className="main">
         <header className="top">
-          <form className="search" action="/updates" method="get">
+          <form className="search" action={search} method="get">
             <input name="q" placeholder="Search BL or consignee" aria-label="Search" />
             <button className="btn" type="submit">
               Search

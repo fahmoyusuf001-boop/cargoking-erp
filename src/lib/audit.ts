@@ -12,6 +12,7 @@ export async function writeAudit(entry: {
   summary: string;
   before?: unknown;
   after?: unknown;
+  blId?: string | null;
 }) {
   await prisma.auditLog.create({
     data: {
@@ -24,6 +25,7 @@ export async function writeAudit(entry: {
       summary: entry.summary.slice(0, 500),
       before: entry.before === undefined ? undefined : (entry.before as Prisma.InputJsonValue),
       after: entry.after === undefined ? undefined : (entry.after as Prisma.InputJsonValue),
+      blId: entry.blId ?? null,
     },
   });
 }

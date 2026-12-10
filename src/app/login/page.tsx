@@ -1,7 +1,9 @@
 const DEMOS = [
-  ["Owner", "amina.owner@demo.cargoking.test"],
+  ["Admin", "amina.owner@demo.cargoking.test"],
   ["Updates", "updates.team@demo.cargoking.test"],
+  ["Delivery Order", "do.team@demo.cargoking.test"],
   ["Accounts", "wanjiku.accounts@demo.cargoking.test"],
+  ["Empty Return", "empty.team@demo.cargoking.test"],
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -19,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
           <h1 style={{ marginTop: 28 }}>The file starts with the BL.</h1>
           <p style={{ marginTop: 16, maxWidth: 420, color: "#d5e2da" }}>
-            Two modules. Updates records the file. Accounting costs it after gate in.
+            Updates, Delivery Order, Empty Return and Accounting. Each team sees its own work.
             This build is loaded with labelled DEMO data.
           </p>
         </div>
@@ -27,7 +29,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="login-panel">
         <h2>Sign in</h2>
-        {query.error ? <p className="flash bad">Email or password is wrong.</p> : null}
+        {query.error === "pending" ? <p className="flash bad">Waiting for an admin to approve your account.</p> : null}
+        {query.error && query.error !== "pending" ? <p className="flash bad">Email or password is wrong.</p> : null}
         <form action="/api/auth/login" method="post" className="grid">
           <label className="field">
             Email
@@ -41,6 +44,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             Enter the office
           </button>
         </form>
+        <p><a href="/signup">Create an account</a></p>
         <div>
           <p className="label">Demo password for every account: Demo#2026</p>
           <table className="demo-accounts">

@@ -38,6 +38,8 @@ enum ModuleKey {
   ACCOUNTS
   DOCUMENTS
   ADMIN
+  DELIVERY
+  EMPTY
 }
 
 enum ChargeClass {
@@ -118,9 +120,11 @@ model User {
   email        String         @unique
   name         String
   passwordHash String
-  active       Boolean        @default(true)
-  phone        String?
-  createdAt    DateTime       @default(now())
+  active             Boolean        @default(true)
+  phone              String?
+  requestedRoleKey   String?
+  requestedRoleOther String?
+  createdAt          DateTime       @default(now())
   roles        UserRole[]
   allocated    BillOfLading[] @relation("Allocated")
   auditLogs    AuditLog[]
@@ -247,7 +251,11 @@ model BillOfLading {
   gateInDate                 DateTime?
   looseWeightKg              Decimal?   @db.Decimal(14, 2)
   looseCbm                   Decimal?   @db.Decimal(14, 3)
+  officeClient               String?
+  officeClientOther          String?
   accounting                 AccountingSheet?
+  payments                   PaymentRequest[]
+  doRecord                   DoRecord?
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
   containers                 Container[]
@@ -284,6 +292,7 @@ model Container {
   shortLanding  Boolean   @default(false)
   guarantee     Guarantee?
   trips         Trip[]
+  emptyReturn   ContainerReturn?
 
   @@unique([blId, number])
   @@index([number])
@@ -692,6 +701,7 @@ model AccountingSheet {
   transportation   Decimal  @default(0) @db.Decimal(18, 2)
   destination      String   @default("NAIROBI")
   extraTransport   Decimal  @default(0) @db.Decimal(18, 2)
+  entryNumber      String?
   extras           AccountingExtra[]
 }
 
@@ -717,7 +727,58 @@ model AuditLog {
   summary     String
   before      Json?
   after       Json?
+  blId        String?
 
   @@index([entity, entityId])
   @@index([moneyRecord, at])
+  @@index([blId])
+}
+
+model PaymentRequest {
+  id            String       @id @default(cuid())
+  blId          String
+  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  kind          String
+  chargeType    String
+  description   String?
+  amount        Decimal      @db.Decimal(18, 2)
+  currency      String       @default("KSH")
+  status        String       @default("DRAFT")
+  rejectReason  String?
+  submittedById String?
+  submittedAt   DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([blId, status])
+}
+
+model DoRecord {
+  id               String       @id @default(cuid())
+  blId             String       @unique
+  bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  paid             Boolean      @default(false)
+  lodged           Boolean      @default(false)
+  telexConfirmed   Boolean      @default(false)
+  telexConfirmedBy String?
+  doExpiry         DateTime?
+  guaranteeExpiry  DateTime?
+}
+
+model ContainerReturn {
+  id           String    @id @default(cuid())
+  containerId  String    @unique
+  container    Container @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  dateReturned DateTime?
+  confirmedBy  String?
+  depot        String?
+}
+
+model StatementMonth {
+  id         String    @id @default(cuid())
+  monthKey   String    @unique
+  closedAt   DateTime?
+  closedById String?
 }

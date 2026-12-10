@@ -2,45 +2,64 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AccountingForm } from "@/components/accounting-form";
 import { formatDisplayDate } from "@/lib/dates";
+import { doInvoiceSlot } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { getAccounting } from "@/server/office-store";
+import { getStatement } from "@/server/flow-store";
 
-export default async function AccountingFilePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const user = (await getCurrentUser())!;
-  if (!can(user, "ACCOUNTS", "view")) redirect("/updates");
+  if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const { id } = await params;
-  const loaded = await getAccounting(id);
-  if (!loaded) notFound();
-  const { row, fxRate } = loaded;
+  const row = await getStatement(id, user);
+  if (!row) notFound();
+  const names = row.files;
+  const invoices = names
+    .filter((file) => file.slotKey === "invoice:portCfs" || file.slotKey === doInvoiceSlot())
+    .map((file) => ({
+      id: file.id,
+      fieldKey: file.slotKey === doInvoiceSlot() ? "shipping" : "portCfs",
+      fileName: file.fileName,
+      version: file.version,
+      uploadedBy: file.uploadedBy,
+      uploadedAt: file.uploadedAt,
+      superseded: file.superseded,
+    }));
   return (
     <>
       <div className="page-head">
         <div>
-          <p className="label">Accounting · updates are read-only</p>
+          <p className="label">Statement · {row.monthKey} · {row.clientLabel}</p>
           <h1>{row.blNumber}</h1>
         </div>
-        <Link className="btn secondary" href="/accounting">All discharged</Link>
+        <div className="row">
+          <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>
+          <Link className="btn secondary" href="/accounting?tab=statements">Statements</Link>
+        </div>
       </div>
       <section className="section">
         <div className="kvs">
           <span>Consignee</span><b>{row.consigneeName}</b>
           <span>Cargo</span><b>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</b>
-          <span>Received</span><b>{formatDisplayDate(row.dateReceived)}</b>
-          <span>ETA</span><b>{formatDisplayDate(row.eta)}</b>
-          <span>Gate In</span><b>{formatDisplayDate(row.gateInDate)}</b>
+          <span>Date</span><b>{formatDisplayDate(row.gateInDate)}</b>
+          <span>Client</span><b>{row.clientLabel}</b>
         </div>
-        {row.containers.length ? (
-          <table>
-            <thead><tr><th>Container</th><th>Size</th></tr></thead>
-            <tbody>{row.containers.map((container) => <tr key={container.id}><td>{container.number}</td><td>{container.size}</td></tr>)}</tbody>
-          </table>
-        ) : null}
       </section>
       {can(user, "ACCOUNTS", "edit") ? (
-        <AccountingForm id={row.id} cargoType={row.cargoType} fxRate={fxRate} initial={row.draft} invoices={row.invoices} />
+        <AccountingForm
+          id={row.id}
+          cargoType={row.cargoType}
+          fxRate={row.fxRate}
+          initial={row.draft}
+          invoices={invoices}
+          shippingLocked
+          entryNumber={row.entryNumber}
+          gateInDate={formatDisplayDate(row.gateInDate)}
+          billed={row.extras}
+          locked={!row.canEdit}
+        />
       ) : (
-        <p>Total KSH {row.totalKsh.toLocaleString("en-KE")}</p>
+        <p>This login can view the statement. Accounts records the charges.</p>
       )}
     </>
   );

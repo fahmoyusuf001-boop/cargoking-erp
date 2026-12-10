@@ -1,0 +1,69 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { can } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { formatDisplayDate } from "@/lib/dates";
+import { listDelivery } from "@/server/flow-store";
+
+const TABS = [
+  ["pending", "Pending Payment"],
+  ["approved", "Approved Payments"],
+  ["rejected", "Rejected"],
+  ["status", "D.O Status"],
+] as const;
+
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!can(user, "DELIVERY", "view")) redirect("/");
+  const query = await searchParams;
+  const tab = TABS.some((item) => item[0] === query.tab) ? (query.tab as (typeof TABS)[number][0]) : "pending";
+  const { rows } = await listDelivery(tab);
+  const q = (query.q || "").trim().toLowerCase();
+  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Delivery Order</p>
+          <h1>{TABS.find((item) => item[0] === tab)?.[1]}</h1>
+          <p>Gate in lands here. Shipping must be paid within 2 days. Urgent files are first.</p>
+        </div>
+      </div>
+      <div className="row">
+        {TABS.map(([key, label]) => (
+          <Link key={key} className={tab === key ? "btn" : "btn secondary"} href={`/delivery?tab=${key}`}>{label}</Link>
+        ))}
+      </div>
+      <section className="section">
+        <table>
+          <thead>
+            <tr><th>Gate in</th><th>Client</th><th>BL</th><th>Cargo</th><th>Shipping</th><th></th></tr>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr key={row.id} className={row.urgent ? "priority" : undefined}>
+                <td>{formatDisplayDate(row.gateInDate)}</td>
+                <td>{row.clientLabel}</td>
+                <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
+                <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
+                <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
+                <td>
+                  {row.urgent ? <span className="pill red">Urgent</span> : null}
+                  {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}
+                  {row.status === "REJECTED" ? <span className="pill red">Rejected</span> : null}
+                  {row.approved ? <span className="pill green">Approved</span> : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {visible.length === 0 ? <p className="muted">Nothing in this list.</p> : null}
+        {tab === "rejected" ? visible.filter((row) => row.rejectReason).map((row) => (
+          <p key={`${row.id}-reason`}><b>{row.blNumber}:</b> {row.rejectReason}</p>
+        )) : null}
+      </section>
+    </>
+  );
+}

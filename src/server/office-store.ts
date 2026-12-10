@@ -8,6 +8,8 @@ import {
   invoiceSlot,
   missingInvoices,
   type InvoiceFile,
+  clientIssues,
+  clientLabel,
   duplicateBl,
   etaInRange,
   isDischarged,
@@ -19,6 +21,7 @@ import {
   type MoneyCurrency,
 } from "@/lib/office";
 import { getSettings } from "@/server/queries";
+import { writeAudit } from "@/lib/audit";
 
 export class OfficeError extends Error {
   constructor(
@@ -62,6 +65,8 @@ type BlWithBits = {
   gateInDate: Date | null;
   looseWeightKg: { toString(): string } | number | null;
   looseCbm: { toString(): string } | number | null;
+  officeClient: string | null;
+  officeClientOther: string | null;
   consignee: { name: string };
   containers: { id: string; number: string; size: string }[];
   accounting: null | {
@@ -87,6 +92,9 @@ export type UpdateRow = {
   id: string;
   blNumber: string;
   consigneeName: string;
+  clientKey: string;
+  clientOther: string;
+  clientLabel: string;
   cargoType: CargoChoice;
   summary: string;
   dateReceived: string | null;
@@ -130,6 +138,9 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     id: bl.id,
     blNumber: bl.blNumber,
     consigneeName: bl.consignee.name,
+    clientKey: bl.officeClient ?? "",
+    clientOther: bl.officeClientOther ?? "",
+    clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
     cargoType: loose ? "LOOSE" : "CONTAINERIZED",
     summary: loose
       ? `${num(bl.looseWeightKg) ?? 0} KGS · ${num(bl.looseCbm) ?? 0} CBM`
@@ -227,6 +238,8 @@ export async function getAccounting(id: string) {
 export type FileInput = {
   blNumber: string;
   consigneeName: string;
+  client: string;
+  clientOther?: string | null;
   cargoType: CargoChoice;
   dateReceived: string | null;
   eta: string | null;
@@ -236,12 +249,14 @@ export type FileInput = {
   cbm: number | null;
 };
 
-export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string) {
+export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   const blNumber = input.blNumber.trim();
   if (!blNumber) throw new OfficeError("BL number is required");
   if (!input.consigneeName.trim()) throw new OfficeError("Consignee name is required");
   if (!input.dateReceived) throw new OfficeError("Date received is required");
   if (!input.eta) throw new OfficeError("ETA date is required");
+  const clientProblem = clientIssues(input.client || "", input.clientOther || "");
+  if (clientProblem.length) throw new OfficeError(clientProblem[0]);
   const numbers = (await prisma.billOfLading.findMany({ select: { blNumber: true, id: true } })).filter((row) => row.id !== existingId).map((row) => row.blNumber);
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
 
@@ -269,6 +284,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     arrivalDate: day(input.gateInDate),
     looseWeightKg: input.cargoType === "LOOSE" ? input.weightKg : null,
     looseCbm: input.cargoType === "LOOSE" ? input.cbm : null,
+    officeClient: input.client.trim().toUpperCase(),
+    officeClientOther: input.client.trim().toUpperCase() === "OTHER" ? (input.clientOther || "").trim() : null,
     stage: input.gateInDate ? ("ARRIVAL" as const) : ("DOCUMENTS" as const),
   };
   const warnings = containers.map((line) => isoContainerWarning(line.number)).filter((warning): warning is string => Boolean(warning));
@@ -282,6 +299,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
         containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: "GP" })) },
       },
     });
+    await writeAudit({
+      userId: actorId,
+      action: "UPDATE",
+      entity: "BillOfLading",
+      entityId: existingId,
+      blId: existingId,
+      module: "CLEARING",
+      summary: `Updated ${blNumber}${input.gateInDate ? ". Gate in sends it to Delivery Order" : ""}`,
+    });
     return { id: existingId, warnings };
   }
   const created = await prisma.billOfLading.create({
@@ -290,6 +316,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       demo: input.demo ?? false,
       containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: "GP" })) },
     },
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "CREATE",
+    entity: "BillOfLading",
+    entityId: created.id,
+    blId: created.id,
+    module: "CLEARING",
+    summary: `Created ${blNumber}${input.gateInDate ? ". Gate in sends it to Delivery Order" : ""}`,
   });
   return { id: created.id, warnings };
 }

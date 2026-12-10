@@ -1,11 +1,13 @@
 # CargoKing ERP
 
-A small office system for **CARGOKING EXPRESS LIMITED**. This version has two modules.
+A small office system for **CARGOKING EXPRESS LIMITED**. A file moves Updates → Delivery Order → Empty Return (containerised only) → Accounting statements.
 
-- **Updates** records a file when the documents arrive. The BL number is the unique key.
-- **Accounting** opens automatically once a gate-in date is entered. It costs the file in KSH.
+- **Updates** records the file. The BL number is the unique key. CLIENT is required (KAISH, SMART, ORIENT, SUMMER, BASHIR, or OTHER plus a specify line).
+- **Delivery Order** opens when gate in is entered. Shipping must be paid within 2 days, with an invoice, before Pay works.
+- **Empty Return** is containerised files whose DO payment is approved. Loose cargo skips it.
+- **Accounting** approves or rejects those payments, then writes the statement. CFS amount and the CFS invoice are required.
 
-Clearing, port, fleet, guarantees and the older admin screens are still in the repository, but they are not in the menu. The field lists in `src/lib/office.ts` (`UPDATE_FIELDS`, `ACCOUNTING_FIELDS`) are what the forms, lists and exports read, so a new column is added in one place.
+Each role sees only its module. Admins see everything, approve sign-ups and can edit a locked month. The lists in `src/lib/office.ts` drive the forms, lists and exports.
 
 DEMO data only. No real client names.
 
@@ -28,23 +30,27 @@ Open http://localhost:3000. Password for every demo login: `Demo#2026`
 
 | Role | Email | What they see |
 | --- | --- | --- |
-| Owner | amina.owner@demo.cargoking.test | Both modules, and the USD rate |
-| Updates | updates.team@demo.cargoking.test | Updates only. No amounts, and the accounting export returns 403 |
-| Accounts | wanjiku.accounts@demo.cargoking.test | Accounting, plus the updates list (read-only) |
+| Admin | amina.owner@demo.cargoking.test | Every module, user approval, locked months |
+| Updates | updates.team@demo.cargoking.test | Updates only. No amounts |
+| Delivery Order | do.team@demo.cargoking.test | Delivery Order only |
+| Accounts | wanjiku.accounts@demo.cargoking.test | Accounting only |
+| Empty Return | empty.team@demo.cargoking.test | Empty Return only |
 
 `npm test` covers the duty and ready-gate maths from the first build, and the new rules: 3×40FT lines, duplicate BLs, priority awaiting discharge, loose port/CFS, extra transport outside Nairobi, and USD × 135.
 
 ## How a file moves
 
-1. Updates records date received, consignee, BL, cargo, and ETA.
-2. Containerised cargo: a count and a size (20FT or 40FT) builds one line per box, size already filled. The summary reads `3X40FT`. A container number that is not 4 letters + 7 digits gets a warning and can still be saved.
-3. Loose cargo: weight in KGS and total CBM. No containers.
-4. **Awaiting discharge** is every BL with no gate-in date. If the ETA is today or earlier it is marked **Priority** and sorted first.
-5. Entering a gate-in date moves the BL to **Discharged** and it appears in Accounting.
-6. Accounting adds port/CFS (required for loose cargo), shipping (KSH or USD), KRA facilitations, operations, transportation, destination, and any number of other charges. Empty amounts save as 0. Anything other than NAIROBI requires extra transport before save. USD converts at **1 USD = 135 KSH** (owner setting `usdToKsh`). The total is in KSH, and a USD line shows both figures.
-7. Port/CFS and shipping each have an invoice slot under the amount (`requiresAttachment` on the field). If that amount is above zero, the file cannot be saved complete until the invoice is attached. The accounting list highlights **Invoice required**. Replacing an invoice keeps the older version, with who uploaded it and when. Only Accounts and the Owner can open those files. Updates gets 403. Files go to Cloudflare R2 when `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are set, and stay on local disk otherwise.
+1. Updates records date received, consignee, BL, cargo, ETA and CLIENT. The file cannot be saved without a client.
+2. Containerised cargo: a count and a size (20FT or 40FT) builds one line per box. Loose cargo is weight in KGS and total CBM.
+3. **Awaiting discharge** has no gate in. ETA today or earlier is **Priority**.
+4. Gate in moves the BL to Delivery Order. Shipping (KSH or USD, USD × 135) needs an invoice before Pay. If gate in is already 2 or more days old, the row is **Urgent** and sorted first. Pay goes to Accounting → Pending approval.
+5. Accounts approves, or rejects with a reason. Rejected items show the reason and a Re-do button that returns them to Pending Payment.
+6. Approved containerised BLs also appear on Empty Return. Each container has a 7-day clock from gate in, a return date, who confirmed it, an interchange (EIR) and a depot. The BL reaches Confirmed Returns only when every container is confirmed. DO and guarantee expiry show alerts 2 days before and when overdue.
+7. The DO team can add extra charges (Detention, Guarantee Validation, or Other) at any time. Each needs an invoice, is labelled with its type, and is billed on the statement once approved.
+8. Statements open with the shipping charge and invoice already filled. Entry number sits after the date. Port/CFS amount and the CFS invoice are required before save. Outside Nairobi still needs extra transport. Approved extras appear as billed lines. Statements group by gate-in month and by client, with Excel and PDF for each. A closed or complete month locks. Only an admin can change it. In the first week of a new month, the previous month's incomplete statements are listed.
+9. People sign themselves up and pick a role. The account stays inactive until an admin approves it. The dashboard shows that person's own tasks. Every create, edit, approval, rejection and upload is on the file's audit trail.
 
-Excel and PDF exports sit on each list. A per-consignee statement for an ETA range is on the Accounting page. Updates exports have no money columns. PDFs start with CARGOKING EXPRESS LIMITED.
+Invoice versions stay. Money files stay with Accounts, Delivery Order and Admin. Updates gets 403. Files go to Cloudflare R2 when the S3 settings are set, and stay on local disk otherwise. `GET /healthz` needs no login. The first admin is created with `OWNER_EMAIL`, `OWNER_NAME` and `OWNER_PASSWORD`.
 
 ## Deploy (Render)
 

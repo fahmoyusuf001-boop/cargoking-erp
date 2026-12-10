@@ -6,8 +6,8 @@ import { formatDisplayDate } from "@/lib/dates";
 
 export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
   const user = (await getCurrentUser())!;
-  if (!can(user, "CLEARING", "view") && !can(user, "ACCOUNTS", "view")) {
-    return <section className="section"><h1>This login does not have Updates or Accounting.</h1></section>;
+  if (!can(user, "CLEARING", "edit")) {
+    return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
   const tab = query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
@@ -23,7 +23,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <div>
           <p className="label">Updates · {today}</p>
           <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : "All files"}</h1>
-          <p>The BL number is the file. A gate-in date moves it to Discharged and into Accounting.</p>
+          <p>The BL number is the file. A gate-in date moves it to Delivery Order, not straight to Accounting.</p>
         </div>
         <div className="row">
           {editable ? <Link className="btn" href="/updates/new">New file</Link> : null}
@@ -44,7 +44,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <table>
           <thead>
             <tr>
-              <th>Received</th><th>Consignee</th><th>BL</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th></th>
+              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -52,6 +52,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
               <tr key={row.id} className={row.priority ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.dateReceived)}</td>
                 <td>{row.consigneeName}</td>
+                <td>{row.clientLabel || "—"}</td>
                 <td><Link href={`/updates/${row.id}`}>{row.blNumber}</Link></td>
                 <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
                 <td>{formatDisplayDate(row.eta)}</td>

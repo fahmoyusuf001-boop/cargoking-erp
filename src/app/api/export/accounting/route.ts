@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { denyUnless } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { accountingMatrix, cleanStatementPdf, matrixPdf, matrixXlsx, statementTitle } from "@/lib/office-export";
-import { listAccounting, statementRows } from "@/server/office-store";
+import { matrixPdf, matrixXlsx, statementMatrix, statementTitle } from "@/lib/office-export";
+import { listStatements } from "@/server/flow-store";
 
 async function file(buffer: Buffer, format: string, name: string) {
   if (format === "pdf") {
@@ -24,17 +24,20 @@ export async function GET(req: Request) {
   if (denied) return NextResponse.json(denied.body, { status: denied.status });
   const url = new URL(req.url);
   const format = url.searchParams.get("format") === "pdf" ? "pdf" : "xlsx";
+  const month = url.searchParams.get("month") || "";
+  const client = url.searchParams.get("client") || "";
   const consignee = url.searchParams.get("consignee") || "";
-  const rows = consignee
-    ? await statementRows(consignee, url.searchParams.get("from"), url.searchParams.get("to"))
-    : await listAccounting();
-  const from = url.searchParams.get("from");
-  const to = url.searchParams.get("to");
-  const title = consignee ? statementTitle(consignee, from, to) : "Accounting — discharged files";
+  const loaded = await listStatements();
+  const rows = loaded.rows.filter((row) => {
+    if (month && row.monthKey !== month) return false;
+    if (client && row.clientLabel !== client && row.clientKey !== client) return false;
+    if (consignee && row.consigneeName.toLowerCase() !== consignee.toLowerCase()) return false;
+    return true;
+  });
+  const title = client ? `Statement — ${client} — ${month || "all months"}` : consignee ? statementTitle(consignee, url.searchParams.get("from"), url.searchParams.get("to")) : `Statements ${month || ""}`.trim();
+  const matrix = statementMatrix(rows);
   const buffer = format === "pdf"
-    ? consignee
-      ? await cleanStatementPdf(consignee, from, to, rows)
-      : await matrixPdf(title, accountingMatrix(rows), "Amounts in KSH. USD shipping is converted at the office rate.")
-    : await matrixXlsx(title, accountingMatrix(rows));
-  return file(buffer, format, consignee ? "cargoking-statement" : "cargoking-accounting");
+    ? await matrixPdf(title, matrix, "CARGOKING EXPRESS LIMITED. Amounts in KSH.")
+    : await matrixXlsx(title, matrix);
+  return file(buffer, format, client || month ? "cargoking-statement" : "cargoking-accounting");
 }

@@ -7,7 +7,7 @@ import { listUpdates } from "@/server/office-store";
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-  if (!can(user, "CLEARING", "view") && !can(user, "ACCOUNTS", "view")) {
+  if (!can(user, "CLEARING", "edit")) {
     return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
   }
   const url = new URL(req.url);

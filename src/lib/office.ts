@@ -1,8 +1,11 @@
 /**
- * The two-module office (Updates + Accounting).
- * Add a column by extending UPDATE_FIELDS or ACCOUNTING_FIELDS — the forms,
- * lists and exports read these lists.
+ * Office flow: Updates → Delivery Order → Empty Return (containerised only) → Statements.
+ * Add a column by extending the lists below — the forms, lists and exports read them.
  */
+import { daysBetween } from "./dates";
+
+export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "BASHIR", "OTHER"] as const;
+export type OfficeClient = (typeof CLIENTS)[number];
 
 export const UPDATE_FIELDS = [
   { key: "dateReceived", label: "Date received", kind: "date" },
@@ -11,6 +14,7 @@ export const UPDATE_FIELDS = [
   { key: "cargoType", label: "Cargo type", kind: "choice", options: ["CONTAINERIZED", "LOOSE CARGO"] },
   { key: "eta", label: "ETA date", kind: "date" },
   { key: "gateInDate", label: "Gate In date", kind: "date" },
+  { key: "client", label: "CLIENT", kind: "choice", options: [...CLIENTS] },
 ] as const;
 
 export const CONTAINER_SIZES = ["20FT", "40FT"] as const;
@@ -39,6 +43,16 @@ export type InvoiceFile = {
 /** Slot key for a charge invoice. Later fields opt in with requiresAttachment. */
 export function invoiceSlot(fieldKey: string): string {
   return `invoice:${fieldKey}`;
+}
+
+export function doInvoiceSlot(paymentId?: string): string {
+  return paymentId ? `doinvoice:${paymentId}` : "doinvoice:shipping";
+}
+
+export const GUARANTEE_SLOT = "doguarantee";
+
+export function eirSlot(containerId: string): string {
+  return `returneir:${containerId}`;
 }
 
 export const DEFAULT_USD_TO_KSH = 135;
@@ -223,6 +237,7 @@ export function accountingIssues(draft: AccountingDraft, attached: Record<string
 export const UPDATE_EXPORT_COLUMNS = [
   "Date received",
   "Consignee",
+  "Client",
   "BL number",
   "Cargo",
   "Containers / cargo",
@@ -257,4 +272,273 @@ export function etaInRange(eta: string | null | undefined, from?: string | null,
   if (from && day < from.slice(0, 10)) return false;
   if (to && day > to.slice(0, 10)) return false;
   return true;
+}
+
+export const SIGNUP_ROLES = [
+  { key: "UPDATES", label: "Updates Team" },
+  { key: "DELIVERY", label: "Delivery Order" },
+  { key: "ACCOUNTANT", label: "Accounts Team" },
+  { key: "EMPTY", label: "Empty Return Team" },
+  { key: "OTHER", label: "Other" },
+] as const;
+
+export const EXTRA_CHARGE_TYPES = [
+  { key: "DETENTION", label: "Detention" },
+  { key: "GUARANTEE_VALIDATION", label: "Guarantee Validation" },
+  { key: "OTHER", label: "Other" },
+] as const;
+
+export const SHIPPING_PAY_DAYS = 2;
+export const EMPTY_FREE_DAYS = 7;
+export const EXPIRY_SOON_DAYS = 2;
+
+export function clientIssues(client: string, specify: string): string[] {
+  const key = client.trim().toUpperCase();
+  if (!CLIENTS.includes(key as OfficeClient)) return ["CLIENT is required"];
+  if (key === "OTHER" && !specify.trim()) return ["Specify the client when OTHER is picked"];
+  return [];
+}
+
+export function clientLabel(client: string | null | undefined, specify?: string | null): string {
+  const key = (client || "").trim().toUpperCase();
+  if (!key) return "";
+  if (key === "OTHER") return specify?.trim() ? `OTHER: ${specify.trim()}` : "OTHER";
+  return key;
+}
+
+export function signupIssues(role: string, specify: string): string[] {
+  if (!SIGNUP_ROLES.some((item) => item.key === role)) return ["Choose a role"];
+  if (role === "OTHER" && !specify.trim()) return ["Specify the role when Other is picked"];
+  return [];
+}
+
+export function roleLabel(key: string): string {
+  if (key === "OWNER") return "Admin";
+  return SIGNUP_ROLES.find((item) => item.key === key)?.label ?? key;
+}
+
+/** Gate in sends the file to Delivery Order. Accounting waits for an approved DO payment. */
+export function reachesDelivery(gateInDate: string | null | undefined): boolean {
+  return isDischarged(gateInDate);
+}
+
+export function reachesStatement(doApproved: boolean): boolean {
+  return doApproved;
+}
+
+export function reachesEmptyReturn(cargo: CargoChoice, doApproved: boolean): boolean {
+  return cargo === "CONTAINERIZED" && doApproved;
+}
+
+export function shippingUrgent(gateInDate: string | null | undefined, today: string, approved: boolean): boolean {
+  if (approved || !gateInDate) return false;
+  return daysBetween(gateInDate, today) >= SHIPPING_PAY_DAYS;
+}
+
+export function sortByUrgency<T extends { urgent: boolean; gateInDate: string | null; blNumber: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.urgent !== b.urgent) return a.urgent ? -1 : 1;
+    const gate = (a.gateInDate ?? "9999-99-99").localeCompare(b.gateInDate ?? "9999-99-99");
+    if (gate !== 0) return gate;
+    return a.blNumber.localeCompare(b.blNumber);
+  });
+}
+
+export function payBlockers(amount: number, hasInvoice: boolean): string[] {
+  const issues: string[] = [];
+  if (!(amount > 0)) issues.push("Enter the charge amount");
+  if (!hasInvoice) issues.push("Invoice required");
+  return issues;
+}
+
+export function chargeLabel(kind: string, chargeType: string, description?: string | null): string {
+  if (kind === "DO") return "DO payment";
+  if (chargeType === "OTHER") return description?.trim() ? `Other: ${description.trim()}` : "Other";
+  return EXTRA_CHARGE_TYPES.find((item) => item.key === chargeType)?.label ?? chargeType;
+}
+
+export function isDoPayment(kind: string): boolean {
+  return kind === "DO";
+}
+
+export function rejectIssues(reason: string): string[] {
+  if (!reason.trim()) return ["A reason is required"];
+  return [];
+}
+
+/** A rejected request goes back to Pending Payment as a fresh draft. */
+export function afterRedo(status: string): "DRAFT" | null {
+  return status === "REJECTED" ? "DRAFT" : null;
+}
+
+export function doStatusIssues(input: {
+  doExpiry?: string | null;
+  guaranteeExpiry?: string | null;
+  hasGuarantee: boolean;
+  telexConfirmed: boolean;
+  telexConfirmedBy?: string | null;
+}): string[] {
+  const issues: string[] = [];
+  if (!input.doExpiry) issues.push("DO Expiry Date is required");
+  if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");
+  if (!input.hasGuarantee) issues.push("Guarantee document is required");
+  if (input.telexConfirmed && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required when telex release is ticked");
+  return issues;
+}
+
+export type ExpiryState = "none" | "ok" | "soon" | "overdue";
+
+export function expiryState(date: string | null | undefined, today: string): ExpiryState {
+  if (!date) return "none";
+  const days = daysBetween(today, date);
+  if (days < 0) return "overdue";
+  if (days <= EXPIRY_SOON_DAYS) return "soon";
+  return "ok";
+}
+
+export function emptyClock(gateInDate: string, today: string): {
+  daysSince: number;
+  daysLeft: number;
+  detentionDays: number;
+  due: boolean;
+  overdue: boolean;
+} {
+  const daysSince = Math.max(0, daysBetween(gateInDate, today));
+  const daysLeft = Math.max(0, EMPTY_FREE_DAYS - daysSince);
+  const detentionDays = Math.max(0, daysSince - EMPTY_FREE_DAYS);
+  return {
+    daysSince,
+    daysLeft,
+    detentionDays,
+    due: detentionDays === 0 && daysLeft <= EXPIRY_SOON_DAYS,
+    overdue: detentionDays > 0,
+  };
+}
+
+export function returnMissing(input: {
+  dateReturned?: string | null;
+  confirmedBy?: string | null;
+  hasEir: boolean;
+  depot?: string | null;
+}): string[] {
+  const missing: string[] = [];
+  if (!input.dateReturned) missing.push("Date returned");
+  if (!input.confirmedBy?.trim()) missing.push("Confirmed by");
+  if (!input.hasEir) missing.push("Interchange (EIR)");
+  if (!input.depot?.trim()) missing.push("Depot name");
+  return missing;
+}
+
+export function containerReturned(input: {
+  dateReturned?: string | null;
+  confirmedBy?: string | null;
+  hasEir: boolean;
+  depot?: string | null;
+}): boolean {
+  return returnMissing(input).length === 0;
+}
+
+export function allContainersReturned(flags: boolean[]): boolean {
+  return flags.length > 0 && flags.every(Boolean);
+}
+
+/** CFS amount and the CFS invoice are both required before a statement line can be saved. */
+export function statementIssues(draft: AccountingDraft, attached: Record<string, boolean> = {}): string[] {
+  const issues: string[] = [];
+  if (!(draft.portCfs > 0)) issues.push("PORT/CFS CHARGES are required");
+  if (!attached.portCfs) issues.push("Invoice required");
+  if (!draft.destination.trim()) issues.push("Destination is required");
+  if (!isNairobi(draft.destination) && !(draft.extraTransport > 0)) {
+    issues.push("EXTRA TRANSPORT is required when the destination is not Nairobi");
+  }
+  return issues;
+}
+
+export function statementComplete(draft: AccountingDraft, attached: Record<string, boolean> = {}): boolean {
+  return statementIssues(draft, attached).length === 0;
+}
+
+export function monthKeyFromDate(iso: string | null | undefined): string {
+  return (iso || "").slice(0, 7);
+}
+
+export function previousMonthKey(today: string): string {
+  const [year, month] = today.slice(0, 7).split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function inFirstWeek(today: string): boolean {
+  return Number(today.slice(8, 10)) <= 7;
+}
+
+export function monthLocked(input: { closed: boolean; total: number; complete: number }): boolean {
+  if (input.closed) return true;
+  return input.total > 0 && input.complete === input.total;
+}
+
+export function canModifyLockedMonth(isAdminUser: boolean, locked: boolean): boolean {
+  return !locked || isAdminUser;
+}
+
+export type AlertItem = { tone: "red" | "amber"; title: string; detail: string; href: string };
+
+export type DashboardFacts = {
+  today: string;
+  urgentPayments: { id: string; blNumber: string }[];
+  rejected: { id: string; blNumber: string }[];
+  pendingApprovals: { id: string; blNumber: string; label: string }[];
+  missingCfs: { id: string; blNumber: string }[];
+  emptyAlerts: { id: string; blNumber: string; detail: string }[];
+  expiryAlerts: { id: string; blNumber: string; detail: string }[];
+  incompletePrevious: { id: string; blNumber: string }[];
+  etasDue: { id: string; blNumber: string }[];
+};
+
+export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): AlertItem[] {
+  const admin = roleKeys.includes("OWNER");
+  const items: AlertItem[] = [];
+  const show = (key: string) => admin || roleKeys.includes(key);
+  if (show("DELIVERY")) {
+    for (const row of facts.urgentPayments) {
+      items.push({ tone: "red", title: `Urgent payment · ${row.blNumber}`, detail: "Shipping invoice is due within 2 days of gate in.", href: `/delivery/${row.id}` });
+    }
+    for (const row of facts.rejected) {
+      items.push({ tone: "amber", title: `Rejected · ${row.blNumber}`, detail: "Accounts sent this payment back.", href: `/delivery?tab=rejected` });
+    }
+  }
+  if (show("ACCOUNTANT")) {
+    for (const row of facts.pendingApprovals) {
+      items.push({ tone: "amber", title: `Pending approval · ${row.blNumber}`, detail: row.label, href: "/accounting?tab=approval" });
+    }
+    for (const row of facts.missingCfs) {
+      items.push({ tone: "red", title: `CFS missing · ${row.blNumber}`, detail: "The statement needs the port/CFS amount and invoice.", href: `/accounting/${row.id}` });
+    }
+    if (inFirstWeek(facts.today)) {
+      for (const row of facts.incompletePrevious) {
+        items.push({ tone: "amber", title: `Last month incomplete · ${row.blNumber}`, detail: "Previous month statement is still open.", href: "/accounting?tab=statements" });
+      }
+    }
+  }
+  if (show("EMPTY")) {
+    for (const row of facts.emptyAlerts) {
+      items.push({ tone: "red", title: `Empty return · ${row.blNumber}`, detail: row.detail, href: `/empty/${row.id}` });
+    }
+  }
+  if (show("UPDATES")) {
+    for (const row of facts.etasDue) {
+      items.push({ tone: "red", title: `ETA due · ${row.blNumber}`, detail: "Awaiting discharge.", href: "/updates?tab=awaiting" });
+    }
+  }
+  if (admin) {
+    for (const row of facts.expiryAlerts) {
+      items.push({ tone: "amber", title: `Expiry · ${row.blNumber}`, detail: row.detail, href: `/delivery/${row.id}?tab=status` });
+    }
+    if (!inFirstWeek(facts.today)) {
+      for (const row of facts.incompletePrevious) {
+        items.push({ tone: "amber", title: `Previous month incomplete · ${row.blNumber}`, detail: "Statement for the last gate-in month is not finished.", href: "/accounting?tab=statements" });
+      }
+    }
+  }
+  return items;
 }

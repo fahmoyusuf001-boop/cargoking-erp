@@ -3,7 +3,27 @@ import type { PrismaClient } from "@prisma/client";
 import { bootstrapAction } from "./bootstrap";
 import { permissionsFor, ROLE_PRESETS } from "./permissions";
 
+async function syncAdminRole(prisma: PrismaClient): Promise<string> {
+  const preset = ROLE_PRESETS.find((role) => role.key === "OWNER");
+  if (!preset) throw new Error("OWNER role preset is missing");
+  const role = await prisma.role.upsert({
+    where: { key: "OWNER" },
+    update: { name: preset.name, description: preset.description },
+    create: { key: "OWNER", name: preset.name, description: preset.description, system: true },
+  });
+  const grants = permissionsFor(["OWNER"]);
+  for (const [moduleKey, permission] of Object.entries(grants)) {
+    await prisma.rolePermission.upsert({
+      where: { roleId_module: { roleId: role.id, module: moduleKey as never } },
+      update: { canView: permission.view, canEdit: permission.edit },
+      create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
+    });
+  }
+  return role.id;
+}
+
 export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: boolean }): Promise<void> {
+  const roleId = await syncAdminRole(prisma);
   const email = process.env.OWNER_EMAIL?.trim().toLowerCase() ?? "";
   const name = process.env.OWNER_NAME?.trim() ?? "";
   const password = process.env.OWNER_PASSWORD ?? "";
@@ -38,27 +58,11 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
     return;
   }
 
-  const preset = ROLE_PRESETS.find((role) => role.key === "OWNER");
-  if (!preset) throw new Error("OWNER role preset is missing");
-  const role = await prisma.role.upsert({
-    where: { key: "OWNER" },
-    update: { name: preset.name, description: preset.description },
-    create: { key: "OWNER", name: preset.name, description: preset.description, system: true },
-  });
-  const grants = permissionsFor(["OWNER"]);
-  for (const [moduleKey, permission] of Object.entries(grants)) {
-    await prisma.rolePermission.upsert({
-      where: { roleId_module: { roleId: role.id, module: moduleKey as never } },
-      update: { canView: permission.view, canEdit: permission.edit },
-      create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
-    });
-  }
-
   if (action === "already-exists" && existing) {
     await prisma.userRole.upsert({
-      where: { userId_roleId: { userId: existing.id, roleId: role.id } },
+      where: { userId_roleId: { userId: existing.id, roleId } },
       update: {},
-      create: { userId: existing.id, roleId: role.id },
+      create: { userId: existing.id, roleId },
     });
     console.log(`Owner ${email} already exists. Password was left unchanged. Nothing was deleted.`);
     return;
@@ -71,7 +75,7 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
       name,
       passwordHash,
       active: true,
-      roles: { create: [{ roleId: role.id }] },
+      roles: { create: [{ roleId }] },
     },
   });
   console.log(`Created owner ${email}. Nothing was deleted.`);

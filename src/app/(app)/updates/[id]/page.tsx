@@ -7,7 +7,7 @@ import { getUpdate } from "@/server/office-store";
 
 export default async function EditUpdatePage({ params }: { params: Promise<{ id: string }> }) {
   const user = (await getCurrentUser())!;
-  if (!can(user, "CLEARING", "view") && !can(user, "ACCOUNTS", "view")) redirect("/login");
+  if (!can(user, "CLEARING", "edit")) redirect("/");
   const { id } = await params;
   const row = await getUpdate(id);
   if (!row) notFound();
@@ -36,6 +36,8 @@ export default async function EditUpdatePage({ params }: { params: Promise<{ id:
             containers: row.containers,
             weightKg: row.weightKg,
             cbm: row.cbm,
+            client: row.clientKey,
+            clientOther: row.clientOther,
           }}
         />
       ) : (

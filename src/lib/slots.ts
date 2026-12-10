@@ -33,6 +33,9 @@ export const SLOT_META: Record<string, SlotMeta> = {
   facilitation: { module: "ACCOUNTS", financial: true, label: "Facilitation note" },
   note: { module: "DOCUMENTS", financial: false, label: "Note photo" },
   invoice: { module: "ACCOUNTS", financial: true, label: "Charge invoice" },
+  doinvoice: { module: "DELIVERY", financial: true, label: "DO or extra-charge invoice" },
+  doguarantee: { module: "DELIVERY", financial: false, label: "Guarantee document" },
+  returneir: { module: "EMPTY", financial: false, label: "Interchange (EIR)" },
 };
 
 export function slotMeta(slotKey: string): SlotMeta {

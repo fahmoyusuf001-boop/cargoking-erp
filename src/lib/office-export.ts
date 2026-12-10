@@ -15,6 +15,7 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
   const body = rows.map((row) => [
     row.dateReceived ?? "",
     row.consigneeName,
+    row.clientLabel,
     row.blNumber,
     row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
     row.summary,
@@ -33,6 +34,7 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
     return [
       row.dateReceived ?? "",
       row.consigneeName,
+      row.clientLabel,
       row.blNumber,
       row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       row.summary,
@@ -96,6 +98,64 @@ export function matrixPdf(title: string, matrix: (string | number)[][], subtitle
   }
   doc.end();
   return done;
+}
+
+export const STATEMENT_EXPORT_COLUMNS = [
+  "Date",
+  "Entry number",
+  "Client",
+  "Consignee",
+  "BL number",
+  "Gate In",
+  "PORT/CFS CHARGES (KSH)",
+  "SHIPPING CHARGES",
+  "Shipping currency",
+  "Shipping in KSH",
+  "Extra charges (KSH)",
+  "KRA FACILITATIONS (KSH)",
+  "OPERATIONS (KSH)",
+  "TRANSPORTATION (KSH)",
+  "Destination",
+  "EXTRA TRANSPORT (KSH)",
+  "Other charges (KSH)",
+  "TOTAL (KSH)",
+] as const;
+
+export function statementMatrix(rows: {
+  gateInDate: string | null;
+  entryNumber: string;
+  clientLabel: string;
+  consigneeName: string;
+  blNumber: string;
+  draft: AccountingRow["draft"];
+  extras: { ksh: number }[];
+}[]): (string | number)[][] {
+  const body = rows.map((row) => {
+    const money = accountingBreakdown(row.draft);
+    const other = money.lines.filter((line) => line.key.startsWith("other-")).reduce((sum, line) => sum + line.ksh, 0);
+    const extras = row.extras.reduce((sum, line) => sum + line.ksh, 0);
+    return [
+      row.gateInDate ?? "",
+      row.entryNumber,
+      row.clientLabel,
+      row.consigneeName,
+      row.blNumber,
+      row.gateInDate ?? "",
+      row.draft.portCfs,
+      row.draft.shippingAmount,
+      row.draft.shippingCurrency,
+      money.shippingKsh,
+      extras,
+      row.draft.kraFacilitation,
+      row.draft.operations,
+      row.draft.transportation,
+      row.draft.destination,
+      row.draft.destination.toUpperCase() === "NAIROBI" ? 0 : row.draft.extraTransport,
+      other,
+      Math.round((money.totalKsh + extras) * 100) / 100,
+    ];
+  });
+  return [[...STATEMENT_EXPORT_COLUMNS], ...body];
 }
 
 export function statementTitle(consignee: string, from: string | null, to: string | null) {

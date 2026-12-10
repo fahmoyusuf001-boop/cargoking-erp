@@ -1,71 +1,129 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { RateForm } from "@/components/rate-form";
 import { formatDisplayDate } from "@/lib/dates";
-import { can, canOverrideReady } from "@/lib/permissions";
+import { accountingBreakdown, inFirstWeek, previousMonthKey } from "@/lib/office";
+import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { listAccounting } from "@/server/office-store";
-import { getSettings } from "@/server/queries";
+import { listApprovals, listStatements } from "@/server/flow-store";
 
-export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string }> }) {
   const user = (await getCurrentUser())!;
-  if (!can(user, "ACCOUNTS", "view")) redirect("/updates");
+  if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
-  const [rows, settings] = await Promise.all([listAccounting(), getSettings()]);
-  const names = [...new Set(rows.map((row) => row.consigneeName))];
+  const tab = query.tab === "statements" ? "statements" : "approval";
+  const approvals = tab === "approval" ? await listApprovals() : [];
+  const statements = tab === "statements" ? await listStatements() : null;
+  const admin = isAdmin(user);
+  const reminder = statements && inFirstWeek(statements.today)
+    ? statements.rows.filter((row) => row.monthKey === statements.previousMonth && !row.complete)
+    : [];
+  const months = statements
+    ? [...new Set(statements.rows.map((row) => row.monthKey))].filter((month) => !query.month || month === query.month)
+    : [];
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">
         <div>
-          <p className="label">Accounting · 1 USD = {settings.usdToKsh} KSH</p>
-          <h1>Discharged files</h1>
-          <p>These are the BLs the updates team has gated in. Amounts are in KSH unless the shipping box says USD.</p>
+          <p className="label">Accounting</p>
+          <h1>{tab === "approval" ? "Pending approval" : "Statements"}</h1>
         </div>
         <div className="row">
-          <a className="btn secondary" href="/api/export/accounting?format=xlsx">Excel</a>
-          <a className="btn secondary" href="/api/export/accounting?format=pdf">PDF</a>
+          <Link className={tab === "approval" ? "btn" : "btn secondary"} href="/accounting?tab=approval">Pending approval</Link>
+          <Link className={tab === "statements" ? "btn" : "btn secondary"} href="/accounting?tab=statements">Statements</Link>
         </div>
       </div>
-      {canOverrideReady(user) ? <RateForm rate={settings.usdToKsh} /> : null}
-      <section className="section">
-        <h2>Statement for one consignee</h2>
-        <form className="form-grid" action="/api/export/accounting" method="get">
-          <label className="field">Consignee
-            <input name="consignee" list="consignees" required />
-            <datalist id="consignees">{names.map((name) => <option key={name} value={name} />)}</datalist>
-          </label>
-          <label className="field">ETA from<input type="date" name="from" /></label>
-          <label className="field">ETA to<input type="date" name="to" /></label>
-          <label className="field">Format
-            <select name="format"><option value="xlsx">Excel</option><option value="pdf">PDF</option></select>
-          </label>
-          <button className="btn" type="submit">Download statement</button>
-        </form>
-      </section>
-      <section className="section">
-        <table>
-          <thead>
-            <tr><th>Gate in</th><th>Consignee</th><th>BL</th><th>Cargo</th><th>Destination</th><th>Invoices</th><th className="num">Total KSH</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} className={row.missingInvoiceLabels.length ? "priority" : undefined}>
-                <td>{formatDisplayDate(row.gateInDate)}</td>
-                <td>{row.consigneeName}</td>
-                <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link></td>
-                <td>{row.summary}</td>
-                <td>{row.draft.destination}</td>
-                <td>{row.missingInvoiceLabels.length ? <span className="pill red">Invoice required</span> : <span className="pill green">On file</span>}</td>
-                <td className="num">{row.totalKsh.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 ? <p>No discharged files yet.</p> : null}
-      </section>
+      {tab === "approval" ? (
+        <section className="section">
+          <table>
+            <thead><tr><th>BL</th><th>Client</th><th>Type</th><th>Amount</th><th>Invoice</th><th></th></tr></thead>
+            <tbody>
+              {approvals.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.blNumber}</td>
+                  <td>{row.clientLabel}</td>
+                  <td>{row.doPayment ? "DO payment" : row.label}</td>
+                  <td>{row.currency} {row.amount.toLocaleString("en-KE")} · KSH {row.ksh.toLocaleString("en-KE")}</td>
+                  <td>{row.fileId ? <a href={`/api/attachments/${row.fileId}`}>{row.fileName}</a> : "Missing"}</td>
+                  <td>
+                    {can(user, "ACCOUNTS", "edit") ? (
+                      <form action="/api/accounting/decide" method="post" className="row">
+                        <input type="hidden" name="paymentId" value={row.id} />
+                        <input name="reason" placeholder="Reason if rejecting" style={{ width: 160 }} />
+                        <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+                        <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+                      </form>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {approvals.length === 0 ? <p className="muted">No payments are waiting.</p> : null}
+        </section>
+      ) : null}
+      {statements ? (
+        <>
+          {reminder.length ? (
+            <section className="section">
+              <h2>Previous month still incomplete</h2>
+              {reminder.map((row) => <p key={row.id}><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link> · {row.clientLabel}</p>)}
+            </section>
+          ) : null}
+          {months.map((month) => {
+            const inMonth = statements.rows.filter((row) => row.monthKey === month && (!query.client || row.clientLabel === query.client || row.clientKey === query.client));
+            const clients = [...new Set(inMonth.map((row) => row.clientLabel))];
+            const locked = inMonth.some((row) => row.locked);
+            return (
+              <section className="section" key={month}>
+                <div className="page-head">
+                  <h2>Gate in {month} {locked ? <span className="pill ink">Locked</span> : null}</h2>
+                  <div className="row">
+                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&format=xlsx`}>Excel</a>
+                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&format=pdf`}>PDF</a>
+                    {admin && !locked ? (
+                      <form action="/api/accounting/month" method="post">
+                        <input type="hidden" name="monthKey" value={month} />
+                        <button className="btn" type="submit">Close month</button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+                {clients.map((client) => (
+                  <div key={client}>
+                    <h3>{client}</h3>
+                    <div className="row">
+                      <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=xlsx`}>Excel this client</a>
+                      <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</a>
+                    </div>
+                    <table>
+                      <thead><tr><th>Gate in</th><th>BL</th><th>Entry</th><th>Total KSH</th><th></th></tr></thead>
+                      <tbody>
+                        {inMonth.filter((row) => row.clientLabel === client).map((row) => {
+                          const money = accountingBreakdown(row.draft);
+                          const extra = row.extras.reduce((sum, line) => sum + line.ksh, 0);
+                          return (
+                            <tr key={row.id} className={row.complete ? undefined : "priority"}>
+                              <td>{formatDisplayDate(row.gateInDate)}</td>
+                              <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link></td>
+                              <td>{row.entryNumber || "—"}</td>
+                              <td>{(money.totalKsh + extra).toLocaleString("en-KE")}</td>
+                              <td>{row.complete ? <span className="pill green">Complete</span> : <span className="pill red">CFS missing</span>}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+          {statements.rows.length === 0 ? <p className="muted">Approved DO payments appear here.</p> : null}
+          {!inFirstWeek(statements.today) ? <p className="muted">Incomplete {previousMonthKey(statements.today)} statements are listed on the dashboard during the first week of the month.</p> : null}
+        </>
+      ) : null}
     </>
   );
 }
-

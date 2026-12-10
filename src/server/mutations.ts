@@ -494,8 +494,10 @@ export async function waiveItem(user: Principal, blId: string, itemKey: string, 
 
 export async function uploadSlot(user: Principal, blId: string, slotKey: string, file: File) {
   const meta = slotMeta(slotKey);
-  const level = can(user, meta.module, "edit") ? "edit" : null;
-  if (!level || (meta.financial && !can(user, "ACCOUNTS", "edit"))) {
+  const ownsSlot = can(user, meta.module, "edit");
+  const accounts = can(user, "ACCOUNTS", "edit");
+  const allowed = meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts);
+  if (!allowed) {
     throw new AppError("You do not have access to this module", 403);
   }
   if (!ALLOWED_MIME.has(file.type)) throw new AppError("Upload a PDF, JPG or PNG");
@@ -529,6 +531,7 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
     entityId: saved.id,
     module: meta.financial ? "ACCOUNTS" : meta.module,
     moneyRecord: meta.financial,
+    blId,
     summary: `Uploaded ${file.name} to ${slotKey} (v${version})`,
   });
   return saved;

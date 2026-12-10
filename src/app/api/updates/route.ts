@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!can(user, "CLEARING", "edit")) return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
   const body = (await req.json()) as FileInput & { id?: string };
   try {
-    const saved = await saveUpdateFile(body, body.id);
+    const saved = await saveUpdateFile(body, body.id, user.id);
     return NextResponse.json({ ok: true, ...saved });
   } catch (error) {
     if (error instanceof OfficeError) return NextResponse.json({ error: error.message }, { status: error.status });

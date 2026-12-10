@@ -14,7 +14,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!attachment) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const meta = slotMeta(attachment.slotKey);
   if (attachment.financial || meta.financial) {
-    if (!can(user, "ACCOUNTS", "view")) return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
+    if (!can(user, "ACCOUNTS", "view") && !can(user, attachment.module, "view")) {
+      return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
+    }
   } else if (!can(user, attachment.module, "view") && !can(user, "DOCUMENTS", "view")) {
     return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
   }

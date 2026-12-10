@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CONTAINER_SIZES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerSize } from "@/lib/office";
+import { CLIENTS, CONTAINER_SIZES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerSize } from "@/lib/office";
 
 type Line = { size: string; number: string };
 
@@ -23,6 +23,8 @@ export function FileForm({
     containers: Line[];
     weightKg: number | null;
     cbm: number | null;
+    client?: string;
+    clientOther?: string;
   };
 }) {
   const router = useRouter();
@@ -30,6 +32,7 @@ export function FileForm({
   const [count, setCount] = useState(initial?.containers.length || 1);
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
   const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers : buildContainerLines(1, "40FT"));
+  const [client, setClient] = useState(initial?.client || "");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -65,6 +68,8 @@ export function FileForm({
           containers: cargo === "CONTAINERIZED" ? lines : [],
           weightKg: cargo === "LOOSE" ? form.get("weightKg") : null,
           cbm: cargo === "LOOSE" ? form.get("cbm") : null,
+          client,
+          clientOther: String(form.get("clientOther") || ""),
         };
         setPending(true);
         const response = await fetch("/api/updates", {
@@ -175,6 +180,23 @@ export function FileForm({
           </div>
         </section>
       )}
+      <section className="section">
+        <h2>Client</h2>
+        <p className="muted">Required before the file can be saved. Gate in sends the BL to Delivery Order.</p>
+        <div className="form-grid">
+          <label className="field">CLIENT
+            <select value={client} onChange={(event) => setClient(event.target.value)} required>
+              <option value="">Choose</option>
+              {CLIENTS.map((option) => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+          {client === "OTHER" ? (
+            <label className="field">Specify
+              <input name="clientOther" required defaultValue={initial?.clientOther ?? ""} />
+            </label>
+          ) : null}
+        </div>
+      </section>
       <button className="btn" type="submit" disabled={pending}>{pending ? "Saving" : mode === "edit" ? "Save file" : "Record file"}</button>
     </form>
   );

@@ -6,6 +6,8 @@ export const MODULES = [
   "ACCOUNTS",
   "DOCUMENTS",
   "ADMIN",
+  "DELIVERY",
+  "EMPTY",
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number];
@@ -33,14 +35,14 @@ const ALL_EDIT = Object.fromEntries(MODULES.map((m) => [m, "edit"])) as Record<M
 export const ROLE_PRESETS: RolePreset[] = [
   {
     key: "OWNER",
-    name: "Owner / Admin",
-    description: "Every module, including money, settings, ready-gate override and file closure.",
+    name: "Admin",
+    description: "Super user. Every module, account approval, role changes and locked months.",
     grants: ALL_EDIT,
   },
   {
     key: "UPDATES",
-    name: "Updates",
-    description: "Records new files: consignee, BL, cargo, ETA and gate in. No money.",
+    name: "Updates Team",
+    description: "Records new files: consignee, client, BL, cargo, ETA and gate in. No money.",
     grants: { CLEARING: "edit" },
   },
   {
@@ -69,8 +71,8 @@ export const ROLE_PRESETS: RolePreset[] = [
   },
   {
     key: "ACCOUNTANT",
-    name: "Accountant",
-    description: "All money, plus view of the operational file so invoices can be checked.",
+    name: "Accounts Team",
+    description: "Approves payments and writes statements. No other office module.",
     grants: {
       ACCOUNTS: "edit",
       DOCUMENTS: "edit",
@@ -92,6 +94,24 @@ export const ROLE_PRESETS: RolePreset[] = [
       DOCUMENTS: "view",
     },
   },
+  {
+    key: "DELIVERY",
+    name: "Delivery Order",
+    description: "Shipping payment, DO status and extra charges on gated-in files.",
+    grants: { DELIVERY: "edit" },
+  },
+  {
+    key: "EMPTY",
+    name: "Empty Return Team",
+    description: "Container return clock, interchange and depot. No money.",
+    grants: { EMPTY: "edit" },
+  },
+  {
+    key: "OTHER",
+    name: "Other",
+    description: "No module until an admin assigns one.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -103,6 +123,8 @@ export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
     ACCOUNTS: { view: false, edit: false },
     DOCUMENTS: { view: false, edit: false },
     ADMIN: { view: false, edit: false },
+    DELIVERY: { view: false, edit: false },
+    EMPTY: { view: false, edit: false },
   };
 }
 
@@ -140,9 +162,23 @@ export function canOverrideReady(user: Principal | null | undefined): boolean {
   return !!user?.roleKeys.includes("OWNER");
 }
 
+export function isAdmin(user: Principal | null | undefined): boolean {
+  return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
+}
+
+export function officeLinks(user: Principal): { href: string; label: string }[] {
+  const links = [{ href: "/", label: "Dashboard" }];
+  if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
+  if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
+  if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
+  if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
+  if (isAdmin(user)) links.push({ href: "/admin", label: "Users" });
+  return links;
+}
+
 export function canSeeBl(user: Principal | null | undefined): boolean {
   if (!user) return false;
-  return (["CLEARING", "PORT", "TRANSPORT", "GUARANTEES", "ACCOUNTS", "DOCUMENTS"] as ModuleKey[]).some(
+  return (["CLEARING", "PORT", "TRANSPORT", "GUARANTEES", "ACCOUNTS", "DOCUMENTS", "DELIVERY", "EMPTY"] as ModuleKey[]).some(
     (moduleKey) => can(user, moduleKey, "view"),
   );
 }

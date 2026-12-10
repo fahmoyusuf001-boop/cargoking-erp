@@ -10,8 +10,11 @@ export async function POST(req: Request) {
   const email = (fields.email || "").toLowerCase().trim();
   const password = fields.password || "";
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user?.active || !(await bcrypt.compare(password, user.passwordHash))) {
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     return respond(req, 401, "Email or password is wrong", "/login?error=1");
+  }
+  if (!user.active) {
+    return respond(req, 403, "Waiting for an admin to approve your account", "/login?error=pending");
   }
   const token = await signSession(user.id);
   const cookie = sessionCookie(token);

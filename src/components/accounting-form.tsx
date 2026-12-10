@@ -11,12 +11,22 @@ export function AccountingForm({
   fxRate,
   initial,
   invoices,
+  shippingLocked = false,
+  entryNumber = "",
+  gateInDate = "",
+  billed = [],
+  locked = false,
 }: {
   id: string;
   cargoType: "CONTAINERIZED" | "LOOSE";
   fxRate: number;
   initial: AccountingDraft;
   invoices: InvoiceFile[];
+  shippingLocked?: boolean;
+  entryNumber?: string;
+  gateInDate?: string;
+  billed?: { label: string; ksh: number }[];
+  locked?: boolean;
 }) {
   const router = useRouter();
   const [shippingCurrency, setShippingCurrency] = useState<MoneyCurrency>(initial.shippingCurrency);
@@ -45,6 +55,7 @@ export function AccountingForm({
           destination,
           extraTransport: outside ? form.get("extraTransport") : 0,
           other: other.map((line) => ({ description: line.description, amount: line.amount })),
+          entryNumber: form.get("entryNumber"),
         };
         setPending(true);
         setError("");
@@ -59,7 +70,7 @@ export function AccountingForm({
           setError(payload.error || "Could not save");
           return;
         }
-        router.push("/accounting?ok=Saved");
+        router.push("/accounting?tab=statements&ok=Saved");
         router.refresh();
       }}
       onChange={(event) => {
@@ -80,17 +91,21 @@ export function AccountingForm({
       }}
     >
       {error ? <p className="flash bad">{error}</p> : null}
-      <p className="muted">Empty amounts are saved as 0. USD is converted at 1 USD = {fxRate} KSH. The total is in KSH.</p>
-      {ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment).map((field) => {
+      {locked ? <p className="flash bad">This month is locked. Only an admin can change it.</p> : null}
+      <p className="muted">Gate in {gateInDate || "—"}. Shipping comes from the approved DO payment. Port/CFS amount and its invoice are required. USD converts at 1 USD = {fxRate} KSH.</p>
+      <label className="field">Entry number
+        <input name="entryNumber" defaultValue={entryNumber} disabled={locked} />
+      </label>
+      {ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment && !(shippingLocked && field.key === "shipping")).map((field) => {
         const amount = field.key === "shipping" ? (preview.shippingAmount || 0) : preview.portCfs;
         const versions = invoices.filter((file) => file.fieldKey === field.key);
         const current = versions.some((file) => !file.superseded);
-        const required = amount > 0 && !current;
+        const required = field.key === "portCfs" ? !current || !(amount > 0) : amount > 0 && !current;
         return (
           <section key={field.key} className={required ? "section invoice-missing" : "section"} id={`invoice-${field.key}`}>
             <label className="field">
               {field.label}
-              {field.requiredWhenLoose && cargoType === "LOOSE" ? " (required)" : ""}
+              {field.key === "portCfs" || (field.requiredWhenLoose && cargoType === "LOOSE") ? " (required)" : ""}
               <input name={field.key === "shipping" ? "shippingAmount" : field.key} inputMode="decimal" defaultValue={String(field.key === "shipping" ? initial.shippingAmount : initial.portCfs)} />
             </label>
             {field.currency ? (
@@ -103,7 +118,8 @@ export function AccountingForm({
             ) : null}
             {field.key === "shipping" && shippingCurrency === "USD" ? <p>USD {preview.shippingAmount || initial.shippingAmount} = KSH {live.shippingKsh.toLocaleString("en-KE")}</p> : null}
             <UploadSlot blId={id} slot={invoiceSlot(field.key)} label="Invoice (PDF or photo)" back={`/accounting/${id}`} />
-            {required ? <p className="flash bad">Invoice required</p> : null}
+            {field.key === "portCfs" && !current ? <p className="flash bad">Invoice required</p> : null}
+            {field.key !== "portCfs" && required ? <p className="flash bad">Invoice required</p> : null}
             {versions.map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
                 <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
@@ -113,6 +129,25 @@ export function AccountingForm({
           </section>
         );
       })}
+      {shippingLocked ? (
+        <section className="section">
+          <h2>Shipping charges</h2>
+          <p>{initial.shippingCurrency} {initial.shippingAmount.toLocaleString("en-KE")} = KSH {live.shippingKsh.toLocaleString("en-KE")}</p>
+          <p className="muted">Prefilled from the approved DO payment, with its invoice.</p>
+          {invoices.filter((file) => file.fieldKey === "shipping" || file.fieldKey === "doinvoice:shipping").map((file) => (
+            <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
+              <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+              <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {billed.length ? (
+        <section className="section">
+          <h2>Approved extra charges</h2>
+          {billed.map((line) => <p key={line.label}>{line.label} · KSH {line.ksh.toLocaleString("en-KE")}</p>)}
+        </section>
+      ) : null}
       <div className="form-grid">
         {ACCOUNTING_FIELDS.filter((field) => !field.requiresAttachment).map((field) => (
           <label className="field" key={field.key}>
@@ -152,8 +187,8 @@ export function AccountingForm({
           Add another charge
         </button>
       </section>
-      <p className="stamp">TOTAL AMOUNT KSH {live.totalKsh.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</p>
-      <button className="btn" disabled={pending} type="submit">{pending ? "Saving" : "Save accounting"}</button>
+      <p className="stamp">TOTAL AMOUNT KSH {(live.totalKsh + billed.reduce((sum, line) => sum + line.ksh, 0)).toLocaleString("en-KE", { minimumFractionDigits: 2 })}</p>
+      <button className="btn" disabled={pending || locked} type="submit">{pending ? "Saving" : "Save statement"}</button>
     </form>
   );
 }
