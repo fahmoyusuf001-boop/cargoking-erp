@@ -40,6 +40,7 @@ export default function LoginPage() {
           </table>
         </div>
       </section>
+      <p className="page-footer">© 2027 Cargoking Express Limited · In loving memory of Abdulahi Yusuf Gudweyne</p>
     </main>
   );
 }

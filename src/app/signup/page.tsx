@@ -9,6 +9,7 @@ export default function SignupPage() {
       <p className="muted">Choose your team. The account stays inactive until an admin approves it.</p>
       <SignupForm />
       <p><Link href="/login">Back to sign in</Link></p>
+      <p className="page-footer">© 2027 Cargoking Express Limited · In loving memory of Abdulahi Yusuf Gudweyne</p>
     </main>
   );
 }

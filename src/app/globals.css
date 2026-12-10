@@ -117,11 +117,12 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .statement thead th { background: var(--navy); color: white; }
 .statement .sub td { color: #3d4a43; font-style: italic; }
 .statement .total td { font-weight: 700; border-top: 2px solid var(--ink); }
-.login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 0.9fr; background: var(--paper); }
+.login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 0.9fr; grid-template-rows: 1fr auto; background: var(--paper); }
 .login-hero { background: white; color: var(--ink); padding: 48px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--line); }
 .login-hero h1 { font-size: 48px; line-height: 1.02; max-width: 14ch; }
 .login-logo { width: min(360px, 100%); height: auto; }
 .login-panel { padding: 48px 36px; display: flex; flex-direction: column; gap: 16px; justify-content: center; }
+.page-footer { grid-column: 1 / -1; margin: 0; padding: 18px 20px 22px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .demo-accounts { font-size: 13px; }
 .demo-accounts td, .demo-accounts th { padding: 4px 6px; }
 .field-list { display: flex; flex-direction: column; gap: 12px; }
