@@ -404,10 +404,12 @@ export function doIssuedComplete(input: { issued?: boolean; doExpiry?: string | 
 export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null }): string[] {
   if (input.status !== "REGISTERED" && input.status !== "NOT_REGISTERED") return ["Choose Entry Registered or Not Registered"];
   if (input.status === "NOT_REGISTERED") return [];
-  const issues: string[] = [];
-  if (!input.entryNumber?.trim()) issues.push("Entry Number is required");
-  if (!ENTRY_STATIONS.includes((input.station || "") as (typeof ENTRY_STATIONS)[number])) issues.push("Station of registration is required");
-  return issues;
+  const missingNumber = !input.entryNumber?.trim();
+  const missingStation = !ENTRY_STATIONS.includes((input.station || "") as (typeof ENTRY_STATIONS)[number]);
+  if (missingNumber && missingStation) return ["Entry Number and Station of registration are required"];
+  if (missingNumber) return ["Entry Number is required"];
+  if (missingStation) return ["Station of registration is required"];
+  return [];
 }
 
 export function statementClientTabs(labels: string[]): string[] {

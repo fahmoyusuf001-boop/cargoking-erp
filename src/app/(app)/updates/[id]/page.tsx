@@ -2,18 +2,19 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { FileForm } from "@/components/file-form";
 import { HistoryPanel } from "@/components/history-panel";
-import { ENTRY_STATIONS } from "@/lib/office";
 import { ConfirmForm } from "@/components/confirm-form";
+import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
 
-export default async function EditUpdatePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "CLEARING", "edit")) redirect("/");
   const { id } = await params;
+  const query = await searchParams;
   const row = await getUpdate(id);
   if (!row) notFound();
   const editable = can(user, "CLEARING", "edit");
@@ -56,24 +57,20 @@ export default async function EditUpdatePage({ params }: { params: Promise<{ id:
         <section className="section">
           <h2>Entry registration</h2>
           {editable ? (
-            <ConfirmForm action="/api/updates/entry" className="grid" subject={`entry on BL ${row.blNumber}`}>
-              <input type="hidden" name="blId" value={row.id} />
-              <label><input type="radio" name="status" value="NOT_REGISTERED" defaultChecked={row.entryStatus !== "REGISTERED"} required /> Not Registered</label>
-              <label><input type="radio" name="status" value="REGISTERED" defaultChecked={row.entryStatus === "REGISTERED"} /> Entry Registered</label>
-              <label className="field">Entry Number<input name="entryNumber" defaultValue={row.entryNumber} /></label>
-              <label className="field">Station of registration
-                <select name="station" defaultValue={row.entryStation || ""}>
-                  <option value="">Choose</option>
-                  {ENTRY_STATIONS.map((station) => <option key={station}>{station}</option>)}
-                </select>
-              </label>
-              {row.containers.map((container) => (
-                <label className="field" key={container.id}>Gated in · {container.number}
-                  <input type="date" name={`gate:${container.id}`} defaultValue={container.gatedInDate || row.gateInDate || ""} />
-                </label>
-              ))}
-              <button className="btn" type="submit">Save entry</button>
-            </ConfirmForm>
+            <EntryRegistrationForm
+              blId={row.id}
+              blNumber={row.blNumber}
+              registered={row.entryRegistered}
+              entryNumber={row.entryNumber}
+              station={row.entryStation || ""}
+              gateInDate={row.gateInDate}
+              containers={row.containers.map((container) => ({
+                id: container.id,
+                number: container.number,
+                gatedInDate: container.gatedInDate || row.gateInDate,
+              }))}
+              serverError={query.error || ""}
+            />
           ) : <p>{row.entryRegistered ? `${row.entryNumber} · ${row.entryStation}` : "Not registered"}</p>}
         </section>
       ) : null}

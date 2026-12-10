@@ -33,7 +33,8 @@ describe("money watch rules", () => {
 
   it("requires entry number and station only when entry is registered", () => {
     expect(entryIssues({ status: "NOT_REGISTERED" })).toEqual([]);
-    expect(entryIssues({ status: "REGISTERED", entryNumber: "", station: "" }).join(" ")).toMatch(/Entry Number/);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "", station: "" }).join(" ")).toMatch(/Entry Number and Station of registration are required/);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "ENT-1", station: "" })[0]).toMatch(/Station of registration is required/);
     expect(entryIssues({ status: "REGISTERED", entryNumber: "ENT-1", station: "FOCUS" })).toEqual([]);
     expect(doIssuedComplete({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28" })).toBe(true);
     expect(doIssuedComplete({ issued: true, doExpiry: "", guaranteeExpiry: "2026-12-28" })).toBe(false);

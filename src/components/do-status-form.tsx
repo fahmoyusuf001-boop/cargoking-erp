@@ -31,6 +31,7 @@ export function DoStatusForm({
 }) {
   const [open, setOpen] = useState(issued);
   const [ask, setAsk] = useState(false);
+  const [error, setError] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
   return (
     <form
@@ -38,9 +39,17 @@ export function DoStatusForm({
       action="/api/delivery/status"
       method="post"
       className="grid"
+      noValidate
       onSubmit={(event) => {
         if (formRef.current?.dataset.ok === "1") return;
         event.preventDefault();
+        const data = new FormData(formRef.current || undefined);
+        const issuedNow = data.get("issued") === "on";
+        if (issuedNow && (!String(data.get("doExpiry") || "") || !String(data.get("guaranteeExpiry") || ""))) {
+          setError("DO Expiry Date and Guarantee Expiry Date are required");
+          return;
+        }
+        setError("");
         setAsk(true);
       }}
     >
@@ -65,6 +74,7 @@ export function DoStatusForm({
       {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
         <div key={file.id}><a href={`/api/attachments/${file.id}`}>{file.fileName}</a> v{file.version}{file.superseded ? " replaced" : ""}</div>
       ))}
+      {error ? <p className="flash bad" role="alert">{error}</p> : null}
       <button className="btn" type="submit">Save DO status</button>
       {ask ? (
         <div className="modal-back" role="presentation">

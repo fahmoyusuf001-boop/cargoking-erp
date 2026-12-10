@@ -126,8 +126,12 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
       {showStatus && row.approved ? (
         <section className="section" id="status">
           <h2>D.O status</h2>
-          <p>DO expiry: {formatDisplayDate(row.doExpiry) || "—"} <span className={`pill ${row.doState === "overdue" || row.doState === "soon" ? "red" : "ink"}`}>{row.doState}</span></p>
-          <p>Guarantee expiry: {formatDisplayDate(row.guaranteeExpiry) || "—"} <span className={`pill ${row.guaranteeState === "overdue" || row.guaranteeState === "soon" ? "red" : "ink"}`}>{row.guaranteeState}</span></p>
+          {row.doRecord?.issued ? (
+            <>
+              <p>DO expiry: {formatDisplayDate(row.doExpiry) || "—"} <span className={`pill ${row.doState === "overdue" || row.doState === "soon" ? "red" : "ink"}`}>{row.doState}</span></p>
+              <p>Guarantee expiry: {formatDisplayDate(row.guaranteeExpiry) || "—"} <span className={`pill ${row.guaranteeState === "overdue" || row.guaranteeState === "soon" ? "red" : "ink"}`}>{row.guaranteeState}</span></p>
+            </>
+          ) : null}
           <p>Entry number {row.entryNumber || "—"}</p>
           {editable ? (
             <DoStatusForm
