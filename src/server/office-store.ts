@@ -18,6 +18,7 @@ import {
   entryIssues,
   fieldChanges,
   filePhase,
+  updatesStage,
   isPriority,
   dangerousCargoIssue,
   freeDaysForTypes,
@@ -321,10 +322,11 @@ export async function listUpdates(user: Principal, tab: "all" | "awaiting" | "di
   const access = await officeAccessWhere(user, "UPDATES");
   const rows = await prisma.billOfLading.findMany({ where: { AND: [{ closedAt: null }, access] }, include: updateInclude, orderBy: { createdAt: "desc" } });
   let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
-  if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => row.phase === "awaiting"));
-  if (tab === "discharged") mapped = mapped.filter((row) => row.phase === "discharged").sort((a, b) => (b.dischargeDate ?? "").localeCompare(a.dischargeDate ?? ""));
-  if (tab === "gated") mapped = mapped.filter((row) => row.phase === "gated-in" && !row.entryRegistered).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
-  if (tab === "registered") mapped = mapped.filter((row) => row.entryRegistered).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
+  const stageOf = (row: UpdateRow) => updatesStage({ entryNumber: row.entryNumber, dischargeDate: row.dischargeDate, gateInDate: row.gateInDate });
+  if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => stageOf(row) === "awaiting"));
+  if (tab === "discharged") mapped = mapped.filter((row) => stageOf(row) === "discharged").sort((a, b) => (b.dischargeDate ?? "").localeCompare(a.dischargeDate ?? ""));
+  if (tab === "gated") mapped = mapped.filter((row) => stageOf(row) === "gated").sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
+  if (tab === "registered") mapped = mapped.filter((row) => stageOf(row) === "registered").sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
   return { today, rows: mapped };
 }
 
@@ -375,6 +377,7 @@ export async function saveEntry(
     data: {
       entryStatus: input.status,
       officeEntryNumber: registered ? input.entryNumber.trim() : null,
+      entryRegisteredAt: registered ? bl.entryRegisteredAt ?? new Date() : null,
       entryStation: registered ? input.station : null,
     },
   });

@@ -218,6 +218,17 @@ export function filePhase(input: { dischargeDate?: string | null; gateInDate?: s
   return "awaiting";
 }
 
+export type UpdatesStage = "awaiting" | "discharged" | "gated" | "registered";
+
+/** An entry number ends the Updates team's work. That file is only Entry Registered, whatever the discharge and gate-in dates say. */
+export function updatesStage(input: { entryNumber?: string | null; dischargeDate?: string | null; gateInDate?: string | null }): UpdatesStage {
+  if ((input.entryNumber || "").trim()) return "registered";
+  const phase = filePhase(input);
+  if (phase === "gated-in") return "gated";
+  if (phase === "discharged") return "discharged";
+  return "awaiting";
+}
+
 export function phaseLabel(phase: FilePhase): string {
   if (phase === "gated-in") return "Gated in";
   if (phase === "discharged") return "Discharged";
@@ -499,6 +510,15 @@ export function reachesEmptyReturn(cargo: CargoChoice, doApproved: boolean): boo
 export function shippingUrgent(gateInDate: string | null | undefined, today: string, approved: boolean): boolean {
   if (approved || !gateInDate) return false;
   return daysBetween(gateInDate, today) >= SHIPPING_PAY_DAYS;
+}
+
+/** Entry number saved and the delivery order is not yet marked paid. */
+export function entryNeedsDo(input: { entryNumber?: string | null; doPaid?: boolean | null }): boolean {
+  return Boolean((input.entryNumber || "").trim()) && !input.doPaid;
+}
+
+export function sortEntryFirst<T extends { entryAlert?: boolean }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => Number(Boolean(b.entryAlert)) - Number(Boolean(a.entryAlert)));
 }
 
 export function sortByUrgency<T extends { urgent: boolean; gateInDate: string | null; blNumber: string }>(rows: T[]): T[] {

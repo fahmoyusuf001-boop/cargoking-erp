@@ -180,6 +180,11 @@ export function isAdmin(user: Principal | null | undefined): boolean {
   return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
 }
 
+export function seesDoEntryAlert(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user) || user.roleKeys.includes("DELIVERY");
+}
+
 export function canUseCustoms(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
   if (!user) return false;
   if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;

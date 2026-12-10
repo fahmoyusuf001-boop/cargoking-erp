@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makePrincipal } from "../src/lib/permissions";
-import { can } from "../src/lib/permissions";
+import { can, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
 import {
   chargeLinesForStatement,
   dangerousCargoIssue,
@@ -21,13 +20,44 @@ import {
   containerSummary,
   duplicateBl,
   invoiceSlot,
+  entryNeedsDo,
   isDischarged,
+  sortEntryFirst,
+  updatesStage,
   isPriority,
   isoContainerWarning,
   missingInvoices,
   sortAwaiting,
   updatesExportHasMoney,
 } from "../src/lib/office";
+
+describe("Updates stages", () => {
+  it("keeps a file in exactly one stage and moves it to Entry Registered when the entry number is saved", () => {
+    expect(updatesStage({})).toBe("awaiting");
+    expect(updatesStage({ dischargeDate: "2026-12-01" })).toBe("discharged");
+    expect(updatesStage({ dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("gated");
+    expect(updatesStage({ entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01" })).toBe("registered");
+    expect(updatesStage({ entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");
+    expect(updatesStage({ entryNumber: "  26MBAIM0001  " })).toBe("registered");
+    expect(updatesStage({ entryNumber: "   ", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("gated");
+  });
+
+  it("alerts the delivery order team until DO Paid, and puts those files first", () => {
+    expect(entryNeedsDo({ entryNumber: "26MBAIM0001", doPaid: false })).toBe(true);
+    expect(entryNeedsDo({ entryNumber: "26MBAIM0001", doPaid: true })).toBe(false);
+    expect(entryNeedsDo({ entryNumber: "  ", doPaid: false })).toBe(false);
+    const rows = sortEntryFirst([
+      { blNumber: "A", entryAlert: false },
+      { blNumber: "B", entryAlert: true },
+      { blNumber: "C", entryAlert: false },
+    ]);
+    expect(rows.map((row) => row.blNumber)).toEqual(["B", "A", "C"]);
+    expect(seesDoEntryAlert(makePrincipal(["DELIVERY"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["OWNER"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["UPDATES"]))).toBe(false);
+  });
+});
 
 describe("container lines", () => {
   it("builds one pre-sized line per container", () => {

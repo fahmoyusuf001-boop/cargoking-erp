@@ -60,6 +60,8 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     paidBy: row.bl.doRecord?.paidByName || "",
     popId: row.bl.attachments[0]?.id || "",
     popName: row.bl.attachments[0]?.fileName || "",
+    entryNumber: row.bl.officeEntryNumber || "",
+    entryRegisteredAt: row.bl.entryRegisteredAt,
   }));
   return { lines: shippingDueLines(charges, onDate, rate), cleared: shippingClearedLines(charges, rate), rate, rateOn };
 }

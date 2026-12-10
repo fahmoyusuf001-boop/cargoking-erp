@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ClearDoEntryAlert } from "@/components/clear-do-alert";
 import { Tabs } from "@/components/tabs";
-import { can } from "@/lib/permissions";
+import { seesDoEntryAlert, can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { statementClientTabs } from "@/lib/office";
-import { listDelivery } from "@/server/flow-store";
+import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
 
 const TABS = [
   ["pending", "Pending Payment"],
@@ -29,6 +30,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   ]);
   const lists = { pending, approved, rejected, status, issued };
   const { rows } = lists[tab];
+  const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
   const client = (query.client || "all").trim();
@@ -43,6 +45,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      {entryAlerts > 0 ? <p className="warn">{entryAlerts} file{entryAlerts === 1 ? "" : "s"} entry registered - D.O pending</p> : null}
+      <ClearDoEntryAlert show={entryAlerts > 0} />
       <div className="page-head">
         <div>
           <p className="label">Delivery Order</p>
@@ -63,16 +67,16 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry</th><th>Cargo</th><th>Shipping</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
-              <tr key={row.id} className={row.urgent ? "priority" : undefined}>
+              <tr key={row.id} className={row.entryAlert ? "entry-alert" : row.urgent ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
                 <td>{row.clientLabel}</td>
                 <td><Link href={`/delivery/${row.id}${tab === "status" || tab === "issued" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
-                <td>{row.entryNumber || "—"}</td>
+                <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>
                   {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
                   {row.tag ? <div className={`pill ${row.tag.startsWith("DANGEROUS") ? "red" : "amber"}`}>{row.tag}</div> : null}

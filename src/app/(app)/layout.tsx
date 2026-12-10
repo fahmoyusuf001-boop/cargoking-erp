@@ -2,10 +2,10 @@ import { redirect } from "next/navigation";
 import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { isAdmin, officeLinks } from "@/lib/permissions";
+import { isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
-import { countPendingDeleteRequests } from "@/server/flow-store";
+import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
 import { countPendingAccounts } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +17,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = session.user;
   const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
   const deleteRequests = isSuperAdmin(user) ? await countPendingDeleteRequests() : 0;
+  const doAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const links = officeLinks(user).map((link) => {
     if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
+    if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
     return link;
   });
   const search = links.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href ?? "/";

@@ -18,6 +18,8 @@ export type DueChargeInput = {
   paidBy?: string;
   popId?: string;
   popName?: string;
+  entryNumber?: string;
+  entryRegisteredAt?: Date | null;
 };
 
 export type DueLine = DueChargeInput & {

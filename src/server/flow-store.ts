@@ -6,7 +6,7 @@ import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
-import { isAdmin, permissionsFor, ROLE_PRESETS, type Principal } from "@/lib/permissions";
+import { isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
 import { findUserByEmail } from "@/lib/users";
 import {
   afterRedo,
@@ -42,9 +42,11 @@ import {
   reachesEmptyReturn,
   rejectIssues,
   returnMissing,
+  entryNeedsDo,
   shippingUrgent,
   signupIssues,
   sortByUrgency,
+  sortEntryFirst,
   statementComplete,
   statementIssues,
   DEFAULT_USD_TO_KSH,
@@ -153,6 +155,8 @@ export async function listDelivery(user: Principal, tab: "pending" | "approved" 
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
       entryNumber: bl.officeEntryNumber || "",
+      entryRegisteredAt: bl.entryRegisteredAt,
+      entryAlert: entryNeedsDo({ entryNumber: bl.officeEntryNumber, doPaid: bl.doRecord?.paid }),
       storage: gateIn ? storageClock(gateIn, today, freeDaysForTypes(bl.containers.map((container) => container.containerType), bl.dangerousCargo)) : null,
       hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
       tag: dangerousTag(bl.dangerousCargo, bl.imdgClass),
@@ -168,11 +172,35 @@ export async function listDelivery(user: Principal, tab: "pending" | "approved" 
       issued,
     };
   });
-  if (tab === "issued") return { today, rows: mapped.filter((row) => row.issued) };
-  if (tab === "status") return { today, rows: mapped.filter((row) => row.approved && !row.issued) };
-  if (tab === "approved") return { today, rows: mapped.filter((row) => row.approved) };
-  if (tab === "rejected") return { today, rows: mapped.filter((row) => row.status === "REJECTED") };
-  return { today, rows: sortByUrgency(mapped.filter((row) => row.status === "DRAFT" || row.status === "PENDING")) };
+  const ordered = (rows: typeof mapped) => sortEntryFirst(tab === "pending" ? sortByUrgency(rows) : rows);
+  if (tab === "issued") return { today, rows: ordered(mapped.filter((row) => row.issued)) };
+  if (tab === "status") return { today, rows: ordered(mapped.filter((row) => row.approved && !row.issued)) };
+  if (tab === "approved") return { today, rows: ordered(mapped.filter((row) => row.approved)) };
+  if (tab === "rejected") return { today, rows: ordered(mapped.filter((row) => row.status === "REJECTED")) };
+  return { today, rows: ordered(mapped.filter((row) => row.status === "DRAFT" || row.status === "PENDING")) };
+}
+
+export async function countUnseenDoEntryAlerts(user: Principal) {
+  if (!seesDoEntryAlert(user)) return 0;
+  const [seen, access] = await Promise.all([
+    prisma.user.findUnique({ where: { id: user.id }, select: { entryAlertSeenAt: true } }),
+    officeAccessWhere(user, "DELIVERY"),
+  ]);
+  return prisma.billOfLading.count({
+    where: {
+      AND: [
+        { closedAt: null },
+        { officeEntryNumber: { not: "" } },
+        { entryRegisteredAt: seen?.entryAlertSeenAt ? { gt: seen.entryAlertSeenAt } : { not: null } },
+        { NOT: { doRecord: { is: { paid: true } } } },
+        access,
+      ],
+    },
+  });
+}
+
+export async function markDoEntryAlertsSeen(userId: string) {
+  await prisma.user.update({ where: { id: userId }, data: { entryAlertSeenAt: new Date() } });
 }
 
 export async function getDelivery(user: Principal, id: string) {

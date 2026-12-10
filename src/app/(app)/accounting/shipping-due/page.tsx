@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
+import { entryNeedsDo } from "@/lib/office";
 import { dueTotals } from "@/lib/shipping-due";
 import { getCurrentUser } from "@/lib/session";
 import { isAdmin } from "@/lib/permissions";
@@ -16,7 +17,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
   const { lines, cleared, rate, rateOn } = await listShippingDue(on);
   const admin = isAdmin(user) || isSuperAdmin(user);
   const printHref = on ? `/api/export/shipping-due?on=${on}` : "/api/export/shipping-due";
-  const shown = paidView ? cleared : lines;
+  const shown = [...(paidView ? cleared : lines)].sort((a, b) => Number(entryNeedsDo(b)) - Number(entryNeedsDo(a)));
   const totals = dueTotals(shown);
   return (
     <>
@@ -48,16 +49,17 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
         <table>
           <thead>
             <tr>
-              <th>#</th><th>Consignee</th><th>Client</th><th>BL No.</th><th>Shipping line</th><th>Containers</th><th>Charge</th><th>Approved by</th><th>Approved at</th><th>USD</th><th>KSh</th>{paidView && admin ? <th></th> : null}
+              <th>#</th><th>Consignee</th><th>Client</th><th>BL No.</th><th>Entry Registered</th><th>Shipping line</th><th>Containers</th><th>Charge</th><th>Approved by</th><th>Approved at</th><th>USD</th><th>KSh</th>{paidView && admin ? <th></th> : null}
             </tr>
           </thead>
           <tbody>
             {shown.map((line, index) => (
-              <tr key={line.id} className={line.flag ? "priority" : undefined}>
+              <tr key={line.id} className={entryNeedsDo(line) ? "entry-alert" : line.flag ? "priority" : undefined}>
                 <td>{index + 1}</td>
                 <td>{line.consignee}</td>
                 <td>{line.client}</td>
                 <td>{line.blNumber}</td>
+                <td>{line.entryNumber ? <>{line.entryNumber}{line.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(line.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>{line.shippingLine}</td>
                 <td>{line.containersLabel}</td>
                 <td>{line.charge}{line.flag ? <small style={{ display: "block" }}>{line.flag}</small> : null}{paidView && line.popId ? <small style={{ display: "block" }}><a href={`/api/attachments/${line.popId}`}>{line.popName || "Proof of payment"}</a> · {line.paidBy} · {line.paidAt}</small> : null}</td>
@@ -79,7 +81,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
           </tbody>
           <tfoot>
             <tr>
-              <th colSpan={9}>Total</th>
+              <th colSpan={10}>Total</th>
               <th className="num">{totals.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</th>
               <th className="num">{totals.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</th>
             </tr>

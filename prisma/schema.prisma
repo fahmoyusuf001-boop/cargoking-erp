@@ -126,6 +126,7 @@ model User {
   requestedRoleOther String?
   requestedClients   String?
   sessionVersion     Int            @default(0)
+  entryAlertSeenAt   DateTime?
   signupRejectReason String?
   deletedAt          DateTime?
   createdAt          DateTime       @default(now())
@@ -298,6 +299,7 @@ model BillOfLading {
   officeClientOther          String?
   entryStatus                String?
   officeEntryNumber          String?
+  entryRegisteredAt          DateTime?
   entryStation               String?
   accounting                 AccountingSheet?
   payments                   PaymentRequest[]
