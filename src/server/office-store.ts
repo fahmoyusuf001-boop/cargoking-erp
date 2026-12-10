@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { vesselStatusLabel } from "@/lib/kpa-vessels";
+import { fileFlags, savedWithFlagNote, type FileFlag } from "@/lib/file-flags";
 import {
   accountingBreakdown,
   accountingIssues,
@@ -96,7 +97,7 @@ type BlWithBits = {
   voyage?: string | null;
   closedAt?: Date | null;
   shippingLine?: { name: string } | null;
-  vesselChecks?: { status: string; berth: string | null; detail: string; checkedAt: Date; sourceUrl: string }[];
+  vesselChecks?: { status: string; berth: string | null; detail: string; checkedAt: Date; sourceUrl: string; portEta?: Date | null; vessel?: string | null; voyage?: string | null }[];
   looseWeightKg: { toString(): string } | number | null;
   looseCbm: { toString(): string } | number | null;
   officeClient: string | null;
@@ -150,6 +151,9 @@ export type UpdateRow = {
   shippingLine: string;
   phase: "awaiting" | "discharged" | "gated-in";
   vesselCheck: string;
+  portEta: string | null;
+  portStatus: string | null;
+  flags: FileFlag[];
   entryStatus: string | null;
   entryNumber: string;
   entryStation: string | null;
@@ -186,6 +190,15 @@ const accountingInclude = {
   attachments: { where: { slotKey: { startsWith: "invoice:" } }, orderBy: { version: "desc" as const } },
 };
 
+function matchingCheck<T extends { vessel?: string | null; voyage?: string | null }>(check: T | null | undefined, vessel?: string | null, voyage?: string | null): T | null {
+  if (!check) return null;
+  if (check.vessel && check.voyage) {
+    if ((check.vessel || "").trim().toUpperCase() !== (vessel || "").trim().toUpperCase()) return null;
+    if ((check.voyage || "").trim().toUpperCase() !== (voyage || "").trim().toUpperCase()) return null;
+  }
+  return check;
+}
+
 function toUpdate(bl: BlWithBits, today: string): UpdateRow {
   const loose = bl.cargoType === "LOOSE";
   const containers = bl.containers.map((container) => ({
@@ -203,7 +216,17 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
   const storageGate = loose ? isoDate(bl.gateInDate) : earliestDate(containers.map((container) => container.gatedInDate));
   const phase = filePhase({ dischargeDate: fileDischarge, gateInDate: storageGate });
   const freeDays = freeDaysForTypes(containers.map((container) => container.kind), bl.dangerousCargo);
-  const check = bl.vesselChecks?.[0];
+  const check = matchingCheck(bl.vesselChecks?.[0], bl.vessel, bl.voyage);
+  const portEta = check && check.status !== "CHECK_FAILED" && check.status !== "NOT_FOUND" ? isoDate(check.portEta) : null;
+  const portStatus = check && check.status !== "CHECK_FAILED" && check.status !== "NOT_FOUND" ? check.status : null;
+  const flags = fileFlags({
+    today,
+    fileEta: isoDate(bl.eta),
+    portEta,
+    portStatus,
+    dischargeDate: fileDischarge,
+    gateInDates: [storageGate, ...containers.map((container) => container.gatedInDate)],
+  });
   return {
     id: bl.id,
     blNumber: bl.blNumber,
@@ -234,6 +257,9 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     shippingLine: bl.shippingLine?.name || "",
     phase,
     vesselCheck: check ? vesselStatusLabel(check.status, check.berth) : "",
+    portEta,
+    portStatus,
+    flags,
     entryStatus: bl.entryStatus ?? null,
     entryNumber: bl.officeEntryNumber ?? "",
     entryStation: bl.entryStation ?? null,
@@ -307,6 +333,29 @@ async function principalOf(actorId: string): Promise<Principal> {
   if (!user) throw new OfficeError("Sign in required", 401);
   const roleKeys = user.roles.map((row) => row.role.key);
   return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys) };
+}
+
+export async function acceptPortEta(actorId: string, blId: string) {
+  if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const check = matchingCheck(await prisma.vesselCheck.findFirst({ where: { blId: bl.id }, orderBy: { checkedAt: "desc" } }), bl.vessel, bl.voyage);
+  const port = check && check.status !== "CHECK_FAILED" && check.status !== "NOT_FOUND" ? isoDate(check.portEta) : null;
+  if (!port) throw new OfficeError("There is no port ETA to accept");
+  const previous = isoDate(bl.eta) || "";
+  if (previous === port) return;
+  await prisma.billOfLading.update({ where: { id: bl.id }, data: { eta: day(port) } });
+  await writeAudit({
+    userId: actorId,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    blId: bl.id,
+    module: "CLEARING",
+    summary: `Accepted the port ETA for ${bl.blNumber}. ETA: ${previous || "blank"} -> ${port}`,
+    before: { ETA: previous },
+    after: { ETA: port },
+  });
 }
 
 export async function saveEntry(
@@ -523,7 +572,20 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     };
     const changes = fieldChanges(before, after);
     const dangerNote = dangerChanged ? `Dangerous cargo confirmed by ${actor?.name || "Updates"}, ${confirmedAt.toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.` : "";
-    if (changes.length || dangerNote) {
+    const latestCheck = matchingCheck(
+      await prisma.vesselCheck.findFirst({ where: { blId: existingId }, orderBy: { checkedAt: "desc" } }),
+      data.vessel,
+      data.voyage,
+    );
+    const flagNote = savedWithFlagNote(fileFlags({
+      today: nairobiToday(),
+      fileEta: isoDate(data.eta),
+      portEta: latestCheck && latestCheck.status !== "CHECK_FAILED" && latestCheck.status !== "NOT_FOUND" ? isoDate(latestCheck.portEta) : null,
+      portStatus: latestCheck && latestCheck.status !== "CHECK_FAILED" && latestCheck.status !== "NOT_FOUND" ? latestCheck.status : null,
+      dischargeDate: isoDate(data.dischargeDate),
+      gateInDates: [storageGate, ...containers.map((line) => line.gatedInDate)],
+    }));
+    if (changes.length || dangerNote || flagNote) {
       await writeAudit({
         userId: actorId,
         action: "UPDATE",
@@ -531,7 +593,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
         entityId: existingId,
         blId: existingId,
         module: "CLEARING",
-        summary: [`Updated ${blNumber}.`, ...changes, dangerNote].filter(Boolean).join(" "),
+        summary: [`Updated ${blNumber}.`, ...changes, dangerNote, flagNote].filter(Boolean).join(" "),
         before,
         after,
       });

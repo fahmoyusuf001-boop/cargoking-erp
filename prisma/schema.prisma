@@ -894,6 +894,9 @@ model VesselCheck {
   status     String
   berth      String?
   detail     String       @default("")
+  portEta    DateTime?
+  vessel     String?
+  voyage     String?
 
   @@index([blId, checkedAt])
 }

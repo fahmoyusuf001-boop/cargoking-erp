@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string; gatedInDate: string };
 
@@ -10,9 +11,11 @@ export function FileForm({
   mode,
   id,
   initial,
+  flags = [],
 }: {
   mode: "create" | "edit";
   id?: string;
+  flags?: FileFlag[];
   initial?: {
     blNumber: string;
     goodsDescription?: string | null;
@@ -144,14 +147,19 @@ export function FileForm({
             </div>
           ) : null}
         </fieldset>
-        <label className="field">ETA date<input type="date" name="eta" required defaultValue={initial?.eta ?? ""} /></label>
+        <label className="field">ETA date
+          <input type="date" name="eta" required defaultValue={initial?.eta ?? ""} />
+          {flags.filter((flag) => flag.field === "eta").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
+        </label>
         <label className="field">Discharge date
           <input type="date" name="dischargeDate" defaultValue={initial?.dischargeDate ?? ""} />
           <span className="muted">Optional. Reefer plugging starts on this date. It does not start storage.</span>
+          {flags.filter((flag) => flag.field === "discharge").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
         </label>
         <label className="field">Gate In date
           <input type="date" name="gateInDate" defaultValue={initial?.gateInDate ?? ""} />
           <span className="muted">Not required to save. Loose cargo storage starts here. Container gate-in is on each line.</span>
+          {flags.filter((flag) => flag.field === "gateIn").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
         </label>
         <label className="field">Vessel name
           <input name="vessel" defaultValue={initial?.vessel ?? ""} placeholder="Needed for KPA tracking" />

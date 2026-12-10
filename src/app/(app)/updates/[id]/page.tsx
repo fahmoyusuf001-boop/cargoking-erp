@@ -31,6 +31,13 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
           {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
           {row.reefer ? <p className="pill red">REEFER</p> : null}
+          {row.flags.filter((flag) => flag.tone === "red").map((flag) => <p className="pill red" key={flag.id}>{flag.text}</p>)}
+          {row.flags.some((flag) => flag.id === "eta-mismatch") && can(user, "CLEARING", "edit") ? (
+            <form action="/api/updates/accept-eta" method="post">
+              <input type="hidden" name="blId" value={row.id} />
+              <button className="btn secondary" type="submit">Accept port ETA</button>
+            </form>
+          ) : null}
           {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {row.dangerousConfirmedAt?.slice(0, 10)}</p> : null}
         </div>
         <Link className="btn secondary" href="/updates">Back to the list</Link>
@@ -39,6 +46,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
         <FileForm
           mode="edit"
           id={row.id}
+          flags={row.flags}
           initial={{
             blNumber: row.blNumber,
             goodsDescription: row.goodsDescription,

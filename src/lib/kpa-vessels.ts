@@ -12,6 +12,7 @@ export type VesselSighting = {
   status: Exclude<VesselStatus, "NOT_FOUND" | "CHECK_FAILED">;
   berth: string;
   source: "expected" | "movement";
+  eta?: string | null;
 };
 
 export type KpaDownload = { title: string; posted: string; url: string; kind: "xlsx" | "docx" | "other" };
@@ -84,9 +85,16 @@ function headerIndex(header: string[], pattern: RegExp): number {
 }
 
 /** Rows from the 14-day workbook. A missing vessel/voyage header means the sheet format changed. */
+function sheetDate(value: string): string | null {
+  const match = value.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+  if (!match) return null;
+  return `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+}
+
 export function parseExpectedSheet(rows: string[][]): VesselSighting[] {
   let nameCol = -1;
   let voyageCol = -1;
+  let etaCol = -1;
   const sightings: VesselSighting[] = [];
   for (const row of rows) {
     const cells = row.map((cell) => (cell || "").replace(/\s+/g, " ").trim());
@@ -94,6 +102,7 @@ export function parseExpectedSheet(rows: string[][]): VesselSighting[] {
     if (joined.includes("VESSEL") && joined.includes("VOYAGE")) {
       nameCol = headerIndex(cells, /vessel\s*name/i);
       voyageCol = headerIndex(cells, /voyage/i);
+      etaCol = headerIndex(cells, /^eta\b/i);
       continue;
     }
     if (nameCol < 0 || voyageCol < 0) continue;
@@ -101,10 +110,16 @@ export function parseExpectedSheet(rows: string[][]): VesselSighting[] {
     const voyage = cells[voyageCol] || "";
     if (!/[A-Za-z]/.test(name) || /^\d+$/.test(name)) continue;
     if (/vessels|waiters|tides|remarks/i.test(name) && !voyage) continue;
-    sightings.push({ name, voyage, status: "EXPECTED", berth: "", source: "expected" });
+    sightings.push({ name, voyage, status: "EXPECTED", berth: "", source: "expected", eta: etaCol >= 0 ? sheetDate(cells[etaCol] || "") : null });
   }
   if (nameCol < 0) throw new Error("14-day list format changed");
   return sightings;
+}
+
+export function portArrival(sightings: VesselSighting[], name: string, voyage: string): string | null {
+  const wanted = normToken(name);
+  const hit = sightings.find((row) => row.eta && normToken(row.name) === wanted && voyagesMatch(voyage, row.voyage));
+  return hit?.eta || null;
 }
 
 const BERTH_LINE = /^(?:\d{1,2}(?:\.[NS])?|\d{1,2}[NS]|MBK\([NCS]\)|K\.O\.T.*|S\.?O\.?\s*T|SECO|OLD PORT|E\/POINT|PORT REITZ|AMG|NLW|SLW|MTG|LWT.*|F\/B)$/i;

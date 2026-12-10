@@ -9,6 +9,7 @@ import {
   latestDownload,
   matchVessel,
   parseExpectedSheet,
+  portArrival,
   parseKpaDownloadIndex,
   parseMovementText,
   readZipText,
@@ -130,9 +131,19 @@ export async function checkOpenVessels(load: typeof loadPublicSightings = loadPu
     const hit = matchVessel(sightings, file.vessel || "", file.voyage || "");
     const status: VesselStatus = hit?.status || "NOT_FOUND";
     const detail = hit ? vesselStatusLabel(status, hit.berth) : "Not confirmed online";
+    const arrival = portArrival(sightings, file.vessel || "", file.voyage || "");
     const previous = await prisma.vesselCheck.findFirst({ where: { blId: file.id }, orderBy: { checkedAt: "desc" } });
     await prisma.vesselCheck.create({
-      data: { blId: file.id, sourceUrl: hit ? sourceUrl : KPA_EXPECTED_PAGE, status, berth: hit?.berth || null, detail },
+      data: {
+        blId: file.id,
+        sourceUrl: hit ? sourceUrl : KPA_EXPECTED_PAGE,
+        status,
+        berth: hit?.berth || null,
+        detail,
+        portEta: arrival ? new Date(`${arrival}T12:00:00.000Z`) : null,
+        vessel: (file.vessel || "").trim(),
+        voyage: (file.voyage || "").trim(),
+      },
     });
     const notice = vesselChangeNotice(previous?.status, status);
     if (notice) {

@@ -88,7 +88,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                 <td>{formatDisplayDate(row.dateReceived)}</td>
                 <td>{row.consigneeName}</td>
                 <td>{row.clientLabel || "—"}</td>
-                <td><Link href={`/updates/${row.id}`}>{row.blNumber}</Link></td>
+                <td>
+                  <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
+                  {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
+                </td>
                 <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
                 <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
                 <td>

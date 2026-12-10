@@ -2,18 +2,19 @@ import { prisma } from "@/lib/prisma";
 import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
 import { alertRecipients, clientAccessKey } from "@/lib/client-access";
+import { fileFlags, threeHourKey } from "@/lib/file-flags";
 import { earliestDate, etaAlert, expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
 
-type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; clientKey: string; subject: string; text: string };
+type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; clientKey: string; subject: string; text: string; dayKey?: string };
 
 export async function runReminders(today = nairobiToday()): Promise<{ sent: number; skipped: number }> {
   const hits: Hit[] = [];
   const files = await prisma.billOfLading.findMany({
     where: {
       closedAt: null,
-      OR: [{ gateInDate: { not: null } }, { dischargeDate: { not: null } }, { eta: { not: null } }, { containers: { some: { containerType: "REEFER" } } }],
+      OR: [{ gateInDate: { not: null } }, { dischargeDate: { not: null } }, { eta: { not: null } }, { vessel: { not: null } }, { containers: { some: { containerType: "REEFER" } } }],
     },
-    include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true },
+    include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true, vesselChecks: { orderBy: { checkedAt: "desc" }, take: 1 } },
   });
   for (const bl of files) {
     const clientKey = clientAccessKey(bl.officeClient, bl.officeClientOther);
@@ -28,6 +29,26 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         clientKey,
         subject: `Plugging charge not recorded · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `${bl.consignee.name} BL ${bl.blNumber} has a reefer and no plugging charge recorded yet.`,
+      });
+    }
+    const latest = bl.vesselChecks[0];
+    const sameVessel = !latest?.vessel || !latest?.voyage || ((latest.vessel || "").trim().toUpperCase() === (bl.vessel || "").trim().toUpperCase() && (latest.voyage || "").trim().toUpperCase() === (bl.voyage || "").trim().toUpperCase());
+    const lag = fileFlags({
+      today,
+      fileEta: isoDate(bl.eta),
+      portEta: sameVessel ? isoDate(latest?.portEta) : null,
+      portStatus: sameVessel && latest && latest.status !== "CHECK_FAILED" && latest.status !== "NOT_FOUND" ? latest.status : null,
+      dischargeDate: isoDate(bl.dischargeDate),
+    }).find((flag) => flag.id === "discharge-lag");
+    if (lag) {
+      hits.push({
+        kind: "discharge-lag",
+        subjectKey: bl.id,
+        role: "UPDATES",
+        clientKey,
+        dayKey: threeHourKey(new Date()),
+        subject: `Discharge not updated · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `${bl.consignee.name} BL ${bl.blNumber}: ${lag.text}.`,
       });
     }
     const etaHit = etaAlert(isoDate(bl.eta), isoDate(bl.dischargeDate), today);
@@ -114,7 +135,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
   let skipped = 0;
   for (const hit of hits) {
     const already = await prisma.reminderSend.findUnique({
-      where: { kind_subjectKey_dayKey: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: today } },
+      where: { kind_subjectKey_dayKey: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: hit.dayKey || today } },
     });
     if (already) {
       skipped += 1;
@@ -140,7 +161,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
       delivered = delivered || result.sent;
     }
     if (!delivered) continue;
-    await prisma.reminderSend.create({ data: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: today } });
+    await prisma.reminderSend.create({ data: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: hit.dayKey || today } });
     sent += 1;
   }
   return { sent, skipped };
