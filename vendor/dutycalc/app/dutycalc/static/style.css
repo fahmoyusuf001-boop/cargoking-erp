@@ -1,0 +1,94 @@
+*{box-sizing:border-box}body{margin:0;font:13px/1.35 "Segoe UI",Arial,sans-serif;background:#f3f5f8;color:#1b1f24}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#1F4E78;color:#fff;padding:8px 14px}
+.brand{font-weight:700;font-size:16px}.brand small{font-weight:400;opacity:.8;margin-left:6px}
+.net{display:flex;gap:10px;align-items:center}.pill{padding:2px 10px;border-radius:12px;background:#888;font-weight:600}
+.pill.on{background:#2e9d4f}.pill.off{background:#c0392b}.lan{background:#ffffff22;padding:3px 8px;border-radius:6px}
+.lan b{user-select:all}
+.actions button{margin-left:4px}#who{margin:0 6px;opacity:.85}
+button{font:inherit;padding:5px 10px;border:1px solid #9aa6b2;background:#fff;border-radius:5px;cursor:pointer}
+button.primary{background:#2e7d32;color:#fff;border-color:#2e7d32}button:hover{filter:brightness(.95)}
+main{padding:12px;display:flex;flex-direction:column;gap:12px}
+.box{background:#fff;border:1px solid #d6dce3;border-radius:8px;padding:10px 12px}
+h3{margin:0 0 8px;font-size:14px;color:#1F4E78}h3 small{color:#667;font-weight:400}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.row2{grid-template-columns:1fr}}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 10px}
+.form label{display:flex;flex-direction:column;font-size:11px;color:#445}.form label.wide{grid-column:span 2}
+input,select,textarea{font:inherit;padding:4px 6px;border:1px solid #b8c2cc;border-radius:4px;background:#fffbe8}
+.hint{color:#667;font-size:12px}.imp{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.tools{float:right;font-weight:400}.tools button{font-size:12px;padding:3px 8px}
+.gridwrap{overflow:auto;max-height:62vh;border:1px solid #d6dce3}
+#grid{border-collapse:collapse;white-space:nowrap}
+#grid th{position:sticky;top:0;background:#1F4E78;color:#fff;font-weight:600;font-size:11px;padding:4px;z-index:2;text-align:center}
+#grid th small{display:block;font-weight:400;opacity:.75}
+#grid td{border:1px solid #e1e5ea;padding:0 3px;text-align:right;font-variant-numeric:tabular-nums}
+#grid td.in{background:#fffbe8;padding:0}#grid td.in input,#grid td.in select{border:0;background:transparent;width:100%;padding:3px 4px;border-radius:0}
+#grid td.in input:focus{outline:2px solid #1F4E78;background:#fff}
+#grid td.desc input{width:240px;text-align:left}#grid td.hs input{width:88px}#grid td input.num{width:78px;text-align:right}
+#grid td.calc{background:#f6f8fa;color:#223;min-width:72px}#grid tr.tot td{background:#d9e1f2;font-weight:700;position:sticky;bottom:0}
+#grid td.flag-error{box-shadow:inset 0 0 0 2px #c0392b}#grid td.flag-warn{box-shadow:inset 0 0 0 2px #e67e22}
+#grid td.big{font-weight:700}
+.compact #grid .c{display:none}
+.badge{display:inline-block;min-width:16px;border-radius:8px;font-size:10px;color:#fff;text-align:center;margin-left:2px}
+.badge.error{background:#c0392b}.badge.warn{background:#e67e22}.badge.info{background:#2f80c0}
+.summary{width:100%;border-collapse:collapse}.summary td{border-bottom:1px solid #e6e9ee;padding:4px 6px}.summary td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.summary tr.grand td{background:#c00000;color:#fff;font-weight:700;font-size:15px}
+.cm{border-left:4px solid #2f80c0;background:#f5f9fd;margin:0 0 6px;padding:6px 8px;border-radius:4px}
+.cm.warn{border-color:#e67e22;background:#fff7ef}.cm.error{border-color:#c0392b;background:#fdf1f0}
+.cm.ok{opacity:.65;border-color:#2e9d4f;background:#f2faf4}.cm .btns{margin-top:4px}.cm .btns button{font-size:11px;padding:2px 8px;margin-right:4px}
+.cm .lvl{font-weight:700;font-size:11px;margin-right:4px}.note{display:flex;flex-direction:column;margin-top:8px;font-size:12px}
+.overlay{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:20}
+.card{background:#fff;border-radius:10px;padding:18px;min-width:320px;max-width:92vw;max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.card.wide{width:820px}.err{color:#c0392b}.hidden{display:none!important}
+.map td{padding:2px 6px}.map select{min-width:260px}
+.pop{position:absolute;z-index:30;background:#fff;border:1px solid #9aa6b2;box-shadow:0 4px 14px #0003;max-height:300px;overflow:auto;width:560px;border-radius:6px}
+.pop div{padding:4px 8px;cursor:pointer;border-bottom:1px solid #eee;font-size:12px}.pop div:hover{background:#eef4fb}.pop b{color:#1F4E78}.pop i{color:#777;float:right}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:8px 16px;border-radius:6px;z-index:40}
+#jobsList div{padding:5px;border-bottom:1px solid #eee;cursor:pointer}#jobsList div:hover{background:#eef4fb}
+#instrBody p{margin:3px 0}
+#grid td.fobc{white-space:nowrap}#grid td.fobc select{width:96px;display:inline-block}#grid td.fobc input.num{width:70px;display:inline-block}
+#grid td.fobc .fobv{display:inline-block;min-width:78px;padding:0 4px;color:#223;background:#f6f8fa}
+details summary{cursor:pointer;color:#2f80c0;margin:6px 0}
+
+/* Confirm IDF DUTY */
+.freightPrompt{border:2px solid #e67e22;background:#fff7ef;padding:8px 10px;border-radius:6px;margin:6px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.freightPrompt.done{border-color:#2e9d4f;background:#f2faf4}
+.freightPrompt label{display:flex;flex-direction:column;font-size:12px}.freightPrompt input{width:9em}
+/* Cross Check ACD */
+.verdict{font-size:20px;font-weight:700;padding:12px 14px;border-radius:6px;margin:8px 0}
+.verdict .vdetail{font-size:14px;font-weight:600;margin-top:4px;line-height:1.35}
+.verdict small{display:block;font-size:12px;font-weight:400;margin-top:4px}
+.verdict.ok{background:#c6efce;color:#006100}.verdict.bad{background:#ffc7ce;color:#9c0006}.verdict.warn{background:#ffeb9c;color:#7a4b00}.verdict.info{background:#e8eef7;color:#234}
+.ratesbox{border:2px solid #c0392b;border-radius:6px;padding:8px 10px;margin:6px 0 10px;background:#fff8f7}.ratesbox.warn{border-color:#e6a100;background:#fffbea}.ratesbox.ok{border-color:#2e9d4f;background:#f2faf4}
+.ratesbox h4{margin:0 0 6px}.ratesbox .big{font-size:15px;font-weight:700;margin:6px 0}
+table.cc tr.wrong td{background:#ffe0e0}table.cc tr.check td{background:#fff4d6}table.cc td .tag{font-weight:700;font-size:11px;padding:1px 5px;border-radius:3px;white-space:nowrap}
+.tag.wrong{background:#c0392b;color:#fff}.tag.check{background:#e6a100;color:#fff}.tag.ok{background:#2e9d4f;color:#fff}
+table.cc{border-collapse:collapse;font-size:12px;margin-bottom:8px}
+table.cc th,table.cc td{border:1px solid #ccd;padding:3px 6px;vertical-align:top}
+table.cc th{background:#d9e1f2;font-weight:600}
+table.cc td.n{text-align:right;white-space:nowrap}
+table.cc tr.diff td{background:#fff3f3}
+table.cc td.bad{background:#ffc7ce!important;color:#9c0006}
+table.cc td.typed{outline:2px dashed #c65911}
+table.cc td.reason{min-width:260px;max-width:520px}
+.btnlink{display:inline-block;padding:5px 10px;border:1px solid #889;border-radius:4px;text-decoration:none;color:#123;background:#f4f6fa;margin-right:6px}
+.sep{display:inline-block;width:24px}
+.cm.ok{border-left-color:#2e7d32}
+.rates{margin-top:8px}
+.card.xwide{width:1200px}.curwrap{overflow:auto;max-height:58vh}
+@media(max-width:800px){header{height:auto;flex-wrap:wrap;align-items:flex-start}.actions{display:flex;flex-wrap:wrap;gap:4px;margin-left:0}.actions button{margin:0}.gridwrap{max-height:none}}
+table.cur input,table.cur textarea{font-size:12px;width:100%;box-sizing:border-box}table.cur td{padding:2px}
+table.cur td.p input{width:58px}table.cur td.h textarea{width:150px}table.cur td.d textarea{width:170px}table.cur td.s textarea{width:300px;min-height:48px}
+table.cur tr.ayg td{background:#fff8e1}table.cur td.q{width:120px}table.cur td.q input:not([type=checkbox]){width:112px;margin-top:2px}table.cur td.q input[type=checkbox]{width:auto}table.cur select{font-size:12px}
+/* v1.2.5 optional formulas: green corner = formula cell; red = formula cannot be calculated */
+#grid input.num.fx,[data-p].fx,[data-h].fx{background:linear-gradient(135deg,#2e7d32 0 6px,#f1f8e9 6px)!important;font-style:italic}
+#grid input.num.fx-err,[data-p].fx-err,[data-h].fx-err{background:#ffebee!important;border:2px solid #c62828!important;color:#b71c1c;font-style:normal}
+/* v1.2.6 point-and-click reference (like Excel's coloured border) */
+#grid td.fx-ref,[data-p].fx-ref{outline:2px dashed #1565c0!important;outline-offset:-2px;background:#e3f2fd!important}
+/* v1.3.0 tabs: Duty calculator | Loose Cargo */
+.tabs{display:flex;gap:4px}.tabs .tab{color:#fff;text-decoration:none;padding:5px 12px;border-radius:6px 6px 0 0;background:#ffffff22;font-weight:600}
+.tabs .tab.on{background:#fff;color:#1F4E78}
+
+/* v1.3.3 freight is mandatory */
+input[data-p=freight].need{border:3px solid #c62828!important;background:#ffebee!important}
+.frblock{padding:12px 14px;border:3px solid #c62828;background:#ffebee;color:#b71c1c;font-weight:800;font-size:16px;border-radius:6px}
+@media(max-width:800px){header{height:auto;flex-wrap:wrap;align-items:flex-start}.actions{display:flex;flex-wrap:wrap;gap:4px;margin-left:0}.actions button{margin:2px 0}.gridwrap{max-height:none}}
