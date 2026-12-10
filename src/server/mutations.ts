@@ -21,7 +21,7 @@ import { writeAudit } from "@/lib/audit";
 import { getSettings, loadRecord } from "@/server/queries";
 import { blInclude, toReadyInput } from "@/server/map";
 import { postJournal } from "@/server/post";
-import { saveBytes } from "@/lib/storage";
+import { saveUpload, uploadTooLarge } from "@/server/stored-files";
 import { ALLOWED_MIME } from "@/lib/slots";
 
 export class AppError extends Error {
@@ -505,9 +505,10 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
     throw new AppError("You do not have access to this module", 403);
   }
   if (!ALLOWED_MIME.has(file.type)) throw new AppError("Upload a PDF, JPG or PNG");
-  if (file.size > 15 * 1024 * 1024) throw new AppError("File is larger than 15 MB");
   const bytes = Buffer.from(await file.arrayBuffer());
-  const storagePath = await saveBytes(bytes, file.name, file.type);
+  const tooBig = uploadTooLarge(bytes.length);
+  if (tooBig) throw new AppError(tooBig);
+  const stored = await saveUpload({ bytes, mimeType: file.type, fileName: file.name, uploadedById: user.id });
   const existing = await prisma.attachment.findMany({ where: { blId, slotKey } });
   const version = existing.reduce((max, row) => Math.max(max, row.version), 0) + 1;
   await prisma.attachment.updateMany({ where: { blId, slotKey, superseded: false }, data: { superseded: true } });
@@ -518,7 +519,7 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
       module: meta.module,
       financial: meta.financial,
       fileName: file.name,
-      storagePath,
+      storedFileId: stored.id,
       mimeType: file.type,
       sizeBytes: bytes.length,
       version,

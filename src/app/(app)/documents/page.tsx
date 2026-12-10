@@ -30,7 +30,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           <tbody>
             {visible.map((row) => (
               <tr key={row.id}>
-                <td><a href={`/api/attachments/${row.id}`}>{row.fileName}</a>{row.superseded ? " (older)" : ""}</td>
+                <td>{row.missingNote ? <span className="warn">{row.missingNote}</span> : <a href={`/api/attachments/${row.id}`}>{row.fileName}</a>}{row.superseded ? " (older)" : ""}</td>
                 <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
                 <td>{row.slotKey}</td>
                 <td>v{row.version}</td>

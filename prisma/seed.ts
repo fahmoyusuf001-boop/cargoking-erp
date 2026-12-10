@@ -5,7 +5,7 @@ import { previousMonthKey } from "../src/lib/office";
 import { doInvoiceSlot, GUARANTEE_SLOT, eirSlot } from "../src/lib/office";
 import { makePrincipal, ROLE_PRESETS, permissionsFor } from "../src/lib/permissions";
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
-import { saveBytes } from "../src/lib/storage";
+import { sha256 } from "../src/lib/zip-store";
 import { demoSeedRefusal } from "../src/lib/bootstrap";
 import { saveUpdateFile } from "../src/server/office-store";
 import { createExtra, decidePayment, saveContainerReturn, saveDoStatus, saveStatement, submitDoPayment, submitExtra } from "../src/server/flow-store";
@@ -63,9 +63,12 @@ async function main() {
   const accountsUser = makePrincipal(["ACCOUNTANT"], { id: accounts.id, name: accounts.name });
 
   async function attach(blId: string, slot: string, name: string, module: "ACCOUNTS" | "DELIVERY" | "EMPTY", financial: boolean, userId: string, version = 1, superseded = false) {
-    const storagePath = await saveBytes(Buffer.from(name), name);
+    const bytes = Buffer.from(name);
+    const stored = await prisma.storedFile.create({
+      data: { bytes, mimeType: "application/pdf", sizeBytes: bytes.length, sha256: sha256(bytes), fileName: name, uploadedById: userId },
+    });
     await prisma.attachment.create({
-      data: { blId, slotKey: slot, module, financial, fileName: name, storagePath, mimeType: "application/pdf", sizeBytes: name.length, version, superseded, uploadedById: userId },
+      data: { blId, slotKey: slot, module, financial, fileName: name, storedFileId: stored.id, mimeType: "application/pdf", sizeBytes: bytes.length, version, superseded, uploadedById: userId },
     });
   }
 

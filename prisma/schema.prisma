@@ -506,23 +506,39 @@ model FacilitationEntry {
   createdAt        DateTime @default(now())
 }
 
+model StoredFile {
+  id           String       @id @default(cuid())
+  bytes        Bytes
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  fileName     String
+  uploadedById String
+  uploadedAt   DateTime     @default(now())
+  attachments  Attachment[]
+}
+
 model Attachment {
-  id           String    @id @default(cuid())
+  id           String      @id @default(cuid())
   blId         String
   bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
   slotKey      String
   module       ModuleKey
-  financial    Boolean   @default(false)
+  financial    Boolean     @default(false)
   fileName     String
-  storagePath  String
+  storagePath  String?
+  storedFileId String?
+  storedFile   StoredFile? @relation(fields: [storedFileId], references: [id])
+  missingNote  String?
   mimeType     String
   sizeBytes    Int
   version      Int
-  superseded   Boolean   @default(false)
+  superseded   Boolean     @default(false)
   uploadedById String
-  uploadedAt   DateTime  @default(now())
+  uploadedAt   DateTime    @default(now())
 
   @@index([blId, slotKey])
+  @@index([missingNote])
 }
 
 model ChecklistWaiver {

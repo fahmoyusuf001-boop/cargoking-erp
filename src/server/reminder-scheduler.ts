@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { REMINDER_INTERVAL_MS, REMINDER_LAST_RUN_KEY, REMINDER_LOCK_KEY, dueForSweep } from "@/lib/reminder-schedule";
 import { runReminders } from "@/server/reminders";
 import { checkOpenVessels } from "@/server/vessel-check";
+import { logDatabaseSize } from "@/server/stored-files";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -30,6 +31,9 @@ export async function runScheduledReminders(now = new Date()): Promise<{ ran: bo
     const result = await runReminders();
     await checkOpenVessels().catch((error) => {
       console.warn("Vessel check failed.", error instanceof Error ? error.message : error);
+    });
+    await logDatabaseSize().catch((error) => {
+      console.warn("Database size check failed.", error instanceof Error ? error.message : error);
     });
     return { ran: true, ...result };
   } catch (error) {

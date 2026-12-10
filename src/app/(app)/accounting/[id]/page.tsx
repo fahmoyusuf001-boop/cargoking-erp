@@ -25,6 +25,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
       uploadedBy: file.uploadedBy,
       uploadedAt: file.uploadedAt,
       superseded: file.superseded,
+      missingNote: file.missingNote,
     }));
   return (
     <>

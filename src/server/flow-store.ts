@@ -180,6 +180,7 @@ export async function getDelivery(user: Principal, id: string) {
     fileName: file.fileName,
     version: file.version,
     superseded: file.superseded,
+    missingNote: file.missingNote,
     uploadedBy: names.get(file.uploadedById) ?? "Staff",
     uploadedAt: file.uploadedAt.toISOString(),
   }));

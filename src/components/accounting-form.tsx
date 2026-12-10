@@ -120,7 +120,7 @@ export function AccountingForm({
             {field.key !== "portCfs" && required ? <p className="flash bad">Invoice required</p> : null}
             {versions.map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-                <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+                {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
                 <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
@@ -134,7 +134,7 @@ export function AccountingForm({
           <p className="muted">Prefilled from the approved DO payment, with its invoice.</p>
           {invoices.filter((file) => file.fieldKey === "shipping" || file.fieldKey === "doinvoice:shipping").map((file) => (
             <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-              <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+              {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
               <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
             </div>
           ))}

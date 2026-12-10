@@ -41,6 +41,7 @@ export type InvoiceFile = {
   uploadedBy: string;
   uploadedAt: string;
   superseded: boolean;
+  missingNote?: string | null;
 };
 
 /** Slot key for a charge invoice. Later fields opt in with requiresAttachment. */

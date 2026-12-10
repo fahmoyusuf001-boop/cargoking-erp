@@ -2,15 +2,26 @@ import { NextResponse } from "next/server";
 import { can } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { getCurrentUser } from "@/lib/session";
-import { openStored } from "@/lib/storage";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
+import { visibleFileId } from "@/server/client-access";
+import { LOST_UPLOAD_MESSAGE } from "@/server/stored-files";
+
+function streamBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      const size = 64 * 1024;
+      for (let index = 0; index < bytes.length; index += size) controller.enqueue(bytes.subarray(index, index + size));
+      controller.close();
+    },
+  });
+}
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const { id } = await ctx.params;
-  const attachment = await prisma.attachment.findUnique({ where: { id } });
+  const attachment = await prisma.attachment.findUnique({ where: { id }, include: { storedFile: true } });
   if (!attachment) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const meta = slotMeta(attachment.slotKey);
   if (attachment.financial || meta.financial) {
@@ -19,6 +30,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     }
   } else if (!can(user, attachment.module, "view") && !can(user, "DOCUMENTS", "view")) {
     return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
+  }
+  if (!(await visibleFileId(user, attachment.blId))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (attachment.missingNote || !attachment.storedFile) {
+    return NextResponse.json({ error: attachment.missingNote || LOST_UPLOAD_MESSAGE }, { status: 404 });
   }
   if (attachment.financial) {
     await writeAudit({
@@ -31,10 +46,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       summary: `Opened ${attachment.fileName}`,
     });
   }
-  const stream = await openStored(attachment.storagePath);
-  return new NextResponse(stream as unknown as ReadableStream, {
+  const bytes = new Uint8Array(attachment.storedFile.bytes);
+  return new NextResponse(streamBytes(bytes), {
     headers: {
-      "Content-Type": attachment.mimeType,
+      "Content-Type": attachment.storedFile.mimeType || attachment.mimeType,
+      "Content-Length": String(bytes.byteLength),
       "Content-Disposition": `inline; filename="${attachment.fileName.replace(/"/g, "")}"`,
     },
   });

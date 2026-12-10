@@ -82,7 +82,7 @@ Required environment:
 | `CRON_SECRET` | Optional. The web service already runs the reminder sweep every hour. Set this only if you also want a manual `GET` or `POST /api/cron/reminders` with header `Authorization: Bearer <CRON_SECRET>`. If it is unset, that endpoint is disabled. Do not commit the secret. |
 | `OWNER_ALERT_EMAILS` | Optional. Comma-separated copies on every reminder. Defaults to `fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke`. |
 
-Optional: `STORAGE_DIR` (local disk) or `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto` for Cloudflare R2.
+Uploaded files are stored in Postgres. A restart does not remove them.
 
 Health check: `GET /healthz` returns `200` and `ok` with no login.
 

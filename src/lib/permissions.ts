@@ -184,6 +184,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (isAdmin(user)) {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
+    links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
     links.push({ href: "/admin", label: "Users", exact: true });
   }
   if (isSuperAdmin(user)) {

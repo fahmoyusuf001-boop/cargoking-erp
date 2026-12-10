@@ -23,13 +23,9 @@ services:
     environment:
       DATABASE_URL: postgresql://cargoking:cargoking@db:5432/cargoking
       SESSION_SECRET: dev-only-change-before-any-real-use
-      STORAGE_DIR: /data/uploads
     ports:
       - "3000:3000"
-    volumes:
-      - uploads:/data/uploads
     command: sh -c "npx prisma migrate deploy && npm start"
 
 volumes:
   pgdata:
-  uploads:

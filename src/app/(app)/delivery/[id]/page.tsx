@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DoStatusForm } from "@/components/do-status-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
+import { FileLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, toKsh } from "@/lib/office";
@@ -72,7 +73,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             <UploadSlot blId={row.id} slot={doInvoiceSlot()} label="Shipping invoice (required)" back={`/delivery/${row.id}`} />
             {row.files.filter((file) => file.slotKey === doInvoiceSlot()).map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-                <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+                <FileLink file={file} />
                 <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
@@ -105,7 +106,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             ) : null}
             {row.files.filter((file) => file.slotKey === doInvoiceSlot(extra.id)).map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-                <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+                <FileLink file={file} />
                 <span>v{file.version}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}

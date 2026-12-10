@@ -582,13 +582,13 @@ export default async function BlPage({
   );
 }
 
-function SlotList({ files }: { files: { id: string; fileName: string; version: number; uploadedBy: string; uploadedAt: string; superseded: boolean }[] }) {
+function SlotList({ files }: { files: { id: string; fileName: string; version: number; uploadedBy: string; uploadedAt: string; superseded: boolean; missingNote?: string | null }[] }) {
   if (!files.length) return null;
   return (
     <div className="slot">
       {files.map((file) => (
         <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-          <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+          {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
           <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}</span>
         </div>
       ))}

@@ -27,7 +27,7 @@ export function DoStatusForm({
   guaranteeExpiry: string;
   hasGuarantee: boolean;
   stamps: { paid?: string; lodged?: string; telex?: string; issued?: string };
-  files: { id: string; fileName: string; version: number; superseded: boolean; slotKey: string }[];
+  files: { id: string; fileName: string; version: number; superseded: boolean; slotKey: string; missingNote?: string | null }[];
 }) {
   const [open, setOpen] = useState(issued);
   const [ask, setAsk] = useState(false);
@@ -72,7 +72,7 @@ export function DoStatusForm({
         </>
       ) : null}
       {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
-        <div key={file.id}><a href={`/api/attachments/${file.id}`}>{file.fileName}</a> v{file.version}{file.superseded ? " replaced" : ""}</div>
+        <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>} v{file.version}{file.superseded ? " replaced" : ""}</div>
       ))}
       {error ? <p className="flash bad" role="alert">{error}</p> : null}
       <button className="btn" type="submit">Save DO status</button>

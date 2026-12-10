@@ -448,6 +448,7 @@ export function toFullBl(
         module: attachment.module,
         financial: attachment.financial,
         fileName: attachment.fileName,
+        missingNote: attachment.missingNote,
         version: attachment.version,
         uploadedBy: names.get(attachment.uploadedById) ?? "Staff",
         uploadedAt: attachment.uploadedAt.toISOString(),

@@ -60,7 +60,7 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
               </ConfirmForm>
               <UploadSlot blId={row.id} slot={eirSlot(container.id)} label="Interchange (EIR)" back={`/empty/${row.id}`} />
               {bl.attachments.filter((file) => file.slotKey === eirSlot(container.id)).map((file) => (
-                <div key={file.id}><a href={`/api/attachments/${file.id}`}>{file.fileName}</a> v{file.version}{file.superseded ? " replaced" : ""}</div>
+                <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>} v{file.version}{file.superseded ? " replaced" : ""}</div>
               ))}
               </>
             ) : (
