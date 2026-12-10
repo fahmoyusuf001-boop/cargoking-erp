@@ -6,7 +6,8 @@ import { PayForm } from "@/components/pay-form";
 import { FileLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate } from "@/lib/dates";
-import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, toKsh } from "@/lib/office";
+import { nairobiDateTimeLocal } from "@/lib/dates";
+import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, getDelivery } from "@/server/flow-store";
@@ -151,6 +152,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
               doExpiry={row.doExpiry ?? ""}
               guaranteeExpiry={row.guaranteeExpiry ?? ""}
               hasGuarantee={row.hasGuarantee}
+              hasPop={row.files.some((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote)}
+              paidAt={row.doRecord?.paidAt ? row.doRecord.paidAt.toISOString().slice(0, 16) : nairobiDateTimeLocal()}
               stamps={{
                 paid: stamp(row.doRecord?.paidByName, row.doRecord?.paidAt),
                 lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),

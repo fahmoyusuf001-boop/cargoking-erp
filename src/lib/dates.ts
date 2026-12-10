@@ -32,6 +32,27 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round(ms / 86_400_000);
 }
 
+export function nairobiDateTimeLocal(value: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
+export function clockTime(value: string): Date | null {
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+  if (!match) return null;
+  const parsed = new Date(`${match[1]}T${match[2]}:${match[3]}:00.000Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function formatNairobiDateTime(value: Date | string): string {
   return `${new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Nairobi",

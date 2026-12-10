@@ -54,6 +54,7 @@ export function doInvoiceSlot(paymentId?: string): string {
 }
 
 export const GUARANTEE_SLOT = "doguarantee";
+export const POP_SLOT = "do:pop";
 
 export function eirSlot(containerId: string): string {
   return `returneir:${containerId}`;
@@ -545,6 +546,9 @@ export function afterRedo(status: string): "DRAFT" | null {
 }
 
 export function doStatusIssues(input: {
+  paid?: boolean;
+  paidAt?: string | null;
+  hasPop?: boolean;
   issued?: boolean;
   doExpiry?: string | null;
   guaranteeExpiry?: string | null;
@@ -553,6 +557,10 @@ export function doStatusIssues(input: {
   telexConfirmedBy?: string | null;
 }): string[] {
   const issues: string[] = [];
+  if (input.paid) {
+    if (!input.paidAt?.trim()) issues.push("Paid at is required");
+    if (!input.hasPop) issues.push("Proof of payment is required");
+  }
   if (input.telexConfirmed && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required when telex release is ticked");
   if (input.issued) {
     if (!input.doExpiry) issues.push("DO Expiry Date is required");

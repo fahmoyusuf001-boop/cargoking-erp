@@ -5,6 +5,7 @@ import {
   containerCell,
   dueTotals,
   nextScdNumber,
+  shippingClearedLines,
   shippingDueLines,
   type DueChargeInput,
 } from "../src/lib/shipping-due";
@@ -36,7 +37,12 @@ describe("shipping charges due", () => {
     expect(open[0].usd).toBe(100);
     expect(open[0].ksh).toBe(13500);
     expect(open[0].flag).toBe("");
-    expect(shippingDueLines([base({ doPaid: true })], null, 135)).toEqual([]);
+    expect(shippingDueLines([base({ doPaid: true })], null, 135)).toHaveLength(1);
+    expect(shippingDueLines([base({ doPaid: true, popAttached: true })], null, 135)).toEqual([]);
+    const cleared = shippingClearedLines([base({ doPaid: true, popAttached: true, paidAt: "2026-12-10 20:20", paidBy: "Asha", popId: "file-1", popName: "pop.pdf" })], 135);
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0].paidBy).toBe("Asha");
+    expect(cleared[0].popId).toBe("file-1");
   });
 
   it("flags a BL that appears twice and a charge approved after DO Paid", () => {

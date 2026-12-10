@@ -13,6 +13,7 @@ export async function POST(req: Request) {
   try {
     await saveDoStatus(user!, fields.blId, {
       paid: fields.paid === "on",
+      paidAt: fields.paidAt || "",
       lodged: fields.lodged === "on",
       telexConfirmed: fields.telexConfirmed === "on",
       telexConfirmedBy: fields.telexConfirmedBy || "",

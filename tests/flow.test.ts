@@ -104,6 +104,8 @@ describe("delivery payments", () => {
     expect(doStatusIssues({ issued: true, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false }).length).toBe(3);
     expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: true, telexConfirmedBy: "" })[0]).toMatch(/Confirmed by/);
     expect(doStatusIssues({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ paid: true, hasPop: false, paidAt: "", hasGuarantee: false, telexConfirmed: false }).join(" ")).toMatch(/Proof of payment/);
+    expect(doStatusIssues({ paid: true, hasPop: true, paidAt: "2026-12-10T20:20", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
   });
 });
 

@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
-import { chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
+import { POP_SLOT, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { dueTotals, nextScdNumber, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
+import { dueTotals, nextScdNumber, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
 import { shippingDuePdf } from "@/lib/shipping-due-pdf";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
@@ -17,14 +17,14 @@ function money(value: { toString(): string } | number | null | undefined): numbe
   return Number(value);
 }
 
-export async function listShippingDue(onDate: string | null): Promise<{ lines: DueLine[]; rate: number; rateOn: string }> {
+export async function listShippingDue(onDate: string | null): Promise<{ lines: DueLine[]; cleared: DueLine[]; rate: number; rateOn: string }> {
   const settings = await getSettings();
   const rate = settings.usdToKsh > 0 ? settings.usdToKsh : 135;
   const rateOn = settings.usdRateOn || nairobiToday();
   const rows = await prisma.paymentRequest.findMany({
     where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }] },
     include: {
-      bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true } },
+      bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true, attachments: { where: { slotKey: POP_SLOT, superseded: false } } } },
     },
   });
   const reviewers = await prisma.user.findMany({ select: { id: true, name: true } });
@@ -55,8 +55,13 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     currency: row.currency === "USD" ? "USD" : "KSH",
     amount: money(row.amount),
     doPaid: Boolean(row.bl.doRecord?.paid),
+    popAttached: row.bl.attachments.length > 0,
+    paidAt: row.bl.doRecord?.paidAt?.toISOString().slice(0, 16).replace("T", " ") || "",
+    paidBy: row.bl.doRecord?.paidByName || "",
+    popId: row.bl.attachments[0]?.id || "",
+    popName: row.bl.attachments[0]?.fileName || "",
   }));
-  return { lines: shippingDueLines(charges, onDate, rate), rate, rateOn };
+  return { lines: shippingDueLines(charges, onDate, rate), cleared: shippingClearedLines(charges, rate), rate, rateOn };
 }
 
 export async function printShippingDue(actor: Principal, onDate: string | null): Promise<{ pdf: Buffer; number: string }> {

@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
-import { isoDate, nairobiToday } from "@/lib/dates";
+import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
@@ -32,6 +32,7 @@ import {
   storageHoldLabel,
   expiryState,
   GUARANTEE_SLOT,
+  POP_SLOT,
   eirSlot,
   isDoPayment,
   monthKeyFromDate,
@@ -325,14 +326,16 @@ export async function redoPayment(actorId: string, paymentId: string) {
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string },
+  input: { paid: boolean; paidAt?: string; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string },
 ) {
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
   if (doPayment(bl)?.status !== "APPROVED") throw new OfficeError("DO status opens after Accounts approves the shipping payment");
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
-  const issues = doStatusIssues({ ...input, hasGuarantee });
+  const pop = input.paid ? await currentSlot(bl.id, POP_SLOT) : null;
+  const paidAt = input.paid ? clockTime(input.paidAt || "") : null;
+  const issues = doStatusIssues({ ...input, hasGuarantee, hasPop: Boolean(pop), paidAt: input.paidAt });
   if (issues.length) throw new OfficeError(issues[0]);
   const previous = bl.doRecord;
   const now = new Date();
@@ -341,14 +344,15 @@ export async function saveDoStatus(
     if (!was) return { at: now, name: actor.name };
     return { at: at ?? now, name: name || actor.name };
   };
-  const paid = keep(input.paid, Boolean(previous?.paid), previous?.paidAt, previous?.paidByName);
+  const paidName = input.paid ? previous?.paid && previous.paidByName ? previous.paidByName : actor.name : null;
   const lodged = keep(input.lodged, Boolean(previous?.lodged), previous?.lodgedAt, previous?.lodgedByName);
+  const paidStamp = input.paid ? paidAt : null;
   const telexOn = input.telexConfirmed;
   const issued = keep(input.issued, Boolean(previous?.issued), previous?.issuedAt, previous?.issuedByName);
   const data = {
     paid: input.paid,
-    paidAt: paid.at,
-    paidByName: paid.name,
+    paidAt: paidStamp,
+    paidByName: paidName,
     lodged: input.lodged,
     lodgedAt: lodged.at,
     lodgedByName: lodged.name,
@@ -363,13 +367,27 @@ export async function saveDoStatus(
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
   const changes: string[] = [];
-  if (Boolean(previous?.paid) !== input.paid) changes.push(`DO Paid ${input.paid ? "ticked" : "cleared"}`);
+  if (Boolean(previous?.paid) !== input.paid || (input.paid && previous?.paidAt?.toISOString() !== paidStamp?.toISOString())) {
+    changes.push(input.paid ? `DO Paid ticked by ${actor.name} at ${paidStamp?.toISOString().slice(0, 16).replace("T", " ")}. Proof of payment: /api/attachments/${pop?.id} (${pop?.fileName})` : `DO Paid cleared by ${actor.name}`);
+  }
   if (Boolean(previous?.lodged) !== input.lodged) changes.push(`DO Lodged ${input.lodged ? "ticked" : "cleared"}`);
   if (Boolean(previous?.telexConfirmed) !== telexOn) changes.push(`Telex Released ${telexOn ? "ticked" : "cleared"}`);
   if (Boolean(previous?.issued) !== input.issued) changes.push(`DO Issued ${input.issued ? "ticked" : "cleared"}`);
-  await audit(actor.id, bl.id, "UPDATE", changes.length ? `${changes.join("; ")} by ${actor.name}` : `DO status saved by ${actor.name}`, false, {
+  await audit(actor.id, bl.id, "UPDATE", changes.length ? changes.join("; ") : `DO status saved by ${actor.name}`, false, {
     before: previous,
     after: data,
+  });
+}
+
+export async function undoDoPaid(actor: Principal, blId: string, reason: string) {
+  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only an admin can undo DO Paid", 403);
+  if (!reason.trim()) throw new OfficeError("A reason is required");
+  const bl = await loadBl(blId);
+  if (!bl?.doRecord?.paid) throw new OfficeError("This file is not marked DO Paid", 404);
+  await prisma.doRecord.update({ where: { blId: bl.id }, data: { paid: false, paidAt: null, paidByName: null } });
+  await audit(actor.id, bl.id, "UPDATE", `DO Paid undone by ${actor.name}. Reason: ${reason.trim()}`, true, {
+    before: { paid: true, paidAt: bl.doRecord.paidAt, paidByName: bl.doRecord.paidByName },
+    after: { paid: false, paidAt: null, paidByName: null, reason: reason.trim() },
   });
 }
 

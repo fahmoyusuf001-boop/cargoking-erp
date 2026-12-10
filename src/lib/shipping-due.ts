@@ -13,6 +13,11 @@ export type DueChargeInput = {
   currency: "USD" | "KSH";
   amount: number;
   doPaid: boolean;
+  popAttached?: boolean;
+  paidAt?: string;
+  paidBy?: string;
+  popId?: string;
+  popName?: string;
 };
 
 export type DueLine = DueChargeInput & {
@@ -40,20 +45,29 @@ export function dueMoney(amount: number, currency: "USD" | "KSH", rate: number):
   return { ksh: round(amount), usd: round(amount / fx) };
 }
 
-/** Approved shipping charges still unpaid. A lone charge drops off once DO Paid is ticked. Duplicates stay and are flagged. */
+function cleared(charge: DueChargeInput): boolean {
+  return Boolean(charge.doPaid && charge.popAttached);
+}
+
+/** Approved shipping charges still unpaid. A charge leaves this list only when DO Paid is ticked and a proof of payment is attached. */
 export function shippingDueLines(charges: DueChargeInput[], onDate: string | null, rate: number): DueLine[] {
   const counts = new Map<string, number>();
   for (const charge of charges) counts.set(charge.blId, (counts.get(charge.blId) ?? 0) + 1);
   const lines: DueLine[] = [];
   for (const charge of charges) {
-    const duplicate = (counts.get(charge.blId) ?? 0) > 1;
-    if (charge.doPaid && !duplicate) continue;
+    if (cleared(charge)) continue;
     if (onDate && charge.approvedAt.slice(0, 10) !== onDate) continue;
+    const duplicate = (counts.get(charge.blId) ?? 0) > 1;
     const money = dueMoney(charge.amount, charge.currency, rate);
-    const flags = [duplicate ? "BL appears more than once" : "", charge.doPaid ? "BL was already marked DO Paid" : ""].filter(Boolean);
+    const flags = [duplicate ? "BL appears more than once" : "", charge.doPaid && !charge.popAttached ? "DO Paid has no proof of payment" : ""].filter(Boolean);
     lines.push({ ...charge, containersLabel: containerCell(charge.containers), ...money, flag: flags.join(". ") });
   }
   return lines;
+}
+
+/** Charges that left the due list. The payment row is kept. */
+export function shippingClearedLines(charges: DueChargeInput[], rate: number): DueLine[] {
+  return charges.filter(cleared).map((charge) => ({ ...charge, containersLabel: containerCell(charge.containers), ...dueMoney(charge.amount, charge.currency, rate), flag: "" }));
 }
 
 export function dueTotals(lines: DueLine[]): { usd: number; ksh: number } {
