@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLIENTS, CONTAINER_SIZES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerSize } from "@/lib/office";
+import { CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 
-type Line = { size: string; number: string };
+type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string };
 
 export function FileForm({
   mode,
@@ -15,12 +15,16 @@ export function FileForm({
   id?: string;
   initial?: {
     blNumber: string;
+    goodsDescription?: string | null;
     consigneeName: string;
     cargoType: CargoChoice;
     dateReceived: string | null;
     eta: string | null;
     gateInDate: string | null;
-    containers: Line[];
+    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null }[];
+    dangerousCargo?: boolean | null;
+    imdgClass?: string | null;
+    unNumber?: string | null;
     weightKg: number | null;
     cbm: number | null;
     client?: string;
@@ -31,20 +35,25 @@ export function FileForm({
   const [cargo, setCargo] = useState<CargoChoice>(initial?.cargoType ?? "CONTAINERIZED");
   const [count, setCount] = useState(initial?.containers.length || 1);
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
-  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers : buildContainerLines(1, "40FT"));
+  const [kind, setKind] = useState<ContainerKind>((initial?.containers[0]?.kind as ContainerKind) || "GENERAL");
+  const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
+  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "" })));
   const [client, setClient] = useState(initial?.client || "");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const summary = useMemo(() => containerSummary(lines), [lines]);
 
-  function applyBatch(nextCount: number, nextSize: ContainerSize) {
+  function applyBatch(nextCount: number, nextSize: ContainerSize, nextKind: ContainerKind = kind) {
     setCount(nextCount);
     setSize(nextSize);
+    setKind(nextKind);
     setLines((current) =>
       Array.from({ length: Math.max(1, nextCount) }, (_, index) => ({
         number: current[index]?.number ?? "",
         size: nextSize,
+        kind: nextKind,
+        dischargeDate: current[index]?.dischargeDate ?? "",
       })),
     );
   }
@@ -60,6 +69,7 @@ export function FileForm({
         const body = {
           id,
           blNumber: String(form.get("blNumber") || ""),
+          goodsDescription: String(form.get("goodsDescription") || ""),
           consigneeName: String(form.get("consigneeName") || ""),
           cargoType: cargo,
           dateReceived: String(form.get("dateReceived") || ""),
@@ -70,7 +80,14 @@ export function FileForm({
           cbm: cargo === "LOOSE" ? form.get("cbm") : null,
           client,
           clientOther: String(form.get("clientOther") || ""),
+          dangerousCargo: dangerous,
+          imdgClass: String(form.get("imdgClass") || ""),
+          unNumber: String(form.get("unNumber") || ""),
         };
+        if (dangerous !== "yes" && dangerous !== "no") {
+          setError("Dangerous cargo must be Yes or No");
+          return;
+        }
         setPending(true);
         const response = await fetch("/api/updates", {
           method: "POST",
@@ -98,6 +115,26 @@ export function FileForm({
         <label className="field">BL number
           <input name="blNumber" required defaultValue={initial?.blNumber ?? ""} readOnly={mode === "edit"} />
         </label>
+        <label className="field" style={{ gridColumn: "1 / -1" }}>Description of Goods
+          <input name="goodsDescription" required maxLength={300} defaultValue={initial?.goodsDescription ?? ""} />
+          {mode === "edit" && !(initial?.goodsDescription || "").trim() ? <span className="muted">Not set — add it before you save.</span> : null}
+        </label>
+        <fieldset className="field" style={{ gridColumn: "1 / -1" }}>
+          <legend>Dangerous cargo</legend>
+          <label><input type="radio" name="dangerousCargo" checked={dangerous === "yes"} onChange={() => setDangerous("yes")} /> Yes</label>
+          <label><input type="radio" name="dangerousCargo" checked={dangerous === "no"} onChange={() => setDangerous("no")} /> No</label>
+          {dangerous === "yes" ? (
+            <div className="form-grid">
+              <label className="field">IMDG class
+                <select name="imdgClass" required defaultValue={initial?.imdgClass || ""}>
+                  <option value="">Choose</option>
+                  {IMDG_CLASSES.map((item) => <option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}
+                </select>
+              </label>
+              <label className="field">UN number (optional)<input name="unNumber" defaultValue={initial?.unNumber || ""} /></label>
+            </div>
+          ) : null}
+        </fieldset>
         <label className="field">ETA date<input type="date" name="eta" required defaultValue={initial?.eta ?? ""} /></label>
         <label className="field">Gate In date
           <input type="date" name="gateInDate" defaultValue={initial?.gateInDate ?? ""} />
@@ -108,7 +145,7 @@ export function FileForm({
             onChange={(event) => {
               const next = event.target.value as CargoChoice;
               setCargo(next);
-              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size));
+              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size, kind).map((line) => ({ ...line, kind: line.kind || kind, dischargeDate: "" })));
             }}
           >
             <option value="CONTAINERIZED">CONTAINERIZED</option>
@@ -138,10 +175,15 @@ export function FileForm({
                 ))}
               </select>
             </label>
+            <label className="field">Container type
+              <select value={kind} onChange={(event) => applyBatch(count, size, event.target.value as ContainerKind)}>
+                {CONTAINER_KINDS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+              </select>
+            </label>
             <p className="stamp">{summary || "—"}</p>
           </div>
           <table>
-            <thead><tr><th>#</th><th>Size</th><th>Container number</th><th></th></tr></thead>
+            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Discharge date</th></tr></thead>
             <tbody>
               {lines.map((line, index) => {
                 const warning = isoContainerWarning(line.number);
@@ -157,6 +199,13 @@ export function FileForm({
                       </select>
                     </td>
                     <td>
+                      <select value={line.kind} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, kind: event.target.value as ContainerKind } : item)))}>
+                        {CONTAINER_KINDS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+                      </select>
+                      {line.kind === "OPEN_TOP" ? <div className="pill red">OPEN TOP</div> : null}
+                      {line.kind === "REEFER" ? <div className="pill red">REEFER</div> : null}
+                    </td>
+                    <td>
                       <input
                         value={line.number}
                         placeholder="ABCD1234567"
@@ -164,7 +213,9 @@ export function FileForm({
                       />
                       {warning ? <div className="warn">{warning}</div> : null}
                     </td>
-                    <td></td>
+                    <td>
+                      <input type="date" value={line.dischargeDate} required={line.kind === "REEFER"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
+                    </td>
                   </tr>
                 );
               })}

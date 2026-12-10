@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
-import { chargeLabel, clientLabel } from "@/lib/office";
+import { chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { dueTotals, nextScdNumber, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
@@ -22,7 +22,7 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
   const rate = settings.usdToKsh > 0 ? settings.usdToKsh : 135;
   const rateOn = settings.usdRateOn || nairobiToday();
   const rows = await prisma.paymentRequest.findMany({
-    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }], bl: { deletedAt: null } },
+    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }] },
     include: {
       bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true } },
     },
@@ -35,6 +35,18 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     consignee: row.bl.consignee.name,
     client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
     blNumber: row.bl.blNumber,
+    goods: [
+      (row.bl.goodsDescription || "").trim() || "Not set",
+      dangerousTag(row.bl.dangerousCargo, row.bl.imdgClass) || "",
+      hasOpenTop(row.bl.containers.map((container) => container.containerType)) ? "OPEN TOP" : "",
+      row.bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER")
+        ? plugLabel(
+            reeferPlugDays(isoDate(row.bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate), nairobiToday()),
+            isoDate(row.bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate),
+            settings.reeferPlugUsd,
+          ) || "REEFER"
+        : "",
+    ].filter(Boolean).join(" · "),
     shippingLine: row.bl.shippingLine?.name || "—",
     containers: row.bl.containers.map((container) => ({ size: container.size, number: container.number })),
     charge: chargeLabel(row.kind, row.chargeType, row.description),

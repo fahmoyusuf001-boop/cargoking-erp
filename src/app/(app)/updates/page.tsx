@@ -2,8 +2,11 @@ import Link from "next/link";
 import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
+import { dangerousTag, plugLabel, storageHoldLabel } from "@/lib/office";
+import { getSettings } from "@/server/queries";
 
 export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -19,8 +22,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     listUpdates("registered"),
   ]);
   const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "registered" ? registered : all;
+  const requested = new Set(await pendingDeleteBlIds());
+  const settings = await getSettings();
   const q = (query.q || "").trim().toLowerCase();
-  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName}`.toLowerCase().includes(q)) : rows;
+  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription}`.toLowerCase().includes(q)) : rows;
   const editable = can(user, "CLEARING", "edit");
   return (
     <>
@@ -54,7 +59,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <table>
           <thead>
             <tr>
-              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th>Storage</th><th></th>
+              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th>Storage</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -64,11 +69,21 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                 <td>{row.consigneeName}</td>
                 <td>{row.clientLabel || "—"}</td>
                 <td><Link href={`/updates/${row.id}`}>{row.blNumber}</Link></td>
-                <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
+                <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
+                <td>
+                  {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+                  {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
+                  {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+                  {row.reefer ? <div className="pill red">REEFER</div> : null}
+                  {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
+                </td>
                 <td>{formatDisplayDate(row.eta)}</td>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
-                <td>{row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—"}</td>
-                <td>{row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}</td>
+                <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+                <td>
+                  {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
+                  {row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}
+                </td>
               </tr>
             ))}
           </tbody>

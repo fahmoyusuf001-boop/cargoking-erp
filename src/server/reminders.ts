@@ -1,24 +1,47 @@
 import { prisma } from "@/lib/prisma";
 import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
-import { expiryDue, storageClock, storageDue, storageWatchRole } from "@/lib/office";
+import { expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
 
 type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; subject: string; text: string };
 
 export async function runReminders(today = nairobiToday()): Promise<{ sent: number; skipped: number }> {
   const hits: Hit[] = [];
   const files = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, gateInDate: { not: null } },
+    where: { OR: [{ gateInDate: { not: null } }, { containers: { some: { containerType: "REEFER" } } }] },
     include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true },
   });
   for (const bl of files) {
+    const types = bl.containers.map((container) => container.containerType);
+    const reefer = types.some((type) => normalizeContainerKind(type) === "REEFER");
+    const plugging = bl.payments.find((row) => row.kind === "PLUGGING" && Number(row.amount) > 0);
+    if (reefer && !plugging) {
+      hits.push({
+        kind: "plugging",
+        subjectKey: bl.id,
+        role: "ACCOUNTANT",
+        subject: `Plugging charge not recorded · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `${bl.consignee.name} BL ${bl.blNumber} has a reefer and no plugging charge recorded yet.`,
+      });
+    }
     const gate = isoDate(bl.gateInDate);
     if (!gate) continue;
-    const clock = storageClock(gate, today);
+    const clock = storageClock(gate, today, freeDaysForTypes(types, bl.dangerousCargo));
+    const reeferDischarge = bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate;
+    const plugged = reeferPlugDays(isoDate(reeferDischarge) || gate, today);
     const entryRegistered = bl.entryStatus === "REGISTERED";
     const issued = Boolean(bl.doRecord?.issued && bl.doRecord.doExpiry && bl.doRecord.guaranteeExpiry);
     const emptyOpen = bl.cargoType !== "LOOSE" && bl.containers.some((container) => !container.emptyReturn?.dropConfirmed);
     const role = storageWatchRole({ entryRegistered, issued, emptyStillOpen: emptyOpen });
+    if (role && reefer && reeferAlertDue(plugged)) {
+      hits.push({
+        kind: "reefer-plug",
+        subjectKey: bl.id,
+        role,
+        subject: `Reefer plugged ${plugged} day(s) · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `Plugged: ${plugged} days since ${isoDate(reeferDischarge) || gate} on ${bl.consignee.name} BL ${bl.blNumber}.`,
+      });
+    }
     if (role && storageDue(clock.daysLeft)) {
       const label = clock.daysLeft < 0 ? `${Math.abs(clock.daysLeft)} day(s) overdue` : clock.daysLeft === 0 ? "last free day" : `${clock.daysLeft} day(s) left`;
       hits.push({
@@ -26,7 +49,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         subjectKey: bl.id,
         role,
         subject: `Storage ${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
-        text: `${bl.consignee.name} BL ${bl.blNumber} has ${label} on storage. Free days end 5 days after gate in ${gate}.`,
+        text: `${bl.consignee.name} BL ${bl.blNumber} has ${label} on storage. Free days: ${freeDaysForTypes(types, bl.dangerousCargo)} from gate in ${gate}.`,
       });
     }
     for (const container of bl.containers) {
@@ -83,7 +106,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
     let delivered = false;
     for (const email of recipients) {
       const cc = owners.filter((owner) => owner !== email.toLowerCase());
-      const result = await sendMail({ to: email, cc, subject: hit.subject, text: hit.text, html: `<p>${hit.text}</p>` });
+      const result = await sendMail({ to: email, cc, kind: "reminder", subject: hit.subject, text: hit.text, html: `<p>${hit.text}</p>` });
       delivered = delivered || result.sent;
     }
     if (!delivered) continue;

@@ -56,6 +56,8 @@ describe("money watch rules", () => {
     expect(isSuperAdmin({ email: "admin@cargokingexp.co.ke", roleKeys: ["OWNER"] })).toBe(false);
     expect(isSuperAdmin({ email: "admin@cargokingexp.co.ke", roleKeys: ["SUPER_ADMIN"] })).toBe(true);
     expect(officeLinks(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" })).some((link) => link.href === "/admin/deleted" && link.label === "Deleted files")).toBe(true);
+    expect(officeLinks(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" })).some((link) => link.href === "/admin/mail" && link.label === "Mail log")).toBe(true);
     expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/admin/deleted")).toBe(false);
+    expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/admin/mail")).toBe(false);
   });
 });

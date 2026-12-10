@@ -62,11 +62,100 @@ export const DEFAULT_USD_TO_KSH = 135;
 
 export type CargoChoice = "CONTAINERIZED" | "LOOSE";
 
-export type ContainerLine = { size: string; number: string };
+export type ContainerKind = "GENERAL" | "HIGH_CUBE" | "REEFER" | "OPEN_TOP" | "FLAT_RACK" | "TANK";
 
-export function buildContainerLines(count: number, size: ContainerSize): ContainerLine[] {
+export const CONTAINER_KINDS: { key: ContainerKind; label: string; freeDays: number }[] = [
+  { key: "GENERAL", label: "General", freeDays: 5 },
+  { key: "HIGH_CUBE", label: "High Cube", freeDays: 5 },
+  { key: "REEFER", label: "Reefer", freeDays: 5 },
+  { key: "OPEN_TOP", label: "Open Top", freeDays: 0 },
+  { key: "FLAT_RACK", label: "Flat Rack", freeDays: 5 },
+  { key: "TANK", label: "Tank", freeDays: 5 },
+];
+
+export const FREE_DAYS_BY_CONTAINER_TYPE: Record<string, number> = Object.fromEntries(
+  CONTAINER_KINDS.map((kind) => [kind.key, kind.freeDays]),
+);
+
+export const IMDG_CLASSES = [
+  { code: "1", name: "Explosives" },
+  { code: "2", name: "Gases" },
+  { code: "3", name: "Flammable liquids" },
+  { code: "4", name: "Flammable solids" },
+  { code: "5", name: "Oxidizers and organic peroxides" },
+  { code: "6", name: "Toxic and infectious substances" },
+  { code: "7", name: "Radioactive material" },
+  { code: "8", name: "Corrosives" },
+  { code: "9", name: "Miscellaneous dangerous substances" },
+] as const;
+
+export type ContainerLine = { size: string; number: string; kind?: ContainerKind };
+
+export function normalizeContainerKind(value: string | null | undefined): ContainerKind {
+  const key = (value || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (key === "GP" || key === "GENERAL" || key === "") return "GENERAL";
+  if (key === "HC" || key === "HIGH_CUBE") return "HIGH_CUBE";
+  if (key === "RF" || key === "REEFER") return "REEFER";
+  if (key === "OT" || key === "OPEN_TOP") return "OPEN_TOP";
+  if (key === "FR" || key === "FLAT_RACK") return "FLAT_RACK";
+  if (key === "TK" || key === "TANK") return "TANK";
+  return CONTAINER_KINDS.some((kind) => kind.key === key) ? (key as ContainerKind) : "GENERAL";
+}
+
+export function containerKindLabel(value: string | null | undefined): string {
+  const key = normalizeContainerKind(value);
+  return CONTAINER_KINDS.find((kind) => kind.key === key)?.label ?? "General";
+}
+
+export function freeDaysForTypes(types: (string | null | undefined)[], dangerous?: boolean | null): number {
+  if (dangerous === true || hasOpenTop(types)) return 0;
+  if (!types.length) return STORAGE_FREE_DAYS;
+  return Math.min(...types.map((type) => FREE_DAYS_BY_CONTAINER_TYPE[normalizeContainerKind(type)] ?? STORAGE_FREE_DAYS));
+}
+
+export function storageHoldLabel(input: { dangerous?: boolean | null; openTop: boolean }): string | null {
+  const parts: string[] = [];
+  if (input.dangerous === true) parts.push("No free days - Dangerous");
+  if (input.openTop) parts.push("No free days - Open Top");
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export function reeferPlugDays(discharge: string | null | undefined, today: string): number | null {
+  if (!discharge) return null;
+  return Math.max(0, daysBetween(discharge, today));
+}
+
+/** Daily reefer alert starts the day after discharge (day 1). */
+export function reeferAlertDue(days: number | null): boolean {
+  return days != null && days >= 1;
+}
+
+export function plugLabel(days: number | null, discharge: string | null | undefined, rateUsd: number | null | undefined): string | null {
+  if (days == null || !discharge) return null;
+  const base = `Plugged: ${days} day${days === 1 ? "" : "s"} since ${discharge}`;
+  if (rateUsd != null && rateUsd > 0) return `${base} · USD ${rateUsd}/day`;
+  return base;
+}
+
+export function hasOpenTop(types: (string | null | undefined)[]): boolean {
+  return types.some((type) => normalizeContainerKind(type) === "OPEN_TOP");
+}
+
+export function dangerousCargoIssue(choice: string | null | undefined, imdg: string | null | undefined): string | null {
+  if (choice !== "yes" && choice !== "no") return "Dangerous cargo must be Yes or No";
+  if (choice === "yes" && !IMDG_CLASSES.some((item) => item.code === (imdg || "").trim())) return "IMDG class is required when the cargo is dangerous";
+  return null;
+}
+
+export function dangerousTag(dangerous: boolean | null | undefined, imdg: string | null | undefined): string | null {
+  if (dangerous === true) return `DANGEROUS (Class ${imdg || "?"})`;
+  if (dangerous == null) return "Dangerous: not confirmed";
+  return null;
+}
+
+export function buildContainerLines(count: number, size: ContainerSize, kind: ContainerKind = "GENERAL"): ContainerLine[] {
   const n = Math.max(0, Math.floor(count));
-  return Array.from({ length: n }, () => ({ size, number: "" }));
+  return Array.from({ length: n }, () => ({ size, number: "", kind }));
 }
 
 export function containerSummary(lines: { size: string }[]): string {
@@ -90,6 +179,18 @@ export function isoContainerWarning(value: string): string | null {
   if (!text) return null;
   if (ISO_CONTAINER.test(text)) return null;
   return "Container numbers are usually 4 letters and 7 digits. You can still save this.";
+}
+
+export function goodsDescriptionIssue(value: string | null | undefined): string | null {
+  const text = (value || "").trim();
+  if (!text) return "Description of Goods is required";
+  if (text.length > 300) return "Description of Goods must be 300 characters or less";
+  return null;
+}
+
+export function goodsLabel(value: string | null | undefined): string {
+  const text = (value || "").trim();
+  return text || "Not set";
 }
 
 export function duplicateBl(existing: string[], candidate: string, ignore?: string): boolean {
@@ -155,6 +256,14 @@ export function toKsh(amount: number, currency: MoneyCurrency, fxRate = DEFAULT_
   const rate = fxRate > 0 ? fxRate : DEFAULT_USD_TO_KSH;
   const value = currency === "USD" ? amount * rate : amount;
   return Math.round(value * 100) / 100;
+}
+
+export function sideBySide(amount: number, currency: MoneyCurrency, fxRate = DEFAULT_USD_TO_KSH): string {
+  const rate = fxRate > 0 ? fxRate : DEFAULT_USD_TO_KSH;
+  const usd = currency === "USD" ? amount : amount / rate;
+  const ksh = currency === "USD" ? amount * rate : amount;
+  const fmt = (value: number) => (Math.round(value * 100) / 100).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `USD ${fmt(usd)} · KSh ${fmt(ksh)}`;
 }
 
 export type AccountingLine = {
@@ -242,6 +351,7 @@ export const UPDATE_EXPORT_COLUMNS = [
   "Consignee",
   "Client",
   "BL number",
+  "Description of Goods",
   "Cargo",
   "Containers / cargo",
   "ETA",
@@ -359,7 +469,15 @@ export function payBlockers(amount: number, hasInvoice: boolean): string[] {
   return issues;
 }
 
+export const PLUGGING_SLOT = "invoice:plugging";
+
+export function pluggingReminder(reefer: boolean, amount: number): string | null {
+  if (!reefer || amount > 0) return null;
+  return "Reefer plugging charge not recorded yet";
+}
+
 export function chargeLabel(kind: string, chargeType: string, description?: string | null): string {
+  if (kind === "PLUGGING") return "Plugging charge";
   if (kind === "DO") return "DO payment";
   if (chargeType === "OTHER") return description?.trim() ? `Other: ${description.trim()}` : "Other";
   return EXTRA_CHARGE_TYPES.find((item) => item.key === chargeType)?.label ?? chargeType;
@@ -421,8 +539,8 @@ export function statementClientTabs(labels: string[]): string[] {
 export type ClockTone = "green" | "amber" | "red";
 
 /** Free storage ends on gated-in + 5 days. Day 0 is the last free day. */
-export function storageClock(gatedIn: string, today: string): { daysLeft: number; overdue: boolean; tone: ClockTone } {
-  const daysLeft = STORAGE_FREE_DAYS - Math.max(0, daysBetween(gatedIn, today));
+export function storageClock(gatedIn: string, today: string, freeDays = STORAGE_FREE_DAYS): { daysLeft: number; overdue: boolean; tone: ClockTone } {
+  const daysLeft = freeDays - Math.max(0, daysBetween(gatedIn, today));
   const tone: ClockTone = daysLeft > 2 ? "green" : daysLeft >= 1 ? "amber" : "red";
   return { daysLeft, overdue: daysLeft < 0, tone };
 }
@@ -570,18 +688,20 @@ export function chargeLinesForStatement(
     gateInDate: string | null;
     entryNumber: string;
     blNumber: string;
+    goodsDescription?: string | null;
     draft: AccountingDraft;
-    extras: { label?: string; ksh: number }[];
+    extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
   },
   credits: { date: string; reference: string; description: string; amount: number }[] = [],
 ): ChargeSource[] {
   const money = accountingBreakdown(row.draft);
   const reference = row.entryNumber.trim() || row.blNumber;
+  const goods = row.goodsDescription === undefined ? "" : ` · ${goodsLabel(row.goodsDescription)}`;
   const charges: ChargeSource[] = money.lines.map((line) => ({
     date: row.gateInDate,
     reference,
     blNumber: row.blNumber,
-    description: `${row.blNumber} · ${line.label}`,
+    description: `${row.blNumber} · ${line.label}${goods}`,
     debit: line.ksh > 0 ? line.ksh : 0,
     credit: line.ksh < 0 ? round2(-line.ksh) : 0,
   }));
@@ -591,7 +711,7 @@ export function chargeLinesForStatement(
       date: row.gateInDate,
       reference,
       blNumber: row.blNumber,
-      description: `${row.blNumber} · ${extra.label || "Extra charge"}`,
+      description: `${row.blNumber} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
       debit: extra.ksh > 0 ? extra.ksh : 0,
       credit: extra.ksh < 0 ? round2(-extra.ksh) : 0,
     });
@@ -661,6 +781,7 @@ export type DashboardFacts = {
   emptyAlerts: { id: string; blNumber: string; detail: string }[];
   expiryAlerts: { id: string; blNumber: string; detail: string }[];
   storageAlerts?: { id: string; blNumber: string; detail: string; role: string }[];
+  pluggingAlerts?: { id: string; blNumber: string; detail: string }[];
   incompletePrevious: { id: string; blNumber: string }[];
   etasDue: { id: string; blNumber: string }[];
 };
@@ -681,6 +802,9 @@ export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): Aler
     }
   }
   if (show("ACCOUNTANT")) {
+    for (const row of facts.pluggingAlerts ?? []) {
+      items.push({ tone: "amber", title: `Plugging · ${row.blNumber}`, detail: row.detail, href: `/accounting/${row.id}` });
+    }
     for (const row of facts.pendingApprovals) {
       items.push({ tone: "amber", title: `Pending approval · ${row.blNumber}`, detail: row.label, href: "/accounting?tab=approval" });
     }

@@ -29,6 +29,7 @@ export type AppSettings = {
   detentionDailyRateKes: number;
   usdToKsh: number;
   usdRateOn?: string;
+  reeferPlugUsd: number | null;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -59,6 +60,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   detentionFreeDays: 7,
   detentionDailyRateKes: 0,
   usdToKsh: 135,
+  reeferPlugUsd: null,
 };
 
 export function mergeSettings(value: unknown): AppSettings {
@@ -68,5 +70,6 @@ export function mergeSettings(value: unknown): AppSettings {
     ...DEFAULT_SETTINGS,
     ...raw,
     tax: { ...DEFAULT_SETTINGS.tax, ...(raw.tax ?? {}) },
+    reeferPlugUsd: typeof raw.reeferPlugUsd === "number" && raw.reeferPlugUsd > 0 ? raw.reeferPlugUsd : null,
   };
 }

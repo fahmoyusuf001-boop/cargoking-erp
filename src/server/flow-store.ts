@@ -19,7 +19,14 @@ import {
   doIssuedComplete,
   doStatusIssues,
   emptyClock,
+  dangerousTag,
+  freeDaysForTypes,
+  hasOpenTop,
+  normalizeContainerKind,
+  plugLabel,
+  reeferPlugDays,
   storageClock,
+  storageHoldLabel,
   expiryState,
   GUARANTEE_SLOT,
   eirSlot,
@@ -37,6 +44,7 @@ import {
   statementComplete,
   statementIssues,
   DEFAULT_USD_TO_KSH,
+  sideBySide,
   toKsh,
   type AccountingDraft,
   type AlertItem,
@@ -107,7 +115,7 @@ function doPayment(bl: NonNullable<Loaded>) {
 export async function listDelivery(tab: "pending" | "approved" | "rejected" | "status" | "issued") {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, gateInDate: { not: null }, entryStatus: "REGISTERED" },
+    where: { gateInDate: { not: null }, entryStatus: "REGISTERED" },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -128,7 +136,11 @@ export async function listDelivery(tab: "pending" | "approved" | "rejected" | "s
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
       entryNumber: bl.officeEntryNumber || "",
-      storage: gateIn ? storageClock(gateIn, today) : null,
+      storage: gateIn ? storageClock(gateIn, today, freeDaysForTypes(bl.containers.map((container) => container.containerType), bl.dangerousCargo)) : null,
+      hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
+      tag: dangerousTag(bl.dangerousCargo, bl.imdgClass),
+      openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
+      reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
       summary: bl.cargoType === "LOOSE" ? "LOOSE CARGO" : `${bl.containers.length} container${bl.containers.length === 1 ? "" : "s"}`,
       status: payment?.status ?? "DRAFT",
       amount: num(payment?.amount),
@@ -150,7 +162,7 @@ export async function getDelivery(id: string) {
   const today = nairobiToday();
   const settings = await getSettings();
   const bl = await loadBl(id);
-  if (!bl?.gateInDate || bl.deletedAt) return null;
+  if (!bl?.gateInDate) return null;
   const payment = doPayment(bl);
   const approved = payment?.status === "APPROVED";
   const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
@@ -187,6 +199,20 @@ export async function getDelivery(id: string) {
     guaranteeExpiry: isoDate(bl.doRecord?.guaranteeExpiry),
     guaranteeState: expiryState(isoDate(bl.doRecord?.guaranteeExpiry), today),
     doState: expiryState(isoDate(bl.doRecord?.doExpiry), today),
+    goodsDescription: (bl.goodsDescription || "").trim(),
+    dangerousCargo: bl.dangerousCargo,
+    imdgClass: bl.imdgClass,
+    dangerousConfirmedBy: bl.dangerousConfirmedBy,
+    dangerousConfirmedAt: bl.dangerousConfirmedAt ? bl.dangerousConfirmedAt.toISOString() : null,
+    tag: dangerousTag(bl.dangerousCargo, bl.imdgClass),
+    openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
+    hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
+    reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
+    plug: plugLabel(
+      reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || gateIn, today),
+      isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || gateIn,
+      settings.reeferPlugUsd,
+    ),
     hasShippingInvoice: files.some((file) => file.slotKey === doInvoiceSlot() && !file.superseded),
     hasGuarantee: files.some((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded),
   };
@@ -320,7 +346,7 @@ export async function saveDoStatus(
 export async function listApprovals() {
   const settings = await getSettings();
   const rows = await prisma.paymentRequest.findMany({
-    where: { status: "PENDING", bl: { deletedAt: null } },
+    where: { status: "PENDING" },
     include: { bl: { include: { consignee: true, attachments: { where: { superseded: false } } } } },
     orderBy: { submittedAt: "asc" },
   });
@@ -385,7 +411,7 @@ export async function decidePayment(actorId: string, paymentId: string, decision
 async function monthState(monthKey: string) {
   const closed = await prisma.statementMonth.findUnique({ where: { monthKey } });
   const bls = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { accounting: true, attachments: { where: { superseded: false, slotKey: "invoice:portCfs" } } },
   });
   const inMonth = bls.filter((bl) => monthKeyFromDate(isoDate(bl.gateInDate)) === monthKey);
@@ -420,7 +446,7 @@ export async function listStatements() {
   const today = nairobiToday();
   const settings = await getSettings();
   const rows = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { ...blInclude },
     orderBy: { gateInDate: "asc" },
   });
@@ -437,14 +463,19 @@ export async function listStatements() {
     }
     const attached = { portCfs: bl.attachments.some((file) => file.slotKey === "invoice:portCfs" && !file.superseded) };
     const extras = bl.payments
-      .filter((row) => row.kind === "EXTRA" && row.status === "APPROVED")
+      .filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0))
       .map((row) => ({
-        label: chargeLabel(row.kind, row.chargeType, row.description),
+        label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
+        amount: num(row.amount),
+        currency: row.currency === "USD" ? "USD" : "KSH",
         ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
+        invoiceRef: row.kind === "PLUGGING" ? bl.attachments.find((file) => file.slotKey === "invoice:plugging" && !file.superseded)?.fileName : undefined,
+        sideBySide: row.kind === "PLUGGING" ? sideBySide(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh) : undefined,
       }));
     mapped.push({
       id: bl.id,
       blNumber: bl.blNumber,
+      goodsDescription: (bl.goodsDescription || "").trim(),
       consigneeName: bl.consignee.name,
       clientKey: bl.officeClient ?? "",
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
@@ -479,15 +510,18 @@ export async function getStatement(id: string, actor: Principal) {
     ...loaded,
     draft,
     entryNumber: bl.officeEntryNumber || bl.accounting?.entryNumber || "",
+    goodsDescription: (bl.goodsDescription || "").trim(),
     monthKey,
     locked: state.locked,
     canEdit: canModifyLockedMonth(isAdmin(actor), state.locked),
     blocked: locked,
-    extras: bl.payments.filter((row) => row.kind === "EXTRA" && row.status === "APPROVED").map((row) => ({
-      label: chargeLabel(row.kind, row.chargeType, row.description),
+    extras: bl.payments.filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0)).map((row) => ({
+      label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
       amount: num(row.amount),
       currency: row.currency,
       ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
+      invoiceRef: row.kind === "PLUGGING" ? bl.attachments.find((file) => file.slotKey === "invoice:plugging" && !file.superseded)?.fileName : undefined,
+      sideBySide: row.kind === "PLUGGING" ? sideBySide(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh) : undefined,
     })),
   };
 }
@@ -586,7 +620,7 @@ export async function closeMonth(actor: Principal, monthKey: string) {
 export async function listEmpty(tab: "open" | "confirmed") {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -672,13 +706,20 @@ export async function saveContainerReturn(
 export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   const today = nairobiToday();
   const [updates, delivery, approvals, statements, empties] = await Promise.all([
-    prisma.billOfLading.findMany({ where: { deletedAt: null, gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
+    prisma.billOfLading.findMany({ where: { gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
     listDelivery("pending"),
     listApprovals(),
     listStatements(),
     listEmpty("open"),
   ]);
-  const [rejected, expiries] = await Promise.all([listDelivery("rejected"), expiryAlerts()]);
+  const [rejected, expiries, reefers] = await Promise.all([
+    listDelivery("rejected"),
+    expiryAlerts(),
+    prisma.billOfLading.findMany({
+      where: { containers: { some: { containerType: "REEFER" } } },
+      select: { id: true, blNumber: true, payments: { where: { kind: "PLUGGING" }, select: { amount: true } } },
+    }),
+  ]);
   return dashboardAlerts(user.roleKeys, {
     today,
     urgentPayments: delivery.rows.filter((row) => row.urgent).map((row) => ({ id: row.id, blNumber: row.blNumber })),
@@ -693,6 +734,9 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
         detail: row.clock.overdue ? `${row.clock.detentionDays} detention day(s)` : row.clock.due ? `${row.clock.daysLeft} day(s) left` : "Return fields are missing",
       })),
     expiryAlerts: expiries,
+    pluggingAlerts: reefers
+      .filter((bl) => !bl.payments.some((row) => num(row.amount) > 0))
+      .map((bl) => ({ id: bl.id, blNumber: bl.blNumber, detail: "Reefer plugging charge not recorded yet" })),
     incompletePrevious: statements.rows
       .filter((row) => row.monthKey === previousMonthKey(today) && !row.complete)
       .map((row) => ({ id: row.id, blNumber: row.blNumber })),
@@ -705,7 +749,7 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
 export async function expiryAlerts() {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { deletedAt: null, doRecord: { isNot: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { doRecord: { isNot: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { doRecord: true },
   });
   return rows.flatMap((bl) => {
@@ -826,61 +870,64 @@ export async function rejectAccount(actor: Principal, userId: string, reason = "
   });
 }
 
-export async function eraseBill(actor: Principal, blId: string, reason: string) {
+async function fileForDelete(blId: string) {
+  return prisma.billOfLading.findFirst({
+    where: { OR: [{ id: blId }, { blNumber: blId }] },
+    include: { consignee: true, containers: { orderBy: { number: "asc" } }, doRecord: true, payments: true },
+  });
+}
+
+export async function permanentlyDeleteBill(actor: Principal, blId: string, reason: string) {
   if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can delete a record", 403);
   if (!reason.trim()) throw new OfficeError("A reason is required");
-  const bl = await loadBl(blId);
+  const bl = await fileForDelete(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
-  if (bl.deletedAt) throw new OfficeError("This file is already deleted");
   const deletedAt = new Date();
-  await prisma.billOfLading.update({ where: { id: bl.id }, data: { deletedAt } });
-  await writeAudit({
-    userId: actor.id,
-    action: "DELETE",
-    entity: "BillOfLading",
-    entityId: bl.id,
-    blId: bl.id,
-    module: "ADMIN",
-    summary: `Deleted BL ${bl.blNumber}. Reason: ${reason.trim()}`,
-    before: { deletedAt: null },
-    after: { deletedAt: deletedAt.toISOString(), reason: reason.trim() },
+  const containerNumbers = bl.containers.map((container) => container.number).join(", ");
+  const snapshot = {
+    blNumber: bl.blNumber,
+    consignee: bl.consignee.name,
+    client: clientLabel(bl.officeClient, bl.officeClientOther),
+    containers: bl.containers.map((container) => ({ number: container.number, size: container.size })),
+    entryNumber: bl.officeEntryNumber,
+    entryStation: bl.entryStation,
+    goodsDescription: bl.goodsDescription || "Not set",
+    payments: bl.payments.map((payment) => ({ id: payment.id, kind: payment.kind, amount: Number(payment.amount), currency: payment.currency, status: payment.status })),
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.deletedFileLog.create({
+      data: {
+        blNumber: bl.blNumber,
+        consignee: bl.consignee.name,
+        client: clientLabel(bl.officeClient, bl.officeClientOther) || "—",
+        containerNumbers,
+        deletedBy: actor.name,
+        deletedAt,
+        reason: reason.trim(),
+        snapshot,
+      },
+    });
+    await tx.deposit.updateMany({ where: { blId: bl.id }, data: { blId: null } });
+    await tx.supplierBill.updateMany({ where: { blId: bl.id }, data: { blId: null } });
+    const invoices = await tx.invoice.findMany({ where: { blId: bl.id }, select: { id: true } });
+    if (invoices.length) {
+      await tx.receiptAllocation.deleteMany({ where: { invoiceId: { in: invoices.map((row) => row.id) } } });
+      await tx.invoice.deleteMany({ where: { blId: bl.id } });
+    }
+    await tx.billOfLading.delete({ where: { id: bl.id } });
   });
 }
 
-export async function listDeletedFiles() {
-  const rows = await prisma.billOfLading.findMany({
-    where: { deletedAt: { not: null } },
-    include: { consignee: true },
-    orderBy: { deletedAt: "desc" },
+export async function requestBillDeletion(actor: Principal, blId: string, reason: string) {
+  if (isSuperAdmin(actor)) throw new OfficeError("A Super Admin deletes the file directly");
+  if (!reason.trim()) throw new OfficeError("A reason is required");
+  const bl = await fileForDelete(blId);
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const waiting = await prisma.deleteRequest.findFirst({ where: { blId: bl.id, status: "PENDING" } });
+  if (waiting) throw new OfficeError("A delete request is already waiting");
+  await prisma.deleteRequest.create({
+    data: { blId: bl.id, reason: reason.trim(), requestedById: actor.id },
   });
-  const logs = rows.length
-    ? await prisma.auditLog.findMany({
-        where: { blId: { in: rows.map((row) => row.id) }, action: "DELETE", entity: "BillOfLading" },
-        include: { user: true },
-        orderBy: { at: "desc" },
-      })
-    : [];
-  return rows.map((bl) => {
-    const log = logs.find((entry) => entry.blId === bl.id);
-    const after = log?.after && typeof log.after === "object" && !Array.isArray(log.after) ? (log.after as { reason?: string }) : null;
-    const fromSummary = log?.summary.match(/Reason:\s*(.*)$/)?.[1]?.trim() || "";
-    return {
-      id: bl.id,
-      blNumber: bl.blNumber,
-      consignee: bl.consignee.name,
-      client: clientLabel(bl.officeClient, bl.officeClientOther) || "—",
-      deletedBy: log?.user?.name || "—",
-      deletedAt: bl.deletedAt as Date,
-      reason: after?.reason?.trim() || fromSummary || "—",
-    };
-  });
-}
-
-export async function restoreBill(actor: Principal, blId: string) {
-  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can restore a file", 403);
-  const bl = await loadBl(blId);
-  if (!bl?.deletedAt) throw new OfficeError("This file is not deleted", 404);
-  await prisma.billOfLading.update({ where: { id: bl.id }, data: { deletedAt: null } });
   await writeAudit({
     userId: actor.id,
     action: "UPDATE",
@@ -888,10 +935,94 @@ export async function restoreBill(actor: Principal, blId: string) {
     entityId: bl.id,
     blId: bl.id,
     module: "ADMIN",
-    summary: `Restored BL ${bl.blNumber}`,
-    before: { deletedAt: bl.deletedAt.toISOString() },
-    after: { deletedAt: null },
+    summary: `Delete requested for BL ${bl.blNumber}. Reason: ${reason.trim()}`,
   });
+}
+
+export async function approveBillDeletion(actor: Principal, requestId: string) {
+  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can delete a record", 403);
+  const request = await prisma.deleteRequest.findUnique({ where: { id: requestId } });
+  if (!request || request.status !== "PENDING") throw new OfficeError("This delete request is not waiting", 404);
+  await permanentlyDeleteBill(actor, request.blId, request.reason);
+}
+
+export async function refuseBillDeletion(actor: Principal, requestId: string, reason: string) {
+  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can decide a delete request", 403);
+  if (!reason.trim()) throw new OfficeError("A reason is required");
+  const request = await prisma.deleteRequest.findUnique({ where: { id: requestId }, include: { bl: true } });
+  if (!request || request.status !== "PENDING") throw new OfficeError("This delete request is not waiting", 404);
+  await prisma.deleteRequest.update({
+    where: { id: request.id },
+    data: { status: "REFUSED", decidedById: actor.id, decidedAt: new Date(), refuseReason: reason.trim() },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    entityId: request.blId,
+    blId: request.blId,
+    module: "ADMIN",
+    summary: `Delete request refused for BL ${request.bl.blNumber}. Reason: ${reason.trim()}`,
+  });
+}
+
+export async function listDeletedFiles() {
+  return prisma.deletedFileLog.findMany({ orderBy: { deletedAt: "desc" } });
+}
+
+export async function getDeletedFile(id: string) {
+  return prisma.deletedFileLog.findUnique({ where: { id } });
+}
+
+export async function listDeleteRequests() {
+  const rows = await prisma.deleteRequest.findMany({
+    where: { status: "PENDING" },
+    include: { bl: { include: { consignee: true } } },
+    orderBy: { requestedAt: "asc" },
+  });
+  const people = await prisma.user.findMany({ select: { id: true, name: true } });
+  const names = new Map(people.map((person) => [person.id, person.name]));
+  return rows.map((row) => ({
+    id: row.id,
+    blId: row.blId,
+    blNumber: row.bl.blNumber,
+    consignee: row.bl.consignee.name,
+    client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
+    reason: row.reason,
+    requestedBy: names.get(row.requestedById) || "—",
+    requestedAt: row.requestedAt,
+  }));
+}
+
+export async function countPendingDeleteRequests() {
+  return prisma.deleteRequest.count({ where: { status: "PENDING" } });
+}
+
+export async function pendingDeleteBlIds() {
+  const rows = await prisma.deleteRequest.findMany({ where: { status: "PENDING" }, select: { blId: true } });
+  return rows.map((row) => row.blId);
+}
+
+export async function savePluggingCharge(actorId: string, blId: string, amount: number, currency: "USD" | "KSH") {
+  if (!(amount > 0)) throw new OfficeError("Enter the plugging charge amount");
+  const bl = await loadBl(blId);
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const reefer = bl.containers.some((container) => container.containerType === "REEFER");
+  if (!reefer) throw new OfficeError("Plugging charges are only for reefer containers");
+  const current = bl.payments.find((row) => row.kind === "PLUGGING");
+  const data = { kind: "PLUGGING", chargeType: "PLUGGING", description: "Plugging charges (CFS/KPA)", amount, currency, status: "RECORDED" };
+  if (current) await prisma.paymentRequest.update({ where: { id: current.id }, data });
+  else await prisma.paymentRequest.create({ data: { blId: bl.id, ...data } });
+  const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+  await audit(actorId, bl.id, "UPDATE", `Plugging charges (CFS/KPA) recorded by ${actor?.name || "Accounts"}: ${currency} ${amount}`, true, {
+    before: current ? { amount: num(current.amount), currency: current.currency } : null,
+    after: { amount, currency },
+  });
+}
+
+export async function blDeleteRequested(blId: string) {
+  const row = await prisma.deleteRequest.findFirst({ where: { blId, status: "PENDING" }, select: { id: true } });
+  return Boolean(row);
 }
 
 export async function deactivateAccount(actor: Principal, userId: string) {

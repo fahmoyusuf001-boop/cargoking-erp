@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   const row = await getStatement(bl, user!);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const credits = (await creditsForBls([row.id])).filter((credit) => credit.blId === row.id);
-  const lines = chargeLinesForStatement(row, credits);
+  const lines = chargeLinesForStatement({ ...row, goodsDescription: row.goodsDescription }, credits);
   const day = row.gateInDate || nairobiToday();
   if (format === "pdf") {
     const containers = row.containers.map((container) => `${container.size} ${container.number}`).join(", ");
@@ -33,6 +33,7 @@ export async function GET(req: Request) {
       blNumber: row.blNumber,
       client: row.clientLabel,
       containers,
+      goodsDescription: row.goodsDescription,
       date: day,
       lines,
     });

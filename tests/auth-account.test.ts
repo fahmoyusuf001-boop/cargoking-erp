@@ -215,8 +215,12 @@ describe("password reset", () => {
 
   it("always returns the same notice, stores a hash, and builds a branded link", async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(null);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const missing = await requestPasswordReset("missing@cargokingexp.co.ke", "203.0.113.5", vi.fn());
     expect(missing).toBe(RESET_NOTICE);
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain("password_reset m***@cargokingexp.co.ke reset requested for unknown email");
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("missing@");
+    warn.mockRestore();
     expect(prisma.passwordResetToken.create).not.toHaveBeenCalled();
 
     vi.mocked(prisma.user.findFirst).mockResolvedValue({ id: "staff", email: "staff@cargokingexp.co.ke", name: "Amina" } as never);

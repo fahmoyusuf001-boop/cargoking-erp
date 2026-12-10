@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { NavLink } from "@/components/nav-link";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { isAdmin, officeLinks } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
+import { countPendingDeleteRequests } from "@/server/flow-store";
 import { countPendingAccounts } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +15,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (session.status !== "ok") redirect("/login");
   const user = session.user;
   const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
-  const links = officeLinks(user).map((link) =>
-    link.href === "/admin/approvals" ? { ...link, count: pendingAccounts } : link,
-  );
+  const deleteRequests = isSuperAdmin(user) ? await countPendingDeleteRequests() : 0;
+  const links = officeLinks(user).map((link) => {
+    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
+    if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
+    return link;
+  });
   const search = links.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href ?? "/";
 
   return (

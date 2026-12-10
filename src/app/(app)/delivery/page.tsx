@@ -51,11 +51,16 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
             {visible.map((row) => (
               <tr key={row.id} className={row.urgent ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
-                <td>{row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—"}</td>
+                <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
                 <td>{row.clientLabel}</td>
                 <td><Link href={`/delivery/${row.id}${tab === "status" || tab === "issued" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
                 <td>{row.entryNumber || "—"}</td>
-                <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
+                <td>
+                  {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+                  {row.tag ? <div className={`pill ${row.tag.startsWith("DANGEROUS") ? "red" : "amber"}`}>{row.tag}</div> : null}
+                  {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+                  {row.reefer ? <div className="pill red">REEFER</div> : null}
+                </td>
                 <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
                 <td>
                   {row.urgent ? <span className="pill red">Urgent</span> : null}

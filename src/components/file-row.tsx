@@ -29,7 +29,7 @@ export function FileRow({
         <span className="muted"> · {item.summary.consigneeName}</span>
         <br />
         <small>
-          {item.summary.clientName} · {item.summary.cargoType} · {item.summary.stageLabel} · ETA {formatDisplayDate(item.summary.eta)}
+          {item.summary.clientName} · {(item.full.goodsDescription || "Not set").slice(0, 80)} · {item.summary.cargoType} · {item.summary.stageLabel} · ETA {formatDisplayDate(item.summary.eta)}
           {item.full.freeDaysLeft != null ? ` · free days ${item.full.freeDaysLeft}d` : ""}
         </small>
       </span>

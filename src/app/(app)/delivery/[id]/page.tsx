@@ -31,6 +31,12 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           <p className="label">Delivery Order · {row.clientLabel}</p>
           <h1>{row.blNumber} {row.urgent ? <span className="pill red">Urgent</span> : null}</h1>
           <p>{row.consigneeName} · {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</p>
+          {row.tag ? <p className={`pill ${row.tag.startsWith("DANGEROUS") ? "red" : "amber"}`}>{row.tag}</p> : null}
+          {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
+          {row.reefer ? <p className="pill red">REEFER</p> : null}
+          {row.reefer && row.plug ? <p>{row.plug}</p> : null}
+          {row.hold ? <p>{row.hold}</p> : null}
+          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {row.dangerousConfirmedAt?.slice(0, 10)}</p> : null}
         </div>
         <div className="row">
           <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>

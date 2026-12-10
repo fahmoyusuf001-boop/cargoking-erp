@@ -15,7 +15,13 @@ import {
   entryIssues,
   isDischarged,
   isPriority,
+  dangerousCargoIssue,
+  freeDaysForTypes,
+  hasOpenTop,
+  normalizeContainerKind,
+  reeferPlugDays,
   storageClock,
+  goodsDescriptionIssue,
   isoContainerWarning,
   sortAwaiting,
   type AccountingDraft,
@@ -61,6 +67,12 @@ async function consigneeId(name: string) {
 type BlWithBits = {
   id: string;
   blNumber: string;
+  goodsDescription?: string | null;
+  dangerousCargo?: boolean | null;
+  imdgClass?: string | null;
+  unNumber?: string | null;
+  dangerousConfirmedBy?: string | null;
+  dangerousConfirmedAt?: Date | null;
   cargoType: "CONTAINERISED" | "LOOSE" | "MIXED";
   eta: Date | null;
   dateReceived: Date | null;
@@ -73,7 +85,7 @@ type BlWithBits = {
   officeEntryNumber?: string | null;
   entryStation?: string | null;
   consignee: { name: string };
-  containers: { id: string; number: string; size: string; gatedInDate?: Date | null }[];
+  containers: { id: string; number: string; size: string; containerType?: string | null; gatedInDate?: Date | null; dischargeDate?: Date | null }[];
   accounting: null | {
     portCfs: { toString(): string } | number;
     shippingAmount: { toString(): string } | number;
@@ -96,6 +108,13 @@ function num(value: { toString(): string } | number | null | undefined): number 
 export type UpdateRow = {
   id: string;
   blNumber: string;
+  goodsDescription: string;
+  dangerousCargo: boolean | null;
+  imdgClass: string | null;
+  unNumber: string | null;
+  dangerousConfirmedBy: string | null;
+  dangerousConfirmedAt: string | null;
+  openTop: boolean;
   consigneeName: string;
   clientKey: string;
   clientOther: string;
@@ -114,7 +133,10 @@ export type UpdateRow = {
   entryRegistered: boolean;
   weightKg: number | null;
   cbm: number | null;
-  containers: { id: string; size: string; number: string; warning: string | null; gatedInDate: string | null }[];
+  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; dischargeDate: string | null }[];
+  reefer: boolean;
+  plugDays: number | null;
+  plugSince: string | null;
 };
 
 export type AccountingRow = UpdateRow & {
@@ -142,12 +164,27 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     id: container.id,
     size: container.size,
     number: container.number,
+    kind: normalizeContainerKind(container.containerType),
     warning: isoContainerWarning(container.number),
     gatedInDate: isoDate(container.gatedInDate),
+    dischargeDate: isoDate(container.dischargeDate),
   }));
+  const reefer = containers.some((container) => container.kind === "REEFER");
+  const discharge = containers.find((container) => container.kind === "REEFER")?.dischargeDate || isoDate(bl.gateInDate);
+  const freeDays = freeDaysForTypes(containers.map((container) => container.kind), bl.dangerousCargo);
   return {
     id: bl.id,
     blNumber: bl.blNumber,
+    goodsDescription: (bl.goodsDescription || "").trim(),
+    dangerousCargo: bl.dangerousCargo ?? null,
+    imdgClass: bl.imdgClass ?? null,
+    unNumber: bl.unNumber ?? null,
+    dangerousConfirmedBy: bl.dangerousConfirmedBy ?? null,
+    dangerousConfirmedAt: bl.dangerousConfirmedAt ? bl.dangerousConfirmedAt.toISOString() : null,
+    openTop: hasOpenTop(containers.map((container) => container.kind)),
+    reefer,
+    plugDays: reefer ? reeferPlugDays(discharge, today) : null,
+    plugSince: reefer ? discharge : null,
     consigneeName: bl.consignee.name,
     clientKey: bl.officeClient ?? "",
     clientOther: bl.officeClientOther ?? "",
@@ -162,7 +199,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     entryStatus: bl.entryStatus ?? null,
     entryNumber: bl.officeEntryNumber ?? "",
     entryStation: bl.entryStation ?? null,
-    storage: isoDate(bl.gateInDate) ? storageClock(isoDate(bl.gateInDate)!, today) : null,
+    storage: isoDate(bl.gateInDate) ? storageClock(isoDate(bl.gateInDate)!, today, freeDays) : null,
     priority: isPriority(isoDate(bl.eta), isoDate(bl.gateInDate), today),
     discharged: isDischarged(isoDate(bl.gateInDate)),
     entryRegistered: bl.entryStatus === "REGISTERED",
@@ -217,7 +254,7 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<
 
 export async function listUpdates(tab: "all" | "awaiting" | "discharged" | "registered") {
   const today = nairobiToday();
-  const rows = await prisma.billOfLading.findMany({ where: { deletedAt: null }, include: updateInclude, orderBy: { createdAt: "desc" } });
+  const rows = await prisma.billOfLading.findMany({ include: updateInclude, orderBy: { createdAt: "desc" } });
   let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
   if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => !row.discharged));
   if (tab === "discharged") mapped = mapped.filter((row) => row.discharged && !row.entryRegistered).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
@@ -263,7 +300,7 @@ export async function saveEntry(
 
 export async function getUpdate(id: string) {
   const today = nairobiToday();
-  const row = await prisma.billOfLading.findFirst({ where: { deletedAt: null, OR: [{ id }, { blNumber: id }] }, include: updateInclude });
+  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: updateInclude });
   if (!row) return null;
   return toUpdate(row as BlWithBits, today);
 }
@@ -276,20 +313,21 @@ async function nameMap() {
 export async function listAccounting() {
   const today = nairobiToday();
   const [settings, names] = await Promise.all([getSettings(), nameMap()]);
-  const rows = await prisma.billOfLading.findMany({ where: { deletedAt: null, gateInDate: { not: null } }, include: accountingInclude, orderBy: { gateInDate: "desc" } });
+  const rows = await prisma.billOfLading.findMany({ where: { gateInDate: { not: null } }, include: accountingInclude, orderBy: { gateInDate: "desc" } });
   return rows.map((row) => toAccounting(row as BlWithBits, today, settings.usdToKsh, names));
 }
 
 export async function getAccounting(id: string) {
   const today = nairobiToday();
   const [settings, names] = await Promise.all([getSettings(), nameMap()]);
-  const row = await prisma.billOfLading.findFirst({ where: { deletedAt: null, OR: [{ id }, { blNumber: id }] }, include: accountingInclude });
+  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: accountingInclude });
   if (!row || !row.gateInDate) return null;
   return { row: toAccounting(row as BlWithBits, today, settings.usdToKsh, names), fxRate: settings.usdToKsh };
 }
 
 export type FileInput = {
   blNumber: string;
+  goodsDescription?: string | null;
   consigneeName: string;
   client: string;
   clientOther?: string | null;
@@ -297,7 +335,10 @@ export type FileInput = {
   dateReceived: string | null;
   eta: string | null;
   gateInDate: string | null;
-  containers: { size: string; number: string }[];
+  containers: { size: string; number: string; kind?: string | null; dischargeDate?: string | null }[];
+  dangerousCargo?: string | null;
+  imdgClass?: string | null;
+  unNumber?: string | null;
   weightKg: number | null;
   cbm: number | null;
 };
@@ -305,6 +346,12 @@ export type FileInput = {
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   const blNumber = input.blNumber.trim();
   if (!blNumber) throw new OfficeError("BL number is required");
+  const goodsProblem = goodsDescriptionIssue(input.goodsDescription);
+  if (goodsProblem) throw new OfficeError(goodsProblem);
+  const goodsDescription = (input.goodsDescription || "").trim();
+  const dangerProblem = dangerousCargoIssue(input.dangerousCargo, input.imdgClass);
+  if (dangerProblem) throw new OfficeError(dangerProblem);
+  const dangerous = input.dangerousCargo === "yes";
   if (!input.consigneeName.trim()) throw new OfficeError("Consignee name is required");
   if (!input.dateReceived) throw new OfficeError("Date received is required");
   if (!input.eta) throw new OfficeError("ETA date is required");
@@ -313,7 +360,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const numbers = (await prisma.billOfLading.findMany({ select: { blNumber: true, id: true } })).filter((row) => row.id !== existingId).map((row) => row.blNumber);
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
 
-  let containers = input.containers.map((line) => ({ size: (line.size || "40FT").toUpperCase(), number: line.number.trim().toUpperCase() }));
+  let containers = input.containers.map((line) => ({
+    size: (line.size || "40FT").toUpperCase(),
+    number: line.number.trim().toUpperCase(),
+    kind: normalizeContainerKind(line.kind),
+    dischargeDate: line.dischargeDate || "",
+  }));
+  if (containers.some((line) => line.kind === "REEFER" && !(line.dischargeDate || input.gateInDate))) {
+    throw new OfficeError("Discharge date is required for a reefer");
+  }
   if (input.cargoType === "CONTAINERIZED") {
     if (containers.length === 0) throw new OfficeError("Enter the container count and size");
     if (containers.some((line) => !line.number)) throw new OfficeError("Every container needs its container number");
@@ -328,6 +383,10 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const consignee = await consigneeId(input.consigneeName);
   const data = {
     blNumber,
+    goodsDescription,
+    dangerousCargo: dangerous,
+    imdgClass: dangerous ? (input.imdgClass || "").trim() : null,
+    unNumber: dangerous ? (input.unNumber || "").trim() || null : null,
     clientId,
     consigneeId: consignee,
     cargoType: input.cargoType === "LOOSE" ? ("LOOSE" as const) : ("CONTAINERISED" as const),
@@ -344,14 +403,26 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const warnings = containers.map((line) => isoContainerWarning(line.number)).filter((warning): warning is string => Boolean(warning));
 
   if (existingId) {
+    const previous = await prisma.billOfLading.findUnique({
+      where: { id: existingId },
+      select: { goodsDescription: true, dangerousCargo: true, imdgClass: true, unNumber: true },
+    });
+    const actor = actorId ? await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }) : null;
+    const dangerChanged = !previous || previous.dangerousCargo !== dangerous || (previous.imdgClass || "") !== (data.imdgClass || "") || (previous.unNumber || "") !== (data.unNumber || "");
+    const confirmedAt = new Date();
     await prisma.container.deleteMany({ where: { blId: existingId } });
     await prisma.billOfLading.update({
       where: { id: existingId },
       data: {
         ...data,
-        containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: "GP" })) },
+        containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: line.kind, dischargeDate: day(line.dischargeDate || input.gateInDate) })) },
+        ...(dangerChanged ? { dangerousConfirmedBy: actor?.name || "Updates", dangerousConfirmedAt: confirmedAt } : {}),
       },
     });
+    const goodsNote = (previous?.goodsDescription || "").trim() === goodsDescription
+      ? ""
+      : ` Description of Goods: ${(previous?.goodsDescription || "").trim() || "Not set"} -> ${goodsDescription}.`;
+    const dangerNote = dangerChanged ? ` Dangerous cargo confirmed by ${actor?.name || "Updates"}, ${confirmedAt.toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.` : "";
     await writeAudit({
       userId: actorId,
       action: "UPDATE",
@@ -359,7 +430,9 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       entityId: existingId,
       blId: existingId,
       module: "CLEARING",
-      summary: `Updated ${blNumber}${input.gateInDate ? ". Gate in sends it to Delivery Order" : ""}`,
+      summary: `Updated ${blNumber}.${goodsNote}${dangerNote}${input.gateInDate ? " Gate in sends it to Delivery Order" : ""}`,
+      before: { goodsDescription: previous?.goodsDescription ?? null, dangerousCargo: previous?.dangerousCargo ?? null },
+      after: { goodsDescription, dangerousCargo: dangerous, imdgClass: data.imdgClass },
     });
     return { id: existingId, warnings };
   }
@@ -367,7 +440,9 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     data: {
       ...data,
       demo: input.demo ?? false,
-      containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: "GP" })) },
+      containers: { create: containers.map((line) => ({ number: line.number, size: line.size, containerType: line.kind, dischargeDate: day(line.dischargeDate || input.gateInDate) })) },
+      dangerousConfirmedBy: (actorId ? (await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }))?.name : null) || "Updates",
+      dangerousConfirmedAt: new Date(),
     },
   });
   await writeAudit({
@@ -377,7 +452,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     entityId: created.id,
     blId: created.id,
     module: "CLEARING",
-    summary: `Created ${blNumber}${input.gateInDate ? ". Gate in sends it to Delivery Order" : ""}`,
+    summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${(created.dangerousConfirmedAt ?? new Date()).toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.${input.gateInDate ? " Gate in sends it to Delivery Order" : ""}`,
   });
   return { id: created.id, warnings };
 }

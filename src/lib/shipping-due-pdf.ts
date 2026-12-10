@@ -20,8 +20,8 @@ export function shippingDuePdf(input: {
   doc.fontSize(9).fillColor("#333333").text(`Printout ${input.number}    Printed ${input.printedAt}    Printed by ${input.printedBy}`);
   doc.text(`Exchange rate 1 USD = ${input.fxRate} KSh, rate date ${input.fxRateOn}`);
   doc.moveDown(0.6);
-  const headers = ["#", "Consignee", "Client", "BL No.", "Shipping line", "Containers", "Charge", "Approved by", "Approved at", "USD", "KSh"];
-  const widths = [22, 70, 55, 62, 70, 110, 70, 70, 62, 55, 55];
+  const headers = ["#", "Consignee", "Client", "BL No.", "Goods", "Shipping line", "Containers", "Charge", "Approved by", "Approved at", "USD", "KSh"];
+  const widths = [18, 62, 48, 55, 70, 58, 80, 58, 58, 55, 48, 48];
   let y = doc.y;
   const drawRow = (cells: string[], bold = false, fill?: string) => {
     let x = 28;
@@ -48,6 +48,7 @@ export function shippingDuePdf(input: {
         line.consignee,
         line.client,
         line.blNumber,
+        line.goods,
         line.shippingLine,
         line.containersLabel,
         line.flag ? `${line.charge} !` : line.charge,
@@ -61,7 +62,7 @@ export function shippingDuePdf(input: {
     );
   });
   drawRow(
-    ["", "", "", "", "", "", "", "", "Total", input.totalUsd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), input.totalKsh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })],
+    ["", "", "", "", "", "", "", "", "", "Total", input.totalUsd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), input.totalKsh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })],
     true,
   );
   if (input.lines.some((line) => line.flag)) {

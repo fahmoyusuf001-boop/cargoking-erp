@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { normalizeEmail } from "@/lib/email-policy";
-import { appUrl, sendMail, type OutboundMail } from "@/lib/mail";
+import { appUrl, recordMailAttempt, sendMail, type OutboundMail } from "@/lib/mail";
 import { findUserByEmail } from "@/lib/users";
 
 export const RESET_NOTICE = "If that account exists, a reset link has been sent";
@@ -71,7 +71,10 @@ export async function requestPasswordReset(
   if (byEmail >= RESET_EMAIL_LIMIT || byIp >= RESET_IP_LIMIT) return RESET_NOTICE;
   await prisma.passwordResetAttempt.createMany({ data: [{ bucket: emailBucket }, { bucket: ipBucket }] });
   const user = await findUserByEmail(normalized);
-  if (!user) return RESET_NOTICE;
+  if (!user) {
+    await recordMailAttempt({ kind: "password_reset", recipient: normalized, result: "unknown" });
+    return RESET_NOTICE;
+  }
   const token = newResetToken();
   await prisma.passwordResetToken.create({
     data: { userId: user.id, tokenHash: token.tokenHash, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
@@ -79,7 +82,7 @@ export async function requestPasswordReset(
   const link = `${appUrl()}/reset-password?token=${encodeURIComponent(token.raw)}`;
   const message = resetEmail({ name: user.name, link });
   try {
-    await send({ ...message, to: user.email });
+    await send({ ...message, to: user.email, kind: "password_reset" });
   } catch (error) {
     console.warn("Password reset email failed.", error instanceof Error ? error.message : error);
   }

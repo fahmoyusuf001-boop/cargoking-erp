@@ -4,6 +4,7 @@ export type DueChargeInput = {
   consignee: string;
   client: string;
   blNumber: string;
+  goods: string;
   shippingLine: string;
   containers: { size: string; number: string }[];
   charge: string;

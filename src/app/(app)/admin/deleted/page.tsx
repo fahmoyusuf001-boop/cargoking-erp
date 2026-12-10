@@ -4,13 +4,13 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
-import { listDeletedFiles } from "@/server/flow-store";
+import { listDeleteRequests, listDeletedFiles } from "@/server/flow-store";
 
 export default async function DeletedFilesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isSuperAdmin(user)) redirect("/");
   const query = await searchParams;
-  const files = await listDeletedFiles();
+  const [requests, files] = await Promise.all([listDeleteRequests(), listDeletedFiles()]);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -19,35 +19,55 @@ export default async function DeletedFilesPage({ searchParams }: { searchParams:
         <div>
           <p className="label">Admin</p>
           <h1>Deleted files</h1>
-          <p>Soft-deleted BL files stay out of the working lists. History is kept.</p>
+          <p>Pending requests stay on the live file until you approve them. Approved deletes are permanent and the BL number can be used again.</p>
         </div>
       </div>
       <section className="section">
+        <h2>Delete requests</h2>
         <table>
-          <thead>
-            <tr><th>BL number</th><th>Consignee</th><th>Client</th><th>Deleted by</th><th>Deleted at (EAT)</th><th>Reason</th><th></th></tr>
-          </thead>
+          <thead><tr><th>BL number</th><th>Consignee</th><th>Client</th><th>Requested by</th><th>When (EAT)</th><th>Reason</th><th></th></tr></thead>
           <tbody>
-            {files.map((file) => (
-              <tr key={file.id}>
-                <td>{file.blNumber}</td>
-                <td>{file.consignee}</td>
-                <td>{file.client}</td>
-                <td>{file.deletedBy}</td>
-                <td>{formatNairobiDateTime(file.deletedAt)}</td>
-                <td>{file.reason}</td>
-                <td className="row">
-                  <Link href={`/files/${file.id}/audit`}>History</Link>
-                  <ConfirmForm action="/api/files/restore" subject={`BL ${file.blNumber}`}>
-                    <input type="hidden" name="blId" value={file.id} />
-                    <button className="btn secondary" type="submit">Restore</button>
+            {requests.map((request) => (
+              <tr key={request.id}>
+                <td><Link href={`/updates/${request.blId}`}>{request.blNumber}</Link></td>
+                <td>{request.consignee}</td>
+                <td>{request.client}</td>
+                <td>{request.requestedBy}</td>
+                <td>{formatNairobiDateTime(request.requestedAt)}</td>
+                <td>{request.reason}</td>
+                <td>
+                  <ConfirmForm action="/api/files/delete-request/decide" className="row" subject={`BL ${request.blNumber}`}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button className="btn" name="decision" value="approve" type="submit">Permanently delete</button>
+                    <button className="btn secondary" name="decision" value="refuse" type="submit">Refuse</button>
                   </ConfirmForm>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {files.length === 0 ? <p className="muted">No deleted files.</p> : null}
+        {requests.length === 0 ? <p className="muted">No delete requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Permanently deleted</h2>
+        <table>
+          <thead><tr><th>BL number</th><th>Consignee</th><th>Client</th><th>Containers</th><th>Deleted by</th><th>Deleted at (EAT)</th><th>Reason</th><th></th></tr></thead>
+          <tbody>
+            {files.map((file) => (
+              <tr key={file.id}>
+                <td>{file.blNumber}</td>
+                <td>{file.consignee}</td>
+                <td>{file.client}</td>
+                <td>{file.containerNumbers || "—"}</td>
+                <td>{file.deletedBy}</td>
+                <td>{formatNairobiDateTime(file.deletedAt)}</td>
+                <td>{file.reason}</td>
+                <td><Link href={`/admin/deleted/${file.id}`}>Snapshot</Link></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {files.length === 0 ? <p className="muted">No files have been permanently deleted.</p> : null}
       </section>
     </>
   );

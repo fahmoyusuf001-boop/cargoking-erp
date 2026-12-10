@@ -42,7 +42,7 @@ export async function GET(req: Request) {
   const period = statementPeriod(month, fromQuery, toQuery, rows.map((row) => row.gateInDate));
   const clientName = client || (consignee ? consignee : rows.length === 1 ? rows[0].clientLabel : "All clients");
   const credits = await creditsForBls(rows.map((row) => row.id));
-  const lines = rows.flatMap((row) => chargeLinesForStatement(row, credits.filter((credit) => credit.blId === row.id)));
+  const lines = rows.flatMap((row) => chargeLinesForStatement({ ...row, goodsDescription: row.goodsDescription }, credits.filter((credit) => credit.blId === row.id)));
   const buffer = await plainStatementXlsx({ client: clientName, from: period.from, to: period.to, generated: nairobiToday(), lines });
   return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(clientName, period.from, period.to));
 }

@@ -241,6 +241,11 @@ model BillOfLading {
   portOfLoading              String?
   cfsOrPort                  String?
   goodsDescription           String?
+  dangerousCargo             Boolean?
+  imdgClass                  String?
+  unNumber                   String?
+  dangerousConfirmedBy       String?
+  dangerousConfirmedAt       DateTime?
   commodityGroup             String?
   hsCode                     String?
   eta                        DateTime?
@@ -280,7 +285,6 @@ model BillOfLading {
   entryStatus                String?
   officeEntryNumber          String?
   entryStation               String?
-  deletedAt                  DateTime?
   accounting                 AccountingSheet?
   payments                   PaymentRequest[]
   doRecord                   DoRecord?
@@ -301,6 +305,7 @@ model BillOfLading {
   deposits                   Deposit[]
   notes                      Note[]
   supplierBills              SupplierBill[]
+  deleteRequests             DeleteRequest[]
 }
 
 model Container {
@@ -713,6 +718,33 @@ model BankLine {
   createdAt        DateTime  @default(now())
 }
 
+model DeletedFileLog {
+  id                 String   @id @default(cuid())
+  blNumber           String
+  consignee          String
+  client             String
+  containerNumbers   String
+  deletedBy          String
+  deletedAt          DateTime @default(now())
+  reason             String
+  snapshot           Json?
+}
+
+model DeleteRequest {
+  id            String       @id @default(cuid())
+  blId          String
+  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  reason        String
+  status        String       @default("PENDING")
+  requestedById String
+  requestedAt   DateTime     @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  refuseReason  String?
+
+  @@index([blId, status])
+}
+
 model Setting {
   key   String @id
   value Json
@@ -836,6 +868,17 @@ model ReminderSend {
   sentAt     DateTime @default(now())
 
   @@unique([kind, subjectKey, dayKey])
+}
+
+model MailLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  kind      String
+  recipient String
+  result    String
+  detail    String   @default("")
+
+  @@index([at])
 }
 
 model StatementMonth {

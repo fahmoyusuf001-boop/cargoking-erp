@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { can } from "../src/lib/permissions";
 import {
+  chargeLinesForStatement,
+  dangerousCargoIssue,
+  freeDaysForTypes,
+  goodsDescriptionIssue,
+  pluggingReminder,
+  reeferAlertDue,
+  reeferPlugDays,
+  storageClock,
+  storageHoldLabel,
   ACCOUNTING_EXPORT_COLUMNS,
   ACCOUNTING_FIELDS,
   UPDATE_EXPORT_COLUMNS,
@@ -45,6 +54,25 @@ describe("BL identity and discharge", () => {
     expect(duplicateBl(["DEMOBL11001", "Other"], "demobl11001")).toBe(true);
     expect(duplicateBl(["DEMOBL11001"], "DEMOBL11002")).toBe(false);
     expect(duplicateBl(["DEMOBL11001"], "DEMOBL11001", "DEMOBL11001")).toBe(false);
+    expect(duplicateBl(["142650592941"], "142650592941")).toBe(true);
+    expect(duplicateBl([], "142650592941")).toBe(false);
+    expect(goodsDescriptionIssue("")).toMatch(/required/);
+    expect(goodsDescriptionIssue("x".repeat(301))).toMatch(/300/);
+    expect(goodsDescriptionIssue("Steel coils")).toBeNull();
+    expect(dangerousCargoIssue("", "")).toMatch(/Yes or No/);
+    expect(dangerousCargoIssue("yes", "")).toMatch(/IMDG class is required/);
+    expect(dangerousCargoIssue("yes", "3")).toBeNull();
+    expect(freeDaysForTypes(["GENERAL"], true)).toBe(0);
+    expect(freeDaysForTypes(["OPEN_TOP"], false)).toBe(0);
+    expect(freeDaysForTypes(["REEFER"], false)).toBe(5);
+    expect(storageClock("2026-12-10", "2026-12-10", 0)).toMatchObject({ daysLeft: 0, tone: "red" });
+    expect(reeferPlugDays("2026-12-08", "2026-12-10")).toBe(2);
+    expect(reeferAlertDue(0)).toBe(false);
+    expect(reeferAlertDue(1)).toBe(true);
+    expect(pluggingReminder(true, 0)).toMatch(/not recorded/);
+    expect(pluggingReminder(true, 100)).toBeNull();
+    expect(storageHoldLabel({ dangerous: true, openTop: false })).toBe("No free days - Dangerous");
+    expect(storageHoldLabel({ dangerous: false, openTop: true })).toBe("No free days - Open Top");
   });
 
   it("marks ETA due or past, with no gate in, as priority", () => {
@@ -112,6 +140,36 @@ describe("accounting money", () => {
     expect(accountingIssues(base, {}).join(" ")).toMatch(/Invoice required for SHIPPING CHARGES/);
     expect(accountingIssues({ ...base, shippingAmount: 0, portCfs: 0 }, {}).some((issue) => issue.startsWith("Invoice required"))).toBe(false);
     expect(missingInvoices({ ...base, portCfs: 8000 }, { shipping: true }).map((item) => item.key)).toEqual(["portCfs"]);
+  });
+});
+
+describe("plugging charge statement line", () => {
+  it("is its own line with the invoice reference and both currencies", () => {
+    const lines = chargeLinesForStatement(
+      {
+        gateInDate: "2026-12-10",
+        entryNumber: "ENT1",
+        blNumber: "BL1",
+        goodsDescription: "Frozen fish",
+        draft: {
+          cargoType: "CONTAINERIZED",
+          portCfs: 0,
+          shippingAmount: 0,
+          shippingCurrency: "KSH",
+          kraFacilitation: 0,
+          operations: 0,
+          transportation: 0,
+          destination: "NAIROBI",
+          extraTransport: 0,
+          other: [],
+        },
+        extras: [{ label: "Plugging charges (CFS/KPA)", ksh: 500, invoiceRef: "plug.pdf", sideBySide: "USD 3.70 · KSh 500.00" }],
+      },
+    );
+    const plug = lines.find((line) => line.description.includes("Plugging charges (CFS/KPA)"));
+    expect(plug?.description).toContain("plug.pdf");
+    expect(plug?.description).toContain("USD 3.70 · KSh 500.00");
+    expect(plug?.debit).toBe(500);
   });
 });
 

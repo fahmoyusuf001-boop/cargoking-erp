@@ -1,7 +1,10 @@
-export type ConfirmKind = "delete" | "reject" | "approve" | "restore" | "save" | "other";
+export type ConfirmKind = "delete" | "purge" | "request" | "refuse" | "reject" | "approve" | "restore" | "save" | "other";
 
 export function confirmKind(decision: string): ConfirmKind {
   const text = decision.toLowerCase();
+  if (/request deletion/.test(text)) return "request";
+  if (/permanently delete/.test(text)) return "purge";
+  if (/\brefuse\b/.test(text)) return "refuse";
   if (/\brestore\b/.test(text)) return "restore";
   if (/\b(delete|erase)\b/.test(text)) return "delete";
   if (/\breject\b/.test(text)) return "reject";
@@ -33,6 +36,33 @@ export function confirmCopy(decision: string, subject: string): {
       prompt: `Are you sure you want to reject ${subject}?`,
       reasonLabel: "Reason",
       confirmLabel: "Reject",
+      danger: false,
+    };
+  }
+  if (kind === "purge") {
+    return {
+      kind,
+      prompt: `Are you sure you want to permanently delete ${subject}?`,
+      reasonLabel: null,
+      confirmLabel: "Permanently delete",
+      danger: true,
+    };
+  }
+  if (kind === "request") {
+    return {
+      kind,
+      prompt: `Are you sure you want to request deletion of ${subject}?`,
+      reasonLabel: "Reason",
+      confirmLabel: "Request deletion",
+      danger: false,
+    };
+  }
+  if (kind === "refuse") {
+    return {
+      kind,
+      prompt: `Are you sure you want to refuse deletion of ${subject}?`,
+      reasonLabel: "Reason",
+      confirmLabel: "Refuse",
       danger: false,
     };
   }

@@ -17,6 +17,7 @@ const base = (over: Partial<DueChargeInput> = {}): DueChargeInput => ({
   consignee: "HIGHPOINT",
   client: "KAISH",
   blNumber: "BL1",
+  goods: "Steel pipes",
   shippingLine: "MSC",
   containers: [{ size: "40FT", number: "MSCU1" }, { size: "40FT", number: "MSCU2" }],
   charge: "DO payment",

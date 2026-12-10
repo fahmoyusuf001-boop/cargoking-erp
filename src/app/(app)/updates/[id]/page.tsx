@@ -7,7 +7,7 @@ import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { auditTrail } from "@/server/flow-store";
+import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
 
 export default async function EditUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
@@ -19,13 +19,18 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   if (!row) notFound();
   const editable = can(user, "CLEARING", "edit");
   const history = await auditTrail(row.id, user);
+  const deleteRequested = await blDeleteRequested(row.id);
   return (
     <>
       <div className="page-head">
         <div>
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
-          <h1>{row.blNumber}</h1>
+          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
+          {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
+          {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
+          {row.reefer ? <p className="pill red">REEFER</p> : null}
+          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {row.dangerousConfirmedAt?.slice(0, 10)}</p> : null}
         </div>
         <Link className="btn secondary" href="/updates">Back to the list</Link>
       </div>
@@ -35,12 +40,21 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           id={row.id}
           initial={{
             blNumber: row.blNumber,
+            goodsDescription: row.goodsDescription,
+            dangerousCargo: row.dangerousCargo,
+            imdgClass: row.imdgClass,
+            unNumber: row.unNumber,
             consigneeName: row.consigneeName,
             cargoType: row.cargoType,
             dateReceived: row.dateReceived,
             eta: row.eta,
             gateInDate: row.gateInDate,
-            containers: row.containers,
+            containers: row.containers.map((container) => ({
+              size: container.size,
+              number: container.number,
+              kind: container.kind,
+              dischargeDate: container.dischargeDate,
+            })),
             weightKg: row.weightKg,
             cbm: row.cbm,
             client: row.clientKey,
@@ -79,7 +93,12 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <input type="hidden" name="blId" value={row.id} />
           <button className="btn secondary" type="submit">Delete file</button>
         </ConfirmForm>
-      ) : null}
+      ) : deleteRequested ? null : (
+        <ConfirmForm action="/api/files/delete-request" subject={`BL ${row.blNumber}`}>
+          <input type="hidden" name="blId" value={row.id} />
+          <button className="btn secondary" type="submit">Request deletion</button>
+        </ConfirmForm>
+      )}
       <HistoryPanel rows={history} />
     </>
   );

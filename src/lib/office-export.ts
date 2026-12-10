@@ -20,6 +20,7 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
     row.consigneeName,
     row.clientLabel,
     row.blNumber,
+    row.goodsDescription || "Not set",
     row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
     row.summary,
     row.eta ?? "",
@@ -39,6 +40,7 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
       row.consigneeName,
       row.clientLabel,
       row.blNumber,
+      row.goodsDescription || "Not set",
       row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       row.summary,
       row.eta ?? "",
@@ -109,6 +111,7 @@ export const STATEMENT_EXPORT_COLUMNS = [
   "Client",
   "Consignee",
   "BL number",
+  "Description of Goods",
   "Gate In",
   "PORT/CFS CHARGES (KSH)",
   "SHIPPING CHARGES",
@@ -130,6 +133,7 @@ export function statementMatrix(rows: {
   clientLabel: string;
   consigneeName: string;
   blNumber: string;
+  goodsDescription?: string;
   draft: AccountingRow["draft"];
   extras: { ksh: number }[];
 }[]): (string | number)[][] {
@@ -143,6 +147,7 @@ export function statementMatrix(rows: {
       row.clientLabel,
       row.consigneeName,
       row.blNumber,
+      row.goodsDescription || "Not set",
       row.gateInDate ?? "",
       row.draft.portCfs,
       row.draft.shippingAmount,
@@ -218,8 +223,9 @@ type LetterheadRow = {
   clientLabel: string;
   consigneeName: string;
   blNumber: string;
+  goodsDescription?: string;
   draft: AccountingRow["draft"];
-  extras: { label?: string; ksh: number }[];
+  extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
 };
 
 /** Portrait A4 statement on the official letterhead. The artwork includes a 3.3 mm bleed, so it sits slightly off the page. */
@@ -258,7 +264,7 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
     const money = accountingBreakdown(row.draft);
     const extraLines = row.extras.filter((line) => line.ksh !== 0).map((line) => ({
       label: line.label || "Extra charge",
-      note: "",
+      note: [line.invoiceRef, line.sideBySide].filter(Boolean).join(" · "),
       ksh: line.ksh,
     }));
     const lines = [
@@ -272,7 +278,7 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
     room(48 + lines.length * 13);
     page.drawText(row.blNumber, { x: SIDE, y, size: 11, font: bold, color: navy });
     y -= 13;
-    const meta = `${row.clientLabel} · ${row.consigneeName} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
+    const meta = `${row.clientLabel} · ${row.consigneeName} · ${row.goodsDescription || "Not set"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
     page.drawText(meta.slice(0, 95), { x: SIDE, y, size: 8.5, font, color: muted });
     y -= 15;
     for (const line of lines) {
@@ -346,6 +352,7 @@ export async function letterheadChargesPdf(input: {
   blNumber: string;
   client: string;
   containers: string;
+  goodsDescription?: string | null;
   date: string;
   lines: ChargeSource[];
 }): Promise<Buffer> {
@@ -376,6 +383,8 @@ export async function letterheadChargesPdf(input: {
   page.drawText(`Client: ${input.client}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`BL: ${input.blNumber}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`Description of Goods: ${(input.goodsDescription || "Not set").slice(0, 90)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Containers: ${input.containers || "—"}`.slice(0, 100), { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;

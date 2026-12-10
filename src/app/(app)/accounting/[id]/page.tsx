@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AccountingForm } from "@/components/accounting-form";
+import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate } from "@/lib/dates";
-import { doInvoiceSlot } from "@/lib/office";
+import { PLUGGING_SLOT, doInvoiceSlot, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { getStatement } from "@/server/flow-store";
@@ -47,6 +48,35 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           <span>Client</span><b>{row.clientLabel}</b>
         </div>
       </section>
+      {row.containers.some((container) => container.containerType === "REEFER") ? (
+        <section className="section">
+          <h2>Plugging charges (CFS/KPA)</h2>
+          {(() => {
+            const plug = row.extras.find((extra) => extra.label === "Plugging charges (CFS/KPA)");
+            const amount = plug?.amount || 0;
+            const currency = plug?.currency === "USD" ? "USD" : "KSH";
+            const usd = currency === "USD" ? amount : amount / (row.fxRate || 135);
+            const ksh = toKsh(amount, currency, row.fxRate);
+            const invoice = row.files.find((file) => file.slotKey === PLUGGING_SLOT && !file.superseded);
+            return (
+              <>
+                {amount > 0 ? <p>USD {usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · KSh {ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{invoice ? ` · ${invoice.fileName}` : ""}</p> : <p className="muted">No plugging charge recorded yet.</p>}
+                {can(user, "ACCOUNTS", "edit") ? (
+                  <form action="/api/accounting/plugging" method="post" className="form-grid">
+                    <input type="hidden" name="blId" value={row.id} />
+                    <label className="field">Amount<input name="amount" inputMode="decimal" required defaultValue={amount || ""} /></label>
+                    <label className="field">Currency
+                      <select name="currency" defaultValue={currency}><option>KSH</option><option>USD</option></select>
+                    </label>
+                    <button className="btn" type="submit">Record plugging charge</button>
+                  </form>
+                ) : null}
+                <UploadSlot blId={row.id} slot={PLUGGING_SLOT} label="Plugging invoice" back={`/accounting/${row.id}`} />
+              </>
+            );
+          })()}
+        </section>
+      ) : null}
       {can(user, "ACCOUNTS", "edit") ? (
         <AccountingForm
           id={row.id}
@@ -57,7 +87,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           shippingLocked
           entryNumber={row.entryNumber}
           gateInDate={formatDisplayDate(row.gateInDate)}
-          billed={row.extras}
+          billed={row.extras.filter((extra) => extra.label !== "Plugging charges (CFS/KPA)")}
           locked={!row.canEdit}
         />
       ) : (

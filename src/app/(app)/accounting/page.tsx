@@ -97,7 +97,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               if (row.monthKey !== month) return false;
               if (row.clientLabel !== selected && row.clientKey !== selected) return false;
               if (!q) return true;
-              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel}`.toLowerCase().includes(q);
+              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel} ${row.goodsDescription}`.toLowerCase().includes(q);
             });
             const clients = [...new Set(inMonth.map((row) => row.clientLabel))];
             const locked = inMonth.some((row) => row.locked);
@@ -124,7 +124,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                       <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</a>
                     </div>
                     <table>
-                      <thead><tr><th>Gate in</th><th>BL</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
+                      <thead><tr><th>Gate in</th><th>BL</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
                       <tbody>
                         {inMonth.filter((row) => row.clientLabel === client).map((row) => {
                           const money = accountingBreakdown(row.draft);
@@ -133,8 +133,14 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                             <tr key={row.id} className={row.complete ? undefined : "priority"}>
                               <td>{formatDisplayDate(row.gateInDate)}</td>
                               <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link></td>
+                              <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}</td>
                               <td>{row.entryNumber || "—"}</td>
-                              <td>{(money.totalKsh + extra).toLocaleString("en-KE")}</td>
+                              <td>
+                                {(money.totalKsh + extra).toLocaleString("en-KE")}
+                                {row.extras.filter((line) => line.label === "Plugging charges (CFS/KPA)").map((line) => (
+                                  <div key={line.label}>Plugging charges (CFS/KPA){line.invoiceRef ? ` · ${line.invoiceRef}` : ""}{line.sideBySide ? ` · ${line.sideBySide}` : ""}</div>
+                                ))}
+                              </td>
                               <td>{row.complete ? <span className="pill green">Complete</span> : <span className="pill red">CFS missing</span>}</td>
                               <td className="row">
                                 <a className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</a>

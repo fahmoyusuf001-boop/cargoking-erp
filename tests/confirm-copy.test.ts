@@ -11,12 +11,15 @@ describe("confirm wording", () => {
     expect(copy.prompt).not.toMatch(/reject/i);
   });
 
-  it("asks to restore a BL", () => {
-    expect(confirmCopy("Restore", "BL 142650592941")).toMatchObject({
-      prompt: "Are you sure you want to restore BL 142650592941?",
+  it("asks to request deletion and to permanently delete", () => {
+    expect(confirmCopy("Request deletion", "BL 142650592941").prompt).toBe("Are you sure you want to request deletion of BL 142650592941?");
+    expect(confirmCopy("approve Permanently delete", "BL 142650592941")).toMatchObject({
+      prompt: "Are you sure you want to permanently delete BL 142650592941?",
       reasonLabel: null,
-      confirmLabel: "Restore",
+      confirmLabel: "Permanently delete",
+      danger: true,
     });
+    expect(confirmCopy("refuse Refuse", "BL 142650592941").prompt).toBe("Are you sure you want to refuse deletion of BL 142650592941?");
   });
 
   it("uses separate wording for reject and approve", () => {
