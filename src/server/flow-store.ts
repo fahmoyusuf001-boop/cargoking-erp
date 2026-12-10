@@ -991,7 +991,23 @@ export async function permanentlyDeleteBill(actor: Principal, blId: string, reas
       await tx.receiptAllocation.deleteMany({ where: { invoiceId: { in: invoices.map((row) => row.id) } } });
       await tx.invoice.deleteMany({ where: { blId: bl.id } });
     }
+    const stored = await tx.attachment.findMany({ where: { blId: bl.id, storedFileId: { not: null } }, select: { storedFileId: true } });
+    const storedIds = [...new Set(stored.map((row) => row.storedFileId).filter((id): id is string => Boolean(id)))];
     await tx.billOfLading.delete({ where: { id: bl.id } });
+    if (storedIds.length) {
+      const stillUsed = await tx.attachment.findMany({ where: { storedFileId: { in: storedIds } }, select: { storedFileId: true } });
+      const keep = new Set(stillUsed.map((row) => row.storedFileId));
+      const unused = storedIds.filter((id) => !keep.has(id));
+      if (unused.length) await tx.storedFile.deleteMany({ where: { id: { in: unused } } });
+    }
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "DELETE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    module: "ADMIN",
+    summary: `Permanently deleted BL ${bl.blNumber} at ${deletedAt.toISOString()}. By ${actor.name}. Reason: ${reason.trim()}`,
   });
 }
 
@@ -1072,8 +1088,102 @@ export async function listDeleteRequests() {
   }));
 }
 
+export function bulkDeleteMode(actor: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): "erase" | "request" | null {
+  if (!actor) return null;
+  if (isSuperAdmin(actor)) return "erase";
+  if (actor.roleKeys?.includes("OWNER") || (actor.permissions && isAdmin(actor as Principal))) return "request";
+  return null;
+}
+
+export async function bulkDeleteFiles(actor: Principal, blIds: string[], confirm: string, reason: string) {
+  const mode = bulkDeleteMode(actor);
+  const ids = [...new Set(blIds.map((id) => id.trim()).filter(Boolean))];
+  if (!mode) throw new OfficeError("Only an admin can delete files from this list", 403);
+  if (!ids.length) throw new OfficeError("Select at least one file");
+  const files = await prisma.billOfLading.findMany({ where: { id: { in: ids } }, select: { id: true, blNumber: true } });
+  if (!files.length) throw new OfficeError("BL not found", 404);
+  if (mode === "erase") {
+    if (confirm.trim() !== "DELETE") throw new OfficeError("Type DELETE to confirm");
+    let deleted = 0;
+    for (const file of files) {
+      await permanentlyDeleteBill(actor, file.id, reason.trim() || "Bulk delete");
+      deleted += 1;
+    }
+    await writeAudit({
+      userId: actor.id,
+      action: "DELETE",
+      entity: "BillOfLading",
+      module: "ADMIN",
+      summary: `Permanently deleted ${deleted} file${deleted === 1 ? "" : "s"}: ${files.map((file) => file.blNumber).join(", ")}. By ${actor.name}.`,
+    });
+    return { mode, count: deleted } as const;
+  }
+  await prisma.bulkDeleteRequest.create({
+    data: {
+      blIds: files.map((file) => file.id),
+      blNumbers: files.map((file) => file.blNumber).join(", "),
+      count: files.length,
+      reason: reason.trim(),
+      requestedById: actor.id,
+    },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    module: "ADMIN",
+    summary: `Requested deletion of ${files.length} file${files.length === 1 ? "" : "s"}: ${files.map((file) => file.blNumber).join(", ")}. By ${actor.name}.${reason.trim() ? ` Reason: ${reason.trim()}` : ""}`,
+  });
+  return { mode, count: files.length } as const;
+}
+
+export async function listBulkDeleteRequests() {
+  const rows = await prisma.bulkDeleteRequest.findMany({ where: { status: "PENDING" }, orderBy: { requestedAt: "asc" } });
+  const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
+  return rows.map((row) => ({ ...row, requestedBy: names.get(row.requestedById) || "—" }));
+}
+
+export async function decideBulkDelete(actor: Principal, requestId: string, decision: string, note: string) {
+  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can decide a delete request", 403);
+  const request = await prisma.bulkDeleteRequest.findUnique({ where: { id: requestId } });
+  if (!request || request.status !== "PENDING") throw new OfficeError("This delete request is not waiting", 404);
+  const ids = Array.isArray(request.blIds) ? request.blIds.filter((id): id is string => typeof id === "string") : [];
+  if (decision === "approve") {
+    let deleted = 0;
+    for (const id of ids) {
+      const live = await prisma.billOfLading.findUnique({ where: { id }, select: { id: true } });
+      if (!live) continue;
+      await permanentlyDeleteBill(actor, id, request.reason || "Bulk delete approved");
+      deleted += 1;
+    }
+    await prisma.bulkDeleteRequest.update({ where: { id: request.id }, data: { status: "APPROVED", decidedById: actor.id, decidedAt: new Date(), decideNote: note.trim() } });
+    await writeAudit({
+      userId: actor.id,
+      action: "DELETE",
+      entity: "BillOfLading",
+      module: "ADMIN",
+      summary: `Approved bulk delete of ${deleted} file${deleted === 1 ? "" : "s"} (${request.blNumbers}). By ${actor.name}.`,
+    });
+    return deleted;
+  }
+  if (!note.trim()) throw new OfficeError("A reason is required");
+  await prisma.bulkDeleteRequest.update({ where: { id: request.id }, data: { status: "REJECTED", decidedById: actor.id, decidedAt: new Date(), decideNote: note.trim() } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    module: "ADMIN",
+    summary: `Rejected bulk delete of ${request.count} files (${request.blNumbers}). By ${actor.name}. Reason: ${note.trim()}`,
+  });
+  return 0;
+}
+
 export async function countPendingDeleteRequests() {
-  return prisma.deleteRequest.count({ where: { status: "PENDING" } });
+  const [single, bulk] = await Promise.all([
+    prisma.deleteRequest.count({ where: { status: "PENDING" } }),
+    prisma.bulkDeleteRequest.count({ where: { status: "PENDING" } }),
+  ]);
+  return single + bulk;
 }
 
 export async function pendingDeleteBlIds() {

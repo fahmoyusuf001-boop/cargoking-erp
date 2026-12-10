@@ -4,13 +4,13 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
-import { listDeleteRequests, listDeletedFiles } from "@/server/flow-store";
+import { listBulkDeleteRequests, listDeleteRequests, listDeletedFiles } from "@/server/flow-store";
 
 export default async function DeletedFilesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isSuperAdmin(user)) redirect("/");
   const query = await searchParams;
-  const [requests, files] = await Promise.all([listDeleteRequests(), listDeletedFiles()]);
+  const [requests, bulks, files] = await Promise.all([listDeleteRequests(), listBulkDeleteRequests(), listDeletedFiles()]);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -47,6 +47,37 @@ export default async function DeletedFilesPage({ searchParams }: { searchParams:
           </tbody>
         </table>
         {requests.length === 0 ? <p className="muted">No delete requests are waiting.</p> : null}
+        <h2>Bulk delete requests</h2>
+        <table>
+          <thead><tr><th>Files</th><th>Count</th><th>Requested by</th><th>When (EAT)</th><th>Reason</th><th></th></tr></thead>
+          <tbody>
+            {bulks.map((request) => (
+              <tr key={request.id}>
+                <td>{request.blNumbers}</td>
+                <td>{request.count}</td>
+                <td>{request.requestedBy}</td>
+                <td>{formatNairobiDateTime(request.requestedAt)}</td>
+                <td>{request.reason || "—"}</td>
+                <td>
+                  <div className="grid">
+                    <ConfirmForm action="/api/files/bulk-delete/decide" subject={`${request.count} files`}>
+                      <input type="hidden" name="requestId" value={request.id} />
+                      <input type="hidden" name="decision" value="approve" />
+                      <button className="btn" type="submit">Approve</button>
+                    </ConfirmForm>
+                    <form action="/api/files/bulk-delete/decide" method="post" className="row">
+                      <input type="hidden" name="requestId" value={request.id} />
+                      <input type="hidden" name="decision" value="reject" />
+                      <input name="reason" placeholder="Reason to reject" required />
+                      <button className="btn secondary" type="submit">Reject</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {bulks.length === 0 ? <p className="muted">No bulk delete requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Permanently deleted</h2>

@@ -8,9 +8,12 @@ const { tx, prismaMock } = vi.hoisted(() => {
     invoice: { findMany: vi.fn(), deleteMany: vi.fn() },
     receiptAllocation: { deleteMany: vi.fn() },
     billOfLading: { delete: vi.fn() },
+    attachment: { findMany: vi.fn(async () => []) },
+    storedFile: { deleteMany: vi.fn() },
   };
   const prismaMock = {
-    billOfLading: { findFirst: vi.fn() },
+    billOfLading: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+    bulkDeleteRequest: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     clientAssignment: { findMany: vi.fn(async () => []) },
     deleteRequest: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<void>) => fn(tx)),
@@ -23,7 +26,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { makePrincipal } from "../src/lib/permissions";
-import { approveBillDeletion, permanentlyDeleteBill, requestBillDeletion } from "../src/server/flow-store";
+import { approveBillDeletion, bulkDeleteFiles, bulkDeleteMode, permanentlyDeleteBill, requestBillDeletion } from "../src/server/flow-store";
 
 const bl = {
   id: "bl1",
@@ -71,6 +74,45 @@ describe("permanent delete and delete requests", () => {
   it("refuses a direct delete from someone who is not Super Admin", async () => {
     const updates = makePrincipal(["UPDATES"], { id: "updates", email: "updates@cargokingexp.co.ke" });
     await expect(permanentlyDeleteBill(updates, "bl1", "Entered twice")).rejects.toThrow(/Super Admin/);
+    expect(tx.billOfLading.delete).not.toHaveBeenCalled();
+  });
+
+  it("gives Super Admin an immediate bulk delete and Admins a request", () => {
+    process.env.OWNER_EMAIL = "fahmoyusuf001@gmail.com";
+    expect(bulkDeleteMode(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" }))).toBe("erase");
+    expect(bulkDeleteMode(makePrincipal(["UPDATES"], { email: "fahmoyusuf001@gmail.com" }))).toBe("erase");
+    expect(bulkDeleteMode(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" }))).toBe("request");
+    expect(bulkDeleteMode(makePrincipal(["UPDATES"], { email: "updates@cargokingexp.co.ke" }))).toBeNull();
+  });
+
+  it("deletes the selected files immediately for Super Admin after DELETE", async () => {
+    const admin = makePrincipal(["SUPER_ADMIN"], { id: "super", name: "Amina", email: "lead@cargokingexp.co.ke" });
+    prismaMock.billOfLading.findMany.mockResolvedValue([
+      { id: "bl1", blNumber: "142650592941" },
+      { id: "bl2", blNumber: "HUA1" },
+    ]);
+    const result = await bulkDeleteFiles(admin, ["bl1", "bl2"], "DELETE", "");
+    expect(result).toEqual({ mode: "erase", count: 2 });
+    expect(tx.billOfLading.delete).toHaveBeenCalledTimes(2);
+    expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({
+      summary: expect.stringContaining("Permanently deleted 2 files"),
+    }));
+  });
+
+  it("stores one bulk request for an Admin and deletes nothing", async () => {
+    const admin = makePrincipal(["OWNER"], { id: "owner", name: "Halima", email: "admin@cargokingexp.co.ke" });
+    prismaMock.billOfLading.findMany.mockResolvedValue([{ id: "bl1", blNumber: "142650592941" }, { id: "bl2", blNumber: "HUA1" }]);
+    const result = await bulkDeleteFiles(admin, ["bl1", "bl2"], "", "Duplicates");
+    expect(result).toEqual({ mode: "request", count: 2 });
+    expect(prismaMock.bulkDeleteRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ count: 2, reason: "Duplicates", requestedById: "owner", blNumbers: "142650592941, HUA1" }),
+    });
+    expect(tx.billOfLading.delete).not.toHaveBeenCalled();
+  });
+
+  it("refuses bulk delete from everyone else", async () => {
+    const updates = makePrincipal(["UPDATES"], { id: "updates", email: "updates@cargokingexp.co.ke" });
+    await expect(bulkDeleteFiles(updates, ["bl1"], "DELETE", "")).rejects.toThrow(/admin/i);
     expect(tx.billOfLading.delete).not.toHaveBeenCalled();
   });
 });

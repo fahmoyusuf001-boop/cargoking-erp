@@ -761,6 +761,22 @@ model DeletedFileLog {
   snapshot           Json?
 }
 
+model BulkDeleteRequest {
+  id            String    @id @default(cuid())
+  blIds         Json
+  blNumbers     String
+  count         Int
+  reason        String    @default("")
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  decideNote    String?
+
+  @@index([status, requestedAt])
+}
+
 model DeleteRequest {
   id            String       @id @default(cuid())
   blId          String

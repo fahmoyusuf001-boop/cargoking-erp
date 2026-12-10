@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
 import { Tabs } from "@/components/tabs";
-import { can } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates } from "@/server/office-store";
@@ -37,6 +39,55 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     return text ? `/updates?${text}` : "/updates";
   };
   const editable = can(user, "CLEARING", "edit");
+  const bulk = isSuperAdmin(user) ? "erase" : isAdmin(user) ? "request" : null;
+  const backParams = new URLSearchParams();
+  if (tab !== "all") backParams.set("tab", tab);
+  if (query.q) backParams.set("q", query.q);
+  if (client.toLowerCase() !== "all") backParams.set("client", client);
+  const back = backParams.toString() ? `/updates?${backParams.toString()}` : "/updates";
+  const table = (
+    <section className="section">
+      <table>
+        <thead>
+          <tr>
+            {bulk ? <th><SelectAll /> Select all</th> : null}
+            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) => (
+            <tr key={row.id} className={row.priority ? "priority" : undefined}>
+              {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
+              <td>{formatDisplayDate(row.dateReceived)}</td>
+              <td>{row.consigneeName}</td>
+              <td>{row.clientLabel || "—"}</td>
+              <td>
+                <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
+                {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
+              </td>
+              <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
+              <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
+              <td>
+                {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+                {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
+                {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+                {row.reefer ? <div className="pill red">REEFER</div> : null}
+                {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
+              </td>
+              <td>{formatDisplayDate(row.eta)}</td>
+              <td>{row.phase === "gated-in" ? "Gated in" : row.phase === "discharged" ? "Discharged" : "Awaiting discharge"}</td>
+              <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+              <td>
+                {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
+                {row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown.length === 0 ? <p className="muted">No files in this list.</p> : null}
+    </section>
+  );
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -75,45 +126,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           active: client.toUpperCase() === label.toUpperCase(),
         })),
       ]} />
-      <section className="section">
-        <table>
-          <thead>
-            <tr>
-              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row) => (
-              <tr key={row.id} className={row.priority ? "priority" : undefined}>
-                <td>{formatDisplayDate(row.dateReceived)}</td>
-                <td>{row.consigneeName}</td>
-                <td>{row.clientLabel || "—"}</td>
-                <td>
-                  <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
-                  {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
-                </td>
-                <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
-                <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
-                <td>
-                  {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
-                  {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
-                  {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
-                  {row.reefer ? <div className="pill red">REEFER</div> : null}
-                  {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
-                </td>
-                <td>{formatDisplayDate(row.eta)}</td>
-                <td>{row.phase === "gated-in" ? "Gated in" : row.phase === "discharged" ? "Discharged" : "Awaiting discharge"}</td>
-                <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
-                <td>
-                  {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
-                  {row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {shown.length === 0 ? <p className="muted">No files in this list.</p> : null}
-      </section>
+      {bulk ? <BulkDeleteForm mode={bulk} back={back}>{table}</BulkDeleteForm> : table}
     </>
   );
 }
