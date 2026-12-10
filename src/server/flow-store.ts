@@ -1144,6 +1144,7 @@ export async function addUserRole(actor: Principal, userId: string, roleKey: str
   const target = await loadAccount(userId);
   const role = await ensurePresetRole(roleKey);
   const before = target.roles.map((row) => row.role.key);
+  if (before.includes(roleKey)) throw new OfficeError(`${target.name} already has this role`);
   await prisma.userRole.upsert({
     where: { userId_roleId: { userId, roleId: role.id } },
     update: {},

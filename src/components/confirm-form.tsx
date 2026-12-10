@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { confirmCopy, type ConfirmKind } from "@/lib/confirm-copy";
 
 export function ConfirmForm({
@@ -16,7 +17,6 @@ export function ConfirmForm({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
-  const submitterRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -37,7 +37,6 @@ export function ConfirmForm({
           if (formRef.current?.dataset.ok === "1") return;
           event.preventDefault();
           const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-          submitterRef.current = submitter;
           const copy = confirmCopy(`${submitter?.value || ""} ${submitter?.textContent || ""}`, subject);
           setKind(copy.kind);
           setPrompt(copy.prompt);
@@ -52,7 +51,7 @@ export function ConfirmForm({
         {children}
         <input ref={reasonRef} type="hidden" name="reason" value={reason} />
       </form>
-      {open ? (
+      {open && typeof document !== "undefined" ? createPortal(
         <div className="modal-back" role="presentation">
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
             <p id="confirm-title">{prompt}</p>
@@ -75,16 +74,21 @@ export function ConfirmForm({
                   if (reasonRef.current) reasonRef.current.value = reason.trim();
                   const form = formRef.current;
                   if (!form) return;
-                  form.dataset.ok = "1";
+                  const person = form.querySelector<HTMLSelectElement>("select[name='toUserId']");
+                  if (person && !person.value) {
+                    setError("Choose a person");
+                    return;
+                  }
                   setOpen(false);
-                  form.requestSubmit(submitterRef.current || undefined);
+                  form.submit();
                 }}
               >
                 {confirmLabel}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );

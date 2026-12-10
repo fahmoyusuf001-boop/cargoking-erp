@@ -22,14 +22,18 @@ export async function POST(req: Request) {
     else if (fields.action === "reject") await rejectAccount(user, fields.userId, fields.reason || "");
     else if (fields.action === "deactivate") await deactivateAccount(user, fields.userId);
     else if (fields.action === "email") await changeAccountEmail(user, fields.userId, fields.email);
-    else if (fields.action === "add-role") await addUserRole(user, fields.userId, fields.role);
+    else if (fields.action === "add-role") {
+      if (!fields.role) return respond(req, 400, "Choose a role", back);
+      await addUserRole(user, fields.userId, fields.role);
+    }
     else if (fields.action === "remove-role") await removeUserRole(user, fields.userId, fields.role);
     else if (fields.action === "clients") await setClientAssignments(user, fields.userId, [...checked("updates_"), fields.updatesExtra || ""].filter(Boolean), [...checked("delivery_"), fields.deliveryExtra || ""].filter(Boolean));
     else if (fields.action === "reassign") await reassignClients(user, fields.userId, fields.toUserId);
     else return respond(req, 400, "Unknown action", back);
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
-    throw error;
+    console.error(`admin users ${fields.action || "unknown"} failed`, error instanceof Error ? error.message : error);
+    return respond(req, 500, "Could not save that change", back);
   }
   const messages: Record<string, string> = {
     approve: "Account approved",

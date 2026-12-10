@@ -22,6 +22,16 @@ describe("confirm wording", () => {
     expect(confirmCopy("refuse Refuse", "BL 142650592941").prompt).toBe("Are you sure you want to refuse deletion of BL 142650592941?");
   });
 
+  it("asks before adding a role, removing a role, or reassigning clients", () => {
+    expect(confirmCopy("Add role", "HALIMA.IBRAHIM")).toMatchObject({
+      prompt: "Are you sure you want to add a role for HALIMA.IBRAHIM?",
+      confirmLabel: "Add role",
+      reasonLabel: null,
+    });
+    expect(confirmCopy("Remove role", "Accounts Team for HALIMA.IBRAHIM").prompt).toBe("Are you sure you want to remove the role Accounts Team for HALIMA.IBRAHIM?");
+    expect(confirmCopy("Reassign clients", "HALIMA.IBRAHIM").confirmLabel).toBe("Reassign clients");
+  });
+
   it("uses separate wording for reject and approve", () => {
     expect(confirmCopy("reject Reject", "payment for BL 142650592941").prompt).toBe("Are you sure you want to reject payment for BL 142650592941?");
     expect(confirmCopy("approve Approve", "payment for BL 142650592941")).toMatchObject({
