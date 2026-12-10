@@ -10,13 +10,13 @@ export function bootstrapAction(input: {
   password?: string | null;
   emailExists: boolean;
 }): BootstrapAction {
+  if (input.emailExists) return "already-exists";
   if (!input.requireEnv && input.userCount > 0) return "skip-existing-users";
   const email = input.email?.trim();
   const name = input.name?.trim();
   const password = input.password ?? "";
   if (!email || !name || !password) return "missing-env";
   if (password.length < 8) return "weak-password";
-  if (input.emailExists) return "already-exists";
   return "create";
 }
 

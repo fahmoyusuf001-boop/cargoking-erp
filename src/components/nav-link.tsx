@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
+export function NavLink({ href, exact, children }: { href: string; exact?: boolean; children: React.ReactNode }) {
   const path = usePathname();
-  const active = href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
+  const active = exact || href === "/" ? path === href : path === href || path.startsWith(`${href}/`);
   return (
     <Link href={href} className={active ? "active" : undefined}>
       {children}

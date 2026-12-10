@@ -2,7 +2,10 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
+import { deactivateRefusal, isOwnerEmail, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
+import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { isAdmin, permissionsFor, ROLE_PRESETS, type Principal } from "@/lib/permissions";
+import { findUserByEmail } from "@/lib/users";
 import {
   afterRedo,
   allContainersReturned,
@@ -675,9 +678,12 @@ export async function signupAccount(input: { name: string; email: string; passwo
   const issues = signupIssues(input.role, input.specify);
   if (issues.length) throw new OfficeError(issues[0]);
   if (input.password.length < 8) throw new OfficeError("Password must be at least 8 characters");
-  const email = input.email.trim().toLowerCase();
+  const email = normalizeEmail(input.email);
   if (!email || !input.name.trim()) throw new OfficeError("Name and email are required");
-  const existing = await prisma.user.findUnique({ where: { email } });
+  if (isOwnerEmail(email)) throw new OfficeError("That email cannot be registered here");
+  const domainIssue = companyEmailIssue(email);
+  if (domainIssue) throw new OfficeError(domainIssue);
+  const existing = await findUserByEmail(email);
   if (existing) throw new OfficeError("That email is already registered");
   const preset = ROLE_PRESETS.find((role) => role.key === input.role);
   if (!preset) throw new OfficeError("Choose a role");
@@ -720,17 +726,73 @@ export async function listPeople() {
   }));
 }
 
+async function adminCount(): Promise<number> {
+  const rows = await prisma.userRole.findMany({ where: { role: { key: "OWNER" } }, select: { userId: true } });
+  return new Set(rows.map((row) => row.userId)).size;
+}
+
+async function loadAccount(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
+  if (!user) throw new OfficeError("Account not found", 404);
+  return user;
+}
+
 export async function approveAccount(actor: Principal, userId: string) {
   if (!isAdmin(actor)) throw new OfficeError("Only an admin can approve an account", 403);
+  await loadAccount(userId);
   await prisma.user.update({ where: { id: userId }, data: { active: true } });
   await writeAudit({ userId: actor.id, action: "APPROVE", entity: "User", entityId: userId, module: "ADMIN", summary: "Approved an account" });
+}
+
+export async function rejectAccount(actor: Principal, userId: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can reject an account", 403);
+  const target = await loadAccount(userId);
+  const locked = ownerMutationRefusal(target.email);
+  if (locked) throw new OfficeError(locked, 403);
+  if (target.active) throw new OfficeError("Only a waiting account can be rejected");
+  await prisma.auditLog.updateMany({ where: { userId }, data: { userId: null } });
+  await prisma.billOfLading.updateMany({ where: { allocatedToId: userId }, data: { allocatedToId: null } });
+  await prisma.user.delete({ where: { id: userId } });
+  await writeAudit({ userId: actor.id, action: "DELETE", entity: "User", entityId: userId, module: "ADMIN", summary: "Rejected a waiting account" });
+}
+
+export async function deactivateAccount(actor: Principal, userId: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can deactivate an account", 403);
+  const target = await loadAccount(userId);
+  const refusal = deactivateRefusal({
+    targetEmail: target.email,
+    targetRoleKeys: target.roles.map((row) => row.role.key),
+    adminCount: await adminCount(),
+  });
+  if (refusal) throw new OfficeError(refusal, 403);
+  await prisma.user.update({ where: { id: userId }, data: { active: false } });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, module: "ADMIN", summary: "Deactivated an account" });
+}
+
+export async function changeAccountEmail(actor: Principal, userId: string, nextEmail: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change an email", 403);
+  const target = await loadAccount(userId);
+  const locked = ownerMutationRefusal(target.email);
+  if (locked) throw new OfficeError(locked, 403);
+  const email = normalizeEmail(nextEmail);
+  const domainIssue = companyEmailIssue(email);
+  if (domainIssue) throw new OfficeError(domainIssue);
+  await prisma.user.update({ where: { id: userId }, data: { email } });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, module: "ADMIN", summary: "Changed an account email" });
 }
 
 export async function changeRole(actor: Principal, userId: string, roleKey: string) {
   if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
   const preset = ROLE_PRESETS.find((role) => role.key === roleKey);
   if (!preset) throw new OfficeError("Choose a role");
-  if (userId === actor.id && roleKey !== "OWNER") throw new OfficeError("An admin cannot remove their own admin role");
+  const target = await loadAccount(userId);
+  const refusal = roleChangeRefusal({
+    targetEmail: target.email,
+    targetRoleKeys: target.roles.map((row) => row.role.key),
+    nextRole: roleKey,
+    adminCount: await adminCount(),
+  });
+  if (refusal) throw new OfficeError(refusal, 403);
   const role = await prisma.role.upsert({
     where: { key: preset.key },
     update: { name: preset.name, description: preset.description },

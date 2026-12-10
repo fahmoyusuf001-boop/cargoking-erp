@@ -1,11 +1,13 @@
 "use server";
 
+import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
 import { signupAccount } from "@/server/flow-store";
 
 export type SignupState = {
   error: string;
+  emailError: string;
   notice: string;
   name: string;
   email: string;
@@ -15,13 +17,15 @@ export type SignupState = {
 
 export async function signupAction(_prev: SignupState, formData: FormData): Promise<SignupState> {
   const name = String(formData.get("name") || "");
-  const email = String(formData.get("email") || "").trim();
+  const email = normalizeEmail(String(formData.get("email") || ""));
   const role = String(formData.get("role") || "");
   const specify = String(formData.get("specify") || "");
-  const kept = { error: "", notice: "", name, email, role, specify };
+  const kept = { error: "", emailError: "", notice: "", name, email, role, specify };
   if (await getCurrentUser()) {
     return { ...kept, error: "Sign out before creating another account" };
   }
+  const domainIssue = companyEmailIssue(email);
+  if (domainIssue) return { ...kept, emailError: domainIssue };
   try {
     await signupAccount({
       name,
@@ -31,7 +35,10 @@ export async function signupAction(_prev: SignupState, formData: FormData): Prom
       specify,
     });
   } catch (error) {
-    if (error instanceof OfficeError) return { ...kept, error: error.message };
+    if (error instanceof OfficeError) {
+      const emailError = error.message.startsWith("Please use your @") ? error.message : "";
+      return { ...kept, error: emailError ? "" : error.message, emailError };
+    }
     throw error;
   }
   return { ...kept, notice: "Account created. An admin must approve it before you can sign in." };

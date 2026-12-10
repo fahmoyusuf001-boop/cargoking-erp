@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn(), findFirst: vi.fn() } } }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 vi.mock("@/lib/session", () => ({
   getCurrentUser: vi.fn(),
@@ -46,11 +46,12 @@ describe("inline auth errors", () => {
   beforeEach(() => {
     vi.mocked(redirect).mockClear();
     vi.mocked(prisma.user.findUnique).mockReset();
+    vi.mocked(prisma.user.findFirst).mockReset();
     vi.mocked(signupAccount).mockReset();
   });
 
   it("returns a wrong password under the form and keeps the typed email", async () => {
-    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(null);
     const form = new FormData();
     form.set("email", "owner@cargoking.test");
     form.set("password", "not-the-password");
@@ -63,13 +64,14 @@ describe("inline auth errors", () => {
     vi.mocked(signupAccount).mockRejectedValue(new OfficeError("Specify the role when Other is picked"));
     const form = new FormData();
     form.set("name", "Amina");
-    form.set("email", "amina@cargoking.test");
+    form.set("email", "Amina@CargoKingExp.co.ke");
     form.set("password", "long-password");
     form.set("role", "OTHER");
     form.set("specify", "");
-    const result = await signupAction({ error: "", notice: "", name: "", email: "", role: "UPDATES", specify: "" }, form);
+    const result = await signupAction({ error: "", emailError: "", notice: "", name: "", email: "", role: "UPDATES", specify: "" }, form);
     expect(result.error).toMatch(/Specify the role/);
-    expect(result.email).toBe("amina@cargoking.test");
+    expect(result.emailError).toBe("");
+    expect(result.email).toBe("amina@cargokingexp.co.ke");
     expect(result.notice).toBe("");
     expect(redirect).not.toHaveBeenCalled();
   });

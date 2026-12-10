@@ -37,7 +37,9 @@ p { margin: 0; }
 .brand-logo { width: 196px; height: auto; display: block; }
 .header-mark { height: 42px; width: auto; display: block; }
 .nav { display: flex; flex-direction: column; gap: 4px; }
-.nav a { color: var(--side-text); padding: 9px 12px; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 600; }
+.nav a { color: var(--side-text); padding: 9px 12px; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nav a .count.alert { background: var(--amber-bg); color: var(--amber); }
+.nav a.active .count { background: var(--navy); color: white; }
 .nav a.active, .nav a:hover { background: var(--accent-soft); color: var(--navy); text-decoration: none; }
 .nav a.active { box-shadow: inset 3px 0 0 var(--accent); }
 .who { margin-top: auto; font-size: 12px; color: var(--muted); padding: 10px; border-top: 1px solid var(--line); }
@@ -93,6 +95,7 @@ tbody tr.priority td, tbody tr.priority:hover td { background: var(--red-bg); }
 .btn:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.tiny { padding: 4px 8px; font-size: 12px; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.field-error { color: var(--red); font-size: 13px; font-weight: 650; }
 label.field input, label.field select, label.field textarea, .input { border: 1px solid var(--line); background: white; border-radius: 8px; padding: 8px 10px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
 .flash { padding: 10px 12px; border-radius: 8px; }
@@ -120,9 +123,18 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .auth-screen { min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); }
 .auth-card { width: min(560px, 100%); margin: 40px auto; flex: 1; }
 .login { flex: 1; display: grid; grid-template-columns: 1.1fr 0.9fr; background: var(--paper); }
-.login-hero { background: white; color: var(--ink); padding: 48px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--line); }
-.login-hero h1 { font-size: 48px; line-height: 1.02; max-width: 14ch; }
-.login-logo { width: min(360px, 100%); height: auto; }
+.login-hero { position: relative; overflow: hidden; background: #071426; color: #f4f7fb; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--line); }
+.login-hero h1 { font-size: 48px; line-height: 1.02; max-width: 14ch; color: #ffffff; margin-top: 28px; }
+.hero-copy, .hero-note { position: relative; z-index: 1; }
+.hero-copy p { margin-top: 16px; max-width: 440px; color: rgba(255, 255, 255, 0.92); }
+.hero-note { color: rgba(255, 255, 255, 0.82); }
+.logo-plate { display: inline-block; background: rgba(255, 255, 255, 0.94); border-radius: 16px; padding: 10px 12px; text-decoration: none; }
+.owner-badge { display: inline-flex; margin-left: 8px; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700; background: var(--accent-soft); color: var(--navy); vertical-align: middle; }
+.login-logo { width: min(320px, 100%); height: auto; display: block; }
+.brand-slides { position: absolute; inset: 0; }
+.brand-slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.8s ease; }
+.brand-slides img.on { opacity: 1; }
+.brand-shade { position: absolute; inset: 0; background: linear-gradient(165deg, rgba(5, 16, 36, 0.9) 0%, rgba(8, 32, 68, 0.84) 48%, rgba(4, 12, 28, 0.92) 100%); }
 .login-panel { padding: 48px 36px; display: flex; flex-direction: column; gap: 16px; justify-content: center; }
 .page-footer { margin-top: auto; padding: 14px 20px 18px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .field-list { display: flex; flex-direction: column; gap: 12px; }
@@ -132,6 +144,10 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .kanban .col { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 120px; }
 .warn { background: var(--amber-bg); color: var(--amber); padding: 8px 10px; border-radius: 8px; }
 
+@media (prefers-reduced-motion: reduce) {
+  .brand-slides img { transition: none; }
+}
+
 @media (max-width: 900px) {
   .shell { grid-template-columns: 1fr; }
   .side { position: sticky; top: 0; z-index: 6; flex-direction: row; align-items: center; padding: 10px; gap: 8px; overflow: auto; }
@@ -140,6 +156,7 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .stats, .login, .kanban { grid-template-columns: 1fr; }
   .content { padding: 14px; }
   .cover, .kvs { display: flex; flex-direction: column; }
-  .login-hero { padding: 24px; }
-  .login-hero h1 { font-size: 36px; }
+  .login-hero { min-height: 240px; padding: 22px 20px; }
+  .login-hero h1 { font-size: 32px; margin-top: 16px; }
+  .brand-slides img { transition: none; }
 }

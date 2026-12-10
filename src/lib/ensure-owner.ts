@@ -75,12 +75,10 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
   }
 
   if (action === "already-exists" && existing) {
-    await prisma.userRole.upsert({
-      where: { userId_roleId: { userId: existing.id, roleId } },
-      update: {},
-      create: { userId: existing.id, roleId },
-    });
-    console.log(`Owner ${email} already exists. Password was left unchanged.`);
+    await prisma.user.update({ where: { id: existing.id }, data: { active: true } });
+    await prisma.userRole.deleteMany({ where: { userId: existing.id } });
+    await prisma.userRole.create({ data: { userId: existing.id, roleId } });
+    console.log(`Owner ${email} is Admin and active. Password and email were left unchanged.`);
     return;
   }
 

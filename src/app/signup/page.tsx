@@ -1,15 +1,21 @@
 import Link from "next/link";
+import { BrandPanel } from "@/components/brand-panel";
 import { SignupForm } from "@/components/signup-form";
 
 export default function SignupPage() {
   return (
     <div className="auth-screen">
-      <main className="content auth-card">
-        <img className="login-logo" src="/brand/logo.png" alt="CargoKing Express" />
-        <h1>Create an account</h1>
-        <p className="muted">Choose your team. The account stays inactive until an admin approves it.</p>
-        <SignupForm />
-        <p><Link href="/login">Back to sign in</Link></p>
+      <main className="login">
+        <BrandPanel
+          title="Request access."
+          text="Choose your team. An admin approves the account before you can sign in."
+          note="Port of Mombasa · KES and USD"
+        />
+        <section className="login-panel">
+          <h2>Create an account</h2>
+          <SignupForm />
+          <p><Link href="/login">Back to sign in</Link></p>
+        </section>
       </main>
       <p className="page-footer">© 2027 Cargoking Express Limited · In loving memory of Abdulahi Yusuf Gudweyne</p>
     </div>

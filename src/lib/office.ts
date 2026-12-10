@@ -317,6 +317,11 @@ export function roleLabel(key: string): string {
   return SIGNUP_ROLES.find((item) => item.key === key)?.label ?? key;
 }
 
+/** Assigned roles only. A free-text signup note such as "Admin" is not part of the role. */
+export function displayRoles(roleKeys: string[]): string {
+  return roleKeys.map((key) => roleLabel(key)).filter(Boolean).join(", ");
+}
+
 /** Gate in sends the file to Delivery Order. Accounting waits for an approved DO payment. */
 export function reachesDelivery(gateInDate: string | null | undefined): boolean {
   return isDischarged(gateInDate);

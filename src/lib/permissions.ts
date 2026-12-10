@@ -166,13 +166,18 @@ export function isAdmin(user: Principal | null | undefined): boolean {
   return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
 }
 
-export function officeLinks(user: Principal): { href: string; label: string }[] {
-  const links = [{ href: "/", label: "Dashboard" }];
+export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number };
+
+export function officeLinks(user: Principal): OfficeLink[] {
+  const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
-  if (isAdmin(user)) links.push({ href: "/admin", label: "Users" });
+  if (isAdmin(user)) {
+    links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
+    links.push({ href: "/admin", label: "Users", exact: true });
+  }
   return links;
 }
 

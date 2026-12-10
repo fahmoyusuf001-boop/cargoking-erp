@@ -29,6 +29,19 @@ describe("first owner bootstrap", () => {
     ).toBe("create");
   });
 
+  it("re-asserts the owner on startup when that email already exists", () => {
+    expect(
+      bootstrapAction({
+        requireEnv: false,
+        userCount: 4,
+        email: "fahmoyusuf001@gmail.com",
+        name: "",
+        password: "",
+        emailExists: true,
+      }),
+    ).toBe("already-exists");
+  });
+
   it("is idempotent when that email already exists", () => {
     expect(
       bootstrapAction({

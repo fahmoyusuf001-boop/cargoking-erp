@@ -1,16 +1,22 @@
 import { redirect } from "next/navigation";
 import { NavLink } from "@/components/nav-link";
-import { officeLinks } from "@/lib/permissions";
+import { isAdmin, officeLinks } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
-import { getCurrentUser } from "@/lib/session";
+import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
+import { countPendingAccounts } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  const links = officeLinks(user);
-  const search = links.find((link) => link.href !== "/" && link.href !== "/admin")?.href ?? "/";
+  const session = await readSession();
+  if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
+  if (session.status !== "ok") redirect("/login");
+  const user = session.user;
+  const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
+  const links = officeLinks(user).map((link) =>
+    link.href === "/admin/approvals" ? { ...link, count: pendingAccounts } : link,
+  );
+  const search = links.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href ?? "/";
 
   return (
     <div className="shell">
@@ -20,8 +26,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <nav className="nav">
           {links.map((link) => (
-            <NavLink key={link.href} href={link.href}>
-              {link.label}
+            <NavLink key={link.href} href={link.href} exact={link.exact}>
+              <span>{link.label}</span>
+              {typeof link.count === "number" ? (
+                <span className={link.count > 0 ? "count alert" : "count"}>{link.count}</span>
+              ) : null}
             </NavLink>
           ))}
         </nav>

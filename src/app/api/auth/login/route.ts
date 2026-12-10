@@ -1,22 +1,23 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
 import { sessionCookie, signSession } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
+import { PENDING_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
+import { findUserByEmail } from "@/lib/users";
 import { readFields, relativeRedirect, respond } from "@/lib/http";
 
 export async function POST(req: Request) {
   const fields = await readFields(req);
-  const email = (fields.email || "").toLowerCase().trim();
+  const email = normalizeEmail(fields.email || "");
   const password = fields.password || "";
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await findUserByEmail(email);
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     return respond(req, 401, "Email or password is wrong", "/login?error=1");
   }
   if (!user.active) {
-    return respond(req, 403, "Waiting for an admin to approve your account", "/login?error=pending");
+    return respond(req, 403, PENDING_LOGIN_MESSAGE, "/login?error=pending");
   }
-  const token = await signSession(user.id);
+  const token = await signSession(user.id, user.sessionVersion);
   const cookie = sessionCookie(token);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });
   if ((req.headers.get("accept") || "").includes("application/json") || (req.headers.get("content-type") || "").includes("application/json")) {

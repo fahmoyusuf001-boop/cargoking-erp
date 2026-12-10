@@ -71,6 +71,14 @@ Required environment:
 | `OWNER_EMAIL` | First owner's email |
 | `OWNER_NAME` | First owner's name |
 | `OWNER_PASSWORD` | At least 8 characters |
+| `ALLOWED_EMAIL_DOMAIN` | Optional. Self-registration domain. Defaults to `cargokingexp.co.ke`. The `OWNER_EMAIL` account is exempt. |
+| `SMTP_HOST` | Password-reset mail server. If this, `SMTP_USER` or `SMTP_PASS` is missing, mail is skipped and the app keeps running. |
+| `SMTP_PORT` | Optional. Defaults to `465`. |
+| `SMTP_SECURE` | Optional. Defaults to `true`. |
+| `SMTP_USER` | SMTP username. |
+| `SMTP_PASS` | SMTP password. |
+| `MAIL_FROM` | Optional. Defaults to `Cargoking ERP <noreply@cargokingexp.co.ke>`. |
+| `APP_URL` | Optional. Used in reset links. Defaults to `https://erp.cargokingexp.co.ke`. |
 
 Optional: `STORAGE_DIR` (local disk) or `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto` for Cloudflare R2.
 

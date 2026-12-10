@@ -11,7 +11,8 @@ import {
 } from "@/lib/accounts";
 import { isoDate } from "@/lib/dates";
 import { needsApproval, roundMoney, toKes } from "@/lib/money";
-import { can, canOverrideReady, type Principal } from "@/lib/permissions";
+import { roleChangeRefusal } from "@/lib/account-guards";
+import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
 import { slotMeta } from "@/lib/slots";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
@@ -886,12 +887,17 @@ export async function importStatementRows(user: Principal, rows: Cell[][], clien
 }
 
 export async function saveUserRoles(actor: Principal, userId: string, roleKeys: string[]) {
-  if (!can(actor, "ADMIN", "edit")) throw new AppError("You do not have access to this module", 403);
+  if (!isAdmin(actor)) throw new AppError("Only an admin can change a role", 403);
+  const target = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
+  if (!target) throw new AppError("Account not found", 404);
   const owners = await prisma.userRole.findMany({ where: { role: { key: "OWNER" } }, select: { userId: true } });
-  const ownerIds = new Set(owners.map((row) => row.userId));
-  if (ownerIds.size === 1 && ownerIds.has(userId) && !roleKeys.includes("OWNER")) {
-    throw new AppError("The last owner cannot be removed");
-  }
+  const refusal = roleChangeRefusal({
+    targetEmail: target.email,
+    targetRoleKeys: target.roles.map((row) => row.role.key),
+    nextRole: roleKeys.includes("OWNER") ? "OWNER" : roleKeys[0] || "OTHER",
+    adminCount: new Set(owners.map((row) => row.userId)).size,
+  });
+  if (refusal) throw new AppError(refusal, 403);
   const roles = await prisma.role.findMany({ where: { key: { in: roleKeys } } });
   await prisma.userRole.deleteMany({ where: { userId } });
   await prisma.userRole.createMany({ data: roles.map((role) => ({ userId, roleId: role.id })) });

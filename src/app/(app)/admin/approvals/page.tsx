@@ -1,0 +1,62 @@
+import { redirect } from "next/navigation";
+import { isOwnerEmail } from "@/lib/account-guards";
+import { isAdmin } from "@/lib/permissions";
+import { displayRoles } from "@/lib/office";
+import { getCurrentUser } from "@/lib/session";
+import { listPeople } from "@/server/flow-store";
+
+export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!isAdmin(user)) redirect("/");
+  const query = await searchParams;
+  const waiting = (await listPeople()).filter((person) => !person.active);
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Approvals</p>
+          <h1>Waiting for admin approval</h1>
+          <p>Self-registered accounts stay inactive until an admin approves them. They cannot sign in before that.</p>
+        </div>
+      </div>
+      <section className="section">
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Requested role</th><th></th></tr></thead>
+          <tbody>
+            {waiting.map((person) => (
+              <tr key={person.id}>
+                <td>{person.name}</td>
+                <td>{person.email}</td>
+                <td>
+                  {displayRoles(person.roles) || "Waiting"}
+                  {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
+                </td>
+                <td>
+                  {isOwnerEmail(person.email) ? null : (
+                    <div className="row">
+                      <form action="/api/admin/users" method="post">
+                        <input type="hidden" name="action" value="approve" />
+                        <input type="hidden" name="returnTo" value="/admin/approvals" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <button className="btn" type="submit">Approve</button>
+                      </form>
+                      <form action="/api/admin/users" method="post">
+                        <input type="hidden" name="action" value="reject" />
+                        <input type="hidden" name="returnTo" value="/admin/approvals" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <button className="btn secondary" type="submit">Reject</button>
+                      </form>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {waiting.length === 0 ? <p className="muted">No accounts are waiting.</p> : null}
+      </section>
+    </>
+  );
+}

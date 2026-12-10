@@ -124,10 +124,32 @@ model User {
   phone              String?
   requestedRoleKey   String?
   requestedRoleOther String?
+  sessionVersion     Int            @default(0)
   createdAt          DateTime       @default(now())
   roles        UserRole[]
   allocated    BillOfLading[] @relation("Allocated")
   auditLogs    AuditLog[]
+  passwordResets PasswordResetToken[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PasswordResetAttempt {
+  id        String   @id @default(cuid())
+  bucket    String
+  createdAt DateTime @default(now())
+
+  @@index([bucket, createdAt])
 }
 
 model Role {
