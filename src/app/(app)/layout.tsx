@@ -16,11 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="shell">
       <aside className="side">
         <div className="brand">
-          <div className="mark">CK</div>
-          <div>
-            <strong>CARGOKING</strong>
-            <span>ERP</span>
-          </div>
+          <img className="brand-logo" src="/brand/logo.png" alt="CargoKing Express" />
         </div>
         <nav className="nav">
           {links.map((link) => (
@@ -33,7 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <b>{user.name}</b>
           {user.roleKeys.map((key) => roleLabel(key)).join(" · ")}
           <form action="/api/auth/logout" method="post">
-            <button className="btn secondary tiny" style={{ marginTop: 8, color: "white", borderColor: "transparent" }} type="submit">
+            <button className="btn secondary tiny" style={{ marginTop: 8 }} type="submit">
               Sign out
             </button>
           </form>
@@ -41,6 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <div className="main">
         <header className="top">
+          <img className="header-mark" src="/brand/mark.png" alt="" />
           <form className="search" action={search} method="get">
             <input name="q" placeholder="Search BL or consignee" aria-label="Search" />
             <button className="btn" type="submit">

@@ -1,5 +1,8 @@
+import { readFileSync } from "fs";
+import path from "path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
+import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
 import { accountingBreakdown, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS } from "./office";
 import type { AccountingRow, UpdateRow } from "@/server/office-store";
 
@@ -201,4 +204,99 @@ export function cleanStatementPdf(consignee: string, from: string | null, to: st
   if (rows.length === 0) doc.font("Helvetica").text("No discharged files in this range.");
   doc.end();
   return done;
+}
+
+const PAGE_W = 595.28;
+const PAGE_H = 841.89;
+const TOP = 117.5;
+const SIDE = 34;
+const BOTTOM = 81;
+
+type LetterheadRow = {
+  gateInDate: string | null;
+  entryNumber: string;
+  clientLabel: string;
+  consigneeName: string;
+  blNumber: string;
+  draft: AccountingRow["draft"];
+  extras: { label?: string; ksh: number }[];
+};
+
+/** Portrait A4 statement on the official letterhead. The artwork includes a 3.3 mm bleed, so it sits slightly off the page. */
+export async function letterheadStatementPdf(title: string, rows: LetterheadRow[]): Promise<Buffer> {
+  const pdf = await PdfLibDocument.create();
+  const source = await PdfLibDocument.load(readFileSync(path.join(process.cwd(), "public/brand/letterhead.pdf")));
+  const background = await pdf.embedPage(source.getPages()[0]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const navy = rgb(0.07, 0.16, 0.4);
+  const ink = rgb(0.09, 0.13, 0.18);
+  const muted = rgb(0.33, 0.4, 0.48);
+
+  let page = pdf.addPage([PAGE_W, PAGE_H]);
+  const paint = () => page.drawPage(background, { x: -9.583, y: -9.395 });
+  paint();
+  let y = PAGE_H - TOP - 16;
+
+  const nextPage = () => {
+    page = pdf.addPage([PAGE_W, PAGE_H]);
+    paint();
+    y = PAGE_H - TOP - 16;
+  };
+  const room = (need: number) => {
+    if (y - need < BOTTOM) nextPage();
+  };
+
+  room(40);
+  page.drawText(title.slice(0, 78), { x: SIDE, y, size: 15, font: bold, color: navy });
+  y -= 16;
+  page.drawText("Amounts in KSH. A USD charge is shown in both currencies.", { x: SIDE, y, size: 9, font, color: muted });
+  y -= 18;
+
+  let grand = 0;
+  for (const row of rows) {
+    const money = accountingBreakdown(row.draft);
+    const extraLines = row.extras.filter((line) => line.ksh !== 0).map((line) => ({
+      label: line.label || "Extra charge",
+      note: "",
+      ksh: line.ksh,
+    }));
+    const lines = [
+      ...money.lines.map((line) => ({
+        label: line.label,
+        note: line.currency === "USD" ? `USD ${ksh(line.original)}` : "",
+        ksh: line.ksh,
+      })),
+      ...extraLines,
+    ];
+    room(48 + lines.length * 13);
+    page.drawText(row.blNumber, { x: SIDE, y, size: 11, font: bold, color: navy });
+    y -= 13;
+    const meta = `${row.clientLabel} · ${row.consigneeName} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
+    page.drawText(meta.slice(0, 95), { x: SIDE, y, size: 8.5, font, color: muted });
+    y -= 15;
+    for (const line of lines) {
+      page.drawText(line.label.slice(0, 40), { x: SIDE, y, size: 9, font, color: ink });
+      if (line.note) page.drawText(line.note, { x: SIDE + 240, y, size: 9, font, color: muted });
+      const amount = ksh(line.ksh);
+      page.drawText(amount, { x: PAGE_W - SIDE - font.widthOfTextAtSize(amount, 9), y, size: 9, font, color: ink });
+      y -= 13;
+    }
+    const total = Math.round((money.totalKsh + extraLines.reduce((sum, line) => sum + line.ksh, 0)) * 100) / 100;
+    grand += total;
+    const totalLabel = `TOTAL  KSH ${ksh(total)}`;
+    page.drawText(totalLabel, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(totalLabel, 10), y, size: 10, font: bold, color: navy });
+    y -= 18;
+  }
+
+  if (rows.length === 0) {
+    room(16);
+    page.drawText("No statements in this selection.", { x: SIDE, y, size: 11, font, color: muted });
+  } else if (rows.length > 1) {
+    room(20);
+    const label = `STATEMENT TOTAL  KSH ${ksh(Math.round(grand * 100) / 100)}`;
+    page.drawText(label, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(label, 12), y, size: 12, font: bold, color: navy });
+  }
+
+  return Buffer.from(await pdf.save());
 }

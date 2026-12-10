@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
 import { accountingBreakdown, inFirstWeek, previousMonthKey } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
@@ -11,8 +12,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
   const tab = query.tab === "statements" ? "statements" : "approval";
-  const approvals = tab === "approval" ? await listApprovals() : [];
-  const statements = tab === "statements" ? await listStatements() : null;
+  const [approvals, statements] = await Promise.all([listApprovals(), listStatements()]);
   const admin = isAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
     ? statements.rows.filter((row) => row.monthKey === statements.previousMonth && !row.complete)
@@ -29,10 +29,10 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
           <p className="label">Accounting</p>
           <h1>{tab === "approval" ? "Pending approval" : "Statements"}</h1>
         </div>
-        <div className="row">
-          <Link className={tab === "approval" ? "btn" : "btn secondary"} href="/accounting?tab=approval">Pending approval</Link>
-          <Link className={tab === "statements" ? "btn" : "btn secondary"} href="/accounting?tab=statements">Statements</Link>
-        </div>
+        <Tabs tabs={[
+          { href: "/accounting?tab=approval", label: "Pending approval", count: approvals.length, active: tab === "approval" },
+          { href: "/accounting?tab=statements", label: "Statements", count: statements.rows.length, active: tab === "statements" },
+        ]} />
       </div>
       {tab === "approval" ? (
         <section className="section">
@@ -63,7 +63,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
           {approvals.length === 0 ? <p className="muted">No payments are waiting.</p> : null}
         </section>
       ) : null}
-      {statements ? (
+      {tab === "statements" ? (
         <>
           {reminder.length ? (
             <section className="section">

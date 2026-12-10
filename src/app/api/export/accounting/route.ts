@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { denyUnless } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { matrixPdf, matrixXlsx, statementMatrix, statementTitle } from "@/lib/office-export";
+import { letterheadStatementPdf, matrixXlsx, statementMatrix, statementTitle } from "@/lib/office-export";
 import { listStatements } from "@/server/flow-store";
 
 async function file(buffer: Buffer, format: string, name: string) {
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
   const title = client ? `Statement — ${client} — ${month || "all months"}` : consignee ? statementTitle(consignee, url.searchParams.get("from"), url.searchParams.get("to")) : `Statements ${month || ""}`.trim();
   const matrix = statementMatrix(rows);
   const buffer = format === "pdf"
-    ? await matrixPdf(title, matrix, "CARGOKING EXPRESS LIMITED. Amounts in KSH.")
+    ? await letterheadStatementPdf(title, rows)
     : await matrixXlsx(title, matrix);
   return file(buffer, format, client || month ? "cargoking-statement" : "cargoking-accounting");
 }

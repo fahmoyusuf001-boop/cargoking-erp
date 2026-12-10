@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listUpdates } from "@/server/office-store";
@@ -11,7 +12,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   }
   const query = await searchParams;
   const tab = query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
-  const { rows, today } = await listUpdates(tab);
+  const [all, awaiting, discharged] = await Promise.all([listUpdates("all"), listUpdates("awaiting"), listUpdates("discharged")]);
+  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : all;
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName}`.toLowerCase().includes(q)) : rows;
   const editable = can(user, "CLEARING", "edit");
@@ -32,9 +34,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         </div>
       </div>
       <div className="row">
-        <Link className={tab === "all" ? "btn" : "btn secondary"} href="/updates">All files</Link>
-        <Link className={tab === "awaiting" ? "btn" : "btn secondary"} href="/updates?tab=awaiting">Awaiting discharge</Link>
-        <Link className={tab === "discharged" ? "btn" : "btn secondary"} href="/updates?tab=discharged">Discharged</Link>
+        <Tabs tabs={[
+          { href: "/updates", label: "All files", count: all.rows.length, active: tab === "all" },
+          { href: "/updates?tab=awaiting", label: "Awaiting discharge", count: awaiting.rows.length, active: tab === "awaiting" },
+          { href: "/updates?tab=discharged", label: "Discharged", count: discharged.rows.length, active: tab === "discharged" },
+        ]} />
         <form action="/updates" method="get">
           {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
           <input name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />

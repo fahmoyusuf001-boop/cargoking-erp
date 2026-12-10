@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { formatDisplayDate } from "@/lib/dates";
@@ -17,7 +18,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
   const tab = TABS.some((item) => item[0] === query.tab) ? (query.tab as (typeof TABS)[number][0]) : "pending";
-  const { rows } = await listDelivery(tab);
+  const [pending, approved, rejected, status] = await Promise.all([
+    listDelivery("pending"),
+    listDelivery("approved"),
+    listDelivery("rejected"),
+    listDelivery("status"),
+  ]);
+  const lists = { pending, approved, rejected, status };
+  const { rows } = lists[tab];
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
   return (
@@ -31,11 +39,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <p>Gate in lands here. Shipping must be paid within 2 days. Urgent files are first.</p>
         </div>
       </div>
-      <div className="row">
-        {TABS.map(([key, label]) => (
-          <Link key={key} className={tab === key ? "btn" : "btn secondary"} href={`/delivery?tab=${key}`}>{label}</Link>
-        ))}
-      </div>
+      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
       <section className="section">
         <table>
           <thead>

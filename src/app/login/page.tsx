@@ -12,20 +12,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="login">
       <section className="login-hero">
         <div>
-          <div className="brand">
-            <div className="mark">CK</div>
-            <div>
-              <strong>CARGOKING</strong>
-              <span>Express Limited</span>
-            </div>
-          </div>
+          <img className="login-logo" src="/brand/logo.png" alt="CargoKing Express Limited. Power Beyond Cargo." />
           <h1 style={{ marginTop: 28 }}>The file starts with the BL.</h1>
-          <p style={{ marginTop: 16, maxWidth: 420, color: "#d5e2da" }}>
+          <p style={{ marginTop: 16, maxWidth: 440 }}>
             Updates, Delivery Order, Empty Return and Accounting. Each team sees its own work.
             This build is loaded with labelled DEMO data.
           </p>
         </div>
-        <p style={{ color: "#b7c7be" }}>Port of Mombasa · KES and USD</p>
+        <p className="muted">Port of Mombasa · KES and USD</p>
       </section>
       <section className="login-panel">
         <h2>Sign in</h2>

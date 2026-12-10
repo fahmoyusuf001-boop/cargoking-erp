@@ -5,7 +5,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   return (
     <main className="content" style={{ maxWidth: 560, margin: "40px auto" }}>
-      <p className="label">CARGOKING</p>
+      <img className="login-logo" src="/brand/logo.png" alt="CargoKing Express" />
       <h1>Create an account</h1>
       <p className="muted">Choose your team. The account stays inactive until an admin approves it.</p>
       {query.error ? <p className="flash bad">{query.error}</p> : null}

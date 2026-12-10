@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -10,7 +11,8 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
   if (!can(user, "EMPTY", "view")) redirect("/");
   const query = await searchParams;
   const tab = query.tab === "confirmed" ? "confirmed" : "open";
-  const { rows } = await listEmpty(tab);
+  const [open, confirmed] = await Promise.all([listEmpty("open"), listEmpty("confirmed")]);
+  const { rows } = tab === "confirmed" ? confirmed : open;
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -22,10 +24,10 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
           <p>Containerised files arrive after the DO payment is approved. Loose cargo does not come here. A file moves to Confirmed only when every container is returned.</p>
         </div>
       </div>
-      <div className="row">
-        <Link className={tab === "open" ? "btn" : "btn secondary"} href="/empty">Open</Link>
-        <Link className={tab === "confirmed" ? "btn" : "btn secondary"} href="/empty?tab=confirmed">Confirmed returns</Link>
-      </div>
+      <Tabs tabs={[
+        { href: "/empty", label: "Open", count: open.rows.length, active: tab === "open" },
+        { href: "/empty?tab=confirmed", label: "Confirmed returns", count: confirmed.rows.length, active: tab === "confirmed" },
+      ]} />
       <section className="section">
         {rows.map((row) => (
           <article key={row.id} className="section">
