@@ -1,5 +1,5 @@
--- CreateSchema
-CREATE SCHEMA IF NOT EXISTS "public";
+-- The public schema already exists on managed Postgres, including Postgres 18 on Render.
+-- Creating it again fails for the application role, so this migration starts with the types.
 
 -- CreateEnum
 CREATE TYPE "CargoType" AS ENUM ('CONTAINERISED', 'LOOSE', 'MIXED');

@@ -5,6 +5,7 @@ import { ROLE_PRESETS, permissionsFor } from "../src/lib/permissions";
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { saveAccounting, saveUpdateFile } from "../src/server/office-store";
 import { saveBytes } from "../src/lib/storage";
+import { demoSeedRefusal } from "../src/lib/bootstrap";
 
 const prisma = new PrismaClient();
 
@@ -18,6 +19,11 @@ async function wipe() {
 }
 
 async function main() {
+  const refusal = demoSeedRefusal(process.env);
+  if (refusal) {
+    console.error(refusal);
+    process.exit(1);
+  }
   await wipe();
   const passwordHash = await bcrypt.hash("Demo#2026", 10);
   for (const preset of ROLE_PRESETS) {

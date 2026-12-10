@@ -1,0 +1,78 @@
+import bcrypt from "bcryptjs";
+import type { PrismaClient } from "@prisma/client";
+import { bootstrapAction } from "./bootstrap";
+import { permissionsFor, ROLE_PRESETS } from "./permissions";
+
+export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: boolean }): Promise<void> {
+  const email = process.env.OWNER_EMAIL?.trim().toLowerCase() ?? "";
+  const name = process.env.OWNER_NAME?.trim() ?? "";
+  const password = process.env.OWNER_PASSWORD ?? "";
+  const userCount = await prisma.user.count();
+  const existing = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  const action = bootstrapAction({
+    requireEnv: options.requireEnv,
+    userCount,
+    email,
+    name,
+    password,
+    emailExists: Boolean(existing),
+  });
+
+  if (action === "skip-existing-users") {
+    console.log("Users already exist. Owner bootstrap skipped. Nothing was deleted.");
+    return;
+  }
+  if (action === "missing-env") {
+    const message = "Set OWNER_EMAIL, OWNER_NAME and OWNER_PASSWORD to create the owner.";
+    if (options.requireEnv) {
+      console.error(message);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`No users yet. ${message}`);
+    return;
+  }
+  if (action === "weak-password") {
+    console.error("OWNER_PASSWORD must be at least 8 characters.");
+    process.exitCode = 1;
+    return;
+  }
+
+  const preset = ROLE_PRESETS.find((role) => role.key === "OWNER");
+  if (!preset) throw new Error("OWNER role preset is missing");
+  const role = await prisma.role.upsert({
+    where: { key: "OWNER" },
+    update: { name: preset.name, description: preset.description },
+    create: { key: "OWNER", name: preset.name, description: preset.description, system: true },
+  });
+  const grants = permissionsFor(["OWNER"]);
+  for (const [moduleKey, permission] of Object.entries(grants)) {
+    await prisma.rolePermission.upsert({
+      where: { roleId_module: { roleId: role.id, module: moduleKey as never } },
+      update: { canView: permission.view, canEdit: permission.edit },
+      create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
+    });
+  }
+
+  if (action === "already-exists" && existing) {
+    await prisma.userRole.upsert({
+      where: { userId_roleId: { userId: existing.id, roleId: role.id } },
+      update: {},
+      create: { userId: existing.id, roleId: role.id },
+    });
+    console.log(`Owner ${email} already exists. Password was left unchanged. Nothing was deleted.`);
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  await prisma.user.create({
+    data: {
+      email,
+      name,
+      passwordHash,
+      active: true,
+      roles: { create: [{ roleId: role.id }] },
+    },
+  });
+  console.log(`Created owner ${email}. Nothing was deleted.`);
+}

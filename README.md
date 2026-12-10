@@ -18,9 +18,11 @@ cp .env.example .env
 docker compose up -d db
 npm install
 npx prisma migrate deploy
-npm run db:seed
+ALLOW_DEMO_SEED=1 npm run db:seed
 npm run dev
 ```
+
+`npm run db:seed` refuses to run unless `ALLOW_DEMO_SEED=1`, and it also refuses when `NODE_ENV=production`. It deletes rows. Do not set `ALLOW_DEMO_SEED` on Render.
 
 Open http://localhost:3000. Password for every demo login: `Demo#2026`
 
@@ -44,9 +46,39 @@ Open http://localhost:3000. Password for every demo login: `Demo#2026`
 
 Excel and PDF exports sit on each list. A per-consignee statement for an ETA range is on the Accounting page. Updates exports have no money columns. PDFs start with CARGOKING EXPRESS LIMITED.
 
-## Deploy
+## Deploy (Render)
 
-Build `npm install && npx prisma generate && npm run build`. Start `npx prisma migrate deploy && npm start`. Set `DATABASE_URL`, `SESSION_SECRET`, and `STORAGE_DIR`. Seed once, then change the demo passwords. `docker compose up --build` does the same; seed is a separate command so a restart does not wipe the office.
+Node runtime. Postgres 18. Prisma 6.19.3 applies the migrations on Postgres 18. The first migration does not try to create the `public` schema, which managed Postgres rejects. If an earlier deploy failed on that statement, run `npx prisma migrate resolve --rolled-back 20261129120000_init` once, then start again.
+
+Build: `npm ci && npx prisma generate && npm run build`
+
+Start: `npx prisma migrate deploy && npm start`
+
+`npm start` also runs the owner bootstrap. It creates the first owner only when the users table is empty and the three owner variables below are set. If anyone already exists, it does nothing. It never deletes rows.
+
+Required environment:
+
+| Name | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Render Postgres connection string |
+| `SESSION_SECRET` | Long random string for login cookies |
+| `OWNER_EMAIL` | First owner's email |
+| `OWNER_NAME` | First owner's name |
+| `OWNER_PASSWORD` | At least 8 characters |
+
+Optional: `STORAGE_DIR` (local disk) or `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto` for Cloudflare R2.
+
+Health check: `GET /healthz` returns `200` and `ok` with no login.
+
+To create the owner yourself in the Render shell, after migrations:
+
+```bash
+npm run create-owner
+```
+
+That reads `OWNER_EMAIL`, `OWNER_NAME` and `OWNER_PASSWORD`. Run it again and it leaves the existing owner in place, including the password. Do not run `npm run db:seed` on Render.
+
+`docker compose up --build` uses the same start path. The demo seed stays a separate command.
 
 ## Not in this menu
 
