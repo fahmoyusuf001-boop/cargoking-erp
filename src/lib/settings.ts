@@ -27,6 +27,7 @@ export type AppSettings = {
   ownTrucksCfsOnly: boolean;
   detentionFreeDays: number;
   detentionDailyRateKes: number;
+  usdToKsh: number;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -56,6 +57,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ownTrucksCfsOnly: true,
   detentionFreeDays: 7,
   detentionDailyRateKes: 0,
+  usdToKsh: 135,
 };
 
 export function mergeSettings(value: unknown): AppSettings {

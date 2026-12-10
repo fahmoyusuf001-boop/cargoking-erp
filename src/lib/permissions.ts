@@ -38,6 +38,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     grants: ALL_EDIT,
   },
   {
+    key: "UPDATES",
+    name: "Updates",
+    description: "Records new files: consignee, BL, cargo, ETA and gate in. No money.",
+    grants: { CLEARING: "edit" },
+  },
+  {
     key: "CLEARING_OFFICER",
     name: "Clearing Officer",
     description: "Clearing, release, port clocks and operational documents. No amounts.",

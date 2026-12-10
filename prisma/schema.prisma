@@ -243,6 +243,11 @@ model BillOfLading {
   closedAt                   DateTime?
   closeReason                String?
   demo                       Boolean    @default(false)
+  dateReceived               DateTime?
+  gateInDate                 DateTime?
+  looseWeightKg              Decimal?   @db.Decimal(14, 2)
+  looseCbm                   Decimal?   @db.Decimal(14, 3)
+  accounting                 AccountingSheet?
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
   containers                 Container[]
@@ -673,6 +678,30 @@ model BankLine {
 model Setting {
   key   String @id
   value Json
+}
+
+model AccountingSheet {
+  id               String   @id @default(cuid())
+  blId             String   @unique
+  bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  portCfs          Decimal  @default(0) @db.Decimal(18, 2)
+  shippingAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  shippingCurrency String   @default("KSH")
+  kraFacilitation  Decimal  @default(0) @db.Decimal(18, 2)
+  operations       Decimal  @default(0) @db.Decimal(18, 2)
+  transportation   Decimal  @default(0) @db.Decimal(18, 2)
+  destination      String   @default("NAIROBI")
+  extraTransport   Decimal  @default(0) @db.Decimal(18, 2)
+  extras           AccountingExtra[]
+}
+
+model AccountingExtra {
+  id          String          @id @default(cuid())
+  sheetId     String
+  sheet       AccountingSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  description String
+  amount      Decimal         @default(0) @db.Decimal(18, 2)
+  sort        Int             @default(0)
 }
 
 model AuditLog {

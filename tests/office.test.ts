@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { makePrincipal } from "../src/lib/permissions";
+import { can } from "../src/lib/permissions";
+import {
+  ACCOUNTING_EXPORT_COLUMNS,
+  UPDATE_EXPORT_COLUMNS,
+  accountingBreakdown,
+  accountingIssues,
+  amountOrZero,
+  buildContainerLines,
+  containerSummary,
+  duplicateBl,
+  isDischarged,
+  isPriority,
+  isoContainerWarning,
+  sortAwaiting,
+  updatesExportHasMoney,
+} from "../src/lib/office";
+
+describe("container lines", () => {
+  it("builds one pre-sized line per container", () => {
+    const lines = buildContainerLines(3, "40FT");
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => line.size === "40FT")).toBe(true);
+    expect(containerSummary(lines)).toBe("3X40FT");
+  });
+
+  it("summarises mixed sizes", () => {
+    expect(containerSummary([{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }])).toBe("1X20FT, 2X40FT");
+  });
+
+  it("warns on a non-ISO container number and still allows it", () => {
+    expect(isoContainerWarning("MSCU1234567")).toBeNull();
+    expect(isoContainerWarning("msku1234567")).toBeNull();
+    expect(isoContainerWarning("ABC123")).toMatch(/4 letters/);
+    expect(isoContainerWarning("")).toBeNull();
+  });
+});
+
+describe("BL identity and discharge", () => {
+  it("rejects a duplicate BL number ignoring case", () => {
+    expect(duplicateBl(["DEMOBL11001", "Other"], "demobl11001")).toBe(true);
+    expect(duplicateBl(["DEMOBL11001"], "DEMOBL11002")).toBe(false);
+    expect(duplicateBl(["DEMOBL11001"], "DEMOBL11001", "DEMOBL11001")).toBe(false);
+  });
+
+  it("marks ETA due or past, with no gate in, as priority", () => {
+    expect(isPriority("2026-12-10", null, "2026-12-10")).toBe(true);
+    expect(isPriority("2026-12-09", "", "2026-12-10")).toBe(true);
+    expect(isPriority("2026-12-11", null, "2026-12-10")).toBe(false);
+    expect(isPriority("2026-12-01", "2026-12-10", "2026-12-10")).toBe(false);
+    expect(isDischarged("2026-12-10")).toBe(true);
+    expect(isDischarged(null)).toBe(false);
+  });
+
+  it("sorts priority awaiting files first", () => {
+    const sorted = sortAwaiting([
+      { blNumber: "LATER", eta: "2026-12-20", priority: false },
+      { blNumber: "OLD", eta: "2026-12-01", priority: true },
+      { blNumber: "TODAY", eta: "2026-12-10", priority: true },
+    ]);
+    expect(sorted.map((row) => row.blNumber)).toEqual(["OLD", "TODAY", "LATER"]);
+  });
+});
+
+describe("accounting money", () => {
+  const base = {
+    cargoType: "CONTAINERIZED" as const,
+    portCfs: 0,
+    shippingAmount: 100,
+    shippingCurrency: "USD" as const,
+    kraFacilitation: 0,
+    operations: 0,
+    transportation: 1000,
+    destination: "NAKURU",
+    extraTransport: 500,
+    other: [{ description: "Waiting charge", amount: 200 }],
+    fxRate: 135,
+  };
+
+  it("converts USD shipping at 135 and totals in KSH", () => {
+    const result = accountingBreakdown(base);
+    expect(result.shippingKsh).toBe(13500);
+    expect(result.totalKsh).toBe(13500 + 1000 + 500 + 200);
+    expect(result.lines.find((line) => line.key === "shipping")).toMatchObject({ currency: "USD", original: 100, ksh: 13500 });
+  });
+
+  it("treats an empty amount as zero", () => {
+    expect(amountOrZero("")).toBe(0);
+    expect(amountOrZero(null)).toBe(0);
+    expect(amountOrZero("1,250.5")).toBe(1250.5);
+  });
+
+  it("requires port/CFS for loose cargo and extra transport outside Nairobi", () => {
+    expect(accountingIssues({ ...base, cargoType: "LOOSE", portCfs: 0 }).join(" ")).toMatch(/PORT\/CFS/);
+    expect(accountingIssues({ ...base, extraTransport: 0 }).join(" ")).toMatch(/EXTRA TRANSPORT/);
+    expect(accountingIssues({ ...base, destination: "Nairobi", extraTransport: 0, cargoType: "CONTAINERIZED" })).toEqual([]);
+    const nairobi = accountingBreakdown({ ...base, destination: "NAIROBI" });
+    expect(nairobi.lines.some((line) => line.key === "extraTransport")).toBe(false);
+    expect(nairobi.totalKsh).toBe(13500 + 1000 + 200);
+  });
+});
+
+describe("exports stay inside the role", () => {
+  it("updates columns never include money", () => {
+    expect(updatesExportHasMoney(UPDATE_EXPORT_COLUMNS)).toBe(false);
+    expect(updatesExportHasMoney(ACCOUNTING_EXPORT_COLUMNS)).toBe(true);
+  });
+
+  it("an updates user cannot see accounts", () => {
+    const updates = makePrincipal(["UPDATES"]);
+    const accounts = makePrincipal(["ACCOUNTANT"]);
+    expect(can(updates, "ACCOUNTS", "view")).toBe(false);
+    expect(can(updates, "CLEARING", "edit")).toBe(true);
+    expect(can(accounts, "ACCOUNTS", "edit")).toBe(true);
+  });
+});

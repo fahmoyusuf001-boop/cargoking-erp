@@ -1,11 +1,7 @@
 const DEMOS = [
   ["Owner", "amina.owner@demo.cargoking.test"],
+  ["Updates", "updates.team@demo.cargoking.test"],
   ["Accounts", "wanjiku.accounts@demo.cargoking.test"],
-  ["Clearing", "halima.clearing@demo.cargoking.test"],
-  ["Field", "omar.field@demo.cargoking.test"],
-  ["Transport", "kibet.transport@demo.cargoking.test"],
-  ["Guarantees", "neema.guarantees@demo.cargoking.test"],
-  ["Read-only", "leah.readonly@demo.cargoking.test"],
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -23,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
           <h1 style={{ marginTop: 28 }}>The file starts with the BL.</h1>
           <p style={{ marginTop: 16, maxWidth: 420, color: "#d5e2da" }}>
-            Clearing, port clocks, the truck fleet, empty returns and the accounts — one page per bill of lading.
+            Two modules. Updates records the file. Accounting costs it after gate in.
             This build is loaded with labelled DEMO data.
           </p>
         </div>

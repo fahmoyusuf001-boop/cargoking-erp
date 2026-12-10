@@ -62,6 +62,8 @@ p { margin: 0; }
 .file.red .stripe { background: var(--red); }
 .file.amber .stripe { background: #d0891f; }
 .file.green .stripe { background: var(--green); }
+tr.priority { background: var(--red-bg); }
+tr.priority td { border-bottom-color: #e7c4be; }
 .file small { color: var(--muted); }
 .miss { font-family: Georgia, serif; font-size: 22px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
