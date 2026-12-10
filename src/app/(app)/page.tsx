@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { isAdmin } from "@/lib/permissions";
+import { canSeeShippingDue } from "@/server/shipping-due";
 import { getCurrentUser } from "@/lib/session";
 import { dashboardFor } from "@/server/flow-store";
 
@@ -22,6 +24,14 @@ export default async function DashboardPage() {
           <p className="label">Dashboard</p>
           <h1>{user.name.split(" ")[0]}'s desk</h1>
           <p>Your role only shows the work that belongs to it. Admins see every alert.</p>
+        </div>
+        <div className="row">
+          {canSeeShippingDue(user) ? <Link className="btn secondary" href="/accounting/shipping-due">Shipping charges due</Link> : null}
+          {isAdmin(user) ? (
+            <form action="/api/admin/reminders" method="post">
+              <button className="btn secondary" type="submit">Run reminders now</button>
+            </form>
+          ) : null}
         </div>
       </div>
       <div className="grid stats">

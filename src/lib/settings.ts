@@ -28,6 +28,7 @@ export type AppSettings = {
   detentionFreeDays: number;
   detentionDailyRateKes: number;
   usdToKsh: number;
+  usdRateOn?: string;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {

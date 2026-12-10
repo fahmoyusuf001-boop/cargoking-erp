@@ -1,0 +1,52 @@
+import { prisma } from "@/lib/prisma";
+import { REMINDER_INTERVAL_MS, REMINDER_LAST_RUN_KEY, REMINDER_LOCK_KEY, dueForSweep } from "@/lib/reminder-schedule";
+import { runReminders } from "@/server/reminders";
+
+const globalState = globalThis as { __ckReminderTimer?: boolean };
+
+function lastRunAt(value: unknown): string | null {
+  if (!value || typeof value !== "object" || !("at" in value)) return null;
+  const at = (value as { at?: unknown }).at;
+  return typeof at === "string" ? at : null;
+}
+
+/** Claim this hour with a transaction lock, then send. A restart inside the hour does not send again. */
+export async function runScheduledReminders(now = new Date()): Promise<{ ran: boolean; sent: number; skipped: number }> {
+  const claimed = await prisma.$transaction(async (tx) => {
+    const lock = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${REMINDER_LOCK_KEY}) AS locked`;
+    if (!lock[0]?.locked) return false;
+    const row = await tx.setting.findUnique({ where: { key: REMINDER_LAST_RUN_KEY } });
+    if (!dueForSweep(lastRunAt(row?.value), now)) return false;
+    await tx.setting.upsert({
+      where: { key: REMINDER_LAST_RUN_KEY },
+      create: { key: REMINDER_LAST_RUN_KEY, value: { at: now.toISOString() } },
+      update: { value: { at: now.toISOString() } },
+    });
+    return true;
+  });
+  if (!claimed) return { ran: false, sent: 0, skipped: 0 };
+  try {
+    const result = await runReminders();
+    return { ran: true, ...result };
+  } catch (error) {
+    await prisma.setting.update({
+      where: { key: REMINDER_LAST_RUN_KEY },
+      data: { value: { at: new Date(0).toISOString() } },
+    }).catch(() => undefined);
+    throw error;
+  }
+}
+
+export function startReminderScheduler() {
+  if (globalState.__ckReminderTimer) return;
+  globalState.__ckReminderTimer = true;
+  const tick = () => {
+    runScheduledReminders().catch((error) => {
+      console.warn("Reminder sweep failed.", error instanceof Error ? error.message : error);
+    });
+  };
+  const boot = setTimeout(tick, 15_000);
+  const timer = setInterval(tick, REMINDER_INTERVAL_MS);
+  boot.unref?.();
+  timer.unref?.();
+}

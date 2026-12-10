@@ -1,0 +1,90 @@
+import { prisma } from "@/lib/prisma";
+import { isoDate, nairobiToday } from "@/lib/dates";
+import { chargeLabel, clientLabel } from "@/lib/office";
+import { can, isAdmin, type Principal } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { dueTotals, nextScdNumber, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
+import { shippingDuePdf } from "@/lib/shipping-due-pdf";
+import { getSettings } from "@/server/queries";
+import { OfficeError } from "@/server/office-store";
+
+export function canSeeShippingDue(user: Principal | null | undefined): boolean {
+  return can(user, "ACCOUNTS", "view") || isAdmin(user) || isSuperAdmin(user);
+}
+
+function money(value: { toString(): string } | number | null | undefined): number {
+  if (value == null) return 0;
+  return Number(value);
+}
+
+export async function listShippingDue(onDate: string | null): Promise<{ lines: DueLine[]; rate: number; rateOn: string }> {
+  const settings = await getSettings();
+  const rate = settings.usdToKsh > 0 ? settings.usdToKsh : 135;
+  const rateOn = settings.usdRateOn || nairobiToday();
+  const rows = await prisma.paymentRequest.findMany({
+    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }], bl: { deletedAt: null } },
+    include: {
+      bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true } },
+    },
+  });
+  const reviewers = await prisma.user.findMany({ select: { id: true, name: true } });
+  const names = new Map(reviewers.map((user) => [user.id, user.name]));
+  const charges: DueChargeInput[] = rows.map((row) => ({
+    id: row.id,
+    blId: row.blId,
+    consignee: row.bl.consignee.name,
+    client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
+    blNumber: row.bl.blNumber,
+    shippingLine: row.bl.shippingLine?.name || "—",
+    containers: row.bl.containers.map((container) => ({ size: container.size, number: container.number })),
+    charge: chargeLabel(row.kind, row.chargeType, row.description),
+    approvedBy: names.get(row.reviewedById || "") || "—",
+    approvedAt: (row.reviewedAt ?? row.updatedAt).toISOString(),
+    currency: row.currency === "USD" ? "USD" : "KSH",
+    amount: money(row.amount),
+    doPaid: Boolean(row.bl.doRecord?.paid),
+  }));
+  return { lines: shippingDueLines(charges, onDate, rate), rate, rateOn };
+}
+
+export async function printShippingDue(actor: Principal, onDate: string | null): Promise<{ pdf: Buffer; number: string }> {
+  if (!canSeeShippingDue(actor)) throw new OfficeError("You cannot print this report", 403);
+  const { lines, rate, rateOn } = await listShippingDue(onDate);
+  const totals = dueTotals(lines);
+  const year = Number(nairobiToday().slice(0, 4));
+  const existing = await prisma.shippingDuePrintout.findMany({ where: { number: { startsWith: `SCD-${year}-` } }, select: { number: true } });
+  const number = nextScdNumber(year, existing.map((row) => row.number));
+  const printedAt = new Date();
+  const snapshot = lines.map((line) => ({
+    id: line.id,
+    blNumber: line.blNumber,
+    consignee: line.consignee,
+    usd: line.usd,
+    ksh: line.ksh,
+    flag: line.flag,
+  }));
+  await prisma.shippingDuePrintout.create({
+    data: {
+      number,
+      printedById: actor.id,
+      fxRate: rate,
+      fxRateOn: rateOn,
+      totalUsd: totals.usd,
+      totalKsh: totals.ksh,
+      itemIds: lines.map((line) => line.id),
+      snapshot,
+    },
+  });
+  const printedLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" }).format(printedAt);
+  const pdf = await shippingDuePdf({
+    number,
+    printedAt: printedLabel,
+    printedBy: actor.name,
+    fxRate: rate,
+    fxRateOn: rateOn,
+    lines,
+    totalUsd: totals.usd,
+    totalKsh: totals.ksh,
+  });
+  return { pdf, number };
+}

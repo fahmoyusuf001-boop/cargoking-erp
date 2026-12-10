@@ -718,6 +718,19 @@ model Setting {
   value Json
 }
 
+model ShippingDuePrintout {
+  id          String   @id @default(cuid())
+  number      String   @unique
+  printedAt   DateTime @default(now())
+  printedById String?
+  fxRate      Decimal  @db.Decimal(12, 4)
+  fxRateOn    String
+  totalUsd    Decimal  @db.Decimal(18, 2)
+  totalKsh    Decimal  @db.Decimal(18, 2)
+  itemIds     Json
+  snapshot    Json
+}
+
 model AccountingSheet {
   id               String   @id @default(cuid())
   blId             String   @unique

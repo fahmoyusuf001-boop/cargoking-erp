@@ -30,10 +30,13 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
           <p className="label">Accounting</p>
           <h1>{tab === "approval" ? "Pending approval" : "Statements"}</h1>
         </div>
-        <Tabs tabs={[
-          { href: "/accounting?tab=approval", label: "Pending approval", count: approvals.length, active: tab === "approval" },
-          { href: "/accounting?tab=statements", label: "Statements", count: statements.rows.length, active: tab === "statements" },
-        ]} />
+        <div className="row">
+          <Tabs tabs={[
+            { href: "/accounting?tab=approval", label: "Pending approval", count: approvals.length, active: tab === "approval" },
+            { href: "/accounting?tab=statements", label: "Statements", count: statements.rows.length, active: tab === "statements" },
+          ]} />
+          <Link className="btn secondary" href="/accounting/shipping-due">Shipping charges due</Link>
+        </div>
       </div>
       {tab === "approval" ? (
         <section className="section">

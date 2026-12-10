@@ -448,10 +448,11 @@ function isNairobiSafe(destination: string) {
 export async function setUsdRate(rate: number) {
   if (!(rate > 0)) throw new OfficeError("The USD rate must be greater than zero");
   const current = await getSettings();
+  const value = { ...current, usdToKsh: rate, usdRateOn: nairobiToday() };
   await prisma.setting.upsert({
     where: { key: "app" },
-    create: { key: "app", value: { ...current, usdToKsh: rate } },
-    update: { value: { ...current, usdToKsh: rate } },
+    create: { key: "app", value },
+    update: { value },
   });
 }
 

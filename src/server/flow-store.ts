@@ -43,6 +43,7 @@ import {
   type CargoChoice,
   type MoneyCurrency,
 } from "@/lib/office";
+import { amountChangeResetsApproval } from "@/lib/shipping-due";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
 
@@ -195,9 +196,19 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
   const bl = await loadBl(blId);
   if (!bl?.gateInDate) throw new OfficeError("Gate in is required before a DO payment");
   const current = doPayment(bl);
-  if (current && (current.status === "PENDING" || current.status === "APPROVED")) {
-    throw new OfficeError("This DO payment is already with Accounts");
+  if (current?.status === "PENDING") throw new OfficeError("This DO payment is already with Accounts");
+  if (current && amountChangeResetsApproval(current.status, num(current.amount), current.currency, amount, currency)) {
+    await prisma.paymentRequest.update({
+      where: { id: current.id },
+      data: { amount, currency, status: "PENDING", rejectReason: null, submittedById: actorId, submittedAt: new Date(), reviewedById: null, reviewedAt: null },
+    });
+    await audit(actorId, bl.id, "UPDATE", `Approved shipping amount changed ${current.currency} ${num(current.amount)} -> ${currency} ${amount}. Sent back for approval.`, true, {
+      before: { amount: num(current.amount), currency: current.currency, status: current.status },
+      after: { amount, currency, status: "PENDING" },
+    });
+    return;
   }
+  if (current?.status === "APPROVED") throw new OfficeError("This DO payment is already with Accounts");
   const hasInvoice = Boolean(await currentSlot(bl.id, doInvoiceSlot()));
   const issues = payBlockers(amount, hasInvoice);
   if (issues.length) throw new OfficeError(issues[0]);
