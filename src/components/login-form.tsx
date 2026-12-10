@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { loginAction, type LoginState } from "@/app/login/actions";
 
-const INITIAL: LoginState = { error: "", email: "amina.owner@demo.cargoking.test" };
+const INITIAL: LoginState = { error: "", email: "" };
 
 export function LoginForm() {
   const [state, action, pending] = useActionState(loginAction, INITIAL);
@@ -15,7 +15,7 @@ export function LoginForm() {
       </label>
       <label className="field">
         Password
-        <input name="password" type="password" autoComplete="current-password" required defaultValue="Demo#2026" />
+        <input name="password" type="password" autoComplete="current-password" required />
       </label>
       {state.error ? <p className="flash bad" role="alert">{state.error}</p> : null}
       <button className="btn" type="submit" disabled={pending}>

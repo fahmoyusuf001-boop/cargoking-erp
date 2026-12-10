@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import type { PrismaClient } from "@prisma/client";
-import { bootstrapAction } from "./bootstrap";
+import { bootstrapAction, demoAccountEmails } from "./bootstrap";
 import { permissionsFor, ROLE_PRESETS } from "./permissions";
 
 async function syncAdminRole(prisma: PrismaClient): Promise<string> {
@@ -22,9 +22,25 @@ async function syncAdminRole(prisma: PrismaClient): Promise<string> {
   return role.id;
 }
 
+export async function removeDemoAccounts(prisma: PrismaClient, ownerEmail?: string | null): Promise<number> {
+  const users = await prisma.user.findMany({ select: { id: true, email: true } });
+  const doomed = new Set(demoAccountEmails(users.map((user) => user.email), ownerEmail));
+  const ids = users.filter((user) => doomed.has(user.email.trim().toLowerCase())).map((user) => user.id);
+  if (ids.length === 0) {
+    console.log("No demo accounts to remove.");
+    return 0;
+  }
+  await prisma.auditLog.updateMany({ where: { userId: { in: ids } }, data: { userId: null } });
+  await prisma.billOfLading.updateMany({ where: { allocatedToId: { in: ids } }, data: { allocatedToId: null } });
+  const removed = await prisma.user.deleteMany({ where: { id: { in: ids } } });
+  console.log(`Removed ${removed.count} demo account(s). The owner and other accounts were left in place.`);
+  return removed.count;
+}
+
 export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: boolean }): Promise<void> {
-  const roleId = await syncAdminRole(prisma);
   const email = process.env.OWNER_EMAIL?.trim().toLowerCase() ?? "";
+  await removeDemoAccounts(prisma, email);
+  const roleId = await syncAdminRole(prisma);
   const name = process.env.OWNER_NAME?.trim() ?? "";
   const password = process.env.OWNER_PASSWORD ?? "";
   const userCount = await prisma.user.count();
@@ -39,7 +55,7 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
   });
 
   if (action === "skip-existing-users") {
-    console.log("Users already exist. Owner bootstrap skipped. Nothing was deleted.");
+    console.log("Users already exist. Owner bootstrap skipped.");
     return;
   }
   if (action === "missing-env") {
@@ -64,7 +80,7 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
       update: {},
       create: { userId: existing.id, roleId },
     });
-    console.log(`Owner ${email} already exists. Password was left unchanged. Nothing was deleted.`);
+    console.log(`Owner ${email} already exists. Password was left unchanged.`);
     return;
   }
 
@@ -78,5 +94,5 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
       roles: { create: [{ roleId }] },
     },
   });
-  console.log(`Created owner ${email}. Nothing was deleted.`);
+  console.log(`Created owner ${email}.`);
 }

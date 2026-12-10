@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GET } from "../src/app/healthz/route";
-import { bootstrapAction, demoSeedRefusal } from "../src/lib/bootstrap";
+import { bootstrapAction, demoAccountEmails, demoSeedRefusal } from "../src/lib/bootstrap";
 
 describe("first owner bootstrap", () => {
   it("does nothing on startup once any user exists", () => {
@@ -63,6 +63,23 @@ describe("first owner bootstrap", () => {
         emailExists: false,
       }),
     ).toBe("missing-env");
+  });
+});
+
+describe("demo accounts", () => {
+  it("selects only seed emails and never the owner or a real address", () => {
+    const selected = demoAccountEmails(
+      [
+        "amina.owner@demo.cargoking.test",
+        "updates.team@demo.cargoking.test",
+        "Owner@cargoking.co.ke",
+        "accounts@cargokingexp.co.ke",
+      ],
+      "Owner@cargoking.co.ke",
+    );
+    expect(selected).toEqual(["amina.owner@demo.cargoking.test", "updates.team@demo.cargoking.test"]);
+    expect(demoAccountEmails(["owner@demo.cargoking.test"], "owner@demo.cargoking.test")).toEqual([]);
+    expect(demoAccountEmails([], "owner@cargoking.co.ke")).toEqual([]);
   });
 });
 

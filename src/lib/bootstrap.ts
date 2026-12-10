@@ -20,6 +20,24 @@ export function bootstrapAction(input: {
   return "create";
 }
 
+export const DEMO_ACCOUNT_DOMAIN = "@demo.cargoking.test";
+
+/** Seed logins only. The owner address is never included, and neither is any other email. */
+export function demoAccountEmails(emails: string[], ownerEmail?: string | null): string[] {
+  const owner = (ownerEmail ?? "").trim().toLowerCase();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of emails) {
+    const email = raw.trim().toLowerCase();
+    if (!email.endsWith(DEMO_ACCOUNT_DOMAIN)) continue;
+    if (owner && email === owner) continue;
+    if (seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
+}
+
 export function demoSeedRefusal(env: { ALLOW_DEMO_SEED?: string; NODE_ENV?: string }): string | null {
   if (env.NODE_ENV === "production") {
     return "Refusing to seed: NODE_ENV is production. The demo seed deletes rows and must not run on Render.";
