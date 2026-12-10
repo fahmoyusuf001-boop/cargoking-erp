@@ -468,6 +468,7 @@ export function signupIssues(role: string, specify: string): string[] {
 
 export function roleLabel(key: string): string {
   if (key === "OWNER") return "Admin";
+  if (key === "CUSTOMS") return "Customs Desk";
   return SIGNUP_ROLES.find((item) => item.key === key)?.label ?? key;
 }
 

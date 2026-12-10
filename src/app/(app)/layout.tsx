@@ -32,12 +32,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <nav className="nav">
           {links.map((link) => (
-            <NavLink key={link.href} href={link.href} exact={link.exact}>
+            <span key={link.href} className="nav-item">
+            {link.heading ? <span className="nav-heading">{link.heading}</span> : null}
+            <NavLink href={link.href} exact={link.exact}>
               <span>{link.label}</span>
               {typeof link.count === "number" ? (
                 <span className={link.count > 0 ? "count alert" : "count"}>{link.count}</span>
               ) : null}
             </NavLink>
+            </span>
           ))}
         </nav>
         <div className="who">

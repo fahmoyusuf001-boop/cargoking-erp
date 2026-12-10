@@ -27,7 +27,7 @@ export async function POST(req: Request) {
       await addUserRole(user, fields.userId, fields.role);
     }
     else if (fields.action === "remove-role") await removeUserRole(user, fields.userId, fields.role);
-    else if (fields.action === "clients") await setClientAssignments(user, fields.userId, [...checked("updates_"), fields.updatesExtra || ""].filter(Boolean), [...checked("delivery_"), fields.deliveryExtra || ""].filter(Boolean));
+    else if (fields.action === "clients") await setClientAssignments(user, fields.userId, [...checked("updates_"), fields.updatesExtra || ""].filter(Boolean), [...checked("delivery_"), fields.deliveryExtra || ""].filter(Boolean), [...checked("customs_"), fields.customsExtra || ""].filter(Boolean));
     else if (fields.action === "reassign") await reassignClients(user, fields.userId, fields.toUserId);
     else return respond(req, 400, "Unknown action", back);
   } catch (error) {

@@ -12,7 +12,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   if (!isAdmin(user)) redirect("/");
   const query = await searchParams;
   const people = await listPeople();
-  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "OTHER"].includes(role.key));
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "CUSTOMS", "OTHER"].includes(role.key));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -78,6 +78,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                         <p>Updates clients</p>
                         {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
                           <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "UPDATES" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Customs Desk clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`c-${client}`}><input type="checkbox" name={`customs_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "CUSTOMS" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
                         ))}
                         <p>Delivery Order clients</p>
                         {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (

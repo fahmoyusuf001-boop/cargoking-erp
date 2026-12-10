@@ -1130,10 +1130,12 @@ async function ensurePresetRole(roleKey: string) {
   return role;
 }
 
-async function replaceClientAssignments(userId: string, updates: string[], delivery: string[]) {
+async function replaceClientAssignments(userId: string, updates: string[], delivery: string[], customs?: string[]) {
+  const kept = customs ?? (await prisma.clientAssignment.findMany({ where: { userId, module: "CUSTOMS" }, select: { clientKey: true } })).map((row) => row.clientKey);
   const rows = [
     ...updates.map((key) => ({ userId, module: "UPDATES", clientKey: normalizeClientKey(key) })),
     ...delivery.map((key) => ({ userId, module: "DELIVERY", clientKey: normalizeClientKey(key) })),
+    ...kept.map((key) => ({ userId, module: "CUSTOMS", clientKey: normalizeClientKey(key) })),
   ].filter((row) => row.clientKey);
   await prisma.clientAssignment.deleteMany({ where: { userId } });
   if (rows.length) await prisma.clientAssignment.createMany({ data: rows });
@@ -1180,12 +1182,13 @@ export async function removeUserRole(actor: Principal, userId: string, roleKey: 
   });
 }
 
-export async function setClientAssignments(actor: Principal, userId: string, updates: string[], delivery: string[]) {
+export async function setClientAssignments(actor: Principal, userId: string, updates: string[], delivery: string[], customs?: string[]) {
   if (!isAdmin(actor)) throw new OfficeError("Only an admin can assign clients", 403);
   const target = await loadAccount(userId);
   const before = target.clientAssignments.map((row) => `${row.module}:${row.clientKey}`).join(", ");
-  await replaceClientAssignments(userId, updates, delivery);
-  const after = [...updates.map((key) => `UPDATES:${normalizeClientKey(key)}`), ...delivery.map((key) => `DELIVERY:${normalizeClientKey(key)}`)].join(", ");
+  await replaceClientAssignments(userId, updates, delivery, customs);
+  const customsKeys = customs ?? target.clientAssignments.filter((row) => row.module === "CUSTOMS").map((row) => row.clientKey);
+  const after = [...updates.map((key) => `UPDATES:${normalizeClientKey(key)}`), ...delivery.map((key) => `DELIVERY:${normalizeClientKey(key)}`), ...customsKeys.map((key) => `CUSTOMS:${normalizeClientKey(key)}`)].join(", ");
   await writeAudit({
     userId: actor.id,
     action: "UPDATE",

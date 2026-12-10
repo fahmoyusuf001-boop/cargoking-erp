@@ -120,6 +120,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "No module until an admin assigns one.",
     grants: {},
   },
+  {
+    key: "CUSTOMS",
+    name: "Customs Desk",
+    description: "Duty calculator, loose cargo and customs checks. No other office module.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -174,7 +180,13 @@ export function isAdmin(user: Principal | null | undefined): boolean {
   return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
 }
 
-export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number };
+export function canUseCustoms(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return Boolean(user.roleKeys?.includes("CUSTOMS"));
+}
+
+export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
@@ -182,6 +194,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
+  if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
   if (isAdmin(user)) {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
     links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });

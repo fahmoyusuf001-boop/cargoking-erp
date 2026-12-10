@@ -781,6 +781,20 @@ model Setting {
   value Json
 }
 
+model CustomsCalculation {
+  id          String   @id @default(cuid())
+  kind        String
+  clientKey   String
+  consignee   String   @default("")
+  blNumber    String   @default("")
+  payload     Json
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clientKey, updatedAt])
+}
+
 model ShippingDuePrintout {
   id          String   @id @default(cuid())
   number      String   @unique
