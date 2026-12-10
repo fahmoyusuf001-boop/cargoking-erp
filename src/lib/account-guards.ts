@@ -14,7 +14,13 @@ export function isOwnerEmail(email: string, configured: string | null | undefine
 }
 
 export function isAdminRole(roleKeys: string[]): boolean {
-  return roleKeys.includes(ADMIN_ROLE);
+  return roleKeys.includes(ADMIN_ROLE) || roleKeys.includes("SUPER_ADMIN");
+}
+
+export function isSuperAdmin(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (user.email && isOwnerEmail(user.email)) return true;
+  return Boolean(user.roleKeys?.includes("SUPER_ADMIN"));
 }
 
 export function roleChangeRefusal(input: {

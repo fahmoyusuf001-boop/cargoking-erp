@@ -91,10 +91,11 @@ describe("delivery payments", () => {
     expect(sorted.map((row) => row.blNumber)).toEqual(["OLDER", "OLD", "FRESH"]);
   });
 
-  it("requires the DO expiry, guarantee expiry and guarantee document", () => {
-    expect(doStatusIssues({ doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false }).length).toBe(3);
+  it("hides expiry dates until DO Issued, then requires both dates", () => {
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ issued: true, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false }).length).toBe(3);
     expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: true, telexConfirmedBy: "" })[0]).toMatch(/Confirmed by/);
-    expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: false })).toEqual([]);
   });
 });
 

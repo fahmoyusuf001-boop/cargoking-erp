@@ -119,7 +119,7 @@ describe("company email", () => {
     owner.set("password", "secret-pass");
     await expect(loginAction({ error: "", email: "" }, owner)).rejects.toThrow("redirect:/");
     expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: { email: { equals: "owner@gmail.com", mode: "insensitive" } },
+      where: { email: { equals: "owner@gmail.com", mode: "insensitive" }, deletedAt: null },
     });
     vi.mocked(redirect).mockClear();
 

@@ -11,6 +11,7 @@ const TABS = [
   ["approved", "Approved Payments"],
   ["rejected", "Rejected"],
   ["status", "D.O Status"],
+  ["issued", "Issued"],
 ] as const;
 
 export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
@@ -18,13 +19,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
   const tab = TABS.some((item) => item[0] === query.tab) ? (query.tab as (typeof TABS)[number][0]) : "pending";
-  const [pending, approved, rejected, status] = await Promise.all([
+  const [pending, approved, rejected, status, issued] = await Promise.all([
     listDelivery("pending"),
     listDelivery("approved"),
     listDelivery("rejected"),
     listDelivery("status"),
+    listDelivery("issued"),
   ]);
-  const lists = { pending, approved, rejected, status };
+  const lists = { pending, approved, rejected, status, issued };
   const { rows } = lists[tab];
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
@@ -43,14 +45,16 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Client</th><th>BL</th><th>Cargo</th><th>Shipping</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry</th><th>Cargo</th><th>Shipping</th><th></th></tr>
           </thead>
           <tbody>
             {visible.map((row) => (
               <tr key={row.id} className={row.urgent ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
+                <td>{row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—"}</td>
                 <td>{row.clientLabel}</td>
-                <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
+                <td><Link href={`/delivery/${row.id}${tab === "status" || tab === "issued" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
+                <td>{row.entryNumber || "—"}</td>
                 <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
                 <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
                 <td>

@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const back = fields.returnTo === "/admin/approvals" ? "/admin/approvals" : "/admin";
   try {
     if (fields.action === "approve") await approveAccount(user, fields.userId);
-    else if (fields.action === "reject") await rejectAccount(user, fields.userId);
+    else if (fields.action === "reject") await rejectAccount(user, fields.userId, fields.reason || "");
     else if (fields.action === "deactivate") await deactivateAccount(user, fields.userId);
     else if (fields.action === "email") await changeAccountEmail(user, fields.userId, fields.email);
     else if (fields.action === "role") await changeRole(user, fields.userId, fields.role);

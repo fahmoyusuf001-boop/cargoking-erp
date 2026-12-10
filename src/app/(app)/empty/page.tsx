@@ -32,7 +32,7 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
         {rows.map((row) => (
           <article key={row.id} className="section">
             <div className="page-head">
-              <h2><Link href={`/empty/${row.id}`}>{row.blNumber}</Link> · {row.clientLabel}</h2>
+              <h2><Link href={`/empty/${row.id}`}>{row.consigneeName} BL {row.blNumber}</Link></h2>
               <span className={`pill ${row.clock.overdue ? "red" : row.clock.due ? "amber" : "ink"}`}>
                 {row.clock.overdue ? `${row.clock.detentionDays} detention days` : `${row.clock.daysLeft} days left`}
               </span>

@@ -40,6 +40,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     grants: ALL_EDIT,
   },
   {
+    key: "SUPER_ADMIN",
+    name: "Super Admin",
+    description: "Admin plus the only role that can delete or erase records.",
+    grants: ALL_EDIT,
+  },
+  {
     key: "UPDATES",
     name: "Updates Team",
     description: "Records new files: consignee, client, BL, cargo, ETA and gate in. No money.",

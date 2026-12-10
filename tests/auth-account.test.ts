@@ -136,8 +136,13 @@ describe("admin and owner guards", () => {
       active: false,
       roles: [{ role: { key: "OTHER" } }],
     } as never);
-    await rejectAccount(admin, "staff");
-    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: "staff" } });
+    await expect(rejectAccount(admin, "staff")).rejects.toThrow(/reason/);
+    await rejectAccount(admin, "staff", "Not on this team");
+    expect(prisma.user.delete).not.toHaveBeenCalled();
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: "staff" },
+      data: { signupRejectReason: "Not on this team", active: false },
+    });
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: "staff",

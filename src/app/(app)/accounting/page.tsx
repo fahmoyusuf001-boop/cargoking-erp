@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
-import { accountingBreakdown, inFirstWeek, previousMonthKey } from "@/lib/office";
+import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listApprovals, listStatements } from "@/server/flow-store";
@@ -48,12 +49,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                   <td>{row.fileId ? <a href={`/api/attachments/${row.fileId}`}>{row.fileName}</a> : "Missing"}</td>
                   <td>
                     {can(user, "ACCOUNTS", "edit") ? (
-                      <form action="/api/accounting/decide" method="post" className="row">
+                      <ConfirmForm action="/api/accounting/decide" className="row" subject={`payment for BL ${row.blNumber}`}>
                         <input type="hidden" name="paymentId" value={row.id} />
-                        <input name="reason" placeholder="Reason if rejecting" style={{ width: 160 }} />
                         <button className="btn" name="decision" value="approve" type="submit">Approve</button>
                         <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
-                      </form>
+                      </ConfirmForm>
                     ) : null}
                   </td>
                 </tr>
@@ -65,8 +65,20 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       ) : null}
       {tab === "statements" ? (
         <>
+          {(() => {
+            const clientTabs = statementClientTabs(statements.rows.map((row) => row.clientLabel));
+            const selected = query.client && clientTabs.includes(query.client) ? query.client : clientTabs[0];
+            return (
+          <>
+          <Tabs tabs={clientTabs.map((client) => ({
+            href: `/accounting?tab=statements&client=${encodeURIComponent(client)}`,
+            label: client,
+            count: statements.rows.filter((row) => row.clientLabel === client).length,
+            active: selected === client,
+          }))} />
           <form action="/accounting" method="get" className="row">
             <input type="hidden" name="tab" value="statements" />
+            <input type="hidden" name="client" value={selected} />
             <input name="q" placeholder="Find a BL" aria-label="Find a BL" defaultValue={query.q || ""} />
             <button className="btn" type="submit">Find</button>
           </form>
@@ -80,7 +92,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
             const q = (query.q || "").trim().toLowerCase();
             const inMonth = statements.rows.filter((row) => {
               if (row.monthKey !== month) return false;
-              if (query.client && row.clientLabel !== query.client && row.clientKey !== query.client) return false;
+              if (row.clientLabel !== selected && row.clientKey !== selected) return false;
               if (!q) return true;
               return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel}`.toLowerCase().includes(q);
             });
@@ -91,8 +103,8 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                 <div className="page-head">
                   <h2>Gate in {month} {locked ? <span className="pill ink">Locked</span> : null}</h2>
                   <div className="row">
-                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&format=xlsx`}>Excel</a>
-                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&format=pdf`}>PDF</a>
+                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=xlsx`}>Excel</a>
+                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=pdf`}>PDF</a>
                     {admin && !locked ? (
                       <form action="/api/accounting/month" method="post">
                         <input type="hidden" name="monthKey" value={month} />
@@ -135,8 +147,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               </section>
             );
           })}
-          {statements.rows.length === 0 ? <p className="muted">Approved DO payments appear here.</p> : null}
+          {statements.rows.filter((row) => row.clientLabel === selected).length === 0 ? <p className="muted">No statements for {selected}.</p> : null}
           {!inFirstWeek(statements.today) ? <p className="muted">Incomplete {previousMonthKey(statements.today)} statements are listed on the dashboard during the first week of the month.</p> : null}
+        </>
+            );
+          })()}
         </>
       ) : null}
     </>

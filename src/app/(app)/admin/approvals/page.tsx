@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
 import { isOwnerEmail } from "@/lib/account-guards";
 import { isAdmin } from "@/lib/permissions";
 import { displayRoles } from "@/lib/office";
@@ -42,12 +43,12 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                         <input type="hidden" name="userId" value={person.id} />
                         <button className="btn" type="submit">Approve</button>
                       </form>
-                      <form action="/api/admin/users" method="post">
+                      <ConfirmForm action="/api/admin/users" subject={person.email}>
                         <input type="hidden" name="action" value="reject" />
                         <input type="hidden" name="returnTo" value="/admin/approvals" />
                         <input type="hidden" name="userId" value={person.id} />
                         <button className="btn secondary" type="submit">Reject</button>
-                      </form>
+                      </ConfirmForm>
                     </div>
                   )}
                 </td>

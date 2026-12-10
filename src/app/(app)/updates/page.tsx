@@ -11,9 +11,14 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
-  const tab = query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
-  const [all, awaiting, discharged] = await Promise.all([listUpdates("all"), listUpdates("awaiting"), listUpdates("discharged")]);
-  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : all;
+  const tab = query.tab === "registered" ? "registered" : query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
+  const [all, awaiting, discharged, registered] = await Promise.all([
+    listUpdates("all"),
+    listUpdates("awaiting"),
+    listUpdates("discharged"),
+    listUpdates("registered"),
+  ]);
+  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "registered" ? registered : all;
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName}`.toLowerCase().includes(q)) : rows;
   const editable = can(user, "CLEARING", "edit");
@@ -24,7 +29,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <p className="label">Updates · {today}</p>
-          <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : "All files"}</h1>
+          <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : tab === "registered" ? "Entry Registered" : "All files"}</h1>
           <p>The BL number is the file. A gate-in date moves it to Delivery Order, not straight to Accounting.</p>
         </div>
         <div className="row">
@@ -38,6 +43,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           { href: "/updates", label: "All files", count: all.rows.length, active: tab === "all" },
           { href: "/updates?tab=awaiting", label: "Awaiting discharge", count: awaiting.rows.length, active: tab === "awaiting" },
           { href: "/updates?tab=discharged", label: "Discharged", count: discharged.rows.length, active: tab === "discharged" },
+          { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
         ]} />
         <form action="/updates" method="get">
           {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
@@ -48,7 +54,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <table>
           <thead>
             <tr>
-              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th></th>
+              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th>Storage</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -61,7 +67,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                 <td>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</td>
                 <td>{formatDisplayDate(row.eta)}</td>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
-                <td>{row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill green">Discharged</span> : <span className="pill amber">Awaiting</span>}</td>
+                <td>{row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—"}</td>
+                <td>{row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}</td>
               </tr>
             ))}
           </tbody>

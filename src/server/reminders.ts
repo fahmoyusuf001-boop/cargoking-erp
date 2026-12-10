@@ -1,0 +1,94 @@
+import { prisma } from "@/lib/prisma";
+import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
+import { ownerAlertEmails, sendMail } from "@/lib/mail";
+import { expiryDue, storageClock, storageDue, storageWatchRole } from "@/lib/office";
+
+type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; subject: string; text: string };
+
+export async function runReminders(today = nairobiToday()): Promise<{ sent: number; skipped: number }> {
+  const hits: Hit[] = [];
+  const files = await prisma.billOfLading.findMany({
+    where: { deletedAt: null, gateInDate: { not: null } },
+    include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true },
+  });
+  for (const bl of files) {
+    const gate = isoDate(bl.gateInDate);
+    if (!gate) continue;
+    const clock = storageClock(gate, today);
+    const entryRegistered = bl.entryStatus === "REGISTERED";
+    const issued = Boolean(bl.doRecord?.issued && bl.doRecord.doExpiry && bl.doRecord.guaranteeExpiry);
+    const emptyOpen = bl.cargoType !== "LOOSE" && bl.containers.some((container) => !container.emptyReturn?.dropConfirmed);
+    const role = storageWatchRole({ entryRegistered, issued, emptyStillOpen: emptyOpen });
+    if (role && storageDue(clock.daysLeft)) {
+      const label = clock.daysLeft < 0 ? `${Math.abs(clock.daysLeft)} day(s) overdue` : clock.daysLeft === 0 ? "last free day" : `${clock.daysLeft} day(s) left`;
+      hits.push({
+        kind: "storage",
+        subjectKey: bl.id,
+        role,
+        subject: `Storage ${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `${bl.consignee.name} BL ${bl.blNumber} has ${label} on storage. Free days end 5 days after gate in ${gate}.`,
+      });
+    }
+    for (const container of bl.containers) {
+      const deadline = isoDate(container.emptyReturn?.deadline) || isoDate(bl.doRecord?.guaranteeExpiry);
+      if (!deadline || container.emptyReturn?.dropConfirmed || bl.cargoType === "LOOSE") continue;
+      const left = daysBetween(today, deadline);
+      if (!storageDue(left)) continue;
+      const label = left < 0 ? `${Math.abs(left)} day(s) overdue` : left === 0 ? "due today" : `${left} day(s) left`;
+      hits.push({
+        kind: "empty",
+        subjectKey: container.id,
+        role: "EMPTY",
+        subject: `Empty return ${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `${container.number} on ${bl.consignee.name} BL ${bl.blNumber} should be dropped by ${deadline} (${label}).`,
+      });
+    }
+    const doExpiry = isoDate(bl.doRecord?.doExpiry);
+    const guarantee = isoDate(bl.doRecord?.guaranteeExpiry);
+    if (doExpiry && expiryDue(daysBetween(today, doExpiry))) {
+      hits.push({
+        kind: "do-expiry",
+        subjectKey: bl.id,
+        role: "DELIVERY",
+        subject: `DO expiry · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `DO for ${bl.consignee.name} BL ${bl.blNumber} expires on ${doExpiry}.`,
+      });
+    }
+    if (guarantee && expiryDue(daysBetween(today, guarantee))) {
+      hits.push({
+        kind: "guarantee-expiry",
+        subjectKey: bl.id,
+        role: "DELIVERY",
+        subject: `Guarantee expiry · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `Guarantee for ${bl.consignee.name} BL ${bl.blNumber} expires on ${guarantee}.`,
+      });
+    }
+  }
+  let sent = 0;
+  let skipped = 0;
+  for (const hit of hits) {
+    const already = await prisma.reminderSend.findUnique({
+      where: { kind_subjectKey_dayKey: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: today } },
+    });
+    if (already) {
+      skipped += 1;
+      continue;
+    }
+    const users = await prisma.user.findMany({
+      where: { active: true, deletedAt: null, roles: { some: { role: { key: hit.role } } } },
+      select: { email: true },
+    });
+    const owners = ownerAlertEmails();
+    const recipients = users.length ? users.map((user) => user.email) : owners.slice(0, 1);
+    let delivered = false;
+    for (const email of recipients) {
+      const cc = owners.filter((owner) => owner !== email.toLowerCase());
+      const result = await sendMail({ to: email, cc, subject: hit.subject, text: hit.text, html: `<p>${hit.text}</p>` });
+      delivered = delivered || result.sent;
+    }
+    if (!delivered) continue;
+    await prisma.reminderSend.create({ data: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: today } });
+    sent += 1;
+  }
+  return { sent, skipped };
+}

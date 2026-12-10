@@ -79,6 +79,8 @@ Required environment:
 | `SMTP_PASS` | SMTP password. |
 | `MAIL_FROM` | Optional. Defaults to `Cargoking ERP <noreply@cargokingexp.co.ke>`. |
 | `APP_URL` | Optional. Used in reset links. Defaults to `https://erp.cargokingexp.co.ke`. |
+| `CRON_SECRET` | Shared secret for `GET` or `POST /api/cron/reminders`. A Render cron, or any hourly pinger, calls `https://erp.cargokingexp.co.ke/api/cron/reminders` with header `Authorization: Bearer <CRON_SECRET>`. That sweep emails storage, empty-return, DO expiry and guarantee reminders. Do not commit the secret. |
+| `OWNER_ALERT_EMAILS` | Optional. Comma-separated copies on every reminder. Defaults to `fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke`. |
 
 Optional: `STORAGE_DIR` (local disk) or `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto` for Cloudflare R2.
 

@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { deactivateRefusal, isOwnerEmail, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
+import { deactivateRefusal, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { isAdmin, permissionsFor, ROLE_PRESETS, type Principal } from "@/lib/permissions";
 import { findUserByEmail } from "@/lib/users";
@@ -16,8 +16,10 @@ import {
   containerReturned,
   dashboardAlerts,
   doInvoiceSlot,
+  doIssuedComplete,
   doStatusIssues,
   emptyClock,
+  storageClock,
   expiryState,
   GUARANTEE_SLOT,
   eirSlot,
@@ -60,7 +62,7 @@ async function currentSlot(blId: string, slotKey: string) {
   return prisma.attachment.findFirst({ where: { blId, slotKey, superseded: false } });
 }
 
-async function audit(actorId: string, blId: string, action: string, summary: string, money = false) {
+async function audit(actorId: string, blId: string, action: string, summary: string, money = false, change?: { before?: unknown; after?: unknown }) {
   await writeAudit({
     userId: actorId,
     action,
@@ -70,6 +72,8 @@ async function audit(actorId: string, blId: string, action: string, summary: str
     module: money ? "ACCOUNTS" : "DELIVERY",
     moneyRecord: money,
     summary,
+    before: change?.before,
+    after: change?.after,
   });
 }
 
@@ -99,10 +103,10 @@ function doPayment(bl: NonNullable<Loaded>) {
   return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
 }
 
-export async function listDelivery(tab: "pending" | "approved" | "rejected" | "status") {
+export async function listDelivery(tab: "pending" | "approved" | "rejected" | "status" | "issued") {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { gateInDate: { not: null } },
+    where: { deletedAt: null, gateInDate: { not: null }, entryStatus: "REGISTERED" },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -110,6 +114,11 @@ export async function listDelivery(tab: "pending" | "approved" | "rejected" | "s
     const payment = doPayment(bl);
     const approved = payment?.status === "APPROVED";
     const gateIn = isoDate(bl.gateInDate);
+    const issued = doIssuedComplete({
+      issued: bl.doRecord?.issued,
+      doExpiry: isoDate(bl.doRecord?.doExpiry),
+      guaranteeExpiry: isoDate(bl.doRecord?.guaranteeExpiry),
+    });
     return {
       id: bl.id,
       blNumber: bl.blNumber,
@@ -117,6 +126,8 @@ export async function listDelivery(tab: "pending" | "approved" | "rejected" | "s
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
+      entryNumber: bl.officeEntryNumber || "",
+      storage: gateIn ? storageClock(gateIn, today) : null,
       summary: bl.cargoType === "LOOSE" ? "LOOSE CARGO" : `${bl.containers.length} container${bl.containers.length === 1 ? "" : "s"}`,
       status: payment?.status ?? "DRAFT",
       amount: num(payment?.amount),
@@ -124,9 +135,12 @@ export async function listDelivery(tab: "pending" | "approved" | "rejected" | "s
       rejectReason: payment?.rejectReason ?? "",
       urgent: shippingUrgent(gateIn, today, approved),
       approved,
+      issued,
     };
   });
-  if (tab === "approved" || tab === "status") return { today, rows: mapped.filter((row) => row.approved) };
+  if (tab === "issued") return { today, rows: mapped.filter((row) => row.issued) };
+  if (tab === "status") return { today, rows: mapped.filter((row) => row.approved && !row.issued) };
+  if (tab === "approved") return { today, rows: mapped.filter((row) => row.approved) };
   if (tab === "rejected") return { today, rows: mapped.filter((row) => row.status === "REJECTED") };
   return { today, rows: sortByUrgency(mapped.filter((row) => row.status === "DRAFT" || row.status === "PENDING")) };
 }
@@ -156,6 +170,7 @@ export async function getDelivery(id: string) {
     clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
     cargoType: cargoOf(bl.cargoType),
     gateInDate: gateIn,
+    entryNumber: bl.officeEntryNumber || "",
     eta: isoDate(bl.eta),
     dateReceived: isoDate(bl.dateReceived),
     summary: bl.cargoType === "LOOSE" ? `${num(bl.looseWeightKg)} KGS · ${num(bl.looseCbm)} CBM` : bl.containers.map((c) => `${c.size} ${c.number}`).join(", "),
@@ -242,9 +257,9 @@ export async function redoPayment(actorId: string, paymentId: string) {
 }
 
 export async function saveDoStatus(
-  actorId: string,
+  actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; doExpiry: string; guaranteeExpiry: string },
+  input: { paid: boolean; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string },
 ) {
   const bl = await loadBl(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
@@ -252,16 +267,43 @@ export async function saveDoStatus(
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
   const issues = doStatusIssues({ ...input, hasGuarantee });
   if (issues.length) throw new OfficeError(issues[0]);
+  const previous = bl.doRecord;
+  const now = new Date();
+  const keep = (on: boolean, was: boolean, at: Date | null | undefined, name: string | null | undefined) => {
+    if (!on) return { at: null, name: null };
+    if (!was) return { at: now, name: actor.name };
+    return { at: at ?? now, name: name || actor.name };
+  };
+  const paid = keep(input.paid, Boolean(previous?.paid), previous?.paidAt, previous?.paidByName);
+  const lodged = keep(input.lodged, Boolean(previous?.lodged), previous?.lodgedAt, previous?.lodgedByName);
+  const telexOn = input.telexConfirmed;
+  const issued = keep(input.issued, Boolean(previous?.issued), previous?.issuedAt, previous?.issuedByName);
   const data = {
     paid: input.paid,
+    paidAt: paid.at,
+    paidByName: paid.name,
     lodged: input.lodged,
-    telexConfirmed: input.telexConfirmed,
-    telexConfirmedBy: input.telexConfirmed ? input.telexConfirmedBy.trim() : null,
-    doExpiry: day(input.doExpiry),
-    guaranteeExpiry: day(input.guaranteeExpiry),
+    lodgedAt: lodged.at,
+    lodgedByName: lodged.name,
+    telexConfirmed: telexOn,
+    telexConfirmedBy: telexOn ? input.telexConfirmedBy.trim() : null,
+    telexAt: telexOn ? previous?.telexAt ?? now : null,
+    issued: input.issued,
+    issuedAt: issued.at,
+    issuedByName: issued.name,
+    doExpiry: input.issued ? day(input.doExpiry) : null,
+    guaranteeExpiry: input.issued ? day(input.guaranteeExpiry) : null,
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
-  await audit(actorId, bl.id, "UPDATE", "Updated DO status");
+  const changes: string[] = [];
+  if (Boolean(previous?.paid) !== input.paid) changes.push(`DO Paid ${input.paid ? "ticked" : "cleared"}`);
+  if (Boolean(previous?.lodged) !== input.lodged) changes.push(`DO Lodged ${input.lodged ? "ticked" : "cleared"}`);
+  if (Boolean(previous?.telexConfirmed) !== telexOn) changes.push(`Telex Released ${telexOn ? "ticked" : "cleared"}`);
+  if (Boolean(previous?.issued) !== input.issued) changes.push(`DO Issued ${input.issued ? "ticked" : "cleared"}`);
+  await audit(actor.id, bl.id, "UPDATE", changes.length ? `${changes.join("; ")} by ${actor.name}` : `DO status saved by ${actor.name}`, false, {
+    before: previous,
+    after: data,
+  });
 }
 
 export async function listApprovals() {
@@ -367,7 +409,7 @@ export async function listStatements() {
   const today = nairobiToday();
   const settings = await getSettings();
   const rows = await prisma.billOfLading.findMany({
-    where: { payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { deletedAt: null, payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { ...blInclude },
     orderBy: { gateInDate: "asc" },
   });
@@ -398,7 +440,7 @@ export async function listStatements() {
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
       monthKey,
-      entryNumber: bl.accounting?.entryNumber ?? "",
+      entryNumber: bl.officeEntryNumber || bl.accounting?.entryNumber || "",
       draft,
       complete: statementComplete(draft, attached),
       locked: state.locked,
@@ -425,7 +467,7 @@ export async function getStatement(id: string, actor: Principal) {
   return {
     ...loaded,
     draft,
-    entryNumber: bl.accounting?.entryNumber ?? "",
+    entryNumber: bl.officeEntryNumber || bl.accounting?.entryNumber || "",
     monthKey,
     locked: state.locked,
     canEdit: canModifyLockedMonth(isAdmin(actor), state.locked),
@@ -487,7 +529,7 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
   const issues = statementIssues(draft, { portCfs: hasCfs });
   if (issues.length) throw new OfficeError(issues[0]);
   const extras = draft.other.filter((line) => line.description.trim());
-  const entryNumber = String(raw.entryNumber ?? "").trim();
+  const entryNumber = (bl.officeEntryNumber || "").trim();
   await prisma.accountingSheet.upsert({
     where: { blId: bl.id },
     create: {
@@ -533,7 +575,7 @@ export async function closeMonth(actor: Principal, monthKey: string) {
 export async function listEmpty(tab: "open" | "confirmed") {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { deletedAt: null, cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -546,11 +588,13 @@ export async function listEmpty(tab: "open" | "confirmed") {
         confirmedBy: container.emptyReturn?.confirmedBy,
         hasEir: bl.attachments.some((file) => file.slotKey === eirSlot(container.id) && !file.superseded),
         depot: container.emptyReturn?.depot,
+        dropConfirmed: Boolean(container.emptyReturn?.dropConfirmed),
       }),
     );
     return {
       id: bl.id,
       blNumber: bl.blNumber,
+      consigneeName: bl.consignee.name,
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       gateInDate: gateIn,
       clock,
@@ -564,11 +608,14 @@ export async function listEmpty(tab: "open" | "confirmed") {
         number: container.number,
         size: container.size,
         returned: flags[index],
+        deadline: isoDate(container.emptyReturn?.deadline) || isoDate(bl.doRecord?.guaranteeExpiry),
+        dropConfirmed: Boolean(container.emptyReturn?.dropConfirmed),
         missing: returnMissing({
           dateReturned: isoDate(container.emptyReturn?.dateReturned),
           confirmedBy: container.emptyReturn?.confirmedBy,
           hasEir: bl.attachments.some((file) => file.slotKey === eirSlot(container.id) && !file.superseded),
           depot: container.emptyReturn?.depot,
+          dropConfirmed: Boolean(container.emptyReturn?.dropConfirmed),
         }),
       })),
     };
@@ -579,21 +626,23 @@ export async function listEmpty(tab: "open" | "confirmed") {
 export async function saveContainerReturn(
   actorId: string,
   containerId: string,
-  input: { dateReturned: string; confirmedBy: string; depot: string },
+  input: { dateReturned: string; confirmedBy: string; depot: string; dropConfirmed: boolean; deadline?: string },
 ) {
-  const container = await prisma.container.findUnique({ where: { id: containerId }, include: { bl: { include: { payments: true, containers: true } } } });
+  const container = await prisma.container.findUnique({ where: { id: containerId }, include: { emptyReturn: true, bl: { include: { payments: true, containers: true, doRecord: true } } } });
   if (!container) throw new OfficeError("Container not found", 404);
   const approved = container.bl.payments.some((row) => row.kind === "DO" && row.status === "APPROVED");
   if (!reachesEmptyReturn(cargoOf(container.bl.cargoType), approved)) throw new OfficeError("This file is not on empty return");
+  if (!input.dropConfirmed) throw new OfficeError("Tick drop confirmed");
   if (!input.dateReturned || !input.confirmedBy.trim() || !input.depot.trim()) {
     throw new OfficeError("Date returned, confirmed by and depot name are required");
   }
   const hasEir = Boolean(await currentSlot(container.blId, eirSlot(container.id)));
   if (!hasEir) throw new OfficeError("Interchange (EIR) is required");
+  const deadline = container.bl.doRecord?.guaranteeExpiry || null;
   await prisma.containerReturn.upsert({
     where: { containerId },
-    create: { containerId, dateReturned: day(input.dateReturned), confirmedBy: input.confirmedBy.trim(), depot: input.depot.trim() },
-    update: { dateReturned: day(input.dateReturned), confirmedBy: input.confirmedBy.trim(), depot: input.depot.trim() },
+    create: { containerId, dateReturned: day(input.dateReturned), confirmedBy: input.confirmedBy.trim(), depot: input.depot.trim(), dropConfirmed: true, deadline },
+    update: { dateReturned: day(input.dateReturned), confirmedBy: input.confirmedBy.trim(), depot: input.depot.trim(), dropConfirmed: true, deadline },
   });
   await writeAudit({
     userId: actorId,
@@ -602,7 +651,9 @@ export async function saveContainerReturn(
     entityId: containerId,
     blId: container.blId,
     module: "EMPTY",
-    summary: `Confirmed return of ${container.number} to ${input.depot.trim()}`,
+    summary: `Drop confirmed for ${container.number} at ${input.depot.trim()} by ${input.confirmedBy.trim()}`,
+    before: container.emptyReturn,
+    after: { depot: input.depot.trim(), dateReturned: input.dateReturned, confirmedBy: input.confirmedBy.trim(), dropConfirmed: true, deadline: deadline?.toISOString() ?? null },
   });
   return container.blId;
 }
@@ -744,16 +795,45 @@ export async function approveAccount(actor: Principal, userId: string) {
   await writeAudit({ userId: actor.id, action: "APPROVE", entity: "User", entityId: userId, module: "ADMIN", summary: "Approved an account" });
 }
 
-export async function rejectAccount(actor: Principal, userId: string) {
+export async function rejectAccount(actor: Principal, userId: string, reason = "") {
   if (!isAdmin(actor)) throw new OfficeError("Only an admin can reject an account", 403);
   const target = await loadAccount(userId);
   const locked = ownerMutationRefusal(target.email);
   if (locked) throw new OfficeError(locked, 403);
   if (target.active) throw new OfficeError("Only a waiting account can be rejected");
-  await prisma.auditLog.updateMany({ where: { userId }, data: { userId: null } });
-  await prisma.billOfLading.updateMany({ where: { allocatedToId: userId }, data: { allocatedToId: null } });
-  await prisma.user.delete({ where: { id: userId } });
-  await writeAudit({ userId: actor.id, action: "DELETE", entity: "User", entityId: userId, module: "ADMIN", summary: "Rejected a waiting account" });
+  if (!reason.trim()) throw new OfficeError("A reason is required");
+  await prisma.user.update({ where: { id: userId }, data: { signupRejectReason: reason.trim(), active: false } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `Rejected signup: ${reason.trim()}`,
+    before: { active: target.active, signupRejectReason: target.signupRejectReason },
+    after: { active: false, signupRejectReason: reason.trim() },
+  });
+}
+
+export async function eraseBill(actor: Principal, blId: string, reason: string) {
+  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can delete a record", 403);
+  if (!reason.trim()) throw new OfficeError("A reason is required");
+  const bl = await loadBl(blId);
+  if (!bl) throw new OfficeError("BL not found", 404);
+  if (bl.deletedAt) throw new OfficeError("This file is already deleted");
+  const deletedAt = new Date();
+  await prisma.billOfLading.update({ where: { id: bl.id }, data: { deletedAt } });
+  await writeAudit({
+    userId: actor.id,
+    action: "DELETE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    blId: bl.id,
+    module: "ADMIN",
+    summary: `Soft-deleted ${bl.blNumber}: ${reason.trim()}`,
+    before: { deletedAt: null },
+    after: { deletedAt: deletedAt.toISOString(), reason: reason.trim() },
+  });
 }
 
 export async function deactivateAccount(actor: Principal, userId: string) {

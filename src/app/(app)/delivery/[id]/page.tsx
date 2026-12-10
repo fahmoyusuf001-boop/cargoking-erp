@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { DoStatusForm } from "@/components/do-status-form";
+import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate } from "@/lib/dates";
-import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, toKsh } from "@/lib/office";
+import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { getDelivery } from "@/server/flow-store";
+import { auditTrail, getDelivery } from "@/server/flow-store";
 
 export default async function DeliveryFilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; ok?: string; error?: string; extra?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -16,6 +18,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const row = await getDelivery(id);
   if (!row) notFound();
   const editable = can(user, "DELIVERY", "edit");
+  const history = await auditTrail(row.id, user);
+  const stamp = (name?: string | null, at?: Date | string | null) => (name && at ? `${name} · ${String(at).slice(0, 16).replace("T", " ")}` : "");
   const payment = row.payment;
   const showStatus = query.tab === "status" || row.approved;
   return (
@@ -124,23 +128,28 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           <h2>D.O status</h2>
           <p>DO expiry: {formatDisplayDate(row.doExpiry) || "—"} <span className={`pill ${row.doState === "overdue" || row.doState === "soon" ? "red" : "ink"}`}>{row.doState}</span></p>
           <p>Guarantee expiry: {formatDisplayDate(row.guaranteeExpiry) || "—"} <span className={`pill ${row.guaranteeState === "overdue" || row.guaranteeState === "soon" ? "red" : "ink"}`}>{row.guaranteeState}</span></p>
+          <p>Entry number {row.entryNumber || "—"}</p>
           {editable ? (
-            <form action="/api/delivery/status" method="post" className="grid">
-              <input type="hidden" name="blId" value={row.id} />
-              <label><input type="checkbox" name="paid" defaultChecked={row.doRecord?.paid} /> Paid</label>
-              <label><input type="checkbox" name="lodged" defaultChecked={row.doRecord?.lodged} /> Lodged</label>
-              <label><input type="checkbox" name="telexConfirmed" defaultChecked={row.doRecord?.telexConfirmed} /> Telex release confirmed</label>
-              <label className="field">Confirmed by<input name="telexConfirmedBy" defaultValue={row.doRecord?.telexConfirmedBy ?? ""} /></label>
-              <label className="field">DO Expiry Date<input type="date" name="doExpiry" required defaultValue={row.doExpiry ?? ""} /></label>
-              <label className="field">Guarantee Expiry Date<input type="date" name="guaranteeExpiry" required defaultValue={row.guaranteeExpiry ?? ""} /></label>
-              <UploadSlot blId={row.id} slot={GUARANTEE_SLOT} label="Guarantee document (required)" back={`/delivery/${row.id}?tab=status`} />
-              {!row.hasGuarantee ? <p className="flash bad">Guarantee document is required</p> : null}
-              {row.files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
-                <div key={file.id}><a href={`/api/attachments/${file.id}`}>{file.fileName}</a> v{file.version}{file.superseded ? " replaced" : ""}</div>
-              ))}
-              <button className="btn" type="submit">Save DO status</button>
-            </form>
+            <DoStatusForm
+              blId={row.id}
+              paid={Boolean(row.doRecord?.paid)}
+              lodged={Boolean(row.doRecord?.lodged)}
+              telex={Boolean(row.doRecord?.telexConfirmed)}
+              telexBy={row.doRecord?.telexConfirmedBy ?? ""}
+              issued={Boolean(row.doRecord?.issued)}
+              doExpiry={row.doExpiry ?? ""}
+              guaranteeExpiry={row.guaranteeExpiry ?? ""}
+              hasGuarantee={row.hasGuarantee}
+              stamps={{
+                paid: stamp(row.doRecord?.paidByName, row.doRecord?.paidAt),
+                lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),
+                telex: stamp(row.doRecord?.telexConfirmedBy, row.doRecord?.telexAt),
+                issued: stamp(row.doRecord?.issuedByName, row.doRecord?.issuedAt),
+              }}
+              files={row.files}
+            />
           ) : null}
+          <HistoryPanel rows={history} />
         </section>
       ) : null}
     </>

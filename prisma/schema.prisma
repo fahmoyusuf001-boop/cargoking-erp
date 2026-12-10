@@ -125,6 +125,8 @@ model User {
   requestedRoleKey   String?
   requestedRoleOther String?
   sessionVersion     Int            @default(0)
+  signupRejectReason String?
+  deletedAt          DateTime?
   createdAt          DateTime       @default(now())
   roles        UserRole[]
   allocated    BillOfLading[] @relation("Allocated")
@@ -275,6 +277,10 @@ model BillOfLading {
   looseCbm                   Decimal?   @db.Decimal(14, 3)
   officeClient               String?
   officeClientOther          String?
+  entryStatus                String?
+  officeEntryNumber          String?
+  entryStation               String?
+  deletedAt                  DateTime?
   accounting                 AccountingSheet?
   payments                   PaymentRequest[]
   doRecord                   DoRecord?
@@ -309,6 +315,7 @@ model Container {
   status        String    @default("EXPECTED")
   station       String?
   dischargeDate DateTime?
+  gatedInDate   DateTime?
   location      String?
   dg            Boolean   @default(false)
   shortLanding  Boolean   @default(false)
@@ -785,6 +792,14 @@ model DoRecord {
   lodged           Boolean      @default(false)
   telexConfirmed   Boolean      @default(false)
   telexConfirmedBy String?
+  telexAt          DateTime?
+  issued           Boolean      @default(false)
+  issuedAt         DateTime?
+  issuedByName     String?
+  paidAt           DateTime?
+  paidByName       String?
+  lodgedAt         DateTime?
+  lodgedByName     String?
   doExpiry         DateTime?
   guaranteeExpiry  DateTime?
 }
@@ -796,6 +811,18 @@ model ContainerReturn {
   dateReturned DateTime?
   confirmedBy  String?
   depot        String?
+  dropConfirmed Boolean  @default(false)
+  deadline      DateTime?
+}
+
+model ReminderSend {
+  id         String   @id @default(cuid())
+  kind       String
+  subjectKey String
+  dayKey     String
+  sentAt     DateTime @default(now())
+
+  @@unique([kind, subjectKey, dayKey])
 }
 
 model StatementMonth {

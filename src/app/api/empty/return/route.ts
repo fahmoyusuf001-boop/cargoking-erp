@@ -14,6 +14,8 @@ export async function POST(req: Request) {
       dateReturned: fields.dateReturned || "",
       confirmedBy: fields.confirmedBy || "",
       depot: fields.depot || "",
+      dropConfirmed: fields.dropConfirmed === "on",
+      deadline: fields.deadline || "",
     });
     return respond(req, 200, "Return saved", `/empty/${blId}`);
   } catch (error) {

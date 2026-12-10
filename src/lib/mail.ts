@@ -1,6 +1,13 @@
 import nodemailer from "nodemailer";
 
-export type OutboundMail = { to: string; subject: string; html: string; text: string };
+export type OutboundMail = { to: string; subject: string; html: string; text: string; cc?: string[] };
+
+export const DEFAULT_OWNER_ALERT_EMAILS = "fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke";
+
+export function ownerAlertEmails(): string[] {
+  const raw = process.env.OWNER_ALERT_EMAILS?.trim() || DEFAULT_OWNER_ALERT_EMAILS;
+  return [...new Set(raw.split(/[,;]/).map((item) => item.trim().toLowerCase()).filter((item) => item.includes("@")))];
+}
 
 export function appUrl(): string {
   return (process.env.APP_URL || "https://erp.cargokingexp.co.ke").trim().replace(/\/$/, "");
@@ -38,6 +45,14 @@ export async function sendMail(message: OutboundMail): Promise<{ sent: boolean }
     secure: smtp.secure,
     auth: { user: smtp.user, pass: smtp.pass },
   });
-  await transport.sendMail({ from: mailFrom(), to: message.to, subject: message.subject, text: message.text, html: message.html });
+  const cc = (message.cc || []).filter((email) => email.toLowerCase() !== message.to.toLowerCase());
+  await transport.sendMail({
+    from: mailFrom(),
+    to: message.to,
+    cc: cc.length ? cc : undefined,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
   return { sent: true };
 }

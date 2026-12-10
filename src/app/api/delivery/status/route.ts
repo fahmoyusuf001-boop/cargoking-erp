@@ -11,11 +11,12 @@ export async function POST(req: Request) {
   const fields = await readFields(req);
   const back = `/delivery/${fields.blId}?tab=status`;
   try {
-    await saveDoStatus(user!.id, fields.blId, {
+    await saveDoStatus(user!, fields.blId, {
       paid: fields.paid === "on",
       lodged: fields.lodged === "on",
       telexConfirmed: fields.telexConfirmed === "on",
       telexConfirmedBy: fields.telexConfirmedBy || "",
+      issued: fields.issued === "on",
       doExpiry: fields.doExpiry || "",
       guaranteeExpiry: fields.guaranteeExpiry || "",
     });

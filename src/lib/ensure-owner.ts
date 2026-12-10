@@ -3,15 +3,15 @@ import type { PrismaClient } from "@prisma/client";
 import { bootstrapAction, demoAccountEmails } from "./bootstrap";
 import { permissionsFor, ROLE_PRESETS } from "./permissions";
 
-async function syncAdminRole(prisma: PrismaClient): Promise<string> {
-  const preset = ROLE_PRESETS.find((role) => role.key === "OWNER");
-  if (!preset) throw new Error("OWNER role preset is missing");
+async function syncRole(prisma: PrismaClient, key: "OWNER" | "SUPER_ADMIN"): Promise<string> {
+  const preset = ROLE_PRESETS.find((role) => role.key === key);
+  if (!preset) throw new Error(`${key} role preset is missing`);
   const role = await prisma.role.upsert({
-    where: { key: "OWNER" },
+    where: { key },
     update: { name: preset.name, description: preset.description },
-    create: { key: "OWNER", name: preset.name, description: preset.description, system: true },
+    create: { key, name: preset.name, description: preset.description, system: true },
   });
-  const grants = permissionsFor(["OWNER"]);
+  const grants = permissionsFor([key]);
   for (const [moduleKey, permission] of Object.entries(grants)) {
     await prisma.rolePermission.upsert({
       where: { roleId_module: { roleId: role.id, module: moduleKey as never } },
@@ -40,7 +40,8 @@ export async function removeDemoAccounts(prisma: PrismaClient, ownerEmail?: stri
 export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: boolean }): Promise<void> {
   const email = process.env.OWNER_EMAIL?.trim().toLowerCase() ?? "";
   await removeDemoAccounts(prisma, email);
-  const roleId = await syncAdminRole(prisma);
+  const roleId = await syncRole(prisma, "OWNER");
+  const superId = await syncRole(prisma, "SUPER_ADMIN");
   const name = process.env.OWNER_NAME?.trim() ?? "";
   const password = process.env.OWNER_PASSWORD ?? "";
   const userCount = await prisma.user.count();
@@ -77,7 +78,7 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
   if (action === "already-exists" && existing) {
     await prisma.user.update({ where: { id: existing.id }, data: { active: true } });
     await prisma.userRole.deleteMany({ where: { userId: existing.id } });
-    await prisma.userRole.create({ data: { userId: existing.id, roleId } });
+    await prisma.userRole.createMany({ data: [{ userId: existing.id, roleId }, { userId: existing.id, roleId: superId }] });
     console.log(`Owner ${email} is Admin and active. Password and email were left unchanged.`);
     return;
   }
@@ -89,7 +90,7 @@ export async function ensureOwner(prisma: PrismaClient, options: { requireEnv: b
       name,
       passwordHash,
       active: true,
-      roles: { create: [{ roleId }] },
+      roles: { create: [{ roleId }, { roleId: superId }] },
     },
   });
   console.log(`Created owner ${email}.`);

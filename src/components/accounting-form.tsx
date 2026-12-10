@@ -93,9 +93,7 @@ export function AccountingForm({
       {error ? <p className="flash bad">{error}</p> : null}
       {locked ? <p className="flash bad">This month is locked. Only an admin can change it.</p> : null}
       <p className="muted">Gate in {gateInDate || "—"}. Shipping comes from the approved DO payment. Port/CFS amount and its invoice are required. USD converts at 1 USD = {fxRate} KSH.</p>
-      <label className="field">Entry number
-        <input name="entryNumber" defaultValue={entryNumber} disabled={locked} />
-      </label>
+      <p>Entry number {entryNumber || "—"} · recorded in Updates</p>
       {ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment && !(shippingLocked && field.key === "shipping")).map((field) => {
         const amount = field.key === "shipping" ? (preview.shippingAmount || 0) : preview.portCfs;
         const versions = invoices.filter((file) => file.fieldKey === field.key);

@@ -4,7 +4,10 @@
  */
 import { daysBetween } from "./dates";
 
-export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "BASHIR", "OTHER"] as const;
+export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "OTHER"] as const;
+export const STATEMENT_CLIENTS = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"] as const;
+export const ENTRY_STATIONS = ["FOCUS", "CNT", "MCT"] as const;
+export const STORAGE_FREE_DAYS = 5;
 export type OfficeClient = (typeof CLIENTS)[number];
 
 export const UPDATE_FIELDS = [
@@ -377,6 +380,7 @@ export function afterRedo(status: string): "DRAFT" | null {
 }
 
 export function doStatusIssues(input: {
+  issued?: boolean;
   doExpiry?: string | null;
   guaranteeExpiry?: string | null;
   hasGuarantee: boolean;
@@ -384,11 +388,58 @@ export function doStatusIssues(input: {
   telexConfirmedBy?: string | null;
 }): string[] {
   const issues: string[] = [];
-  if (!input.doExpiry) issues.push("DO Expiry Date is required");
-  if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");
-  if (!input.hasGuarantee) issues.push("Guarantee document is required");
   if (input.telexConfirmed && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required when telex release is ticked");
+  if (input.issued) {
+    if (!input.doExpiry) issues.push("DO Expiry Date is required");
+    if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");
+    if (!input.hasGuarantee) issues.push("Guarantee document is required");
+  }
   return issues;
+}
+
+export function doIssuedComplete(input: { issued?: boolean; doExpiry?: string | null; guaranteeExpiry?: string | null }): boolean {
+  return Boolean(input.issued && input.doExpiry && input.guaranteeExpiry);
+}
+
+export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null }): string[] {
+  if (input.status !== "REGISTERED" && input.status !== "NOT_REGISTERED") return ["Choose Entry Registered or Not Registered"];
+  if (input.status === "NOT_REGISTERED") return [];
+  const issues: string[] = [];
+  if (!input.entryNumber?.trim()) issues.push("Entry Number is required");
+  if (!ENTRY_STATIONS.includes((input.station || "") as (typeof ENTRY_STATIONS)[number])) issues.push("Station of registration is required");
+  return issues;
+}
+
+export function statementClientTabs(labels: string[]): string[] {
+  const known = new Set<string>(STATEMENT_CLIENTS);
+  const extras = [...new Set(labels.map((label) => label.trim()).filter((label) => label && !known.has(label)))].sort();
+  return [...STATEMENT_CLIENTS, ...extras];
+}
+
+export type ClockTone = "green" | "amber" | "red";
+
+/** Free storage ends on gated-in + 5 days. Day 0 is the last free day. */
+export function storageClock(gatedIn: string, today: string): { daysLeft: number; overdue: boolean; tone: ClockTone } {
+  const daysLeft = STORAGE_FREE_DAYS - Math.max(0, daysBetween(gatedIn, today));
+  const tone: ClockTone = daysLeft > 2 ? "green" : daysLeft >= 1 ? "amber" : "red";
+  return { daysLeft, overdue: daysLeft < 0, tone };
+}
+
+export function storageDue(daysLeft: number): boolean {
+  return daysLeft === 2 || daysLeft === 1 || daysLeft <= 0;
+}
+
+export function expiryDue(daysLeft: number): boolean {
+  return daysLeft === 3 || daysLeft === 1 || daysLeft === 0;
+}
+
+export type WatchRole = "UPDATES" | "DELIVERY" | "EMPTY";
+
+export function storageWatchRole(input: { entryRegistered: boolean; issued: boolean; emptyStillOpen: boolean }): WatchRole | null {
+  if (!input.entryRegistered) return "UPDATES";
+  if (!input.issued) return "DELIVERY";
+  if (input.emptyStillOpen) return "EMPTY";
+  return null;
 }
 
 export type ExpiryState = "none" | "ok" | "soon" | "overdue";
@@ -425,12 +476,14 @@ export function returnMissing(input: {
   confirmedBy?: string | null;
   hasEir: boolean;
   depot?: string | null;
+  dropConfirmed?: boolean;
 }): string[] {
   const missing: string[] = [];
   if (!input.dateReturned) missing.push("Date returned");
   if (!input.confirmedBy?.trim()) missing.push("Confirmed by");
   if (!input.hasEir) missing.push("Interchange (EIR)");
   if (!input.depot?.trim()) missing.push("Depot name");
+  if (input.dropConfirmed === false) missing.push("Drop confirmed");
   return missing;
 }
 
@@ -439,6 +492,7 @@ export function containerReturned(input: {
   confirmedBy?: string | null;
   hasEir: boolean;
   depot?: string | null;
+  dropConfirmed?: boolean;
 }): boolean {
   return returnMissing(input).length === 0;
 }
@@ -604,6 +658,7 @@ export type DashboardFacts = {
   missingCfs: { id: string; blNumber: string }[];
   emptyAlerts: { id: string; blNumber: string; detail: string }[];
   expiryAlerts: { id: string; blNumber: string; detail: string }[];
+  storageAlerts?: { id: string; blNumber: string; detail: string; role: string }[];
   incompletePrevious: { id: string; blNumber: string }[];
   etasDue: { id: string; blNumber: string }[];
 };
@@ -618,6 +673,9 @@ export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): Aler
     }
     for (const row of facts.rejected) {
       items.push({ tone: "amber", title: `Rejected · ${row.blNumber}`, detail: "Accounts sent this payment back.", href: `/delivery?tab=rejected` });
+    }
+    for (const row of facts.expiryAlerts) {
+      items.push({ tone: "amber", title: `Expiry · ${row.blNumber}`, detail: row.detail, href: `/delivery/${row.id}?tab=status` });
     }
   }
   if (show("ACCOUNTANT")) {
@@ -643,10 +701,12 @@ export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): Aler
       items.push({ tone: "red", title: `ETA due · ${row.blNumber}`, detail: "Awaiting discharge.", href: "/updates?tab=awaiting" });
     }
   }
+  for (const row of facts.storageAlerts ?? []) {
+    if (!show(row.role)) continue;
+    const href = row.role === "UPDATES" ? "/updates?tab=discharged" : row.role === "EMPTY" ? "/empty" : "/delivery";
+    items.push({ tone: "red", title: `Storage · ${row.blNumber}`, detail: row.detail, href });
+  }
   if (admin) {
-    for (const row of facts.expiryAlerts) {
-      items.push({ tone: "amber", title: `Expiry · ${row.blNumber}`, detail: row.detail, href: `/delivery/${row.id}?tab=status` });
-    }
     if (!inFirstWeek(facts.today)) {
       for (const row of facts.incompletePrevious) {
         items.push({ tone: "amber", title: `Previous month incomplete · ${row.blNumber}`, detail: "Statement for the last gate-in month is not finished.", href: "/accounting?tab=statements" });

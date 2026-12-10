@@ -12,8 +12,10 @@ import {
   clientLabel,
   duplicateBl,
   etaInRange,
+  entryIssues,
   isDischarged,
   isPriority,
+  storageClock,
   isoContainerWarning,
   sortAwaiting,
   type AccountingDraft,
@@ -67,8 +69,11 @@ type BlWithBits = {
   looseCbm: { toString(): string } | number | null;
   officeClient: string | null;
   officeClientOther: string | null;
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  entryStation?: string | null;
   consignee: { name: string };
-  containers: { id: string; number: string; size: string }[];
+  containers: { id: string; number: string; size: string; gatedInDate?: Date | null }[];
   accounting: null | {
     portCfs: { toString(): string } | number;
     shippingAmount: { toString(): string } | number;
@@ -100,11 +105,16 @@ export type UpdateRow = {
   dateReceived: string | null;
   eta: string | null;
   gateInDate: string | null;
+  entryStatus: string | null;
+  entryNumber: string;
+  entryStation: string | null;
+  storage: { daysLeft: number; overdue: boolean; tone: "green" | "amber" | "red" } | null;
   priority: boolean;
   discharged: boolean;
+  entryRegistered: boolean;
   weightKg: number | null;
   cbm: number | null;
-  containers: { id: string; size: string; number: string; warning: string | null }[];
+  containers: { id: string; size: string; number: string; warning: string | null; gatedInDate: string | null }[];
 };
 
 export type AccountingRow = UpdateRow & {
@@ -133,6 +143,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     size: container.size,
     number: container.number,
     warning: isoContainerWarning(container.number),
+    gatedInDate: isoDate(container.gatedInDate),
   }));
   return {
     id: bl.id,
@@ -148,8 +159,13 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     dateReceived: isoDate(bl.dateReceived),
     eta: isoDate(bl.eta),
     gateInDate: isoDate(bl.gateInDate),
+    entryStatus: bl.entryStatus ?? null,
+    entryNumber: bl.officeEntryNumber ?? "",
+    entryStation: bl.entryStation ?? null,
+    storage: isoDate(bl.gateInDate) ? storageClock(isoDate(bl.gateInDate)!, today) : null,
     priority: isPriority(isoDate(bl.eta), isoDate(bl.gateInDate), today),
     discharged: isDischarged(isoDate(bl.gateInDate)),
+    entryRegistered: bl.entryStatus === "REGISTERED",
     weightKg: num(bl.looseWeightKg),
     cbm: num(bl.looseCbm),
     containers,
@@ -199,13 +215,50 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<
   };
 }
 
-export async function listUpdates(tab: "all" | "awaiting" | "discharged") {
+export async function listUpdates(tab: "all" | "awaiting" | "discharged" | "registered") {
   const today = nairobiToday();
-  const rows = await prisma.billOfLading.findMany({ include: updateInclude, orderBy: { createdAt: "desc" } });
+  const rows = await prisma.billOfLading.findMany({ where: { deletedAt: null }, include: updateInclude, orderBy: { createdAt: "desc" } });
   let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
   if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => !row.discharged));
-  if (tab === "discharged") mapped = mapped.filter((row) => row.discharged).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
+  if (tab === "discharged") mapped = mapped.filter((row) => row.discharged && !row.entryRegistered).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
+  if (tab === "registered") mapped = mapped.filter((row) => row.entryRegistered).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
   return { today, rows: mapped };
+}
+
+export async function saveEntry(
+  actorId: string,
+  blId: string,
+  input: { status: string; entryNumber: string; station: string; gates: { id: string; gatedInDate: string }[] },
+) {
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
+  if (!bl?.gateInDate) throw new OfficeError("Entry registration opens after discharge");
+  const issues = entryIssues(input);
+  if (issues.length) throw new OfficeError(issues[0]);
+  const registered = input.status === "REGISTERED";
+  await prisma.billOfLading.update({
+    where: { id: bl.id },
+    data: {
+      entryStatus: input.status,
+      officeEntryNumber: registered ? input.entryNumber.trim() : null,
+      entryStation: registered ? input.station : null,
+    },
+  });
+  if (registered) {
+    await prisma.accountingSheet.updateMany({ where: { blId: bl.id }, data: { entryNumber: input.entryNumber.trim() } });
+  }
+  for (const gate of input.gates) {
+    if (!gate.id) continue;
+    await prisma.container.updateMany({ where: { id: gate.id, blId: bl.id }, data: { gatedInDate: day(gate.gatedInDate) } });
+  }
+  await writeAudit({
+    userId: actorId,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    blId: bl.id,
+    module: "CLEARING",
+    summary: registered ? `Entry registered ${input.entryNumber.trim()} at ${input.station}` : "Entry marked Not Registered",
+  });
 }
 
 export async function getUpdate(id: string) {
