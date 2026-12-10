@@ -146,6 +146,7 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .kanban { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 10px; }
 .kanban .col { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 120px; }
 .warn { background: var(--amber-bg); color: var(--amber); padding: 8px 10px; border-radius: 8px; }
+.menu-toggle, .nav-backdrop { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .brand-slides img { transition: none; }
@@ -162,4 +163,62 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .login-hero { min-height: 240px; padding: 22px 20px; }
   .login-hero h1 { font-size: 32px; margin-top: 16px; }
   .brand-slides img { transition: none; }
+}
+
+@media (max-width: 768px) {
+  .menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: white;
+    color: var(--navy);
+    font-weight: 700;
+  }
+  .menu-bars, .menu-bars::before, .menu-bars::after {
+    display: block;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--navy);
+    content: "";
+  }
+  .menu-bars { position: relative; }
+  .menu-bars::before, .menu-bars::after { position: absolute; left: 0; }
+  .menu-bars::before { top: -5px; }
+  .menu-bars::after { top: 5px; }
+  .side {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(288px, 86vw);
+    z-index: 40;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: auto;
+    transform: translateX(-105%);
+    box-shadow: var(--shadow);
+  }
+  .shell.nav-open .side { transform: none; }
+  .nav { flex-direction: column; }
+  .nav a { min-height: 40px; }
+  .who { display: block; }
+  .nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    border: 0;
+    padding: 0;
+    background: rgba(6, 18, 40, 0.45);
+  }
+  .shell.nav-open .nav-backdrop { display: block; }
+  .section { max-width: 100%; overflow-x: auto; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  label.field input, label.field select, label.field textarea { width: 100%; max-width: 100%; }
 }

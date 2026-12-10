@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { isAdmin, officeLinks } from "@/lib/permissions";
@@ -25,7 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="shell">
-      <aside className="side">
+      <aside className="side" id="app-nav">
         <div className="brand">
           <img className="brand-logo" src="/brand/logo.png" alt="CargoKing Express" />
         </div>
@@ -51,6 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <div className="main">
         <header className="top">
+          <MobileMenu />
           <img className="header-mark" src="/brand/mark.png" alt="" />
           <form className="search" action={search} method="get">
             <input name="q" placeholder="Search BL or consignee" aria-label="Search" />
