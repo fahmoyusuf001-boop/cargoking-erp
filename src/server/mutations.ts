@@ -501,7 +501,7 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
   if (!ALLOWED_MIME.has(file.type)) throw new AppError("Upload a PDF, JPG or PNG");
   if (file.size > 15 * 1024 * 1024) throw new AppError("File is larger than 15 MB");
   const bytes = Buffer.from(await file.arrayBuffer());
-  const storagePath = await saveBytes(bytes, file.name);
+  const storagePath = await saveBytes(bytes, file.name, file.type);
   const existing = await prisma.attachment.findMany({ where: { blId, slotKey } });
   const version = existing.reduce((max, row) => Math.max(max, row.version), 0) + 1;
   await prisma.attachment.updateMany({ where: { blId, slotKey, superseded: false }, data: { superseded: true } });

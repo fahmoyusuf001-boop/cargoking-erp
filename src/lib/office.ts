@@ -17,12 +17,29 @@ export const CONTAINER_SIZES = ["20FT", "40FT"] as const;
 export type ContainerSize = (typeof CONTAINER_SIZES)[number];
 
 export const ACCOUNTING_FIELDS = [
-  { key: "portCfs", label: "PORT/CFS CHARGES", currency: false, requiredWhenLoose: true },
-  { key: "shipping", label: "SHIPPING CHARGES", currency: true, requiredWhenLoose: false },
-  { key: "kraFacilitation", label: "KRA FACILITATIONS", currency: false, requiredWhenLoose: false },
-  { key: "operations", label: "OPERATIONS", currency: false, requiredWhenLoose: false },
-  { key: "transportation", label: "TRANSPORTATION", currency: false, requiredWhenLoose: false },
+  { key: "portCfs", label: "PORT/CFS CHARGES", currency: false, requiredWhenLoose: true, requiresAttachment: true },
+  { key: "shipping", label: "SHIPPING CHARGES", currency: true, requiredWhenLoose: false, requiresAttachment: true },
+  { key: "kraFacilitation", label: "KRA FACILITATIONS", currency: false, requiredWhenLoose: false, requiresAttachment: false },
+  { key: "operations", label: "OPERATIONS", currency: false, requiredWhenLoose: false, requiresAttachment: false },
+  { key: "transportation", label: "TRANSPORTATION", currency: false, requiredWhenLoose: false, requiresAttachment: false },
 ] as const;
+
+export type AccountingFieldKey = (typeof ACCOUNTING_FIELDS)[number]["key"];
+
+export type InvoiceFile = {
+  id: string;
+  fieldKey: string;
+  fileName: string;
+  version: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  superseded: boolean;
+};
+
+/** Slot key for a charge invoice. Later fields opt in with requiresAttachment. */
+export function invoiceSlot(fieldKey: string): string {
+  return `invoice:${fieldKey}`;
+}
 
 export const DEFAULT_USD_TO_KSH = 135;
 
@@ -171,7 +188,24 @@ export function accountingBreakdown(draft: AccountingDraft): { lines: Accounting
   return { lines, totalKsh, shippingKsh };
 }
 
-export function accountingIssues(draft: AccountingDraft): string[] {
+export function fieldAmount(draft: AccountingDraft, key: string): number {
+  if (key === "shipping") return draft.shippingAmount;
+  if (key === "portCfs") return draft.portCfs;
+  if (key === "kraFacilitation") return draft.kraFacilitation;
+  if (key === "operations") return draft.operations;
+  if (key === "transportation") return draft.transportation;
+  return 0;
+}
+
+/** Amount greater than zero, and the field is flagged requiresAttachment, and no current invoice. */
+export function missingInvoices(draft: AccountingDraft, attached: Record<string, boolean> = {}): { key: string; label: string }[] {
+  return ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment && fieldAmount(draft, field.key) > 0 && !attached[field.key]).map((field) => ({
+    key: field.key,
+    label: field.label,
+  }));
+}
+
+export function accountingIssues(draft: AccountingDraft, attached: Record<string, boolean> = {}): string[] {
   const issues: string[] = [];
   if (draft.cargoType === "LOOSE" && !(draft.portCfs > 0)) {
     issues.push("PORT/CFS CHARGES are required for loose cargo");
@@ -179,6 +213,9 @@ export function accountingIssues(draft: AccountingDraft): string[] {
   if (!draft.destination.trim()) issues.push("Destination is required");
   if (!isNairobi(draft.destination) && !(draft.extraTransport > 0)) {
     issues.push("EXTRA TRANSPORT is required when the destination is not Nairobi");
+  }
+  for (const missing of missingInvoices(draft, attached)) {
+    issues.push(`Invoice required for ${missing.label}`);
   }
   return issues;
 }

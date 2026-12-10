@@ -7,8 +7,12 @@ function rootDir() {
   return path.resolve(process.env.STORAGE_DIR || path.join(process.cwd(), "storage"));
 }
 
+export function storageMode(): "s3" | "local" {
+  return process.env.S3_BUCKET && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY ? "s3" : "local";
+}
+
 function s3Enabled() {
-  return Boolean(process.env.S3_BUCKET && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY);
+  return storageMode() === "s3";
 }
 
 async function s3Client() {
@@ -37,13 +41,13 @@ function s3Config() {
   };
 }
 
-export async function saveBytes(bytes: Buffer, originalName: string): Promise<string> {
+export async function saveBytes(bytes: Buffer, originalName: string, mimeType = "application/octet-stream"): Promise<string> {
   const safe = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80) || "file";
   const key = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${safe}`;
   if (s3Enabled()) {
     const { S3Client, PutObjectCommand } = await s3Client();
     const client = new S3Client(s3Config());
-    await client.send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key, Body: bytes }));
+    await client.send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key, Body: bytes, ContentType: mimeType }));
     return `s3:${key}`;
   }
   const full = path.join(rootDir(), key);

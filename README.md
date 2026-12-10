@@ -40,6 +40,7 @@ Open http://localhost:3000. Password for every demo login: `Demo#2026`
 4. **Awaiting discharge** is every BL with no gate-in date. If the ETA is today or earlier it is marked **Priority** and sorted first.
 5. Entering a gate-in date moves the BL to **Discharged** and it appears in Accounting.
 6. Accounting adds port/CFS (required for loose cargo), shipping (KSH or USD), KRA facilitations, operations, transportation, destination, and any number of other charges. Empty amounts save as 0. Anything other than NAIROBI requires extra transport before save. USD converts at **1 USD = 135 KSH** (owner setting `usdToKsh`). The total is in KSH, and a USD line shows both figures.
+7. Port/CFS and shipping each have an invoice slot under the amount (`requiresAttachment` on the field). If that amount is above zero, the file cannot be saved complete until the invoice is attached. The accounting list highlights **Invoice required**. Replacing an invoice keeps the older version, with who uploaded it and when. Only Accounts and the Owner can open those files. Updates gets 403. Files go to Cloudflare R2 when `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are set, and stay on local disk otherwise.
 
 Excel and PDF exports sit on each list. A per-consignee statement for an ETA range is on the Accounting page. Updates exports have no money columns. PDFs start with CARGOKING EXPRESS LIMITED.
 

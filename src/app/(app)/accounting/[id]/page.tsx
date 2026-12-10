@@ -38,7 +38,7 @@ export default async function AccountingFilePage({ params }: { params: Promise<{
         ) : null}
       </section>
       {can(user, "ACCOUNTS", "edit") ? (
-        <AccountingForm id={row.id} cargoType={row.cargoType} fxRate={fxRate} initial={row.draft} />
+        <AccountingForm id={row.id} cargoType={row.cargoType} fxRate={fxRate} initial={row.draft} invoices={row.invoices} />
       ) : (
         <p>Total KSH {row.totalKsh.toLocaleString("en-KE")}</p>
       )}

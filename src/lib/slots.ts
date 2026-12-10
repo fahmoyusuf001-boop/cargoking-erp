@@ -32,6 +32,7 @@ export const SLOT_META: Record<string, SlotMeta> = {
   duty_assessment: { module: "ACCOUNTS", financial: true, label: "Duty assessment" },
   facilitation: { module: "ACCOUNTS", financial: true, label: "Facilitation note" },
   note: { module: "DOCUMENTS", financial: false, label: "Note photo" },
+  invoice: { module: "ACCOUNTS", financial: true, label: "Charge invoice" },
 };
 
 export function slotMeta(slotKey: string): SlotMeta {

@@ -4,6 +4,7 @@ import { addDays, nairobiToday } from "../src/lib/dates";
 import { ROLE_PRESETS, permissionsFor } from "../src/lib/permissions";
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { saveAccounting, saveUpdateFile } from "../src/server/office-store";
+import { saveBytes } from "../src/lib/storage";
 
 const prisma = new PrismaClient();
 
@@ -37,8 +38,9 @@ async function main() {
   async function user(email: string, name: string, role: string) {
     const created = await prisma.user.create({ data: { email, name, passwordHash } });
     await prisma.userRole.create({ data: { userId: created.id, roleId: roles.get(role)! } });
+    return created;
   }
-  await user("amina.owner@demo.cargoking.test", "Amina Yusuf (DEMO Owner)", "OWNER");
+  const owner = await user("amina.owner@demo.cargoking.test", "Amina Yusuf (DEMO Owner)", "OWNER");
   await user("updates.team@demo.cargoking.test", "Peter Otieno (DEMO Updates)", "UPDATES");
   await user("wanjiku.accounts@demo.cargoking.test", "Wanjiku Otieno (DEMO Accounts)", "ACCOUNTANT");
   await prisma.setting.create({ data: { key: "app", value: DEFAULT_SETTINGS } });
@@ -99,6 +101,14 @@ async function main() {
     weightKg: null,
     cbm: null,
   });
+  const shippingV1 = await saveBytes(Buffer.from("DEMO shipping invoice version 1"), "DEMO-shipping-v1.pdf");
+  const shippingV2 = await saveBytes(Buffer.from("DEMO shipping invoice version 2"), "DEMO-shipping.pdf");
+  await prisma.attachment.create({
+    data: { blId: usd.id, slotKey: "invoice:shipping", module: "ACCOUNTS", financial: true, fileName: "DEMO-shipping-v1.pdf", storagePath: shippingV1, mimeType: "application/pdf", sizeBytes: 40, version: 1, superseded: true, uploadedById: owner.id },
+  });
+  await prisma.attachment.create({
+    data: { blId: usd.id, slotKey: "invoice:shipping", module: "ACCOUNTS", financial: true, fileName: "DEMO-shipping.pdf", storagePath: shippingV2, mimeType: "application/pdf", sizeBytes: 40, version: 2, superseded: false, uploadedById: owner.id },
+  });
   await saveAccounting(usd.id, {
     portCfs: 0,
     shippingAmount: 100,
@@ -110,6 +120,7 @@ async function main() {
     extraTransport: 25000,
     other: [{ description: "Waiting charge", amount: 1500 }],
   });
+  await prisma.accountingSheet.update({ where: { blId: usd.id }, data: { portCfs: 15000 } });
   const loose = await saveUpdateFile({
     demo: true,
     blNumber: "DEMOBL-LOOSE",
@@ -122,9 +133,13 @@ async function main() {
     weightKg: 18500,
     cbm: 22.4,
   });
+  const portInvoice = await saveBytes(Buffer.from("DEMO port invoice"), "DEMO-port.pdf");
+  await prisma.attachment.create({
+    data: { blId: loose.id, slotKey: "invoice:portCfs", module: "ACCOUNTS", financial: true, fileName: "DEMO-port.pdf", storagePath: portInvoice, mimeType: "application/pdf", sizeBytes: 28, version: 1, superseded: false, uploadedById: owner.id },
+  });
   await saveAccounting(loose.id, {
     portCfs: 45000,
-    shippingAmount: 12000,
+    shippingAmount: 0,
     shippingCurrency: "KSH",
     kraFacilitation: 0,
     operations: 0,

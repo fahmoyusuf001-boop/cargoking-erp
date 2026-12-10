@@ -47,16 +47,17 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Consignee</th><th>BL</th><th>Cargo</th><th>Destination</th><th className="num">Total KSH</th></tr>
+            <tr><th>Gate in</th><th>Consignee</th><th>BL</th><th>Cargo</th><th>Destination</th><th>Invoices</th><th className="num">Total KSH</th></tr>
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id}>
+              <tr key={row.id} className={row.missingInvoiceLabels.length ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
                 <td>{row.consigneeName}</td>
                 <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link></td>
                 <td>{row.summary}</td>
                 <td>{row.draft.destination}</td>
+                <td>{row.missingInvoiceLabels.length ? <span className="pill red">Invoice required</span> : <span className="pill green">On file</span>}</td>
                 <td className="num">{row.totalKsh.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
               </tr>
             ))}

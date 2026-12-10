@@ -17,7 +17,7 @@ async function compress(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
-export function UploadSlot({ blId, slot, label }: { blId: string; slot: string; label: string }) {
+export function UploadSlot({ blId, slot, label, back }: { blId: string; slot: string; label: string; back?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -37,13 +37,15 @@ export function UploadSlot({ blId, slot, label }: { blId: string; slot: string; 
           body.set("file", file);
           body.set("blId", blId);
           body.set("slot", slot);
-          body.set("_back", `/bls/${blId}`);
+          const next = back || `/bls/${blId}`;
+          body.set("_back", next);
           const response = await fetch("/api/upload", { method: "POST", body });
           if (!response.ok && response.headers.get("content-type")?.includes("application/json")) {
             const payload = (await response.json()) as { error?: string };
             throw new Error(payload.error || "Upload failed");
           }
-          window.location.href = `/bls/${blId}?ok=Document+attached`;
+          const done = back ? "Invoice attached" : "Document attached";
+          window.location.href = `${next}?ok=${encodeURIComponent(done)}`;
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : "Upload failed");
           setPending(false);

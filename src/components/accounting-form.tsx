@@ -2,18 +2,21 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ACCOUNTING_FIELDS, accountingBreakdown, amountOrZero, isNairobi, type AccountingDraft, type MoneyCurrency } from "@/lib/office";
+import { UploadSlot } from "@/components/upload-slot";
+import { ACCOUNTING_FIELDS, accountingBreakdown, amountOrZero, invoiceSlot, isNairobi, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
 
 export function AccountingForm({
   id,
   cargoType,
   fxRate,
   initial,
+  invoices,
 }: {
   id: string;
   cargoType: "CONTAINERIZED" | "LOOSE";
   fxRate: number;
   initial: AccountingDraft;
+  invoices: InvoiceFile[];
 }) {
   const router = useRouter();
   const [shippingCurrency, setShippingCurrency] = useState<MoneyCurrency>(initial.shippingCurrency);
@@ -78,25 +81,43 @@ export function AccountingForm({
     >
       {error ? <p className="flash bad">{error}</p> : null}
       <p className="muted">Empty amounts are saved as 0. USD is converted at 1 USD = {fxRate} KSH. The total is in KSH.</p>
+      {ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment).map((field) => {
+        const amount = field.key === "shipping" ? (preview.shippingAmount || 0) : preview.portCfs;
+        const versions = invoices.filter((file) => file.fieldKey === field.key);
+        const current = versions.some((file) => !file.superseded);
+        const required = amount > 0 && !current;
+        return (
+          <section key={field.key} className={required ? "section invoice-missing" : "section"} id={`invoice-${field.key}`}>
+            <label className="field">
+              {field.label}
+              {field.requiredWhenLoose && cargoType === "LOOSE" ? " (required)" : ""}
+              <input name={field.key === "shipping" ? "shippingAmount" : field.key} inputMode="decimal" defaultValue={String(field.key === "shipping" ? initial.shippingAmount : initial.portCfs)} />
+            </label>
+            {field.currency ? (
+              <label className="field">Currency
+                <select value={shippingCurrency} onChange={(event) => setShippingCurrency(event.target.value as MoneyCurrency)}>
+                  <option value="KSH">KSH</option>
+                  <option value="USD">USD</option>
+                </select>
+              </label>
+            ) : null}
+            {field.key === "shipping" && shippingCurrency === "USD" ? <p>USD {preview.shippingAmount || initial.shippingAmount} = KSH {live.shippingKsh.toLocaleString("en-KE")}</p> : null}
+            <UploadSlot blId={id} slot={invoiceSlot(field.key)} label="Invoice (PDF or photo)" back={`/accounting/${id}`} />
+            {required ? <p className="flash bad">Invoice required</p> : null}
+            {versions.map((file) => (
+              <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
+                <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>
+                <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
+              </div>
+            ))}
+          </section>
+        );
+      })}
       <div className="form-grid">
-        {ACCOUNTING_FIELDS.map((field) => (
+        {ACCOUNTING_FIELDS.filter((field) => !field.requiresAttachment).map((field) => (
           <label className="field" key={field.key}>
             {field.label}
-            {field.requiredWhenLoose && cargoType === "LOOSE" ? " (required)" : ""}
-            <input
-              name={field.key === "shipping" ? "shippingAmount" : field.key}
-              inputMode="decimal"
-              defaultValue={String(field.key === "shipping" ? initial.shippingAmount : initial[field.key as "portCfs"])}
-            />
-            {field.currency ? (
-              <select value={shippingCurrency} onChange={(event) => setShippingCurrency(event.target.value as MoneyCurrency)}>
-                <option value="KSH">KSH</option>
-                <option value="USD">USD</option>
-              </select>
-            ) : null}
-            {field.key === "shipping" && shippingCurrency === "USD" ? (
-              <span>USD {preview.shippingAmount || initial.shippingAmount} = KSH {live.shippingKsh.toLocaleString("en-KE")}</span>
-            ) : null}
+            <input name={field.key} inputMode="decimal" defaultValue={String(initial[field.key as "kraFacilitation"] ?? 0)} />
           </label>
         ))}
         <label className="field">DESTINATION

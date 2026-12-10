@@ -3,6 +3,7 @@ import { makePrincipal } from "../src/lib/permissions";
 import { can } from "../src/lib/permissions";
 import {
   ACCOUNTING_EXPORT_COLUMNS,
+  ACCOUNTING_FIELDS,
   UPDATE_EXPORT_COLUMNS,
   accountingBreakdown,
   accountingIssues,
@@ -10,9 +11,11 @@ import {
   buildContainerLines,
   containerSummary,
   duplicateBl,
+  invoiceSlot,
   isDischarged,
   isPriority,
   isoContainerWarning,
+  missingInvoices,
   sortAwaiting,
   updatesExportHasMoney,
 } from "../src/lib/office";
@@ -94,10 +97,21 @@ describe("accounting money", () => {
   it("requires port/CFS for loose cargo and extra transport outside Nairobi", () => {
     expect(accountingIssues({ ...base, cargoType: "LOOSE", portCfs: 0 }).join(" ")).toMatch(/PORT\/CFS/);
     expect(accountingIssues({ ...base, extraTransport: 0 }).join(" ")).toMatch(/EXTRA TRANSPORT/);
-    expect(accountingIssues({ ...base, destination: "Nairobi", extraTransport: 0, cargoType: "CONTAINERIZED" })).toEqual([]);
+    expect(accountingIssues({ ...base, destination: "Nairobi", extraTransport: 0, cargoType: "CONTAINERIZED" }, { shipping: true })).toEqual([]);
     const nairobi = accountingBreakdown({ ...base, destination: "NAIROBI" });
     expect(nairobi.lines.some((line) => line.key === "extraTransport")).toBe(false);
     expect(nairobi.totalKsh).toBe(13500 + 1000 + 200);
+  });
+
+  it("requires an invoice only when a flagged amount is above zero", () => {
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "portCfs")?.requiresAttachment).toBe(true);
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "shipping")?.requiresAttachment).toBe(true);
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "operations")?.requiresAttachment).toBe(false);
+    expect(invoiceSlot("shipping")).toBe("invoice:shipping");
+    expect(missingInvoices(base, { portCfs: true }).map((item) => item.key)).toEqual(["shipping"]);
+    expect(accountingIssues(base, {}).join(" ")).toMatch(/Invoice required for SHIPPING CHARGES/);
+    expect(accountingIssues({ ...base, shippingAmount: 0, portCfs: 0 }, {}).some((issue) => issue.startsWith("Invoice required"))).toBe(false);
+    expect(missingInvoices({ ...base, portCfs: 8000 }, { shipping: true }).map((item) => item.key)).toEqual(["portCfs"]);
   });
 });
 

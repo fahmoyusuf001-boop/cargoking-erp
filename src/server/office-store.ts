@@ -5,6 +5,9 @@ import {
   accountingIssues,
   amountOrZero,
   containerSummary,
+  invoiceSlot,
+  missingInvoices,
+  type InvoiceFile,
   duplicateBl,
   etaInRange,
   isDischarged,
@@ -72,6 +75,7 @@ type BlWithBits = {
     extraTransport: { toString(): string } | number;
     extras: { id: string; description: string; amount: { toString(): string } | number; sort: number }[];
   };
+  attachments?: { id: string; slotKey: string; fileName: string; version: number; uploadedById: string; uploadedAt: Date | string; superseded: boolean }[];
 };
 
 function num(value: { toString(): string } | number | null | undefined): number | null {
@@ -99,12 +103,19 @@ export type AccountingRow = UpdateRow & {
   draft: AccountingDraft;
   totalKsh: number;
   shippingKsh: number;
+  invoices: InvoiceFile[];
+  missingInvoiceLabels: string[];
 };
 
-const include = {
+const updateInclude = {
   consignee: true,
   containers: { orderBy: { number: "asc" as const } },
   accounting: { include: { extras: { orderBy: { sort: "asc" as const } } } },
+};
+
+const accountingInclude = {
+  ...updateInclude,
+  attachments: { where: { slotKey: { startsWith: "invoice:" } }, orderBy: { version: "desc" as const } },
 };
 
 function toUpdate(bl: BlWithBits, today: string): UpdateRow {
@@ -134,9 +145,16 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
   };
 }
 
-function toAccounting(bl: BlWithBits, today: string, fxRate: number): AccountingRow {
+function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<string, string>): AccountingRow {
   const update = toUpdate(bl, today);
   const sheet = bl.accounting;
+  const files = bl.attachments ?? [];
+  const attached: Record<string, boolean> = {};
+  for (const file of files) {
+    if (file.superseded) continue;
+    const key = file.slotKey.replace(/^invoice:/, "");
+    attached[key] = true;
+  }
   const draft: AccountingDraft = {
     cargoType: update.cargoType,
     portCfs: num(sheet?.portCfs) ?? 0,
@@ -151,12 +169,28 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number): Accounting
     fxRate,
   };
   const money = accountingBreakdown(draft);
-  return { ...update, draft, totalKsh: money.totalKsh, shippingKsh: money.shippingKsh };
+  const invoices: InvoiceFile[] = files.map((file) => ({
+    id: file.id,
+    fieldKey: file.slotKey.replace(/^invoice:/, ""),
+    fileName: file.fileName,
+    version: file.version,
+    uploadedBy: names.get(file.uploadedById) ?? "Staff",
+    uploadedAt: file.uploadedAt instanceof Date ? file.uploadedAt.toISOString() : String(file.uploadedAt),
+    superseded: file.superseded,
+  }));
+  return {
+    ...update,
+    draft,
+    totalKsh: money.totalKsh,
+    shippingKsh: money.shippingKsh,
+    invoices,
+    missingInvoiceLabels: missingInvoices(draft, attached).map((item) => item.label),
+  };
 }
 
 export async function listUpdates(tab: "all" | "awaiting" | "discharged") {
   const today = nairobiToday();
-  const rows = await prisma.billOfLading.findMany({ include, orderBy: { createdAt: "desc" } });
+  const rows = await prisma.billOfLading.findMany({ include: updateInclude, orderBy: { createdAt: "desc" } });
   let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
   if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => !row.discharged));
   if (tab === "discharged") mapped = mapped.filter((row) => row.discharged).sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
@@ -165,24 +199,29 @@ export async function listUpdates(tab: "all" | "awaiting" | "discharged") {
 
 export async function getUpdate(id: string) {
   const today = nairobiToday();
-  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include });
+  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: updateInclude });
   if (!row) return null;
   return toUpdate(row as BlWithBits, today);
 }
 
+async function nameMap() {
+  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  return new Map(users.map((user) => [user.id, user.name]));
+}
+
 export async function listAccounting() {
   const today = nairobiToday();
-  const settings = await getSettings();
-  const rows = await prisma.billOfLading.findMany({ where: { gateInDate: { not: null } }, include, orderBy: { gateInDate: "desc" } });
-  return rows.map((row) => toAccounting(row as BlWithBits, today, settings.usdToKsh));
+  const [settings, names] = await Promise.all([getSettings(), nameMap()]);
+  const rows = await prisma.billOfLading.findMany({ where: { gateInDate: { not: null } }, include: accountingInclude, orderBy: { gateInDate: "desc" } });
+  return rows.map((row) => toAccounting(row as BlWithBits, today, settings.usdToKsh, names));
 }
 
 export async function getAccounting(id: string) {
   const today = nairobiToday();
-  const settings = await getSettings();
-  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include });
+  const [settings, names] = await Promise.all([getSettings(), nameMap()]);
+  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: accountingInclude });
   if (!row || !row.gateInDate) return null;
-  return { row: toAccounting(row as BlWithBits, today, settings.usdToKsh), fxRate: settings.usdToKsh };
+  return { row: toAccounting(row as BlWithBits, today, settings.usdToKsh, names), fxRate: settings.usdToKsh };
 }
 
 export type FileInput = {
@@ -276,7 +315,13 @@ export async function saveAccounting(blId: string, raw: Record<string, unknown>)
     }),
     fxRate: settings.usdToKsh,
   };
-  const issues = accountingIssues(draft);
+  const currentInvoices = await prisma.attachment.findMany({
+    where: { blId, superseded: false, slotKey: { startsWith: "invoice:" } },
+    select: { slotKey: true },
+  });
+  const attached: Record<string, boolean> = {};
+  for (const file of currentInvoices) attached[file.slotKey.slice("invoice:".length)] = true;
+  const issues = accountingIssues(draft, attached);
   if (issues.length) throw new OfficeError(issues.join(". "));
   const extras = draft.other.filter((line) => line.description.trim());
   await prisma.accountingSheet.upsert({
