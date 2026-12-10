@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 
-type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string };
+type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string; gatedInDate: string };
 
 export function FileForm({
   mode,
@@ -21,7 +21,11 @@ export function FileForm({
     dateReceived: string | null;
     eta: string | null;
     gateInDate: string | null;
-    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null }[];
+    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; gatedInDate?: string | null }[];
+    vessel?: string | null;
+    voyage?: string | null;
+    shippingLine?: string | null;
+    dischargeDate?: string | null;
     dangerousCargo?: boolean | null;
     imdgClass?: string | null;
     unNumber?: string | null;
@@ -37,7 +41,7 @@ export function FileForm({
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
   const [kind, setKind] = useState<ContainerKind>((initial?.containers[0]?.kind as ContainerKind) || "GENERAL");
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
-  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "" })));
+  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "", gatedInDate: "" })));
   const [client, setClient] = useState(initial?.client || "");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -54,6 +58,7 @@ export function FileForm({
         size: nextSize,
         kind: nextKind,
         dischargeDate: current[index]?.dischargeDate ?? "",
+        gatedInDate: current[index]?.gatedInDate ?? "",
       })),
     );
   }
@@ -75,6 +80,10 @@ export function FileForm({
           dateReceived: String(form.get("dateReceived") || ""),
           eta: String(form.get("eta") || ""),
           gateInDate: String(form.get("gateInDate") || ""),
+          dischargeDate: String(form.get("dischargeDate") || ""),
+          vessel: String(form.get("vessel") || ""),
+          voyage: String(form.get("voyage") || ""),
+          shippingLine: String(form.get("shippingLine") || ""),
           containers: cargo === "CONTAINERIZED" ? lines : [],
           weightKg: cargo === "LOOSE" ? form.get("weightKg") : null,
           cbm: cargo === "LOOSE" ? form.get("cbm") : null,
@@ -136,8 +145,22 @@ export function FileForm({
           ) : null}
         </fieldset>
         <label className="field">ETA date<input type="date" name="eta" required defaultValue={initial?.eta ?? ""} /></label>
+        <label className="field">Discharge date
+          <input type="date" name="dischargeDate" defaultValue={initial?.dischargeDate ?? ""} />
+          <span className="muted">Optional. Reefer plugging starts on this date. It does not start storage.</span>
+        </label>
         <label className="field">Gate In date
           <input type="date" name="gateInDate" defaultValue={initial?.gateInDate ?? ""} />
+          <span className="muted">Not required to save. Loose cargo storage starts here. Container gate-in is on each line.</span>
+        </label>
+        <label className="field">Vessel name
+          <input name="vessel" defaultValue={initial?.vessel ?? ""} placeholder="Needed for KPA tracking" />
+        </label>
+        <label className="field">Voyage number
+          <input name="voyage" defaultValue={initial?.voyage ?? ""} placeholder="Needed for KPA tracking" />
+        </label>
+        <label className="field">Shipping line
+          <input name="shippingLine" defaultValue={initial?.shippingLine ?? ""} placeholder="Strongly recommended" />
         </label>
         <label className="field">Cargo type
           <select
@@ -145,7 +168,7 @@ export function FileForm({
             onChange={(event) => {
               const next = event.target.value as CargoChoice;
               setCargo(next);
-              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size, kind).map((line) => ({ ...line, kind: line.kind || kind, dischargeDate: "" })));
+              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size, kind).map((line) => ({ ...line, kind: line.kind || kind, dischargeDate: "", gatedInDate: "" })));
             }}
           >
             <option value="CONTAINERIZED">CONTAINERIZED</option>
@@ -183,7 +206,7 @@ export function FileForm({
             <p className="stamp">{summary || "—"}</p>
           </div>
           <table>
-            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Discharge date</th></tr></thead>
+            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Discharge date</th><th>Gate in</th></tr></thead>
             <tbody>
               {lines.map((line, index) => {
                 const warning = isoContainerWarning(line.number);
@@ -214,7 +237,10 @@ export function FileForm({
                       {warning ? <div className="warn">{warning}</div> : null}
                     </td>
                     <td>
-                      <input type="date" value={line.dischargeDate} required={line.kind === "REEFER"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
+                      <input type="date" value={line.dischargeDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
+                    </td>
+                    <td>
+                      <input type="date" value={line.gatedInDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, gatedInDate: event.target.value } : item)))} />
                     </td>
                   </tr>
                 );

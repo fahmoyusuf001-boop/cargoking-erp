@@ -207,9 +207,45 @@ export function isDischarged(gateInDate: string | null | undefined): boolean {
   return Boolean(gateInDate && gateInDate.trim());
 }
 
-/** ETA today or earlier, and the box has not been gated in. */
-export function isPriority(eta: string | null | undefined, gateInDate: string | null | undefined, today: string): boolean {
-  if (isDischarged(gateInDate)) return false;
+export type FilePhase = "awaiting" | "discharged" | "gated-in";
+
+/** Awaiting discharge has neither date. Discharge comes before per-container gate-in. */
+export function filePhase(input: { dischargeDate?: string | null; gateInDate?: string | null }): FilePhase {
+  if (input.gateInDate && input.gateInDate.trim()) return "gated-in";
+  if (input.dischargeDate && input.dischargeDate.trim()) return "discharged";
+  return "awaiting";
+}
+
+export function phaseLabel(phase: FilePhase): string {
+  if (phase === "gated-in") return "Gated in";
+  if (phase === "discharged") return "Discharged";
+  return "Awaiting discharge";
+}
+
+export function earliestDate(dates: (string | null | undefined)[]): string | null {
+  const present = dates.map((date) => date?.slice(0, 10) || "").filter(Boolean).sort();
+  return present[0] || null;
+}
+
+/** 2 days before ETA, on ETA day, then daily after ETA until the file is discharged. */
+export function etaAlert(eta: string | null | undefined, dischargeDate: string | null | undefined, today: string): "in-2-days" | "today" | "passed" | null {
+  if (!eta || (dischargeDate && dischargeDate.trim())) return null;
+  const days = daysBetween(today.slice(0, 10), eta.slice(0, 10));
+  if (days === 2) return "in-2-days";
+  if (days === 0) return "today";
+  if (days < 0) return "passed";
+  return null;
+}
+
+export function fieldChanges(before: Record<string, string>, after: Record<string, string>): string[] {
+  return Object.keys(after)
+    .filter((key) => (before[key] || "") !== (after[key] || ""))
+    .map((key) => `${key}: ${before[key] || "blank"} -> ${after[key] || "blank"}`);
+}
+
+/** ETA today or earlier, and the file is not yet discharged. */
+export function isPriority(eta: string | null | undefined, dischargeDate: string | null | undefined, today: string): boolean {
+  if (dischargeDate && dischargeDate.trim()) return false;
   if (!eta) return false;
   return eta.slice(0, 10) <= today.slice(0, 10);
 }
@@ -355,6 +391,10 @@ export const UPDATE_EXPORT_COLUMNS = [
   "Cargo",
   "Containers / cargo",
   "ETA",
+  "Vessel",
+  "Voyage",
+  "Shipping line",
+  "Discharge",
   "Gate In",
   "Status",
   "Priority",
@@ -376,7 +416,7 @@ export const ACCOUNTING_EXPORT_COLUMNS = [
 ] as const;
 
 export function updatesExportHasMoney(columns: readonly string[]): boolean {
-  return columns.some((column) => /ksh|usd|total|charge|transportation|operations/i.test(column));
+  return columns.some((column) => /ksh|usd|total|charges|transportation|operations/i.test(column));
 }
 
 export function etaInRange(eta: string | null | undefined, from?: string | null, to?: string | null): boolean {

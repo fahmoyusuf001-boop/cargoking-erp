@@ -1,14 +1,17 @@
 import { prisma } from "@/lib/prisma";
 import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
-import { expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
+import { earliestDate, etaAlert, expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
 
 type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; subject: string; text: string };
 
 export async function runReminders(today = nairobiToday()): Promise<{ sent: number; skipped: number }> {
   const hits: Hit[] = [];
   const files = await prisma.billOfLading.findMany({
-    where: { OR: [{ gateInDate: { not: null } }, { containers: { some: { containerType: "REEFER" } } }] },
+    where: {
+      closedAt: null,
+      OR: [{ gateInDate: { not: null } }, { dischargeDate: { not: null } }, { eta: { not: null } }, { containers: { some: { containerType: "REEFER" } } }],
+    },
     include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true },
   });
   for (const bl of files) {
@@ -24,24 +27,35 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         text: `${bl.consignee.name} BL ${bl.blNumber} has a reefer and no plugging charge recorded yet.`,
       });
     }
-    const gate = isoDate(bl.gateInDate);
-    if (!gate) continue;
-    const clock = storageClock(gate, today, freeDaysForTypes(types, bl.dangerousCargo));
-    const reeferDischarge = bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate;
-    const plugged = reeferPlugDays(isoDate(reeferDischarge) || gate, today);
+    const etaHit = etaAlert(isoDate(bl.eta), isoDate(bl.dischargeDate), today);
+    if (etaHit) {
+      const label = etaHit === "in-2-days" ? "ETA in 2 days" : etaHit === "today" ? "ETA today" : "ETA passed, not discharged";
+      hits.push({
+        kind: `eta-${etaHit}`,
+        subjectKey: bl.id,
+        role: "UPDATES",
+        subject: `${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
+        text: `${bl.consignee.name} BL ${bl.blNumber}: ${label}. ETA ${isoDate(bl.eta)}.`,
+      });
+    }
+    const reeferDischarge = bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate || bl.dischargeDate;
+    const plugged = reeferPlugDays(isoDate(reeferDischarge), today);
     const entryRegistered = bl.entryStatus === "REGISTERED";
     const issued = Boolean(bl.doRecord?.issued && bl.doRecord.doExpiry && bl.doRecord.guaranteeExpiry);
     const emptyOpen = bl.cargoType !== "LOOSE" && bl.containers.some((container) => !container.emptyReturn?.dropConfirmed);
     const role = storageWatchRole({ entryRegistered, issued, emptyStillOpen: emptyOpen });
+    const gate = earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || (bl.cargoType === "LOOSE" ? isoDate(bl.gateInDate) : null);
     if (role && reefer && reeferAlertDue(plugged)) {
       hits.push({
         kind: "reefer-plug",
         subjectKey: bl.id,
         role,
         subject: `Reefer plugged ${plugged} day(s) · ${bl.consignee.name} BL ${bl.blNumber}`,
-        text: `Plugged: ${plugged} days since ${isoDate(reeferDischarge) || gate} on ${bl.consignee.name} BL ${bl.blNumber}.`,
+        text: `Plugged: ${plugged} days since ${isoDate(reeferDischarge)} on ${bl.consignee.name} BL ${bl.blNumber}.`,
       });
     }
+    if (!gate) continue;
+    const clock = storageClock(gate, today, freeDaysForTypes(types, bl.dangerousCargo));
     if (role && storageDue(clock.daysLeft)) {
       const label = clock.daysLeft < 0 ? `${Math.abs(clock.daysLeft)} day(s) overdue` : clock.daysLeft === 0 ? "last free day" : `${clock.daysLeft} day(s) left`;
       hits.push({

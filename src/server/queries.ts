@@ -75,6 +75,9 @@ export async function searchFiles(user: Principal, q: string) {
     OR: [
       { blNumber: { contains: query, mode: "insensitive" } },
       { goodsDescription: { contains: query, mode: "insensitive" } },
+      { vessel: { contains: query, mode: "insensitive" } },
+      { voyage: { contains: query, mode: "insensitive" } },
+      { shippingLine: { name: { contains: query, mode: "insensitive" } } },
       { consignee: { name: { contains: query, mode: "insensitive" } } },
       { client: { name: { contains: query, mode: "insensitive" } } },
       { customs: { entryNumber: { contains: query, mode: "insensitive" } } },

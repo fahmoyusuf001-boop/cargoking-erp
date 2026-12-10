@@ -27,6 +27,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
           <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
+          <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
           {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
           {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
           {row.reefer ? <p className="pill red">REEFER</p> : null}
@@ -49,11 +50,16 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
             dateReceived: row.dateReceived,
             eta: row.eta,
             gateInDate: row.gateInDate,
+            dischargeDate: row.dischargeDate,
+            vessel: row.vessel,
+            voyage: row.voyage,
+            shippingLine: row.shippingLine,
             containers: row.containers.map((container) => ({
               size: container.size,
               number: container.number,
               kind: container.kind,
               dischargeDate: container.dischargeDate,
+              gatedInDate: container.gatedInDate,
             })),
             weightKg: row.weightKg,
             cbm: row.cbm,

@@ -14,18 +14,19 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
-  const tab = query.tab === "registered" ? "registered" : query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
-  const [all, awaiting, discharged, registered] = await Promise.all([
+  const tab = query.tab === "registered" ? "registered" : query.tab === "gated" ? "gated" : query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
+  const [all, awaiting, discharged, gated, registered] = await Promise.all([
     listUpdates("all"),
     listUpdates("awaiting"),
     listUpdates("discharged"),
+    listUpdates("gated"),
     listUpdates("registered"),
   ]);
-  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "registered" ? registered : all;
+  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "gated" ? gated : tab === "registered" ? registered : all;
   const requested = new Set(await pendingDeleteBlIds());
   const settings = await getSettings();
   const q = (query.q || "").trim().toLowerCase();
-  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription}`.toLowerCase().includes(q)) : rows;
+  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
   const editable = can(user, "CLEARING", "edit");
   return (
     <>
@@ -34,8 +35,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <p className="label">Updates · {today}</p>
-          <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : tab === "registered" ? "Entry Registered" : "All files"}</h1>
-          <p>The BL number is the file. A gate-in date moves it to Delivery Order, not straight to Accounting.</p>
+          <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : tab === "gated" ? "Gated in" : tab === "registered" ? "Entry Registered" : "All files"}</h1>
+          <p>Save a file without a gate-in date. Discharge comes first. Storage starts only when a container is gated in.</p>
         </div>
         <div className="row">
           {editable ? <Link className="btn" href="/updates/new">New file</Link> : null}
@@ -48,6 +49,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           { href: "/updates", label: "All files", count: all.rows.length, active: tab === "all" },
           { href: "/updates?tab=awaiting", label: "Awaiting discharge", count: awaiting.rows.length, active: tab === "awaiting" },
           { href: "/updates?tab=discharged", label: "Discharged", count: discharged.rows.length, active: tab === "discharged" },
+          { href: "/updates?tab=gated", label: "Gated in", count: gated.rows.length, active: tab === "gated" },
           { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
         ]} />
         <form action="/updates" method="get">
@@ -59,7 +61,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <table>
           <thead>
             <tr>
-              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Cargo</th><th>ETA</th><th>Gate In</th><th>Storage</th><th></th>
+              <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -70,6 +72,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                 <td>{row.clientLabel || "—"}</td>
                 <td><Link href={`/updates/${row.id}`}>{row.blNumber}</Link></td>
                 <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
+                <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
                 <td>
                   {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
                   {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
@@ -78,7 +81,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                   {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
                 </td>
                 <td>{formatDisplayDate(row.eta)}</td>
-                <td>{formatDisplayDate(row.gateInDate)}</td>
+                <td>{row.phase === "gated-in" ? "Gated in" : row.phase === "discharged" ? "Discharged" : "Awaiting discharge"}</td>
                 <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
                 <td>
                   {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}

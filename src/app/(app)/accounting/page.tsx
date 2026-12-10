@@ -97,7 +97,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               if (row.monthKey !== month) return false;
               if (row.clientLabel !== selected && row.clientKey !== selected) return false;
               if (!q) return true;
-              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel} ${row.goodsDescription}`.toLowerCase().includes(q);
+              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q);
             });
             const clients = [...new Set(inMonth.map((row) => row.clientLabel))];
             const locked = inMonth.some((row) => row.locked);
@@ -132,7 +132,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                           return (
                             <tr key={row.id} className={row.complete ? undefined : "priority"}>
                               <td>{formatDisplayDate(row.gateInDate)}</td>
-                              <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link></td>
+                              <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link>{row.vessel ? <div>{row.vessel}{row.voyage ? ` / ${row.voyage}` : ""} · {row.shippingLine || "Line not set"}</div> : null}</td>
                               <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}</td>
                               <td>{row.entryNumber || "—"}</td>
                               <td>

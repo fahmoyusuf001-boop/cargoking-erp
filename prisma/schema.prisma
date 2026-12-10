@@ -277,6 +277,7 @@ model BillOfLading {
   closeReason                String?
   demo                       Boolean    @default(false)
   dateReceived               DateTime?
+  dischargeDate              DateTime?
   gateInDate                 DateTime?
   looseWeightKg              Decimal?   @db.Decimal(14, 2)
   looseCbm                   Decimal?   @db.Decimal(14, 3)
@@ -306,6 +307,7 @@ model BillOfLading {
   notes                      Note[]
   supplierBills              SupplierBill[]
   deleteRequests             DeleteRequest[]
+  vesselChecks               VesselCheck[]
 }
 
 model Container {
@@ -868,6 +870,19 @@ model ReminderSend {
   sentAt     DateTime @default(now())
 
   @@unique([kind, subjectKey, dayKey])
+}
+
+model VesselCheck {
+  id         String       @id @default(cuid())
+  blId       String
+  bl         BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  checkedAt  DateTime     @default(now())
+  sourceUrl  String
+  status     String
+  berth      String?
+  detail     String       @default("")
+
+  @@index([blId, checkedAt])
 }
 
 model MailLog {

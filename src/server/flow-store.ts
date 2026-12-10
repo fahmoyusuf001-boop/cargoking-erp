@@ -88,6 +88,7 @@ async function audit(actorId: string, blId: string, action: string, summary: str
 
 const blInclude = {
   consignee: true,
+  shippingLine: true,
   containers: { orderBy: { number: "asc" as const }, include: { emptyReturn: true } },
   payments: { orderBy: { createdAt: "asc" as const } },
   doRecord: true,
@@ -209,8 +210,8 @@ export async function getDelivery(id: string) {
     hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
     reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
     plug: plugLabel(
-      reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || gateIn, today),
-      isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || gateIn,
+      reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || isoDate(bl.dischargeDate), today),
+      isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || isoDate(bl.dischargeDate),
       settings.reeferPlugUsd,
     ),
     hasShippingInvoice: files.some((file) => file.slotKey === doInvoiceSlot() && !file.superseded),
@@ -481,6 +482,10 @@ export async function listStatements() {
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
+      vessel: (bl.vessel || "").trim(),
+      voyage: (bl.voyage || "").trim(),
+      shippingLine: bl.shippingLine?.name || "",
+      dischargeDate: isoDate(bl.dischargeDate),
       monthKey,
       entryNumber: bl.officeEntryNumber || bl.accounting?.entryNumber || "",
       draft,

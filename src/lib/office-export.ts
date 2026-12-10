@@ -3,7 +3,7 @@ import path from "path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
-import { accountingBreakdown, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
+import { accountingBreakdown, phaseLabel, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
 import type { AccountingRow, UpdateRow } from "@/server/office-store";
 
 function ksh(amount: number): string {
@@ -24,8 +24,12 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
     row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
     row.summary,
     row.eta ?? "",
+    row.vessel,
+    row.voyage,
+    row.shippingLine,
+    row.dischargeDate ?? "",
     row.gateInDate ?? "",
-    row.discharged ? "DISCHARGED" : "AWAITING DISCHARGE",
+    phaseLabel(row.phase),
     row.priority ? "PRIORITY" : "",
   ]);
   return [[...UPDATE_EXPORT_COLUMNS], ...body];
@@ -44,8 +48,12 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
       row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       row.summary,
       row.eta ?? "",
+      row.vessel,
+      row.voyage,
+      row.shippingLine,
+      row.dischargeDate ?? "",
       row.gateInDate ?? "",
-      "DISCHARGED",
+      phaseLabel(row.phase),
       row.draft.portCfs,
       row.draft.shippingAmount,
       row.draft.shippingCurrency,
@@ -224,6 +232,10 @@ type LetterheadRow = {
   consigneeName: string;
   blNumber: string;
   goodsDescription?: string;
+  vessel?: string;
+  voyage?: string;
+  shippingLine?: string;
+  dischargeDate?: string | null;
   draft: AccountingRow["draft"];
   extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
 };
@@ -278,7 +290,7 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
     room(48 + lines.length * 13);
     page.drawText(row.blNumber, { x: SIDE, y, size: 11, font: bold, color: navy });
     y -= 13;
-    const meta = `${row.clientLabel} · ${row.consigneeName} · ${row.goodsDescription || "Not set"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
+    const meta = `${row.clientLabel} · ${row.consigneeName} · ${row.goodsDescription || "Not set"} · ${row.vessel || "Vessel not set"} ${row.voyage || ""} · ${row.shippingLine || "Line not set"} · Discharge ${row.dischargeDate || "—"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
     page.drawText(meta.slice(0, 95), { x: SIDE, y, size: 8.5, font, color: muted });
     y -= 15;
     for (const line of lines) {
