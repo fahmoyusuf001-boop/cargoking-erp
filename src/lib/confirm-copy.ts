@@ -1,7 +1,8 @@
-export type ConfirmKind = "delete" | "reject" | "approve" | "save" | "other";
+export type ConfirmKind = "delete" | "reject" | "approve" | "restore" | "save" | "other";
 
 export function confirmKind(decision: string): ConfirmKind {
   const text = decision.toLowerCase();
+  if (/\brestore\b/.test(text)) return "restore";
   if (/\b(delete|erase)\b/.test(text)) return "delete";
   if (/\breject\b/.test(text)) return "reject";
   if (/\bapprove\b/.test(text)) return "approve";
@@ -32,6 +33,15 @@ export function confirmCopy(decision: string, subject: string): {
       prompt: `Are you sure you want to reject ${subject}?`,
       reasonLabel: "Reason",
       confirmLabel: "Reject",
+      danger: false,
+    };
+  }
+  if (kind === "restore") {
+    return {
+      kind,
+      prompt: `Are you sure you want to restore ${subject}?`,
+      reasonLabel: null,
+      confirmLabel: "Restore",
       danger: false,
     };
   }

@@ -263,7 +263,7 @@ export async function saveEntry(
 
 export async function getUpdate(id: string) {
   const today = nairobiToday();
-  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: updateInclude });
+  const row = await prisma.billOfLading.findFirst({ where: { deletedAt: null, OR: [{ id }, { blNumber: id }] }, include: updateInclude });
   if (!row) return null;
   return toUpdate(row as BlWithBits, today);
 }
@@ -276,14 +276,14 @@ async function nameMap() {
 export async function listAccounting() {
   const today = nairobiToday();
   const [settings, names] = await Promise.all([getSettings(), nameMap()]);
-  const rows = await prisma.billOfLading.findMany({ where: { gateInDate: { not: null } }, include: accountingInclude, orderBy: { gateInDate: "desc" } });
+  const rows = await prisma.billOfLading.findMany({ where: { deletedAt: null, gateInDate: { not: null } }, include: accountingInclude, orderBy: { gateInDate: "desc" } });
   return rows.map((row) => toAccounting(row as BlWithBits, today, settings.usdToKsh, names));
 }
 
 export async function getAccounting(id: string) {
   const today = nairobiToday();
   const [settings, names] = await Promise.all([getSettings(), nameMap()]);
-  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: accountingInclude });
+  const row = await prisma.billOfLading.findFirst({ where: { deletedAt: null, OR: [{ id }, { blNumber: id }] }, include: accountingInclude });
   if (!row || !row.gateInDate) return null;
   return { row: toAccounting(row as BlWithBits, today, settings.usdToKsh, names), fxRate: settings.usdToKsh };
 }

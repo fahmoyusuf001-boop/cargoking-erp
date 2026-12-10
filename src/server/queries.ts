@@ -23,7 +23,7 @@ export async function getSettings() {
 
 export async function loadFullRecords(where: Prisma.BillOfLadingWhereInput = {}): Promise<FullBl[]> {
   const [rows, names, settings, statements] = await Promise.all([
-    prisma.billOfLading.findMany({ where, include: blInclude, orderBy: { eta: "asc" } }),
+    prisma.billOfLading.findMany({ where: { AND: [where, { deletedAt: null }] }, include: blInclude, orderBy: { eta: "asc" } }),
     nameMap(),
     getSettings(),
     prisma.statement.findMany({ select: { clientId: true, snapshot: true } }),
@@ -39,7 +39,7 @@ export async function loadFullRecords(where: Prisma.BillOfLadingWhereInput = {})
 
 export async function loadRecord(idOrNumber: string): Promise<{ record: BlRecord; full: FullBl } | null> {
   const row = await prisma.billOfLading.findFirst({
-    where: { OR: [{ id: idOrNumber }, { blNumber: idOrNumber }] },
+    where: { deletedAt: null, OR: [{ id: idOrNumber }, { blNumber: idOrNumber }] },
     include: blInclude,
   });
   if (!row) return null;

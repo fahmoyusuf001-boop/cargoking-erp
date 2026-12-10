@@ -11,6 +11,14 @@ describe("confirm wording", () => {
     expect(copy.prompt).not.toMatch(/reject/i);
   });
 
+  it("asks to restore a BL", () => {
+    expect(confirmCopy("Restore", "BL 142650592941")).toMatchObject({
+      prompt: "Are you sure you want to restore BL 142650592941?",
+      reasonLabel: null,
+      confirmLabel: "Restore",
+    });
+  });
+
   it("uses separate wording for reject and approve", () => {
     expect(confirmCopy("reject Reject", "payment for BL 142650592941").prompt).toBe("Are you sure you want to reject payment for BL 142650592941?");
     expect(confirmCopy("approve Approve", "payment for BL 142650592941")).toMatchObject({

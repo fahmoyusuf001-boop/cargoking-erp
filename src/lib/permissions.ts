@@ -1,3 +1,5 @@
+import { isSuperAdmin } from "@/lib/account-guards";
+
 export const MODULES = [
   "CLEARING",
   "PORT",
@@ -184,6 +186,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
     links.push({ href: "/admin", label: "Users", exact: true });
   }
+  if (isSuperAdmin(user)) links.push({ href: "/admin/deleted", label: "Deleted files", exact: true });
   return links;
 }
 

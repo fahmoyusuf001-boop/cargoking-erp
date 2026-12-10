@@ -150,7 +150,7 @@ export async function getDelivery(id: string) {
   const today = nairobiToday();
   const settings = await getSettings();
   const bl = await loadBl(id);
-  if (!bl?.gateInDate) return null;
+  if (!bl?.gateInDate || bl.deletedAt) return null;
   const payment = doPayment(bl);
   const approved = payment?.status === "APPROVED";
   const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
@@ -320,7 +320,7 @@ export async function saveDoStatus(
 export async function listApprovals() {
   const settings = await getSettings();
   const rows = await prisma.paymentRequest.findMany({
-    where: { status: "PENDING" },
+    where: { status: "PENDING", bl: { deletedAt: null } },
     include: { bl: { include: { consignee: true, attachments: { where: { superseded: false } } } } },
     orderBy: { submittedAt: "asc" },
   });
@@ -385,7 +385,7 @@ export async function decidePayment(actorId: string, paymentId: string, decision
 async function monthState(monthKey: string) {
   const closed = await prisma.statementMonth.findUnique({ where: { monthKey } });
   const bls = await prisma.billOfLading.findMany({
-    where: { gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { deletedAt: null, gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { accounting: true, attachments: { where: { superseded: false, slotKey: "invoice:portCfs" } } },
   });
   const inMonth = bls.filter((bl) => monthKeyFromDate(isoDate(bl.gateInDate)) === monthKey);
@@ -672,7 +672,7 @@ export async function saveContainerReturn(
 export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   const today = nairobiToday();
   const [updates, delivery, approvals, statements, empties] = await Promise.all([
-    prisma.billOfLading.findMany({ where: { gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
+    prisma.billOfLading.findMany({ where: { deletedAt: null, gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
     listDelivery("pending"),
     listApprovals(),
     listStatements(),
@@ -705,7 +705,7 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
 export async function expiryAlerts() {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
-    where: { doRecord: { isNot: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { deletedAt: null, doRecord: { isNot: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
     include: { doRecord: true },
   });
   return rows.flatMap((bl) => {
@@ -844,6 +844,53 @@ export async function eraseBill(actor: Principal, blId: string, reason: string) 
     summary: `Deleted BL ${bl.blNumber}. Reason: ${reason.trim()}`,
     before: { deletedAt: null },
     after: { deletedAt: deletedAt.toISOString(), reason: reason.trim() },
+  });
+}
+
+export async function listDeletedFiles() {
+  const rows = await prisma.billOfLading.findMany({
+    where: { deletedAt: { not: null } },
+    include: { consignee: true },
+    orderBy: { deletedAt: "desc" },
+  });
+  const logs = rows.length
+    ? await prisma.auditLog.findMany({
+        where: { blId: { in: rows.map((row) => row.id) }, action: "DELETE", entity: "BillOfLading" },
+        include: { user: true },
+        orderBy: { at: "desc" },
+      })
+    : [];
+  return rows.map((bl) => {
+    const log = logs.find((entry) => entry.blId === bl.id);
+    const after = log?.after && typeof log.after === "object" && !Array.isArray(log.after) ? (log.after as { reason?: string }) : null;
+    const fromSummary = log?.summary.match(/Reason:\s*(.*)$/)?.[1]?.trim() || "";
+    return {
+      id: bl.id,
+      blNumber: bl.blNumber,
+      consignee: bl.consignee.name,
+      client: clientLabel(bl.officeClient, bl.officeClientOther) || "—",
+      deletedBy: log?.user?.name || "—",
+      deletedAt: bl.deletedAt as Date,
+      reason: after?.reason?.trim() || fromSummary || "—",
+    };
+  });
+}
+
+export async function restoreBill(actor: Principal, blId: string) {
+  if (!isSuperAdmin(actor)) throw new OfficeError("Only a Super Admin can restore a file", 403);
+  const bl = await loadBl(blId);
+  if (!bl?.deletedAt) throw new OfficeError("This file is not deleted", 404);
+  await prisma.billOfLading.update({ where: { id: bl.id }, data: { deletedAt: null } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    blId: bl.id,
+    module: "ADMIN",
+    summary: `Restored BL ${bl.blNumber}`,
+    before: { deletedAt: bl.deletedAt.toISOString() },
+    after: { deletedAt: null },
   });
 }
 

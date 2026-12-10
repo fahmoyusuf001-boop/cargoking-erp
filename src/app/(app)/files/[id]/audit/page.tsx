@@ -19,9 +19,9 @@ export default async function AuditPage({ params }: { params: Promise<{ id: stri
         <div>
           <p className="label">Audit trail</p>
           <h1>{bl.blNumber}</h1>
-          <p>Creates, edits, approvals, rejections and uploads, with who and when.</p>
+          <p>{bl.deletedAt ? "This file is deleted. The history below is read-only." : "Creates, edits, approvals, rejections and uploads, with who and when."}</p>
         </div>
-        <Link className="btn secondary" href="/">Dashboard</Link>
+        <Link className="btn secondary" href={bl.deletedAt ? "/admin/deleted" : "/"}>Back</Link>
       </div>
       <section className="section">
         <table>

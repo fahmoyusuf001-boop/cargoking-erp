@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { isSuperAdmin } from "../src/lib/account-guards";
+import { makePrincipal, officeLinks } from "../src/lib/permissions";
 import { ownerAlertEmails } from "../src/lib/mail";
 import { doIssuedComplete, entryIssues, statementClientTabs, storageClock, storageDue, storageWatchRole } from "../src/lib/office";
 
@@ -54,5 +55,7 @@ describe("money watch rules", () => {
     expect(isSuperAdmin({ email: "FahmoYusuf001@gmail.com", roleKeys: ["OWNER"] })).toBe(true);
     expect(isSuperAdmin({ email: "admin@cargokingexp.co.ke", roleKeys: ["OWNER"] })).toBe(false);
     expect(isSuperAdmin({ email: "admin@cargokingexp.co.ke", roleKeys: ["SUPER_ADMIN"] })).toBe(true);
+    expect(officeLinks(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" })).some((link) => link.href === "/admin/deleted" && link.label === "Deleted files")).toBe(true);
+    expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/admin/deleted")).toBe(false);
   });
 });
