@@ -3,7 +3,7 @@ import path from "path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
-import { accountingBreakdown, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS } from "./office";
+import { accountingBreakdown, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
 import type { AccountingRow, UpdateRow } from "@/server/office-store";
 
 function ksh(amount: number): string {
@@ -298,5 +298,98 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
     page.drawText(label, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(label, 12), y, size: 12, font: bold, color: navy });
   }
 
+  return Buffer.from(await pdf.save());
+}
+
+const KES = '"KES" #,##0.00';
+
+/** Plain workbook. No letterhead and no logo. */
+export async function plainStatementXlsx(input: {
+  client: string;
+  from: string;
+  to: string;
+  generated: string;
+  lines: ChargeSource[];
+}): Promise<Buffer> {
+  const ledger = statementLedger(input.lines);
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Statement");
+  sheet.addRow(["Client", input.client]);
+  sheet.addRow(["Statement period", input.from && input.to ? `${input.from} to ${input.to}` : ""]);
+  sheet.addRow(["Generated", input.generated]);
+  sheet.addRow([]);
+  const header = sheet.addRow(["Date", "Reference", "Description", "Debit", "Credit", "Running balance"]);
+  header.font = { bold: true };
+  for (const line of ledger.rows) {
+    const row = sheet.addRow([line.date, line.reference, line.description, line.debit, line.credit, line.balance]);
+    row.getCell(4).numFmt = KES;
+    row.getCell(5).numFmt = KES;
+    row.getCell(6).numFmt = KES;
+  }
+  const totals = sheet.addRow(["", "", "Closing balance", ledger.totalDebit, ledger.totalCredit, ledger.balance]);
+  totals.font = { bold: true };
+  totals.getCell(4).numFmt = KES;
+  totals.getCell(5).numFmt = KES;
+  totals.getCell(6).numFmt = KES;
+  sheet.views = [{ state: "frozen", ySplit: header.number, xSplit: 0 }];
+  sheet.getColumn(1).width = 14;
+  sheet.getColumn(2).width = 20;
+  sheet.getColumn(3).width = 46;
+  sheet.getColumn(4).width = 18;
+  sheet.getColumn(5).width = 18;
+  sheet.getColumn(6).width = 22;
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+/** One BL on the same letterhead. The full statement PDF is unchanged. */
+export async function letterheadChargesPdf(input: {
+  blNumber: string;
+  client: string;
+  containers: string;
+  date: string;
+  lines: ChargeSource[];
+}): Promise<Buffer> {
+  const pdf = await PdfLibDocument.create();
+  const source = await PdfLibDocument.load(readFileSync(path.join(process.cwd(), "public/brand/letterhead.pdf")));
+  const background = await pdf.embedPage(source.getPages()[0]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const navy = rgb(0.07, 0.16, 0.4);
+  const ink = rgb(0.09, 0.13, 0.18);
+  const muted = rgb(0.33, 0.4, 0.48);
+  const ledger = statementLedger(input.lines);
+  let page = pdf.addPage([PAGE_W, PAGE_H]);
+  const paint = () => page.drawPage(background, { x: -9.583, y: -9.395 });
+  paint();
+  let y = PAGE_H - TOP - 16;
+  const nextPage = () => {
+    page = pdf.addPage([PAGE_W, PAGE_H]);
+    paint();
+    y = PAGE_H - TOP - 16;
+  };
+  const room = (need: number) => {
+    if (y - need < BOTTOM) nextPage();
+  };
+  room(70);
+  page.drawText(`Charges for BL ${input.blNumber}`.slice(0, 70), { x: SIDE, y, size: 15, font: bold, color: navy });
+  y -= 16;
+  page.drawText(`Client: ${input.client}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`BL: ${input.blNumber}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`Containers: ${input.containers || "—"}`.slice(0, 100), { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`Date: ${input.date || "—"}`, { x: SIDE, y, size: 10, font, color: muted });
+  y -= 18;
+  for (const line of ledger.rows) {
+    room(16);
+    const money = line.credit > 0 ? `Credit ${ksh(line.credit)}` : ksh(line.debit);
+    page.drawText(line.description.slice(0, 52), { x: SIDE, y, size: 9, font, color: ink });
+    page.drawText(money, { x: PAGE_W - SIDE - font.widthOfTextAtSize(money, 9), y, size: 9, font, color: ink });
+    y -= 13;
+  }
+  room(20);
+  const closing = `BALANCE  KSH ${ksh(ledger.balance)}`;
+  page.drawText(closing, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(closing, 11), y, size: 11, font: bold, color: navy });
   return Buffer.from(await pdf.save());
 }

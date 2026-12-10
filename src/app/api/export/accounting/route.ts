@@ -1,19 +1,16 @@
 import { NextResponse } from "next/server";
+import { nairobiToday } from "@/lib/dates";
 import { denyUnless } from "@/lib/permissions";
+import { chargeLinesForStatement, statementFileName, statementPeriod } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
-import { letterheadStatementPdf, matrixXlsx, statementMatrix, statementTitle } from "@/lib/office-export";
-import { listStatements } from "@/server/flow-store";
+import { letterheadStatementPdf, plainStatementXlsx, statementTitle } from "@/lib/office-export";
+import { creditsForBls, listStatements } from "@/server/flow-store";
 
-async function file(buffer: Buffer, format: string, name: string) {
-  if (format === "pdf") {
-    return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}.pdf"` },
-    });
-  }
+function download(buffer: Buffer, contentType: string, filename: string) {
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${name}.xlsx"`,
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${filename.replace(/"/g, "")}"`,
     },
   });
 }
@@ -34,10 +31,18 @@ export async function GET(req: Request) {
     if (consignee && row.consigneeName.toLowerCase() !== consignee.toLowerCase()) return false;
     return true;
   });
-  const title = client ? `Statement — ${client} — ${month || "all months"}` : consignee ? statementTitle(consignee, url.searchParams.get("from"), url.searchParams.get("to")) : `Statements ${month || ""}`.trim();
-  const matrix = statementMatrix(rows);
-  const buffer = format === "pdf"
-    ? await letterheadStatementPdf(title, rows)
-    : await matrixXlsx(title, matrix);
-  return file(buffer, format, client || month ? "cargoking-statement" : "cargoking-accounting");
+  const fromQuery = url.searchParams.get("from");
+  const toQuery = url.searchParams.get("to");
+  const title = client ? `Statement — ${client} — ${month || "all months"}` : consignee ? statementTitle(consignee, fromQuery, toQuery) : `Statements ${month || ""}`.trim();
+  if (format === "pdf") {
+    const buffer = await letterheadStatementPdf(title, rows);
+    const pdfName = client || month ? "cargoking-statement.pdf" : "cargoking-accounting.pdf";
+    return download(buffer, "application/pdf", pdfName);
+  }
+  const period = statementPeriod(month, fromQuery, toQuery, rows.map((row) => row.gateInDate));
+  const clientName = client || (consignee ? consignee : rows.length === 1 ? rows[0].clientLabel : "All clients");
+  const credits = await creditsForBls(rows.map((row) => row.id));
+  const lines = rows.flatMap((row) => chargeLinesForStatement(row, credits.filter((credit) => credit.blId === row.id)));
+  const buffer = await plainStatementXlsx({ client: clientName, from: period.from, to: period.to, generated: nairobiToday(), lines });
+  return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(clientName, period.from, period.to));
 }

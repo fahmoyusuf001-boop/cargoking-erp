@@ -481,6 +481,114 @@ export function canModifyLockedMonth(isAdminUser: boolean, locked: boolean): boo
   return !locked || isAdminUser;
 }
 
+export type ChargeSource = {
+  date: string | null;
+  reference: string;
+  blNumber: string;
+  description: string;
+  debit: number;
+  credit: number;
+};
+
+export type LedgerRow = {
+  date: string;
+  reference: string;
+  description: string;
+  debit: number;
+  credit: number;
+  balance: number;
+};
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** Charge lines from a statement, in the same order the PDF prints them, plus any payments. */
+export function chargeLinesForStatement(
+  row: {
+    gateInDate: string | null;
+    entryNumber: string;
+    blNumber: string;
+    draft: AccountingDraft;
+    extras: { label?: string; ksh: number }[];
+  },
+  credits: { date: string; reference: string; description: string; amount: number }[] = [],
+): ChargeSource[] {
+  const money = accountingBreakdown(row.draft);
+  const reference = row.entryNumber.trim() || row.blNumber;
+  const charges: ChargeSource[] = money.lines.map((line) => ({
+    date: row.gateInDate,
+    reference,
+    blNumber: row.blNumber,
+    description: `${row.blNumber} · ${line.label}`,
+    debit: line.ksh > 0 ? line.ksh : 0,
+    credit: line.ksh < 0 ? round2(-line.ksh) : 0,
+  }));
+  for (const extra of row.extras) {
+    if (!extra.ksh) continue;
+    charges.push({
+      date: row.gateInDate,
+      reference,
+      blNumber: row.blNumber,
+      description: `${row.blNumber} · ${extra.label || "Extra charge"}`,
+      debit: extra.ksh > 0 ? extra.ksh : 0,
+      credit: extra.ksh < 0 ? round2(-extra.ksh) : 0,
+    });
+  }
+  for (const credit of credits) {
+    charges.push({
+      date: credit.date,
+      reference: credit.reference,
+      blNumber: row.blNumber,
+      description: credit.description,
+      debit: 0,
+      credit: credit.amount,
+    });
+  }
+  return charges;
+}
+
+export function statementLedger(lines: ChargeSource[]): { rows: LedgerRow[]; totalDebit: number; totalCredit: number; balance: number } {
+  const sorted = [...lines].sort((a, b) => {
+    const date = (a.date ?? "").localeCompare(b.date ?? "");
+    if (date !== 0) return date;
+    const bl = a.blNumber.localeCompare(b.blNumber);
+    if (bl !== 0) return bl;
+    return a.description.localeCompare(b.description);
+  });
+  let balance = 0;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const rows = sorted.map((line) => {
+    const debit = round2(line.debit);
+    const credit = round2(line.credit);
+    totalDebit = round2(totalDebit + debit);
+    totalCredit = round2(totalCredit + credit);
+    balance = round2(balance + debit - credit);
+    return { date: line.date ?? "", reference: line.reference, description: line.description, debit, credit, balance };
+  });
+  return { rows, totalDebit, totalCredit, balance };
+}
+
+export function statementPeriod(month: string | null | undefined, from: string | null | undefined, to: string | null | undefined, dates: (string | null | undefined)[]): { from: string; to: string } {
+  const start = from?.slice(0, 10);
+  const end = to?.slice(0, 10);
+  if (start && end) return { from: start, to: end };
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    const [year, mon] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+    return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+  }
+  const present = dates.map((date) => date?.slice(0, 10) || "").filter(Boolean).sort();
+  if (present.length) return { from: present[0], to: present[present.length - 1] };
+  return { from: "", to: "" };
+}
+
+export function statementFileName(client: string, from: string, to: string): string {
+  const safe = client.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() || "All clients";
+  return `Statement ${safe} ${from}-${to}.xlsx`;
+}
+
 export type AlertItem = { tone: "red" | "amber"; title: string; detail: string; href: string };
 
 export type DashboardFacts = {

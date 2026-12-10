@@ -31,6 +31,7 @@ import {
   sortByUrgency,
   statementComplete,
   statementIssues,
+  DEFAULT_USD_TO_KSH,
   toKsh,
   type AccountingDraft,
   type AlertItem,
@@ -433,6 +434,22 @@ export async function getStatement(id: string, actor: Principal) {
       ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
     })),
   };
+}
+
+export async function creditsForBls(blIds: string[]) {
+  if (blIds.length === 0) return [];
+  const rows = await prisma.receiptAllocation.findMany({
+    where: { invoice: { blId: { in: blIds } } },
+    include: { receipt: true, invoice: { select: { blId: true, bl: { select: { blNumber: true } } } } },
+  });
+  return rows.map((row) => ({
+    blId: row.invoice.blId,
+    blNumber: row.invoice.bl.blNumber,
+    date: isoDate(row.receipt.receivedAt) ?? "",
+    reference: row.receipt.reference || row.receipt.number,
+    description: `Payment ${row.receipt.number}`,
+    amount: toKsh(Number(row.amount), row.receipt.currency === "USD" ? "USD" : "KSH", Number(row.receipt.fxRate) || DEFAULT_USD_TO_KSH),
+  }));
 }
 
 export async function saveStatement(actor: Principal, blId: string, raw: Record<string, unknown>) {

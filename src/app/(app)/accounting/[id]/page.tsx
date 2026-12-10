@@ -33,6 +33,8 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           <h1>{row.blNumber}</h1>
         </div>
         <div className="row">
+          <a className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</a>
+          <a className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</a>
           <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>
           <Link className="btn secondary" href="/accounting?tab=statements">Statements</Link>
         </div>

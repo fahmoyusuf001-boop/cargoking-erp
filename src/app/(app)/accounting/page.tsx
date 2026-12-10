@@ -7,7 +7,7 @@ import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listApprovals, listStatements } from "@/server/flow-store";
 
-export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string }> }) {
+export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string; q?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
@@ -65,6 +65,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       ) : null}
       {tab === "statements" ? (
         <>
+          <form action="/accounting" method="get" className="row">
+            <input type="hidden" name="tab" value="statements" />
+            <input name="q" placeholder="Find a BL" aria-label="Find a BL" defaultValue={query.q || ""} />
+            <button className="btn" type="submit">Find</button>
+          </form>
           {reminder.length ? (
             <section className="section">
               <h2>Previous month still incomplete</h2>
@@ -72,7 +77,13 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
             </section>
           ) : null}
           {months.map((month) => {
-            const inMonth = statements.rows.filter((row) => row.monthKey === month && (!query.client || row.clientLabel === query.client || row.clientKey === query.client));
+            const q = (query.q || "").trim().toLowerCase();
+            const inMonth = statements.rows.filter((row) => {
+              if (row.monthKey !== month) return false;
+              if (query.client && row.clientLabel !== query.client && row.clientKey !== query.client) return false;
+              if (!q) return true;
+              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel}`.toLowerCase().includes(q);
+            });
             const clients = [...new Set(inMonth.map((row) => row.clientLabel))];
             const locked = inMonth.some((row) => row.locked);
             return (
@@ -98,7 +109,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                       <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</a>
                     </div>
                     <table>
-                      <thead><tr><th>Gate in</th><th>BL</th><th>Entry</th><th>Total KSH</th><th></th></tr></thead>
+                      <thead><tr><th>Gate in</th><th>BL</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
                       <tbody>
                         {inMonth.filter((row) => row.clientLabel === client).map((row) => {
                           const money = accountingBreakdown(row.draft);
@@ -110,6 +121,10 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                               <td>{row.entryNumber || "—"}</td>
                               <td>{(money.totalKsh + extra).toLocaleString("en-KE")}</td>
                               <td>{row.complete ? <span className="pill green">Complete</span> : <span className="pill red">CFS missing</span>}</td>
+                              <td className="row">
+                                <a className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</a>
+                                <a className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</a>
+                              </td>
                             </tr>
                           );
                         })}
