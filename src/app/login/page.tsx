@@ -1,3 +1,5 @@
+import { LoginForm } from "@/components/login-form";
+
 const DEMOS = [
   ["Admin", "amina.owner@demo.cargoking.test"],
   ["Updates", "updates.team@demo.cargoking.test"],
@@ -6,8 +8,7 @@ const DEMOS = [
   ["Empty Return", "empty.team@demo.cargoking.test"],
 ];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const query = await searchParams;
+export default function LoginPage() {
   return (
     <main className="login">
       <section className="login-hero">
@@ -23,21 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="login-panel">
         <h2>Sign in</h2>
-        {query.error === "pending" ? <p className="flash bad">Waiting for an admin to approve your account.</p> : null}
-        {query.error && query.error !== "pending" ? <p className="flash bad">Email or password is wrong.</p> : null}
-        <form action="/api/auth/login" method="post" className="grid">
-          <label className="field">
-            Email
-            <input name="email" type="email" autoComplete="username" required defaultValue="amina.owner@demo.cargoking.test" />
-          </label>
-          <label className="field">
-            Password
-            <input name="password" type="password" autoComplete="current-password" required defaultValue="Demo#2026" />
-          </label>
-          <button className="btn" type="submit">
-            Enter the office
-          </button>
-        </form>
+        <LoginForm />
         <p><a href="/signup">Create an account</a></p>
         <div>
           <p className="label">Demo password for every account: Demo#2026</p>

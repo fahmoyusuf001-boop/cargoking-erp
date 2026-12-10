@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { sessionCookie, signSession } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
-import { readFields, respond } from "@/lib/http";
+import { readFields, relativeRedirect, respond } from "@/lib/http";
 
 export async function POST(req: Request) {
   const fields = await readFields(req);
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     res.cookies.set(cookie.name, cookie.value, cookie.options);
     return res;
   }
-  const res = NextResponse.redirect(new URL("/", req.url), 303);
+  const res = relativeRedirect("/");
   res.cookies.set(cookie.name, cookie.value, cookie.options);
   return res;
 }

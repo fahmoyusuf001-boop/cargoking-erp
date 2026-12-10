@@ -1,0 +1,26 @@
+"use client";
+
+import { useActionState } from "react";
+import { loginAction, type LoginState } from "@/app/login/actions";
+
+const INITIAL: LoginState = { error: "", email: "amina.owner@demo.cargoking.test" };
+
+export function LoginForm() {
+  const [state, action, pending] = useActionState(loginAction, INITIAL);
+  return (
+    <form action={action} className="grid">
+      <label className="field">
+        Email
+        <input name="email" type="email" autoComplete="username" required defaultValue={state.email} key={state.email} />
+      </label>
+      <label className="field">
+        Password
+        <input name="password" type="password" autoComplete="current-password" required defaultValue="Demo#2026" />
+      </label>
+      {state.error ? <p className="flash bad" role="alert">{state.error}</p> : null}
+      <button className="btn" type="submit" disabled={pending}>
+        {pending ? "Checking" : "Enter the office"}
+      </button>
+    </form>
+  );
+}
