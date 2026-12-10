@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { relativeRedirect } from "@/lib/http";
 import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
@@ -15,6 +16,8 @@ function page(name: string) {
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !canUseCustoms(user)) return NextResponse.redirect(new URL("/login", req.url));
-  return new NextResponse(page("index.html"), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  if (!user) return relativeRedirect("/login", 307);
+  if (!canUseCustoms(user)) return relativeRedirect("/", 307);
+  const html = page("index.html").replace('<span id="lan"', '<span id="lan" hidden').replace('id="logoutBtn"', 'id="logoutBtn" hidden');
+  return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }

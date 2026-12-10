@@ -58,6 +58,14 @@ def create_app(data_dir, port=8765):
     def is_local():
         return request.remote_addr in ("127.0.0.1", "::1", "localhost")
 
+    def rates_editable():
+        # The ERP proxy always connects from this machine, so the host-PC check
+        # would let every Customs Desk user edit Kenya rates. The proxy sends
+        # X-Duty-Admin only for an Admin or Super Admin.
+        if trusted():
+            return request.headers.get("X-Duty-Admin") == "1"
+        return is_local()
+
     def trusted():
         token = os.environ.get("DUTYCALC_INTERNAL_TOKEN", "")
         return bool(token) and request.headers.get("X-Duty-Token") == token
@@ -262,11 +270,11 @@ def create_app(data_dir, port=8765):
     @app.get("/api/current_rates")
     def current_rates_get():
         return jsonify(entries=store.cur.entries, version=store.cur.doc.get("version"), path=store.cur.path,
-                       can_edit=is_local(), deleted=store.cur.doc.get("deleted", []))
+                       can_edit=rates_editable(), deleted=store.cur.doc.get("deleted", []))
 
     @app.post("/api/current_rates")
     def current_rates_post():
-        if not is_local():
+        if not rates_editable():
             return jsonify(error="Current rates can only be changed on the host PC (open http://localhost:%d there)." % port), 403
         b = request.json or {}
         ents = b.get("entries")

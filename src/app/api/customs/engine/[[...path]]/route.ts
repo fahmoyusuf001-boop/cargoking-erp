@@ -10,9 +10,10 @@ async function proxy(req: Request, path: string[]) {
   const user = await getCurrentUser();
   if (!user || !canUseCustoms(user)) return NextResponse.json({ error: "Customs Desk is not on your account" }, { status: 403 });
   const joined = path.join("/");
+  const admin = isAdmin(user) || isSuperAdmin(user);
   const adminOnly = req.method === "POST" && joined === "current_rates";
-  if (adminOnly && !isAdmin(user) && !isSuperAdmin(user)) return NextResponse.json({ error: "Only an admin can change current rates" }, { status: 403 });
-  const upstream = await dutyFetch(`/api/${joined}`, req, user.name);
+  if (adminOnly && !admin) return NextResponse.json({ error: "Only an admin can change current rates" }, { status: 403 });
+  const upstream = await dutyFetch(`/api/${joined}`, req, user.name, admin);
   const body = new Uint8Array(await upstream.arrayBuffer());
   const headers = new Headers();
   const type = upstream.headers.get("content-type");
