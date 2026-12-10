@@ -10,7 +10,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const denied = denyUnless(user, "ACCOUNTS", "view");
   if (denied) return NextResponse.json(denied.body, { status: denied.status });
   const { id } = await ctx.params;
-  const loaded = await loadRecord(id);
+  const loaded = await loadRecord(user!, id);
   if (!loaded) return NextResponse.json({ error: "BL not found" }, { status: 404 });
   return NextResponse.json({ facilitation: loaded.full.facilitation });
 }

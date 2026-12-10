@@ -32,6 +32,8 @@ import {
   type MoneyCurrency,
 } from "@/lib/office";
 import { getSettings } from "@/server/queries";
+import { officeAccessWhere, visibleFileId } from "@/server/client-access";
+import { permissionsFor, type Principal } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 
 export class OfficeError extends Error {
@@ -288,9 +290,10 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<
   };
 }
 
-export async function listUpdates(tab: "all" | "awaiting" | "discharged" | "gated" | "registered") {
+export async function listUpdates(user: Principal, tab: "all" | "awaiting" | "discharged" | "gated" | "registered") {
   const today = nairobiToday();
-  const rows = await prisma.billOfLading.findMany({ where: { closedAt: null }, include: updateInclude, orderBy: { createdAt: "desc" } });
+  const access = await officeAccessWhere(user, "UPDATES");
+  const rows = await prisma.billOfLading.findMany({ where: { AND: [{ closedAt: null }, access] }, include: updateInclude, orderBy: { createdAt: "desc" } });
   let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
   if (tab === "awaiting") mapped = sortAwaiting(mapped.filter((row) => row.phase === "awaiting"));
   if (tab === "discharged") mapped = mapped.filter((row) => row.phase === "discharged").sort((a, b) => (b.dischargeDate ?? "").localeCompare(a.dischargeDate ?? ""));
@@ -299,13 +302,22 @@ export async function listUpdates(tab: "all" | "awaiting" | "discharged" | "gate
   return { today, rows: mapped };
 }
 
+async function principalOf(actorId: string): Promise<Principal> {
+  const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
+  if (!user) throw new OfficeError("Sign in required", 401);
+  const roleKeys = user.roles.map((row) => row.role.key);
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys) };
+}
+
 export async function saveEntry(
   actorId: string,
   blId: string,
   input: { status: string; entryNumber: string; station: string; gates: { id: string; gatedInDate: string }[] },
 ) {
+  if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
   const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
-  if (!bl?.dischargeDate && !bl?.gateInDate) throw new OfficeError("Entry registration opens after discharge");
+  if (!bl) throw new OfficeError("BL not found", 404);
+  if (!bl.dischargeDate && !bl.gateInDate) throw new OfficeError("Entry registration opens after discharge");
   const issues = entryIssues(input);
   if (issues.length) throw new OfficeError(issues[0]);
   const registered = input.status === "REGISTERED";
@@ -335,9 +347,10 @@ export async function saveEntry(
   });
 }
 
-export async function getUpdate(id: string) {
+export async function getUpdate(user: Principal, id: string) {
   const today = nairobiToday();
-  const row = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] }, include: updateInclude });
+  const access = await officeAccessWhere(user, "UPDATES");
+  const row = await prisma.billOfLading.findFirst({ where: { AND: [{ OR: [{ id }, { blNumber: id }] }, access] }, include: updateInclude });
   if (!row) return null;
   return toUpdate(row as BlWithBits, today);
 }
@@ -458,6 +471,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     gatedInDate: day(line.gatedInDate),
   });
   if (existingId) {
+    if (actorId && !(await visibleFileId(await principalOf(actorId), existingId, "UPDATES"))) throw new OfficeError("BL not found", 404);
     const previous = await prisma.billOfLading.findUnique({
       where: { id: existingId },
       include: { consignee: true, shippingLine: true, containers: { include: { emptyReturn: true } } },

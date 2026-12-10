@@ -15,7 +15,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   if (!can(user, "CLEARING", "edit")) redirect("/");
   const { id } = await params;
   const query = await searchParams;
-  const row = await getUpdate(id);
+  const row = await getUpdate(user, id);
   if (!row) notFound();
   const editable = can(user, "CLEARING", "edit");
   const history = await auditTrail(row.id, user);

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail } from "@/server/flow-store";
+import { visibleFileId } from "@/server/client-access";
 import { prisma } from "@/lib/prisma";
 
 export default async function AuditPage({ params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +11,7 @@ export default async function AuditPage({ params }: { params: Promise<{ id: stri
   const allowed = isAdmin(user) || can(user, "CLEARING", "edit") || can(user, "DELIVERY", "view") || can(user, "EMPTY", "view") || can(user, "ACCOUNTS", "view");
   if (!allowed) redirect("/");
   const { id } = await params;
+  if (!(await visibleFileId(user, id, "any"))) notFound();
   const bl = await prisma.billOfLading.findFirst({ where: { OR: [{ id }, { blNumber: id }] } });
   if (!bl) notFound();
   const rows = await auditTrail(bl.id, user);

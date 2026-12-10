@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { deactivateRefusal, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
+import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
+import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { isAdmin, permissionsFor, ROLE_PRESETS, type Principal } from "@/lib/permissions";
 import { findUserByEmail } from "@/lib/users";
@@ -113,10 +115,11 @@ function doPayment(bl: NonNullable<Loaded>) {
   return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
 }
 
-export async function listDelivery(tab: "pending" | "approved" | "rejected" | "status" | "issued") {
+export async function listDelivery(user: Principal, tab: "pending" | "approved" | "rejected" | "status" | "issued") {
   const today = nairobiToday();
+  const access = await officeAccessWhere(user, "DELIVERY");
   const rows = await prisma.billOfLading.findMany({
-    where: { gateInDate: { not: null }, entryStatus: "REGISTERED" },
+    where: { AND: [{ gateInDate: { not: null }, entryStatus: "REGISTERED" }, access] },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -159,10 +162,14 @@ export async function listDelivery(tab: "pending" | "approved" | "rejected" | "s
   return { today, rows: sortByUrgency(mapped.filter((row) => row.status === "DRAFT" || row.status === "PENDING")) };
 }
 
-export async function getDelivery(id: string) {
+export async function getDelivery(user: Principal, id: string) {
   const today = nairobiToday();
   const settings = await getSettings();
-  const bl = await loadBl(id);
+  const access = await officeAccessWhere(user, "DELIVERY");
+  const bl = await prisma.billOfLading.findFirst({
+    where: { AND: [{ OR: [{ id }, { blNumber: id }] }, access] },
+    include: blInclude,
+  });
   if (!bl?.gateInDate) return null;
   const payment = doPayment(bl);
   const approved = payment?.status === "APPROVED";
@@ -219,7 +226,13 @@ export async function getDelivery(id: string) {
   };
 }
 
+async function requireFile(actorId: string, blId: string, scope: "any" | "UPDATES" | "DELIVERY" = "any") {
+  const actor = await viewerPrincipal(actorId);
+  if (!actor || !(await visibleFileId(actor, blId, scope))) throw new OfficeError("BL not found", 404);
+}
+
 export async function submitDoPayment(actorId: string, blId: string, amount: number, currency: MoneyCurrency) {
+  await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl?.gateInDate) throw new OfficeError("Gate in is required before a DO payment");
   const current = doPayment(bl);
@@ -255,6 +268,7 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
 }
 
 export async function createExtra(actorId: string, blId: string, chargeType: string, description: string, amount: number, currency: MoneyCurrency) {
+  await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl?.gateInDate) throw new OfficeError("Gate in is required");
   if (!["DETENTION", "GUARANTEE_VALIDATION", "OTHER"].includes(chargeType)) throw new OfficeError("Choose a charge type");
@@ -299,6 +313,7 @@ export async function saveDoStatus(
   blId: string,
   input: { paid: boolean; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string },
 ) {
+  await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
   if (doPayment(bl)?.status !== "APPROVED") throw new OfficeError("DO status opens after Accounts approves the shipping payment");
@@ -443,11 +458,12 @@ function draftFrom(
   };
 }
 
-export async function listStatements() {
+export async function listStatements(user?: Principal) {
   const today = nairobiToday();
   const settings = await getSettings();
+  const access = user ? await officeAccessWhere(user, "any") : {};
   const rows = await prisma.billOfLading.findMany({
-    where: { payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { AND: [{ payments: { some: { kind: "DO", status: "APPROVED" } } }, access] },
     include: { ...blInclude },
     orderBy: { gateInDate: "asc" },
   });
@@ -499,7 +515,7 @@ export async function listStatements() {
 }
 
 export async function getStatement(id: string, actor: Principal) {
-  const loaded = await getDelivery(id);
+  const loaded = await getDelivery(actor, id);
   if (!loaded?.approved) return null;
   const bl = await loadBl(id);
   if (!bl) return null;
@@ -622,10 +638,11 @@ export async function closeMonth(actor: Principal, monthKey: string) {
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "StatementMonth", entityId: monthKey, module: "ADMIN", summary: `Closed statement month ${monthKey}` });
 }
 
-export async function listEmpty(tab: "open" | "confirmed") {
+export async function listEmpty(user: Principal, tab: "open" | "confirmed") {
   const today = nairobiToday();
+  const access = await officeAccessWhere(user, "any");
   const rows = await prisma.billOfLading.findMany({
-    where: { cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } },
+    where: { AND: [{ cargoType: "CONTAINERISED", payments: { some: { kind: "DO", status: "APPROVED" } } }, access] },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
@@ -680,6 +697,7 @@ export async function saveContainerReturn(
 ) {
   const container = await prisma.container.findUnique({ where: { id: containerId }, include: { emptyReturn: true, bl: { include: { payments: true, containers: true, doRecord: true } } } });
   if (!container) throw new OfficeError("Container not found", 404);
+  await requireFile(actorId, container.blId, "any");
   const approved = container.bl.payments.some((row) => row.kind === "DO" && row.status === "APPROVED");
   if (!reachesEmptyReturn(cargoOf(container.bl.cargoType), approved)) throw new OfficeError("This file is not on empty return");
   if (!input.dropConfirmed) throw new OfficeError("Tick drop confirmed");
@@ -712,13 +730,13 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   const today = nairobiToday();
   const [updates, delivery, approvals, statements, empties] = await Promise.all([
     prisma.billOfLading.findMany({ where: { gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
-    listDelivery("pending"),
+    listDelivery(user, "pending"),
     listApprovals(),
-    listStatements(),
-    listEmpty("open"),
+    listStatements(user),
+    listEmpty(user, "open"),
   ]);
   const [rejected, expiries, reefers] = await Promise.all([
-    listDelivery("rejected"),
+    listDelivery(user, "rejected"),
     expiryAlerts(),
     prisma.billOfLading.findMany({
       where: { containers: { some: { containerType: "REEFER" } } },
@@ -785,7 +803,7 @@ export async function auditTrail(blId: string, user: Principal) {
     }));
 }
 
-export async function signupAccount(input: { name: string; email: string; password: string; role: string; specify: string }) {
+export async function signupAccount(input: { name: string; email: string; password: string; role: string; specify: string; clients?: string[] }) {
   const issues = signupIssues(input.role, input.specify);
   if (issues.length) throw new OfficeError(issues[0]);
   if (input.password.length < 8) throw new OfficeError("Password must be at least 8 characters");
@@ -820,13 +838,14 @@ export async function signupAccount(input: { name: string; email: string; passwo
       active: false,
       requestedRoleKey: input.role,
       requestedRoleOther: input.role === "OTHER" ? input.specify.trim() : null,
+      requestedClients: (input.clients || []).map((item) => item.trim().toUpperCase()).filter(Boolean).join(","),
       roles: { create: [{ roleId: role.id }] },
     },
   });
 }
 
 export async function listPeople() {
-  const users = await prisma.user.findMany({ include: { roles: { include: { role: true } } }, orderBy: { createdAt: "desc" } });
+  const users = await prisma.user.findMany({ include: { roles: { include: { role: true } }, clientAssignments: true }, orderBy: { createdAt: "desc" } });
   return users.map((user) => ({
     id: user.id,
     name: user.name,
@@ -834,6 +853,8 @@ export async function listPeople() {
     active: user.active,
     roles: user.roles.map((row) => row.role.key),
     requestedRoleOther: user.requestedRoleOther,
+    requestedClients: user.requestedClients || "",
+    clients: user.clientAssignments.map((row) => ({ module: row.module, clientKey: row.clientKey })),
   }));
 }
 
@@ -843,16 +864,35 @@ async function adminCount(): Promise<number> {
 }
 
 async function loadAccount(userId: string) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } }, clientAssignments: true } });
   if (!user) throw new OfficeError("Account not found", 404);
   return user;
 }
 
-export async function approveAccount(actor: Principal, userId: string) {
+export async function approveAccount(actor: Principal, userId: string, input?: { roles?: string[]; updatesClients?: string[]; deliveryClients?: string[] }) {
   if (!isAdmin(actor)) throw new OfficeError("Only an admin can approve an account", 403);
-  await loadAccount(userId);
-  await prisma.user.update({ where: { id: userId }, data: { active: true } });
-  await writeAudit({ userId: actor.id, action: "APPROVE", entity: "User", entityId: userId, module: "ADMIN", summary: "Approved an account" });
+  const target = await loadAccount(userId);
+  const requested = (input?.roles || []).map((role) => role.trim()).filter(Boolean);
+  if (requested.length) {
+    if (isOwnerEmail(target.email) && !requested.includes("OWNER")) throw new OfficeError(OWNER_LOCK_MESSAGE, 403);
+    const droppingAdmin = isAdminRole(target.roles.map((row) => row.role.key)) && !requested.some((role) => role === "OWNER" || role === "SUPER_ADMIN");
+    if (droppingAdmin && (await adminCount()) <= 1) throw new OfficeError(LAST_ADMIN_MESSAGE, 403);
+    await prisma.userRole.deleteMany({ where: { userId } });
+    for (const key of requested) {
+      const role = await ensurePresetRole(key);
+      await prisma.userRole.create({ data: { userId, roleId: role.id } });
+    }
+  }
+  await prisma.user.update({ where: { id: userId }, data: { active: true, requestedClients: null } });
+  if (input) await replaceClientAssignments(userId, input.updatesClients || [], input.deliveryClients || []);
+  await writeAudit({
+    userId: actor.id,
+    action: "APPROVE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `Approved ${target.name}. Roles: ${(requested.length ? requested : target.roles.map((row) => row.role.key)).join(", ") || "unchanged"}. Updates clients: ${(input?.updatesClients || []).join(", ") || "none"}. DO clients: ${(input?.deliveryClients || []).join(", ") || "none"}.`,
+  });
 }
 
 export async function rejectAccount(actor: Principal, userId: string, reason = "") {
@@ -924,6 +964,7 @@ export async function permanentlyDeleteBill(actor: Principal, blId: string, reas
 }
 
 export async function requestBillDeletion(actor: Principal, blId: string, reason: string) {
+  if (!(await visibleFileId(actor, blId, "any"))) throw new OfficeError("BL not found", 404);
   if (isSuperAdmin(actor)) throw new OfficeError("A Super Admin deletes the file directly");
   if (!reason.trim()) throw new OfficeError("A reason is required");
   const bl = await fileForDelete(blId);
@@ -1009,6 +1050,7 @@ export async function pendingDeleteBlIds() {
 }
 
 export async function savePluggingCharge(actorId: string, blId: string, amount: number, currency: "USD" | "KSH") {
+  await requireFile(actorId, blId, "any");
   if (!(amount > 0)) throw new OfficeError("Enter the plugging charge amount");
   const bl = await loadBl(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
@@ -1053,6 +1095,110 @@ export async function changeAccountEmail(actor: Principal, userId: string, nextE
   if (domainIssue) throw new OfficeError(domainIssue);
   await prisma.user.update({ where: { id: userId }, data: { email } });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, module: "ADMIN", summary: "Changed an account email" });
+}
+
+async function ensurePresetRole(roleKey: string) {
+  const preset = ROLE_PRESETS.find((role) => role.key === roleKey);
+  if (!preset) throw new OfficeError("Choose a role");
+  const role = await prisma.role.upsert({
+    where: { key: preset.key },
+    update: { name: preset.name, description: preset.description },
+    create: { key: preset.key, name: preset.name, description: preset.description, system: true },
+  });
+  const grants = permissionsFor([preset.key]);
+  for (const [moduleKey, permission] of Object.entries(grants)) {
+    await prisma.rolePermission.upsert({
+      where: { roleId_module: { roleId: role.id, module: moduleKey as never } },
+      update: { canView: permission.view, canEdit: permission.edit },
+      create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
+    });
+  }
+  return role;
+}
+
+async function replaceClientAssignments(userId: string, updates: string[], delivery: string[]) {
+  const rows = [
+    ...updates.map((key) => ({ userId, module: "UPDATES", clientKey: normalizeClientKey(key) })),
+    ...delivery.map((key) => ({ userId, module: "DELIVERY", clientKey: normalizeClientKey(key) })),
+  ].filter((row) => row.clientKey);
+  await prisma.clientAssignment.deleteMany({ where: { userId } });
+  if (rows.length) await prisma.clientAssignment.createMany({ data: rows });
+}
+
+export async function addUserRole(actor: Principal, userId: string, roleKey: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
+  const target = await loadAccount(userId);
+  const role = await ensurePresetRole(roleKey);
+  const before = target.roles.map((row) => row.role.key);
+  await prisma.userRole.upsert({
+    where: { userId_roleId: { userId, roleId: role.id } },
+    update: {},
+    create: { userId, roleId: role.id },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `Added role ${roleKey} for ${target.name}. ${before.join(", ") || "none"} -> ${[...new Set([...before, roleKey])].join(", ")}`,
+  });
+}
+
+export async function removeUserRole(actor: Principal, userId: string, roleKey: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
+  const target = await loadAccount(userId);
+  const keys = target.roles.map((row) => row.role.key);
+  if (isOwnerEmail(target.email) && roleKey === "OWNER") throw new OfficeError(OWNER_LOCK_MESSAGE, 403);
+  const next = keys.filter((key) => key !== roleKey);
+  if (isAdminRole(keys) && !isAdminRole(next) && (await adminCount()) <= 1) throw new OfficeError(LAST_ADMIN_MESSAGE, 403);
+  const role = await prisma.role.findUnique({ where: { key: roleKey } });
+  if (!role) throw new OfficeError("Choose a role");
+  await prisma.userRole.deleteMany({ where: { userId, roleId: role.id } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `Removed role ${roleKey} from ${target.name}. ${keys.join(", ") || "none"} -> ${next.join(", ") || "none"}`,
+  });
+}
+
+export async function setClientAssignments(actor: Principal, userId: string, updates: string[], delivery: string[]) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can assign clients", 403);
+  const target = await loadAccount(userId);
+  const before = target.clientAssignments.map((row) => `${row.module}:${row.clientKey}`).join(", ");
+  await replaceClientAssignments(userId, updates, delivery);
+  const after = [...updates.map((key) => `UPDATES:${normalizeClientKey(key)}`), ...delivery.map((key) => `DELIVERY:${normalizeClientKey(key)}`)].join(", ");
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `Client assignment for ${target.name}. ${before || "none"} -> ${after || "none"}`,
+  });
+}
+
+export async function reassignClients(actor: Principal, fromId: string, toId: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can reassign clients", 403);
+  if (!fromId || !toId || fromId === toId) throw new OfficeError("Choose a different person");
+  const [from, to] = await Promise.all([loadAccount(fromId), loadAccount(toId)]);
+  if (!from.clientAssignments.length) throw new OfficeError("That account has no clients to reassign");
+  const moved = from.clientAssignments.map((row) => `${row.module}:${row.clientKey}`);
+  for (const row of from.clientAssignments) {
+    await prisma.clientAssignment.deleteMany({ where: { userId: toId, module: row.module, clientKey: row.clientKey } });
+    await prisma.clientAssignment.update({ where: { id: row.id }, data: { userId: toId } });
+  }
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: fromId,
+    module: "ADMIN",
+    summary: `Reassigned clients from ${from.name} to ${to.name}: ${moved.join(", ")}`,
+  });
 }
 
 export async function changeRole(actor: Principal, userId: string, roleKey: string) {

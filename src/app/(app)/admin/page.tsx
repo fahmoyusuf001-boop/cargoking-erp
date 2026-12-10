@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
 import { isOwnerEmail } from "@/lib/account-guards";
+import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
-import { displayRoles } from "@/lib/office";
+import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
 
@@ -52,14 +54,46 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                           </form>
                         </div>
                       ) : null}
-                      <form action="/api/admin/users" method="post" className="row">
-                        <input type="hidden" name="action" value="role" />
+                      <div className="row">
+                        {person.roles.map((role) => (
+                          <ConfirmForm key={role} action="/api/admin/users" subject={`${choices.find((item) => item.key === role)?.name || role} for ${person.name}`}>
+                            <input type="hidden" name="action" value="remove-role" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <input type="hidden" name="role" value={role} />
+                            <button className="btn secondary tiny" type="submit">Remove role</button>
+                          </ConfirmForm>
+                        ))}
+                      </div>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="add-role" />
                         <input type="hidden" name="userId" value={person.id} />
-                        <select name="role" defaultValue={person.roles.includes("OWNER") ? "OWNER" : person.roles[0] || "OTHER"}>
+                        <select name="role" defaultValue="UPDATES">
                           {choices.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
                         </select>
-                        <button className="btn secondary" type="submit">Change role</button>
-                      </form>
+                        <button className="btn secondary" type="submit">Add role</button>
+                      </ConfirmForm>
+                      <ConfirmForm action="/api/admin/users" subject={person.name}>
+                        <input type="hidden" name="action" value="clients" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <p>Updates clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "UPDATES" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Delivery Order clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`d-${client}`}><input type="checkbox" name={`delivery_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "DELIVERY" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <button className="btn secondary" type="submit">Save clients</button>
+                      </ConfirmForm>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="reassign" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <select name="toUserId" required>
+                          <option value="">Choose a person</option>
+                          {people.filter((other) => other.id !== person.id && other.active).map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
+                        </select>
+                        <button className="btn secondary" type="submit">Reassign clients</button>
+                      </ConfirmForm>
                     </>
                   )}
                 </td>

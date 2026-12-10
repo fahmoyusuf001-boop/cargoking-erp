@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
+import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
 import {
   KPA_EXPECTED_PAGE,
@@ -63,7 +64,7 @@ export async function loadPublicSightings(fetchPage: (url: string) => Promise<Bu
   return { sightings, sourceUrl: `${KPA_EXPECTED_PAGE} ${expectedFile.url}` };
 }
 
-async function notify(blId: string, blNumber: string, consignee: string, kind: "berth" | "discharge", label: string) {
+async function notify(blId: string, blNumber: string, consignee: string, clientKey: string, kind: "berth" | "discharge", label: string) {
   const subject = kind === "berth"
     ? `Berth allocated · ${consignee} BL ${blNumber}`
     : `Discharge started · ${consignee} BL ${blNumber}`;
@@ -71,11 +72,18 @@ async function notify(blId: string, blNumber: string, consignee: string, kind: "
     ? `${consignee} BL ${blNumber} is now ${label} on the KPA list. The file status was not changed.`
     : `${consignee} BL ${blNumber} shows discharge started (${label}) on the KPA list. The file status was not changed.`;
   const users = await prisma.user.findMany({
-    where: { active: true, deletedAt: null, roles: { some: { role: { key: "UPDATES" } } } },
-    select: { email: true },
+    where: { active: true, deletedAt: null },
+    select: { id: true, email: true, roles: { select: { role: { select: { key: true } } } } },
   });
+  const assignments = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
   const owners = ownerAlertEmails();
-  const recipients = users.length ? users.map((user) => user.email) : owners.slice(0, 1);
+  const routed = alertRecipients({
+    role: "UPDATES",
+    clientKey,
+    people: users.map((user) => ({ id: user.id, email: user.email, roleKeys: user.roles.map((row) => row.role.key) })),
+    assignments: assignments.flatMap((row) => (row.module === "UPDATES" || row.module === "DELIVERY" ? [{ userId: row.userId, module: row.module, clientKey: row.clientKey }] : [])),
+  });
+  const recipients = routed.length ? routed : owners.slice(0, 1);
   for (const email of recipients) {
     const cc = owners.filter((owner) => owner !== email.toLowerCase());
     await sendMail({ to: email, cc, kind: "reminder", subject, text, html: `<p>${text}</p>` });
@@ -95,7 +103,7 @@ async function notify(blId: string, blNumber: string, consignee: string, kind: "
 export async function checkOpenVessels(load: typeof loadPublicSightings = loadPublicSightings): Promise<{ checked: number; failed: boolean }> {
   const files = await prisma.billOfLading.findMany({
     where: { closedAt: null, gateInDate: null, vessel: { not: null }, voyage: { not: null } },
-    select: { id: true, blNumber: true, vessel: true, voyage: true, consignee: { select: { name: true } } },
+    select: { id: true, blNumber: true, vessel: true, voyage: true, officeClient: true, officeClientOther: true, consignee: { select: { name: true } } },
   });
   const open = files.filter((file) => file.vessel?.trim() && file.voyage?.trim());
   if (!open.length) return { checked: 0, failed: false };
@@ -128,7 +136,7 @@ export async function checkOpenVessels(load: typeof loadPublicSightings = loadPu
     });
     const notice = vesselChangeNotice(previous?.status, status);
     if (notice) {
-      await notify(file.id, file.blNumber, file.consignee.name, notice, detail).catch((error) => {
+      await notify(file.id, file.blNumber, file.consignee.name, clientAccessKey(file.officeClient, file.officeClientOther), notice, detail).catch((error) => {
         console.warn(`vessel notice failed ${error instanceof Error ? error.message : "send failed"}`);
       });
     }

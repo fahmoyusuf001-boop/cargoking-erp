@@ -124,11 +124,13 @@ model User {
   phone              String?
   requestedRoleKey   String?
   requestedRoleOther String?
+  requestedClients   String?
   sessionVersion     Int            @default(0)
   signupRejectReason String?
   deletedAt          DateTime?
   createdAt          DateTime       @default(now())
   roles        UserRole[]
+  clientAssignments ClientAssignment[]
   allocated    BillOfLading[] @relation("Allocated")
   auditLogs    AuditLog[]
   passwordResets PasswordResetToken[]
@@ -152,6 +154,17 @@ model PasswordResetAttempt {
   createdAt DateTime @default(now())
 
   @@index([bucket, createdAt])
+}
+
+model ClientAssignment {
+  id        String @id @default(cuid())
+  userId    String
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module    String
+  clientKey String
+
+  @@unique([userId, module, clientKey])
+  @@index([module, clientKey])
 }
 
 model Role {

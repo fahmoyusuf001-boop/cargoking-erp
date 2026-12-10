@@ -11,6 +11,7 @@ const { tx, prismaMock } = vi.hoisted(() => {
   };
   const prismaMock = {
     billOfLading: { findFirst: vi.fn() },
+    clientAssignment: { findMany: vi.fn(async () => []) },
     deleteRequest: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<void>) => fn(tx)),
   };

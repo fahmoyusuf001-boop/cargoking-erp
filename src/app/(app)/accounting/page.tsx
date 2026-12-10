@@ -13,7 +13,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
   const tab = query.tab === "statements" ? "statements" : "approval";
-  const [approvals, statements] = await Promise.all([listApprovals(), listStatements()]);
+  const [approvals, statements] = await Promise.all([listApprovals(), listStatements(user)]);
   const admin = isAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
     ? statements.rows.filter((row) => row.monthKey === statements.previousMonth && !row.complete)

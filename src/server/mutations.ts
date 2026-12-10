@@ -1,5 +1,6 @@
 import { Prisma, type Currency } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { visibleFileId } from "@/server/client-access";
 import {
   applyDeposit,
   clientReceipt,
@@ -105,6 +106,7 @@ async function resolveConsignee(fields: Record<string, string>) {
 }
 
 export async function updateBl(user: Principal, blId: string, fields: Record<string, string>) {
+  if (!(await visibleFileId(user, blId))) throw new AppError("BL not found", 404);
   const current = await prisma.billOfLading.findUnique({ where: { id: blId } });
   if (!current) throw new AppError("BL not found", 404);
   if (fields.customsValue || fields.dutyRate || fields.exciseRate || fields.facilitationDecision) {
@@ -494,6 +496,7 @@ export async function waiveItem(user: Principal, blId: string, itemKey: string, 
 }
 
 export async function uploadSlot(user: Principal, blId: string, slotKey: string, file: File) {
+  if (!(await visibleFileId(user, blId))) throw new AppError("BL not found", 404);
   const meta = slotMeta(slotKey);
   const ownsSlot = can(user, meta.module, "edit");
   const accounts = can(user, "ACCOUNTS", "edit");
@@ -539,7 +542,7 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
 }
 
 export async function readyAction(user: Principal, blId: string, action: "ready" | "close" | "override-ready" | "override-close", reason?: string) {
-  const loaded = await loadRecord(blId);
+  const loaded = await loadRecord(user, blId);
   if (!loaded) throw new AppError("BL not found", 404);
   const settings = await getSettings();
   const record = await prisma.billOfLading.findUniqueOrThrow({ where: { id: loaded.full.id }, include: blInclude });

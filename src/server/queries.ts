@@ -4,6 +4,7 @@ import { buildReports, type DraftEntry } from "@/lib/accounts";
 import { projectBl, projectBlSummary, type FullBl } from "@/lib/bl-view";
 import { nairobiToday, monthRange } from "@/lib/dates";
 import { fieldRestricted, type Principal } from "@/lib/permissions";
+import { officeAccessWhere } from "@/server/client-access";
 import { blInclude, settingsFrom, toFullBl, type BlRecord } from "@/server/map";
 
 async function nameMap() {
@@ -37,9 +38,10 @@ export async function loadFullRecords(where: Prisma.BillOfLadingWhereInput = {})
   return rows.map((row) => toFullBl(row, names, settings, listed.get(row.clientId)?.has(row.blNumber) ?? false));
 }
 
-export async function loadRecord(idOrNumber: string): Promise<{ record: BlRecord; full: FullBl } | null> {
+export async function loadRecord(user: Principal, idOrNumber: string): Promise<{ record: BlRecord; full: FullBl } | null> {
+  const access = await officeAccessWhere(user, "any");
   const row = await prisma.billOfLading.findFirst({
-    where: { OR: [{ id: idOrNumber }, { blNumber: idOrNumber }] },
+    where: { AND: [{ OR: [{ id: idOrNumber }, { blNumber: idOrNumber }] }, access] },
     include: blInclude,
   });
   if (!row) return null;
@@ -52,13 +54,14 @@ export async function loadRecord(idOrNumber: string): Promise<{ record: BlRecord
   return { record: row, full: toFullBl(row, names, settings, listed) };
 }
 
-function visibleWhere(user: Principal, where: Prisma.BillOfLadingWhereInput = {}): Prisma.BillOfLadingWhereInput {
-  if (!fieldRestricted(user)) return where;
-  return { AND: [where, { allocatedToId: user.id }] };
+async function visibleWhere(user: Principal, where: Prisma.BillOfLadingWhereInput = {}): Promise<Prisma.BillOfLadingWhereInput> {
+  const access = await officeAccessWhere(user, "any");
+  const scoped = fieldRestricted(user) ? { AND: [where, { allocatedToId: user.id }] } : where;
+  return { AND: [scoped, access] };
 }
 
 export async function filesFor(user: Principal, where: Prisma.BillOfLadingWhereInput = {}) {
-  const full = await loadFullRecords(visibleWhere(user, where));
+  const full = await loadFullRecords(await visibleWhere(user, where));
   return full.map((bl) => ({ full: bl, summary: projectBlSummary(bl, user), view: projectBl(bl, user) }));
 }
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
+import { STATEMENT_CLIENTS } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
 import { signupAccount } from "@/server/flow-store";
@@ -33,6 +34,10 @@ export async function signupAction(_prev: SignupState, formData: FormData): Prom
       password: String(formData.get("password") || ""),
       role,
       specify,
+      clients: [
+        ...STATEMENT_CLIENTS.filter((client) => formData.get(`client_${client}`) === "yes"),
+        String(formData.get("clientOther") || "").trim() ? `OTHER: ${String(formData.get("clientOther") || "").trim()}` : "",
+      ].filter(Boolean),
     });
   } catch (error) {
     if (error instanceof OfficeError) {

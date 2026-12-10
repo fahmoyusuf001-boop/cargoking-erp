@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
 import { isOwnerEmail } from "@/lib/account-guards";
-import { isAdmin } from "@/lib/permissions";
-import { displayRoles } from "@/lib/office";
+import { ALL_CLIENTS } from "@/lib/client-access";
+import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
+import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
 
@@ -11,6 +12,8 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   if (!isAdmin(user)) redirect("/");
   const query = await searchParams;
   const waiting = (await listPeople()).filter((person) => !person.active);
+  const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "OTHER"].includes(role.key));
+  const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -36,13 +39,29 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                 </td>
                 <td>
                   {isOwnerEmail(person.email) ? null : (
+                    <>
+                    <form action="/api/admin/users" method="post">
+                      <input type="hidden" name="action" value="approve" />
+                      <input type="hidden" name="returnTo" value="/admin/approvals" />
+                      <input type="hidden" name="userId" value={person.id} />
+                      <div>
+                        {roleChoices.map((role) => (
+                          <label key={role.key}><input type="checkbox" name={`role_${role.key}`} value="yes" defaultChecked={person.roles.includes(role.key)} /> {role.name}</label>
+                        ))}
+                      </div>
+                      <div>
+                        <p>Updates clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={requested(person.requestedClients).includes(client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Delivery Order clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`d-${client}`}><input type="checkbox" name={`delivery_${client}`} value="yes" defaultChecked={requested(person.requestedClients).includes(client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                      </div>
+                      <button className="btn" type="submit">Approve</button>
+                    </form>
                     <div className="row">
-                      <form action="/api/admin/users" method="post">
-                        <input type="hidden" name="action" value="approve" />
-                        <input type="hidden" name="returnTo" value="/admin/approvals" />
-                        <input type="hidden" name="userId" value={person.id} />
-                        <button className="btn" type="submit">Approve</button>
-                      </form>
                       <ConfirmForm action="/api/admin/users" subject={person.email}>
                         <input type="hidden" name="action" value="reject" />
                         <input type="hidden" name="returnTo" value="/admin/approvals" />
@@ -50,6 +69,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                         <button className="btn secondary" type="submit">Reject</button>
                       </ConfirmForm>
                     </div>
+                    </>
                   )}
                 </td>
               </tr>

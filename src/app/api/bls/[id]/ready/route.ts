@@ -10,7 +10,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const { id } = await ctx.params;
   const fields = await readFields(req);
-  const loaded = await loadRecord(id);
+  const loaded = await loadRecord(user, id);
   if (!loaded) return NextResponse.json({ error: "BL not found" }, { status: 404 });
   const action = (fields.action || "ready") as "ready" | "close" | "override-ready" | "override-close";
   const decision = assertReadyAction({

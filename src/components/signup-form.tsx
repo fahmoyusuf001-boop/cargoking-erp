@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { SIGNUP_ROLES } from "@/lib/office";
+import { SIGNUP_ROLES, STATEMENT_CLIENTS } from "@/lib/office";
 import { signupAction, type SignupState } from "@/app/signup/actions";
 
 const INITIAL: SignupState = { error: "", emailError: "", notice: "", name: "", email: "", role: "UPDATES", specify: "" };
@@ -39,6 +39,14 @@ export function SignupForm() {
         </select>
       </label>
       <label className="field">Specify if Other<input name="specify" defaultValue={state.specify} key={`specify-${state.specify}`} /></label>
+      <fieldset className="field">
+        <legend>Clients you handle</legend>
+        <p className="muted">This is a request. An admin confirms it when they approve the account.</p>
+        {STATEMENT_CLIENTS.map((client) => (
+          <label key={client}><input type="checkbox" name={`client_${client}`} value="yes" /> {client}</label>
+        ))}
+        <label>Other client<input name="clientOther" /></label>
+      </fieldset>
       <button className="btn" type="submit" disabled={pending}>{pending ? "Sending" : "Request access"}</button>
     </form>
   );

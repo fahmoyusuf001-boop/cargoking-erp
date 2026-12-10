@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
+import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { earliestDate, etaAlert, expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
 
-type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; subject: string; text: string };
+type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; clientKey: string; subject: string; text: string };
 
 export async function runReminders(today = nairobiToday()): Promise<{ sent: number; skipped: number }> {
   const hits: Hit[] = [];
@@ -15,6 +16,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
     include: { consignee: true, doRecord: true, containers: { include: { emptyReturn: true } }, payments: true },
   });
   for (const bl of files) {
+    const clientKey = clientAccessKey(bl.officeClient, bl.officeClientOther);
     const types = bl.containers.map((container) => container.containerType);
     const reefer = types.some((type) => normalizeContainerKind(type) === "REEFER");
     const plugging = bl.payments.find((row) => row.kind === "PLUGGING" && Number(row.amount) > 0);
@@ -23,6 +25,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "plugging",
         subjectKey: bl.id,
         role: "ACCOUNTANT",
+        clientKey,
         subject: `Plugging charge not recorded · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `${bl.consignee.name} BL ${bl.blNumber} has a reefer and no plugging charge recorded yet.`,
       });
@@ -34,6 +37,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: `eta-${etaHit}`,
         subjectKey: bl.id,
         role: "UPDATES",
+        clientKey,
         subject: `${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `${bl.consignee.name} BL ${bl.blNumber}: ${label}. ETA ${isoDate(bl.eta)}.`,
       });
@@ -50,6 +54,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "reefer-plug",
         subjectKey: bl.id,
         role,
+        clientKey,
         subject: `Reefer plugged ${plugged} day(s) · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `Plugged: ${plugged} days since ${isoDate(reeferDischarge)} on ${bl.consignee.name} BL ${bl.blNumber}.`,
       });
@@ -62,6 +67,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "storage",
         subjectKey: bl.id,
         role,
+        clientKey,
         subject: `Storage ${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `${bl.consignee.name} BL ${bl.blNumber} has ${label} on storage. Free days: ${freeDaysForTypes(types, bl.dangerousCargo)} from gate in ${gate}.`,
       });
@@ -76,6 +82,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "empty",
         subjectKey: container.id,
         role: "EMPTY",
+        clientKey,
         subject: `Empty return ${label} · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `${container.number} on ${bl.consignee.name} BL ${bl.blNumber} should be dropped by ${deadline} (${label}).`,
       });
@@ -87,6 +94,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "do-expiry",
         subjectKey: bl.id,
         role: "DELIVERY",
+        clientKey,
         subject: `DO expiry · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `DO for ${bl.consignee.name} BL ${bl.blNumber} expires on ${doExpiry}.`,
       });
@@ -96,6 +104,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         kind: "guarantee-expiry",
         subjectKey: bl.id,
         role: "DELIVERY",
+        clientKey,
         subject: `Guarantee expiry · ${bl.consignee.name} BL ${bl.blNumber}`,
         text: `Guarantee for ${bl.consignee.name} BL ${bl.blNumber} expires on ${guarantee}.`,
       });
@@ -112,11 +121,18 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
       continue;
     }
     const users = await prisma.user.findMany({
-      where: { active: true, deletedAt: null, roles: { some: { role: { key: hit.role } } } },
-      select: { email: true },
+      where: { active: true, deletedAt: null },
+      select: { id: true, email: true, roles: { select: { role: { select: { key: true } } } } },
     });
+    const assignments = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
     const owners = ownerAlertEmails();
-    const recipients = users.length ? users.map((user) => user.email) : owners.slice(0, 1);
+    const routed = alertRecipients({
+      role: hit.role,
+      clientKey: hit.clientKey,
+      people: users.map((user) => ({ id: user.id, email: user.email, roleKeys: user.roles.map((row) => row.role.key) })),
+      assignments: assignments.flatMap((row) => (row.module === "UPDATES" || row.module === "DELIVERY" ? [{ userId: row.userId, module: row.module, clientKey: row.clientKey }] : [])),
+    });
+    const recipients = routed.length ? routed : owners.slice(0, 1);
     let delivered = false;
     for (const email of recipients) {
       const cc = owners.filter((owner) => owner !== email.toLowerCase());

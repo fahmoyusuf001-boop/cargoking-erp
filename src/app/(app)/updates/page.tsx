@@ -5,10 +5,10 @@ import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
-import { dangerousTag, plugLabel, storageHoldLabel } from "@/lib/office";
+import { dangerousTag, plugLabel, statementClientTabs, storageHoldLabel } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 
-export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
+export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "CLEARING", "edit")) {
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
@@ -16,17 +16,26 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const query = await searchParams;
   const tab = query.tab === "registered" ? "registered" : query.tab === "gated" ? "gated" : query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
   const [all, awaiting, discharged, gated, registered] = await Promise.all([
-    listUpdates("all"),
-    listUpdates("awaiting"),
-    listUpdates("discharged"),
-    listUpdates("gated"),
-    listUpdates("registered"),
+    listUpdates(user, "all"),
+    listUpdates(user, "awaiting"),
+    listUpdates(user, "discharged"),
+    listUpdates(user, "gated"),
+    listUpdates(user, "registered"),
   ]);
   const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "gated" ? gated : tab === "registered" ? registered : all;
   const requested = new Set(await pendingDeleteBlIds());
   const settings = await getSettings();
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const client = (query.client || "all").trim();
+  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const clientHref = (next: string) => {
+    const params = new URLSearchParams();
+    if (tab !== "all") params.set("tab", tab);
+    if (next !== "all") params.set("client", next);
+    const text = params.toString();
+    return text ? `/updates?${text}` : "/updates";
+  };
   const editable = can(user, "CLEARING", "edit");
   return (
     <>
@@ -57,6 +66,15 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           <input name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
         </form>
       </div>
+      <Tabs tabs={[
+        { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
+        ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
+          href: clientHref(label),
+          label,
+          count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
+          active: client.toUpperCase() === label.toUpperCase(),
+        })),
+      ]} />
       <section className="section">
         <table>
           <thead>
@@ -65,7 +83,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
             </tr>
           </thead>
           <tbody>
-            {visible.map((row) => (
+            {shown.map((row) => (
               <tr key={row.id} className={row.priority ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.dateReceived)}</td>
                 <td>{row.consigneeName}</td>
@@ -91,7 +109,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
             ))}
           </tbody>
         </table>
-        {visible.length === 0 ? <p className="muted">No files in this list.</p> : null}
+        {shown.length === 0 ? <p className="muted">No files in this list.</p> : null}
       </section>
     </>
   );

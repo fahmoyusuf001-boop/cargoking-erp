@@ -22,7 +22,7 @@ export default async function BlPage({
   const user = (await getCurrentUser())!;
   const { id } = await params;
   const query = await searchParams;
-  const loaded = await loadRecord(id);
+  const loaded = await loadRecord(user, id);
   if (!loaded) notFound();
   if (fieldRestricted(user) && loaded.full.allocatedToId !== user.id) {
     return <section className="section"><h1>This file is not allocated to you.</h1></section>;

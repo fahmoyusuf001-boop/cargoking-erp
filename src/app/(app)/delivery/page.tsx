@@ -4,6 +4,7 @@ import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { formatDisplayDate } from "@/lib/dates";
+import { statementClientTabs } from "@/lib/office";
 import { listDelivery } from "@/server/flow-store";
 
 const TABS = [
@@ -14,22 +15,30 @@ const TABS = [
   ["issued", "Issued"],
 ] as const;
 
-export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string }> }) {
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
   const tab = TABS.some((item) => item[0] === query.tab) ? (query.tab as (typeof TABS)[number][0]) : "pending";
   const [pending, approved, rejected, status, issued] = await Promise.all([
-    listDelivery("pending"),
-    listDelivery("approved"),
-    listDelivery("rejected"),
-    listDelivery("status"),
-    listDelivery("issued"),
+    listDelivery(user, "pending"),
+    listDelivery(user, "approved"),
+    listDelivery(user, "rejected"),
+    listDelivery(user, "status"),
+    listDelivery(user, "issued"),
   ]);
   const lists = { pending, approved, rejected, status, issued };
   const { rows } = lists[tab];
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
+  const client = (query.client || "all").trim();
+  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const clientHref = (next: string) => {
+    const params = new URLSearchParams();
+    params.set("tab", tab);
+    if (next !== "all") params.set("client", next);
+    return `/delivery?${params.toString()}`;
+  };
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -42,13 +51,22 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
       <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
+      <Tabs tabs={[
+        { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
+        ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
+          href: clientHref(label),
+          label,
+          count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
+          active: client.toUpperCase() === label.toUpperCase(),
+        })),
+      ]} />
       <section className="section">
         <table>
           <thead>
             <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry</th><th>Cargo</th><th>Shipping</th><th></th></tr>
           </thead>
           <tbody>
-            {visible.map((row) => (
+            {shown.map((row) => (
               <tr key={row.id} className={row.urgent ? "priority" : undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>

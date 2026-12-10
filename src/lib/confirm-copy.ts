@@ -1,7 +1,10 @@
-export type ConfirmKind = "delete" | "purge" | "request" | "refuse" | "reject" | "approve" | "restore" | "save" | "other";
+export type ConfirmKind = "delete" | "purge" | "request" | "refuse" | "reject" | "approve" | "restore" | "save" | "add" | "remove" | "reassign" | "other";
 
 export function confirmKind(decision: string): ConfirmKind {
   const text = decision.toLowerCase();
+  if (/add role/.test(text)) return "add";
+  if (/remove role/.test(text)) return "remove";
+  if (/reassign/.test(text)) return "reassign";
   if (/request deletion/.test(text)) return "request";
   if (/permanently delete/.test(text)) return "purge";
   if (/\brefuse\b/.test(text)) return "refuse";
@@ -86,6 +89,15 @@ export function confirmCopy(decision: string, subject: string): {
   }
   if (kind === "save") {
     return { kind, prompt: `Are you sure you want to save ${subject}?`, reasonLabel: null, confirmLabel: "Save", danger: false };
+  }
+  if (kind === "add") {
+    return { kind, prompt: `Are you sure you want to add a role for ${subject}?`, reasonLabel: null, confirmLabel: "Add role", danger: false };
+  }
+  if (kind === "remove") {
+    return { kind, prompt: `Are you sure you want to remove the role ${subject}?`, reasonLabel: null, confirmLabel: "Remove role", danger: false };
+  }
+  if (kind === "reassign") {
+    return { kind, prompt: `Are you sure you want to reassign the clients of ${subject}?`, reasonLabel: null, confirmLabel: "Reassign clients", danger: false };
   }
   return { kind, prompt: `Are you sure you want to continue for ${subject}?`, reasonLabel: null, confirmLabel: "Confirm", danger: false };
 }

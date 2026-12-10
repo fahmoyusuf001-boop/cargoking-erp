@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   const month = url.searchParams.get("month") || "";
   const client = url.searchParams.get("client") || "";
   const consignee = url.searchParams.get("consignee") || "";
-  const loaded = await listStatements();
+  const loaded = await listStatements(user!);
   const rows = loaded.rows.filter((row) => {
     if (month && row.monthKey !== month) return false;
     if (client && row.clientLabel !== client && row.clientKey !== client) return false;

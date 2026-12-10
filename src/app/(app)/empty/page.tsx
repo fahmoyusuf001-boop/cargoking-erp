@@ -11,7 +11,7 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
   if (!can(user, "EMPTY", "view")) redirect("/");
   const query = await searchParams;
   const tab = query.tab === "confirmed" ? "confirmed" : "open";
-  const [open, confirmed] = await Promise.all([listEmpty("open"), listEmpty("confirmed")]);
+  const [open, confirmed] = await Promise.all([listEmpty(user, "open"), listEmpty(user, "confirmed")]);
   const { rows } = tab === "confirmed" ? confirmed : open;
   return (
     <>

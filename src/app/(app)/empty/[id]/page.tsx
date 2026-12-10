@@ -15,8 +15,8 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
   if (!can(user, "EMPTY", "view")) redirect("/");
   const { id } = await params;
   const query = await searchParams;
-  const open = await listEmpty("open");
-  const confirmed = await listEmpty("confirmed");
+  const open = await listEmpty(user, "open");
+  const confirmed = await listEmpty(user, "confirmed");
   const row = [...open.rows, ...confirmed.rows].find((item) => item.id === id);
   if (!row) notFound();
   const bl = await prisma.billOfLading.findUnique({

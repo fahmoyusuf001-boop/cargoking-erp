@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const tab = url.searchParams.get("tab") === "discharged" ? "discharged" : url.searchParams.get("tab") === "awaiting" ? "awaiting" : "all";
-  const { rows } = await listUpdates(tab);
+  const { rows } = await listUpdates(user, tab);
   const matrix = updatesMatrix(rows);
   const title = tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : "All files";
   if (url.searchParams.get("format") === "pdf") {

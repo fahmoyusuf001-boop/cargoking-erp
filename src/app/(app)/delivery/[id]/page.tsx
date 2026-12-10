@@ -15,7 +15,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const { id } = await params;
   const query = await searchParams;
-  const row = await getDelivery(id);
+  const row = await getDelivery(user, id);
   if (!row) notFound();
   const editable = can(user, "DELIVERY", "edit");
   const history = await auditTrail(row.id, user);

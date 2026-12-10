@@ -10,7 +10,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!canSeeBl(user)) return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
   const { id } = await ctx.params;
-  const loaded = await loadRecord(id);
+  const loaded = await loadRecord(user, id);
   if (!loaded) return NextResponse.json({ error: "BL not found" }, { status: 404 });
   if (fieldRestricted(user) && loaded.full.allocatedToId !== user.id) {
     return NextResponse.json({ error: "You do not have access to this file" }, { status: 403 });
