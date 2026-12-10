@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE, SESSION_EXPIRED_PATH, classifyToken } from "@/lib/session-token";
 
-const OPEN = [/^\/login$/, /^\/signup$/, /^\/forgot-password$/, /^\/reset-password$/, /^\/healthz$/, /^\/api\/auth\//, /^\/brand\//, /^\/icon/];
+const OPEN = [/^\/login$/, /^\/signup$/, /^\/forgot-password$/, /^\/reset-password$/, /^\/healthz$/, /^\/api\/auth\//, /^\/brand\//, /^\/icon/, /^\/icons\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/offline\.html$/];
 
 export async function middleware(req: NextRequest) {
   const token = req.cookies.get(SESSION_COOKIE)?.value;
