@@ -1,0 +1,51 @@
+export type ConfirmKind = "delete" | "reject" | "approve" | "save" | "other";
+
+export function confirmKind(decision: string): ConfirmKind {
+  const text = decision.toLowerCase();
+  if (/\b(delete|erase)\b/.test(text)) return "delete";
+  if (/\breject\b/.test(text)) return "reject";
+  if (/\bapprove\b/.test(text)) return "approve";
+  if (/\bsave\b/.test(text)) return "save";
+  return "other";
+}
+
+export function confirmCopy(decision: string, subject: string): {
+  kind: ConfirmKind;
+  prompt: string;
+  reasonLabel: string | null;
+  confirmLabel: string;
+  danger: boolean;
+} {
+  const kind = confirmKind(decision);
+  if (kind === "delete") {
+    return {
+      kind,
+      prompt: `Are you sure you want to delete ${subject}?`,
+      reasonLabel: "Reason for deleting",
+      confirmLabel: "Delete",
+      danger: true,
+    };
+  }
+  if (kind === "reject") {
+    return {
+      kind,
+      prompt: `Are you sure you want to reject ${subject}?`,
+      reasonLabel: "Reason",
+      confirmLabel: "Reject",
+      danger: false,
+    };
+  }
+  if (kind === "approve") {
+    return {
+      kind,
+      prompt: `Are you sure you want to approve ${subject}?`,
+      reasonLabel: null,
+      confirmLabel: "Approve",
+      danger: false,
+    };
+  }
+  if (kind === "save") {
+    return { kind, prompt: `Are you sure you want to save ${subject}?`, reasonLabel: null, confirmLabel: "Save", danger: false };
+  }
+  return { kind, prompt: `Are you sure you want to continue for ${subject}?`, reasonLabel: null, confirmLabel: "Confirm", danger: false };
+}

@@ -841,7 +841,7 @@ export async function eraseBill(actor: Principal, blId: string, reason: string) 
     entityId: bl.id,
     blId: bl.id,
     module: "ADMIN",
-    summary: `Soft-deleted ${bl.blNumber}: ${reason.trim()}`,
+    summary: `Deleted BL ${bl.blNumber}. Reason: ${reason.trim()}`,
     before: { deletedAt: null },
     after: { deletedAt: deletedAt.toISOString(), reason: reason.trim() },
   });

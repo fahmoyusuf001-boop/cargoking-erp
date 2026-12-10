@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { confirmCopy, type ConfirmKind } from "@/lib/confirm-copy";
 
 export function ConfirmForm({
   action,
@@ -19,7 +20,10 @@ export function ConfirmForm({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [needsReason, setNeedsReason] = useState(false);
+  const [reasonLabel, setReasonLabel] = useState<string | null>(null);
+  const [confirmLabel, setConfirmLabel] = useState("Confirm");
+  const [danger, setDanger] = useState(false);
+  const [kind, setKind] = useState<ConfirmKind>("other");
   const [error, setError] = useState("");
 
   return (
@@ -34,14 +38,13 @@ export function ConfirmForm({
           event.preventDefault();
           const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           submitterRef.current = submitter;
-          const decision = `${submitter?.value || ""} ${submitter?.textContent || ""}`.toLowerCase();
-          const rejecting = /reject|delete|erase/.test(decision);
-          setNeedsReason(rejecting);
-          setPrompt(
-            rejecting
-              ? `Are you sure you want to reject ${subject}?`
-              : `Are you sure you want to continue for ${subject}?`,
-          );
+          const copy = confirmCopy(`${submitter?.value || ""} ${submitter?.textContent || ""}`, subject);
+          setKind(copy.kind);
+          setPrompt(copy.prompt);
+          setReasonLabel(copy.reasonLabel);
+          setConfirmLabel(copy.confirmLabel);
+          setDanger(copy.danger);
+          setReason("");
           setError("");
           setOpen(true);
         }}
@@ -51,10 +54,10 @@ export function ConfirmForm({
       </form>
       {open ? (
         <div className="modal-back" role="presentation">
-          <div className="modal" role="dialog" aria-modal="true">
-            <p>{prompt}</p>
-            {needsReason ? (
-              <label className="field">Reason
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+            <p id="confirm-title">{prompt}</p>
+            {reasonLabel ? (
+              <label className="field">{reasonLabel}
                 <textarea value={reason} onChange={(event) => setReason(event.target.value)} required />
               </label>
             ) : null}
@@ -62,11 +65,11 @@ export function ConfirmForm({
             <div className="row">
               <button className="btn secondary" type="button" onClick={() => setOpen(false)}>Cancel</button>
               <button
-                className="btn"
+                className={danger ? "btn danger" : "btn"}
                 type="button"
                 onClick={() => {
-                  if (needsReason && !reason.trim()) {
-                    setError("A reason is required");
+                  if (reasonLabel && !reason.trim()) {
+                    setError(kind === "delete" ? "A reason for deleting is required" : "A reason is required");
                     return;
                   }
                   if (reasonRef.current) reasonRef.current.value = reason.trim();
@@ -77,7 +80,7 @@ export function ConfirmForm({
                   form.requestSubmit(submitterRef.current || undefined);
                 }}
               >
-                Confirm
+                {confirmLabel}
               </button>
             </div>
           </div>

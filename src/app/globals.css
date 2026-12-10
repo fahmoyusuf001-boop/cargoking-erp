@@ -86,6 +86,7 @@ tbody tr.priority td, tbody tr.priority:hover td { background: var(--red-bg); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .btn, button.btn { border: 1px solid var(--navy); background: var(--navy); color: white; border-radius: 10px; padding: 8px 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
 .btn.secondary { background: white; color: var(--navy); }
+.btn.danger { background: var(--red); border-color: var(--red); color: white; }
 .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 999px; padding: 7px 12px; text-decoration: none; font-weight: 700; font-size: 14px; }
 .tab:hover { text-decoration: none; border-color: #9ec3e6; }
