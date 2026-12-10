@@ -17,6 +17,7 @@ import {
   previousMonthKey,
   reachesEmptyReturn,
   reachesStatement,
+  showsOnDelivery,
   rejectIssues,
   shippingUrgent,
   signupIssues,
@@ -89,6 +90,13 @@ describe("delivery payments", () => {
       { blNumber: "OLDER", urgent: true, gateInDate: "2026-11-20" },
     ]);
     expect(sorted.map((row) => row.blNumber)).toEqual(["OLDER", "OLD", "FRESH"]);
+  });
+
+  it("shows a discharged or gated-in file on Delivery Order before entry is registered", () => {
+    expect(showsOnDelivery({ gateInDate: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({ dischargeDate: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({ containerGateIn: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({})).toBe(false);
   });
 
   it("hides expiry dates until DO Issued, then requires both dates", () => {

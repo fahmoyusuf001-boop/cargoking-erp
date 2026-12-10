@@ -446,6 +446,24 @@ export type FileInput = {
   cbm: number | null;
 };
 
+/** Copy a container gate-in onto the file when Updates stored it only on the container lines. */
+export async function backfillDeliveryGateIn(): Promise<number> {
+  const rows = await prisma.billOfLading.findMany({
+    where: { gateInDate: null, containers: { some: { gatedInDate: { not: null } } } },
+    select: { id: true, containers: { select: { gatedInDate: true } } },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    const gate = earliestDate(row.containers.map((container) => isoDate(container.gatedInDate)));
+    if (!gate) continue;
+    const when = new Date(`${gate}T12:00:00.000Z`);
+    await prisma.billOfLading.update({ where: { id: row.id }, data: { gateInDate: when, arrivalDate: when } });
+    updated += 1;
+  }
+  if (updated) console.info(`delivery gate-in backfill updated=${updated}`);
+  return updated;
+}
+
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   const blNumber = input.blNumber.trim();
   if (!blNumber) throw new OfficeError("BL number is required");

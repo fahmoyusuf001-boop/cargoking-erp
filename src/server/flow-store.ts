@@ -20,6 +20,7 @@ import {
   doInvoiceSlot,
   doIssuedComplete,
   doStatusIssues,
+  earliestDate,
   emptyClock,
   dangerousTag,
   freeDaysForTypes,
@@ -119,14 +120,25 @@ export async function listDelivery(user: Principal, tab: "pending" | "approved" 
   const today = nairobiToday();
   const access = await officeAccessWhere(user, "DELIVERY");
   const rows = await prisma.billOfLading.findMany({
-    where: { AND: [{ gateInDate: { not: null }, entryStatus: "REGISTERED" }, access] },
+    where: {
+      AND: [
+        {
+          OR: [
+            { gateInDate: { not: null } },
+            { dischargeDate: { not: null } },
+            { containers: { some: { gatedInDate: { not: null } } } },
+          ],
+        },
+        access,
+      ],
+    },
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
   const mapped = rows.map((bl) => {
     const payment = doPayment(bl);
     const approved = payment?.status === "APPROVED";
-    const gateIn = isoDate(bl.gateInDate);
+    const gateIn = isoDate(bl.gateInDate) || earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate)));
     const issued = doIssuedComplete({
       issued: bl.doRecord?.issued,
       doExpiry: isoDate(bl.doRecord?.doExpiry),
@@ -170,7 +182,9 @@ export async function getDelivery(user: Principal, id: string) {
     where: { AND: [{ OR: [{ id }, { blNumber: id }] }, access] },
     include: blInclude,
   });
-  if (!bl?.gateInDate) return null;
+  const containerGate = bl ? earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) : null;
+  const gateIn = bl ? isoDate(bl.gateInDate) || containerGate : null;
+  if (!bl || (!gateIn && !isoDate(bl.dischargeDate))) return null;
   const payment = doPayment(bl);
   const approved = payment?.status === "APPROVED";
   const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
@@ -184,7 +198,6 @@ export async function getDelivery(user: Principal, id: string) {
     uploadedBy: names.get(file.uploadedById) ?? "Staff",
     uploadedAt: file.uploadedAt.toISOString(),
   }));
-  const gateIn = isoDate(bl.gateInDate)!;
   return {
     id: bl.id,
     blNumber: bl.blNumber,

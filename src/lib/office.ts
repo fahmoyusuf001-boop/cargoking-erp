@@ -481,6 +481,11 @@ export function reachesDelivery(gateInDate: string | null | undefined): boolean 
   return isDischarged(gateInDate);
 }
 
+/** Pending DO. Entry registration is not required. A discharge date or any container gate-in is enough. */
+export function showsOnDelivery(input: { gateInDate?: string | null; dischargeDate?: string | null; containerGateIn?: string | null }): boolean {
+  return [input.gateInDate, input.dischargeDate, input.containerGateIn].some((value) => Boolean(value && value.trim()));
+}
+
 export function reachesStatement(doApproved: boolean): boolean {
   return doApproved;
 }
