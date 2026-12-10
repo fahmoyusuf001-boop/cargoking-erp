@@ -7,7 +7,8 @@ import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 
 export default async function FacilitationPage() {
-  const user = (await getCurrentUser())!;
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
   if (!can(user, "ACCOUNTS", "view") && !user.roleKeys.includes("OWNER")) redirect("/");
   const rows = await prisma.facilitationEntry.findMany({ include: { bl: true }, orderBy: { paidAt: "desc" } });
   const names = new Map((await prisma.user.findMany()).map((person) => [person.id, person.name]));

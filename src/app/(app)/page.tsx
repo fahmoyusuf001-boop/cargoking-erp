@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
 import { dashboardFor } from "@/server/flow-store";
 
 export default async function DashboardPage() {
-  const user = (await getCurrentUser())!;
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
   const alerts = await dashboardFor(user);
   const groups = new Map<string, typeof alerts>();
   for (const alert of alerts) {
