@@ -38,7 +38,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
       fileEta: isoDate(bl.eta),
       portEta: sameVessel ? isoDate(latest?.portEta) : null,
       portStatus: sameVessel && latest && latest.status !== "CHECK_FAILED" && latest.status !== "NOT_FOUND" ? latest.status : null,
-      dischargeDate: isoDate(bl.dischargeDate),
+      dischargeDate: earliestDate(bl.containers.map((container) => isoDate(container.dischargeDate))),
     }).find((flag) => flag.id === "discharge-lag");
     if (lag) {
       hits.push({
@@ -51,7 +51,8 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         text: `${bl.consignee.name} BL ${bl.blNumber}: ${lag.text}.`,
       });
     }
-    const etaHit = etaAlert(isoDate(bl.eta), isoDate(bl.dischargeDate), today);
+    const discharged = earliestDate(bl.containers.map((container) => isoDate(container.dischargeDate)));
+    const etaHit = etaAlert(isoDate(bl.eta), discharged, today);
     if (etaHit) {
       const label = etaHit === "in-2-days" ? "ETA in 2 days" : etaHit === "today" ? "ETA today" : "ETA passed, not discharged";
       hits.push({
@@ -63,13 +64,13 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         text: `${bl.consignee.name} BL ${bl.blNumber}: ${label}. ETA ${isoDate(bl.eta)}.`,
       });
     }
-    const reeferDischarge = bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate || bl.dischargeDate;
-    const plugged = reeferPlugDays(isoDate(reeferDischarge), today);
+    const reeferDischarge = isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || discharged;
+    const plugged = reeferPlugDays(reeferDischarge, today);
     const entryRegistered = bl.entryStatus === "REGISTERED";
     const issued = Boolean(bl.doRecord?.issued && bl.doRecord.doExpiry && bl.doRecord.guaranteeExpiry);
     const emptyOpen = bl.cargoType !== "LOOSE" && bl.containers.some((container) => !container.emptyReturn?.dropConfirmed);
     const role = storageWatchRole({ entryRegistered, issued, emptyStillOpen: emptyOpen });
-    const gate = earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || (bl.cargoType === "LOOSE" ? isoDate(bl.gateInDate) : null);
+    const gate = earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || isoDate(bl.gateInDate);
     if (role && reefer && reeferAlertDue(plugged)) {
       hits.push({
         kind: "reefer-plug",
@@ -77,7 +78,7 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
         role,
         clientKey,
         subject: `Reefer plugged ${plugged} day(s) · ${bl.consignee.name} BL ${bl.blNumber}`,
-        text: `Plugged: ${plugged} days since ${isoDate(reeferDischarge)} on ${bl.consignee.name} BL ${bl.blNumber}.`,
+        text: `Plugged: ${plugged} days since ${reeferDischarge} on ${bl.consignee.name} BL ${bl.blNumber}.`,
       });
     }
     if (!gate) continue;

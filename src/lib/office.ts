@@ -299,6 +299,30 @@ export function earliestDate(dates: (string | null | undefined)[]): string | nul
   return present[0] || null;
 }
 
+/** Carrier prefixes that identify one shipping line. Ambiguous prefixes are omitted. */
+const BL_PREFIX_LINE: Record<string, string> = {
+  OOLU: "OOCL",
+  COSU: "COSCO",
+  ONEY: "ONE",
+  MSCU: "MSC",
+  MEDU: "MSC",
+  MSKU: "Maersk",
+  MAEU: "Maersk",
+  MRKU: "Maersk",
+  HLCU: "Hapag-Lloyd",
+  CMDU: "CMA CGM",
+  EGLV: "Evergreen",
+  YMLU: "Yang Ming",
+  ZIMU: "ZIM",
+  HDMU: "HMM",
+};
+
+/** A shipping line suggested by the BL prefix. Null when the prefix is missing or ambiguous. */
+export function shippingLineFromBl(blNumber: string | null | undefined): string | null {
+  const prefix = (blNumber || "").trim().toUpperCase().match(/^[A-Z]{4}/)?.[0];
+  return prefix ? BL_PREFIX_LINE[prefix] || null : null;
+}
+
 /** 2 days before ETA, on ETA day, then daily after ETA until the file is discharged. */
 export function etaAlert(eta: string | null | undefined, dischargeDate: string | null | undefined, today: string): "in-2-days" | "today" | "passed" | null {
   if (!eta || (dischargeDate && dischargeDate.trim())) return null;

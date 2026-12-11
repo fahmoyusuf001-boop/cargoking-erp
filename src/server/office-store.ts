@@ -716,8 +716,9 @@ export async function saveClearanceStation(actorId: string, blId: string, statio
 }
 
 export async function saveAccounting(blId: string, raw: Record<string, unknown>) {
-  const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
-  if (!bl?.gateInDate) throw new OfficeError("Only a discharged BL can be costed", 404);
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId }, include: { containers: { select: { gatedInDate: true, dischargeDate: true } } } });
+  const gated = bl ? earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || isoDate(bl.gateInDate) : null;
+  if (!bl || !gated) throw new OfficeError("Only a discharged BL can be costed", 404);
   const settings = await getSettings();
   const otherRaw = Array.isArray(raw.other) ? raw.other : [];
   const draft: AccountingDraft = {

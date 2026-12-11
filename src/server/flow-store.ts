@@ -21,6 +21,7 @@ import {
   doIssuedComplete,
   doStatusIssues,
   earliestDate,
+  shippingLineFromBl,
   emptyClock,
   dangerousTag,
   freeDaysForTypes,
@@ -123,6 +124,13 @@ function doPayment(bl: NonNullable<Loaded>) {
   return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
 }
 
+function containerFacts(bl: { gateInDate: Date | null; containers: { dischargeDate: Date | null; gatedInDate: Date | null }[] }) {
+  return {
+    discharge: earliestDate(bl.containers.map((container) => isoDate(container.dischargeDate))),
+    gate: earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || isoDate(bl.gateInDate),
+  };
+}
+
 export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
   const key = tab === "pending" ? "fresh" : tab === "issued" ? "status" : tab;
   const today = nairobiToday();
@@ -134,7 +142,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
           OR: [
             { gateInDate: { not: null } },
             { dischargeDate: { not: null } },
-            { containers: { some: { gatedInDate: { not: null } } } },
+            { containers: { some: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } } },
           ],
         },
         access,
@@ -148,7 +156,8 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
     const payment = doPayment(bl);
     const approved = payment?.status === "APPROVED";
     const doPaid = Boolean(bl.doRecord?.paid);
-    const gateIn = isoDate(bl.gateInDate) || earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate)));
+    const facts = containerFacts(bl);
+    const gateIn = facts.gate;
     const issued = doIssuedComplete({
       issued: bl.doRecord?.issued,
       doExpiry: isoDate(bl.doRecord?.doExpiry),
@@ -165,7 +174,9 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
-      dischargeDate: isoDate(bl.dischargeDate),
+      dischargeDate: facts.discharge,
+      shippingLine: bl.shippingLine?.name || "",
+      shippingDerived: bl.shippingLine?.name ? null : shippingLineFromBl(bl.blNumber),
       doPaidAt: bl.doRecord?.paidAt ? isoDate(bl.doRecord.paidAt) : null,
       entryNumber: bl.officeEntryNumber || "",
       entryRegisteredAt: bl.entryRegisteredAt,
@@ -232,9 +243,9 @@ export async function getDelivery(user: Principal, id: string) {
     where: { AND: [{ OR: [{ id }, { blNumber: id }] }, access] },
     include: blInclude,
   });
-  const containerGate = bl ? earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) : null;
-  const gateIn = bl ? isoDate(bl.gateInDate) || containerGate : null;
-  if (!bl || (!gateIn && !isoDate(bl.dischargeDate))) return null;
+  const facts = bl ? containerFacts(bl) : null;
+  const gateIn = facts?.gate || null;
+  if (!bl || !facts || (!gateIn && !facts.discharge && !isoDate(bl.dischargeDate))) return null;
   const payment = doPayment(bl);
   const approved = payment?.status === "APPROVED";
   const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
@@ -281,8 +292,8 @@ export async function getDelivery(user: Principal, id: string) {
     hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
     reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
     plug: plugLabel(
-      reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || isoDate(bl.dischargeDate), today),
-      isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || isoDate(bl.dischargeDate),
+      reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || facts.discharge, today),
+      isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || facts.discharge,
       settings.reeferPlugUsd,
     ),
     hasShippingInvoice: files.some((file) => file.slotKey === doInvoiceSlot() && !file.superseded),
@@ -305,7 +316,7 @@ async function notePayment(paymentId: string, kind: string, actorId: string, not
 export async function submitDoPayment(actorId: string, blId: string, amount: number, currency: MoneyCurrency) {
   await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
-  if (!bl?.gateInDate) throw new OfficeError("Gate in is required before a DO payment");
+  if (!bl || !containerFacts(bl).gate) throw new OfficeError("Gate in is required before a DO payment");
   const current = doPayment(bl);
   const openOrPaid = Boolean(bl.doRecord?.paid) || bl.payments.some((row) => row.kind === "DO" && (row.status === "PENDING" || row.status === "APPROVED") && row.id !== current?.id);
   const blocked = secondNormalPaymentBlock({ openOrPaid: openOrPaid || current?.status === "PENDING" || current?.status === "APPROVED" || Boolean(bl.doRecord?.paid && current?.kind === "DO") });
@@ -345,10 +356,31 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
   await audit(actorId, bl.id, "CREATE", `DO payment requested, ${currency} ${amount}`, true);
 }
 
+export async function setDeliveryShippingLine(actorId: string, blId: string, name: string) {
+  await requireFile(actorId, blId, "DELIVERY");
+  const actor = await viewerPrincipal(actorId);
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId }, include: { shippingLine: true } });
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const trimmed = name.trim();
+  const found = trimmed ? await prisma.shippingLine.findFirst({ where: { name: { equals: trimmed, mode: "insensitive" } } }) : null;
+  const shippingLineId = trimmed ? found?.id ?? (await prisma.shippingLine.create({ data: { name: trimmed } })).id : null;
+  if ((bl.shippingLineId || null) === shippingLineId) return;
+  await prisma.billOfLading.update({ where: { id: bl.id }, data: { shippingLineId } });
+  await writeAudit({
+    userId: actorId,
+    action: "UPDATE",
+    entity: "BillOfLading",
+    entityId: bl.id,
+    blId: bl.id,
+    module: "DELIVERY",
+    summary: `Shipping line for ${bl.blNumber} set by ${actor?.name || "Delivery"}: ${bl.shippingLine?.name || "blank"} -> ${trimmed || "blank"}`,
+  });
+}
+
 export async function createExtra(actorId: string, blId: string, chargeType: string, description: string, amount: number, currency: MoneyCurrency) {
   await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
-  if (!bl?.gateInDate) throw new OfficeError("Gate in is required");
+  if (!bl || !containerFacts(bl).gate) throw new OfficeError("Gate in is required");
   if (!EXTRA_CHARGE_TYPES.some((type) => type.key === chargeType)) throw new OfficeError("Choose a charge type");
   if (chargeType === "OTHER" && !description.trim()) throw new OfficeError("Describe the other charge");
   if (!(amount > 0)) throw new OfficeError("Enter the charge amount");
@@ -608,7 +640,8 @@ export async function listStatements(user?: Principal) {
   const mapped = [];
   for (const bl of rows) {
     const payment = doPayment(bl);
-    const gateIn = isoDate(bl.gateInDate) || "";
+    const facts = containerFacts(bl);
+    const gateIn = facts.gate || "";
     const monthKey = monthKeyFromDate(gateIn);
     const state = await monthState(monthKey);
     const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh);
@@ -639,7 +672,7 @@ export async function listStatements(user?: Principal) {
       vessel: (bl.vessel || "").trim(),
       voyage: (bl.voyage || "").trim(),
       shippingLine: bl.shippingLine?.name || "",
-      dischargeDate: isoDate(bl.dischargeDate),
+      dischargeDate: facts.discharge,
       monthKey,
       entryNumber: bl.officeEntryNumber || bl.accounting?.entryNumber || "",
       draft,
@@ -662,7 +695,7 @@ export async function getStatement(id: string, actor: Principal) {
   const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh);
   draft.shippingAmount = num(payment.amount);
   draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
-  const monthKey = monthKeyFromDate(isoDate(bl.gateInDate));
+  const monthKey = monthKeyFromDate(containerFacts(bl).gate);
   const state = await monthState(monthKey);
   const locked = state.locked && !canModifyLockedMonth(isAdmin(actor), true);
   return {
@@ -706,7 +739,7 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
   if (!bl) throw new OfficeError("BL not found", 404);
   const payment = doPayment(bl);
   if (payment?.status !== "APPROVED") throw new OfficeError("Statements open after the DO payment is approved");
-  const monthKey = monthKeyFromDate(isoDate(bl.gateInDate));
+  const monthKey = monthKeyFromDate(containerFacts(bl).gate);
   const state = await monthState(monthKey);
   if (!canModifyLockedMonth(isAdmin(actor), state.locked)) {
     throw new OfficeError("This month is locked. Only an admin can change it.");
@@ -785,8 +818,8 @@ export async function listEmpty(user: Principal, tab: "open" | "confirmed") {
     orderBy: { gateInDate: "asc" },
   });
   const mapped = rows.map((bl) => {
-    const gateIn = isoDate(bl.gateInDate) || today;
-    const clock = emptyClock(gateIn, today);
+    const gateIn = containerFacts(bl).gate;
+    const clock = gateIn ? emptyClock(gateIn, today) : { daysSince: 0, daysLeft: 0, detentionDays: 0, due: false, overdue: false };
     const flags = bl.containers.map((container) =>
       containerReturned({
         dateReturned: isoDate(container.emptyReturn?.dateReturned),
@@ -867,7 +900,15 @@ export async function saveContainerReturn(
 export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   const today = nairobiToday();
   const [updates, delivery, approvals, statements, empties] = await Promise.all([
-    prisma.billOfLading.findMany({ where: { gateInDate: null, eta: { not: null } }, select: { id: true, blNumber: true, eta: true } }),
+    prisma.billOfLading.findMany({
+      where: {
+        eta: { not: null },
+        gateInDate: null,
+        dischargeDate: null,
+        containers: { none: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } },
+      },
+      select: { id: true, blNumber: true, eta: true },
+    }),
     listDelivery(user, "pending"),
     listApprovals(),
     listStatements(user),

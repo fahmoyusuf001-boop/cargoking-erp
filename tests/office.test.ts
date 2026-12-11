@@ -21,6 +21,7 @@ import {
   daysWaited,
   daysWaitedTone,
   dischargeCountIssue,
+  shippingLineFromBl,
   duplicateBl,
   invoiceSlot,
   entryNeedsDo,
@@ -61,6 +62,12 @@ describe("Updates stages", () => {
     expect(dischargeCountIssue("NONE_DISCHARGED", null, ["", ""])).toBeNull();
     expect(dischargeCountIssue("NONE_DISCHARGED", null, ["2026-12-01"])).toMatch(/blank/);
     expect(dischargeCountIssue("DISCHARGED", 2, ["2026-12-01", "2026-12-03"])).toBeNull();
+    expect(shippingLineFromBl("OOLU2341973069")).toBe("OOCL");
+    expect(shippingLineFromBl("COSU1234567")).toBe("COSCO");
+    expect(shippingLineFromBl("ONEY1234567")).toBe("ONE");
+    expect(shippingLineFromBl("GGZ3320040")).toBeNull();
+    expect(shippingLineFromBl("277748571")).toBeNull();
+    expect(shippingLineFromBl("CSX123")).toBeNull();
   });
 
   it("alerts the delivery order team until DO Paid, and puts those files first", () => {

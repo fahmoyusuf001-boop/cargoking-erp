@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ClearDoEntryAlert } from "@/components/clear-do-alert";
+import { ShippingLineEdit } from "@/components/shipping-line-edit";
 import { Tabs } from "@/components/tabs";
 import { seesDoEntryAlert, can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -30,6 +31,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
     listDelivery(user, "status"),
     listDelivery(user, "rejected"),
   ]);
+  const editable = can(user, "DELIVERY", "edit");
   const lists = { fresh, approval, approved, status, rejected };
   const { rows } = lists[tab];
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
@@ -69,7 +71,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th>{tab === "fresh" || tab === "approval" || tab === "approved" ? <th>Days since discharge</th> : null}<th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
@@ -85,15 +87,24 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
                   {row.reefer ? <div className="pill red">REEFER</div> : null}
                 </td>
-                <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
-                {tab === "fresh" || tab === "approval" || tab === "approved" ? <td>{(() => {
+                <td>
+                  <ShippingLineEdit
+                    blId={row.id}
+                    blNumber={row.blNumber}
+                    name={row.shippingLine}
+                    derived={row.shippingDerived}
+                    editable={editable}
+                    amount={row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : ""}
+                  />
+                </td>
+                <td>{(() => {
                   if (!row.dischargeDate) return "—";
                   const end = row.doPaid && row.doPaidAt ? row.doPaidAt : lists[tab].today;
                   const days = daysWaited(row.dischargeDate, end);
+                  if (days == null) return "—";
                   const tone = daysWaitedTone(days);
-                  if (days == null) return null;
                   return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.doPaid ? <small style={{ display: "block" }}>to D.O paid</small> : null}</>;
-                })()}</td> : null}
+                })()}</td>
                 <td>
                   {row.urgent ? <span className="pill red">Urgent</span> : null}
                   {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}
