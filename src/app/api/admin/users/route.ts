@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { addUserRole, approveAccount, changeAccountEmail, deactivateAccount, reassignClients, rejectAccount, removeUserRole, setClientAssignments } from "@/server/flow-store";
+import { addUserRole, approveAccount, changeAccountEmail, deactivateAccount, reassignClients, rejectAccount, removeUserRole, setClientAssignments, setUpdatesEditor } from "@/server/flow-store";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -29,6 +29,7 @@ export async function POST(req: Request) {
     else if (fields.action === "remove-role") await removeUserRole(user, fields.userId, fields.role);
     else if (fields.action === "clients") await setClientAssignments(user, fields.userId, [...checked("updates_"), fields.updatesExtra || ""].filter(Boolean), [...checked("delivery_"), fields.deliveryExtra || ""].filter(Boolean), [...checked("customs_"), fields.customsExtra || ""].filter(Boolean));
     else if (fields.action === "reassign") await reassignClients(user, fields.userId, fields.toUserId);
+    else if (fields.action === "updates-editor") await setUpdatesEditor(user, fields.userId, fields.enabled === "1");
     else return respond(req, 400, "Unknown action", back);
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
@@ -44,6 +45,7 @@ export async function POST(req: Request) {
     "remove-role": "Role removed",
     clients: "Clients saved",
     reassign: "Clients reassigned",
+    "updates-editor": "Updates editor updated",
   };
   return respond(req, 200, messages[fields.action] || "Saved", back);
 }

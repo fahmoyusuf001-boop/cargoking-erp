@@ -37,7 +37,7 @@ import {
 } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 import { officeAccessWhere, visibleFileId } from "@/server/client-access";
-import { permissionsFor, type Principal } from "@/lib/permissions";
+import { canEditUpdates, permissionsFor, type Principal } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 
 export class OfficeError extends Error {
@@ -107,6 +107,7 @@ type BlWithBits = {
   officeClientOther: string | null;
   entryStatus?: string | null;
   officeEntryNumber?: string | null;
+  entryRegisteredAt?: Date | null;
   entryStation?: string | null;
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
@@ -161,6 +162,7 @@ export type UpdateRow = {
   flags: FileFlag[];
   entryStatus: string | null;
   entryNumber: string;
+  entryRegisteredAt: string | null;
   entryStation: string | null;
   clearanceStation: string;
   clearanceStationOther: string;
@@ -270,6 +272,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     flags,
     entryStatus: bl.entryStatus ?? null,
     entryNumber: bl.officeEntryNumber ?? "",
+    entryRegisteredAt: bl.entryRegisteredAt ? nairobiToday(bl.entryRegisteredAt) : null,
     entryStation: bl.entryStation ?? null,
     clearanceStation: bl.clearanceStation || "CNT/PORT CLEARANCE",
     clearanceStationOther: bl.clearanceStationOther ?? "",
@@ -346,10 +349,17 @@ async function principalOf(actorId: string): Promise<Principal> {
   const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
   if (!user) throw new OfficeError("Sign in required", 401);
   const roleKeys = user.roles.map((row) => row.role.key);
-  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys) };
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor };
+}
+
+async function requireUpdatesEditor(actorId: string) {
+  const actor = await principalOf(actorId);
+  if (!canEditUpdates(actor)) throw new OfficeError("Updates is read only for this account", 403);
+  return actor;
 }
 
 export async function acceptPortEta(actorId: string, blId: string) {
+  await requireUpdatesEditor(actorId);
   if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
   const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
   if (!bl) throw new OfficeError("BL not found", 404);
@@ -377,6 +387,7 @@ export async function saveEntry(
   blId: string,
   input: { status: string; entryNumber: string; station: string; gates: { id: string; gatedInDate: string }[] },
 ) {
+  await requireUpdatesEditor(actorId);
   if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
   const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
   if (!bl) throw new OfficeError("BL not found", 404);
@@ -482,6 +493,7 @@ export async function backfillDeliveryGateIn(): Promise<number> {
 }
 
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
+  if (actorId) await requireUpdatesEditor(actorId);
   const blNumber = input.blNumber.trim();
   if (!blNumber) throw new OfficeError("BL number is required");
   const goodsProblem = goodsDescriptionIssue(input.goodsDescription);
@@ -665,6 +677,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
 }
 
 export async function saveClearanceStation(actorId: string, blId: string, station: string, other: string) {
+  await requireUpdatesEditor(actorId);
   if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
   const key = station.trim();
   const name = key === "OTHER" ? other.trim() : "";

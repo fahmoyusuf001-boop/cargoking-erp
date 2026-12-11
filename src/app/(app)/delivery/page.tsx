@@ -5,6 +5,7 @@ import { Tabs } from "@/components/tabs";
 import { seesDoEntryAlert, can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
+import { daysWaited, daysWaitedTone } from "@/lib/office";
 import { statementClientTabs } from "@/lib/office";
 import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
 
@@ -68,7 +69,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th>{tab === "fresh" || tab === "approval" || tab === "approved" ? <th>Days since discharge</th> : null}<th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
@@ -85,6 +86,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   {row.reefer ? <div className="pill red">REEFER</div> : null}
                 </td>
                 <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
+                {tab === "fresh" || tab === "approval" || tab === "approved" ? <td>{(() => {
+                  if (!row.dischargeDate) return null;
+                  const end = row.doPaid && row.doPaidAt ? row.doPaidAt : lists[tab].today;
+                  const days = daysWaited(row.dischargeDate, end);
+                  const tone = daysWaitedTone(days);
+                  if (days == null) return null;
+                  return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.doPaid ? <small style={{ display: "block" }}>to D.O paid</small> : null}</>;
+                })()}</td> : null}
                 <td>
                   {row.urgent ? <span className="pill red">Urgent</span> : null}
                   {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}

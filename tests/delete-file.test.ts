@@ -51,8 +51,8 @@ describe("permanent delete and delete requests", () => {
     tx.billOfLading.delete.mockResolvedValue({});
   });
 
-  it("lets a team member request deletion without removing the file", async () => {
-    const updates = makePrincipal(["UPDATES"], { id: "updates", email: "updates@cargokingexp.co.ke" });
+  it("lets an Updates editor request deletion without removing the file", async () => {
+    const updates = makePrincipal(["UPDATES"], { id: "updates", email: "updates@cargokingexp.co.ke", updatesEditor: true });
     await requestBillDeletion(updates, "bl1", "Entered twice");
     expect(prismaMock.deleteRequest.create).toHaveBeenCalledWith({
       data: { blId: "bl1", reason: "Entered twice", requestedById: "updates" },
@@ -69,6 +69,12 @@ describe("permanent delete and delete requests", () => {
       data: expect.objectContaining({ blNumber: "142650592941", reason: "Entered twice", deletedBy: "Amina" }),
     }));
     expect(tx.billOfLading.delete).toHaveBeenCalledWith({ where: { id: "bl1" } });
+  });
+
+  it("refuses a delete request from a read-only Updates login", async () => {
+    const updates = makePrincipal(["UPDATES"], { id: "updates", email: "updates@cargokingexp.co.ke" });
+    await expect(requestBillDeletion(updates, "bl1", "Entered twice")).rejects.toThrow(/read only/);
+    expect(prismaMock.deleteRequest.create).not.toHaveBeenCalled();
   });
 
   it("refuses a direct delete from someone who is not Super Admin", async () => {

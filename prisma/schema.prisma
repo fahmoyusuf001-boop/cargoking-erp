@@ -127,6 +127,7 @@ model User {
   requestedClients   String?
   sessionVersion     Int            @default(0)
   entryAlertSeenAt   DateTime?
+  updatesEditor      Boolean        @default(false)
   signupRejectReason String?
   deletedAt          DateTime?
   createdAt          DateTime       @default(now())

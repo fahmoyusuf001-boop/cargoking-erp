@@ -118,7 +118,7 @@ export function FileForm({
           return;
         }
         if (payload.warnings?.length) setWarnings(payload.warnings);
-        const next = payload.tab && payload.tab !== "all" ? `/updates?tab=${payload.tab}&ok=Saved` : "/updates?ok=Saved";
+        const next = payload.tab ? `/updates?tab=${payload.tab}&ok=Saved` : "/updates?ok=Saved";
         router.push(next);
         router.refresh();
       }}

@@ -6,7 +6,7 @@ import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
-import { isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
+import { canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
 import { findUserByEmail } from "@/lib/users";
 import {
   afterRedo,
@@ -165,6 +165,8 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
+      dischargeDate: isoDate(bl.dischargeDate),
+      doPaidAt: bl.doRecord?.paidAt ? isoDate(bl.doRecord.paidAt) : null,
       entryNumber: bl.officeEntryNumber || "",
       entryRegisteredAt: bl.entryRegisteredAt,
       entryAlert: entryNeedsDo({ entryNumber: bl.officeEntryNumber, doPaid: bl.doRecord?.paid }),
@@ -988,6 +990,7 @@ export async function listPeople() {
     email: user.email,
     active: user.active,
     roles: user.roles.map((row) => row.role.key),
+    updatesEditor: user.updatesEditor,
     requestedRoleOther: user.requestedRoleOther,
     requestedClients: user.requestedClients || "",
     clients: user.clientAssignments.map((row) => ({ module: row.module, clientKey: row.clientKey })),
@@ -1003,6 +1006,23 @@ async function loadAccount(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } }, clientAssignments: true } });
   if (!user) throw new OfficeError("Account not found", 404);
   return user;
+}
+
+export async function setUpdatesEditor(actor: Principal, userId: string, enabled: boolean) {
+  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only an admin can change Updates editors", 403);
+  const target = await loadAccount(userId);
+  if (target.updatesEditor === enabled) return;
+  await prisma.user.update({ where: { id: userId }, data: { updatesEditor: enabled } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: `${enabled ? "Granted" : "Removed"} Updates editor for ${target.email}. By ${actor.name}.`,
+    before: { updatesEditor: target.updatesEditor },
+    after: { updatesEditor: enabled },
+  });
 }
 
 export async function approveAccount(actor: Principal, userId: string, input?: { roles?: string[]; updatesClients?: string[]; deliveryClients?: string[] }) {
@@ -1116,6 +1136,7 @@ export async function permanentlyDeleteBill(actor: Principal, blId: string, reas
 }
 
 export async function requestBillDeletion(actor: Principal, blId: string, reason: string) {
+  if (!canEditUpdates(actor)) throw new OfficeError("Updates is read only for this account", 403);
   if (!(await visibleFileId(actor, blId, "any"))) throw new OfficeError("BL not found", 404);
   if (isSuperAdmin(actor)) throw new OfficeError("A Super Admin deletes the file directly");
   if (!reason.trim()) throw new OfficeError("A reason is required");
@@ -1192,10 +1213,10 @@ export async function listDeleteRequests() {
   }));
 }
 
-export function bulkDeleteMode(actor: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): "erase" | "request" | null {
+export function bulkDeleteMode(actor: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"]; updatesEditor?: boolean } | null | undefined): "erase" | "request" | null {
   if (!actor) return null;
   if (isSuperAdmin(actor)) return "erase";
-  if (actor.roleKeys?.includes("OWNER") || (actor.permissions && isAdmin(actor as Principal))) return "request";
+  if (actor.roleKeys?.includes("OWNER") || (actor.permissions && isAdmin(actor as Principal)) || actor.updatesEditor) return "request";
   return null;
 }
 

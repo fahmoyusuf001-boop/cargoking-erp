@@ -23,6 +23,7 @@ export type Principal = {
   email: string;
   roleKeys: string[];
   permissions: Record<ModuleKey, ModulePermission>;
+  updatesEditor?: boolean;
 };
 
 export type RolePreset = {
@@ -162,6 +163,7 @@ export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {
     email: extras.email ?? `${roleKeys.join(".").toLowerCase()}@demo.cargoking.test`,
     roleKeys,
     permissions: permissionsFor(roleKeys),
+    updatesEditor: extras.updatesEditor ?? false,
   };
 }
 
@@ -178,6 +180,17 @@ export function canOverrideReady(user: Principal | null | undefined): boolean {
 
 export function isAdmin(user: Principal | null | undefined): boolean {
   return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
+}
+
+export function canOpenUpdates(user: Principal | null | undefined): boolean {
+  return can(user, "CLEARING", "edit") || can(user, "CLEARING", "view");
+}
+
+/** Admins, the Super Admin, and people an admin has marked as Updates editors. */
+export function canEditUpdates(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return user.updatesEditor === true;
 }
 
 export function seesDoEntryAlert(user: Principal | null | undefined): boolean {
@@ -308,5 +321,7 @@ export function assertImport(
   kind: "bls" | "statement",
 ): { status: 401 | 403; body: { error: string; module?: ModuleKey } } | null {
   if (kind === "statement") return denyUnless(user, "ACCOUNTS", "edit");
-  return denyUnless(user, "CLEARING", "edit");
+  if (!user) return { status: 401, body: { error: "Sign in required" } };
+  if (!canEditUpdates(user)) return { status: 403, body: { error: "Updates is read only for this account", module: "CLEARING" } };
+  return null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
+import { can, canEditUpdates, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
 import {
   chargeLinesForStatement,
   dangerousCargoIssue,
@@ -18,6 +18,8 @@ import {
   amountOrZero,
   buildContainerLines,
   containerSummary,
+  daysWaited,
+  daysWaitedTone,
   duplicateBl,
   invoiceSlot,
   entryNeedsDo,
@@ -48,6 +50,11 @@ describe("Updates stages", () => {
     expect(pendingEntryHeading("MCT")).toBe("PENDING ENTRY MCT");
     expect(pendingEntryHeading("OTHER", "Kilindini")).toBe("PENDING ENTRY Kilindini");
     expect(UPDATE_EXPORT_COLUMNS.at(-1)).toBe("Station of Clearance");
+    expect(daysWaited("2026-12-01", "2026-12-11")).toBe(10);
+    expect(daysWaitedTone(2)).toBeNull();
+    expect(daysWaitedTone(3)).toBe("amber");
+    expect(daysWaitedTone(5)).toBe("red");
+    expect(daysWaited(null, "2026-12-11")).toBeNull();
   });
 
   it("alerts the delivery order team until DO Paid, and puts those files first", () => {
@@ -64,6 +71,10 @@ describe("Updates stages", () => {
     expect(seesDoEntryAlert(makePrincipal(["OWNER"]))).toBe(true);
     expect(seesDoEntryAlert(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
     expect(seesDoEntryAlert(makePrincipal(["UPDATES"]))).toBe(false);
+    expect(canEditUpdates(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["UPDATES"], { updatesEditor: true }))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["UPDATES"]))).toBe(false);
   });
 });
 

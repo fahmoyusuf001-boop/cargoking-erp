@@ -31,6 +31,7 @@ export async function readSession(): Promise<SessionRead> {
       email: user.email,
       roleKeys,
       permissions: permissionsFor(roleKeys),
+      updatesEditor: user.updatesEditor,
     },
   };
 }

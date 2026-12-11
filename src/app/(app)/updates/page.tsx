@@ -3,12 +3,12 @@ import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
 import { StationChange } from "@/components/station-change";
 import { Tabs } from "@/components/tabs";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { can, isAdmin } from "@/lib/permissions";
+import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
-import { dangerousTag, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, waitStart, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 
 const TITLES: Record<UpdatesListTab, string> = {
@@ -34,6 +34,7 @@ function stationGroups(rows: UpdateRow[]) {
     const key = row.clearanceStation === "OTHER" ? `OTHER:${row.clearanceStationOther.toUpperCase()}` : row.clearanceStation;
     const current = buckets.get(key) ?? { heading: pendingEntryHeading(row.clearanceStation, row.clearanceStationOther), rows: [] };
     current.rows.push(row);
+    current.rows.sort((a, b) => (waitStart(a.dischargeDate, a.gateInDate) || "9999-99-99").localeCompare(waitStart(b.dischargeDate, b.gateInDate) || "9999-99-99"));
     buckets.set(key, current);
   }
   const fixed = order.map((key) => buckets.get(key)).filter((group): group is { heading: string; rows: UpdateRow[] } => Boolean(group && group.rows.length));
@@ -51,7 +52,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
-  const tab = readTab(query.tab);
+  const tab = query.tab ? readTab(query.tab) : "gate";
   const [all, vessel, discharge, gate, registered] = await Promise.all([
     listUpdates(user, "all"),
     listUpdates(user, "vessel"),
@@ -69,15 +70,16 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
   const clientHref = (next: string) => {
     const params = new URLSearchParams();
-    if (tab !== "all") params.set("tab", tab);
+    params.set("tab", tab);
     if (next !== "all") params.set("client", next);
     const text = params.toString();
     return text ? `/updates?${text}` : "/updates";
   };
-  const editable = can(user, "CLEARING", "edit");
-  const bulk = isSuperAdmin(user) ? "erase" : isAdmin(user) ? "request" : null;
+  const editor = canEditUpdates(user);
+  const bulk = editor ? (isSuperAdmin(user) ? "erase" : "request") : null;
+  const showDays = tab === "gate" || tab === "registered";
   const backParams = new URLSearchParams();
-  if (tab !== "all") backParams.set("tab", tab);
+  backParams.set("tab", tab);
   if (query.q) backParams.set("q", query.q);
   if (client.toLowerCase() !== "all") backParams.set("client", client);
   const back = backParams.toString() ? `/updates?${backParams.toString()}` : "/updates";
@@ -92,7 +94,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <td>{row.consigneeName}</td>
       <td>{row.clientLabel || "—"}</td>
       <td>
-        {tab === "gate" ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>}
+        {tab === "gate" && editor ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>}
         {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
       </td>
       <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
@@ -111,10 +113,18 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
         {row.entryRegistered ? <span className="pill green">Entry</span> : null}
       </td>
+      {showDays ? <td>{(() => {
+        const start = waitStart(row.dischargeDate, row.gateInDate);
+        const end = tab === "registered" ? (row.entryRegisteredAt || null) : today;
+        const days = daysWaited(start, end);
+        const tone = daysWaitedTone(days);
+        if (days == null) return null;
+        return tone ? <span className={`pill ${tone}`}>{days}</span> : days;
+      })()}</td> : null}
       <td>{row.clearanceLabel}</td>
     </tr>
   );
-  const columns = (bulk ? 1 : 0) + 12;
+  const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);
   const body = tab === "gate"
     ? stationGroups(shown).flatMap((group) => [
         <tr className="station-head" key={group.heading}><td colSpan={columns}><b>{group.heading}</b> <span className="count">{group.rows.length}</span></td></tr>,
@@ -127,7 +137,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <thead>
           <tr>
             {bulk ? <th><SelectAll /> Select all</th> : null}
-            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th><th>Station of Clearance</th>
+            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>{showDays ? <th>{tab === "registered" ? "Days to entry" : "Days since discharge"}</th> : null}<th>Station of Clearance</th>
           </tr>
         </thead>
         <tbody>{body}</tbody>
@@ -142,25 +152,26 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <p className="label">Updates · {today}</p>
-          <h1>{TITLES[tab]}</h1>
+          <h1>{TITLES[tab]} {editor ? null : <span className="pill ink">Read only</span>}</h1>
           <p>A new file stays on All files until its ETA, discharge, or gate-in date shows where it belongs. An entry number finishes it on Entry Registered.</p>
         </div>
         <div className="row">
-          {editable ? <Link className="btn" href="/updates/new">New file</Link> : null}
+          {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}
           <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=xlsx`}>Excel</a>
           <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=pdf`}>PDF</a>
+          {tab === "discharge" || tab === "gate" ? <a className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}`}>Print PDF</a> : null}
         </div>
       </div>
       <div className="row">
         <Tabs tabs={[
-          { href: "/updates", label: "All files", count: all.rows.length, active: tab === "all" },
+          { href: "/updates?tab=all", label: "All files", count: all.rows.length, active: tab === "all" },
           { href: "/updates?tab=vessel", label: "Awaiting Vessel", count: vessel.rows.length, active: tab === "vessel" },
           { href: "/updates?tab=discharge", label: "Awaiting Discharge", count: discharge.rows.length, active: tab === "discharge" },
           { href: "/updates?tab=gate", label: "Discharged/Gate In", count: gate.rows.length, active: tab === "gate" },
           { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
         ]} />
         <form className="updates-search" action="/updates" method="get">
-          {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
+          <input type="hidden" name="tab" value={tab} />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
           <input className="pill-search" name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
         </form>

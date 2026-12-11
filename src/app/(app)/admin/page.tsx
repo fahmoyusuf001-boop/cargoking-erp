@@ -35,6 +35,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <td>
                   {displayRoles(person.roles) || "No role"}
                   {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
+                  {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
                 </td>
                 <td>{person.active ? <span className="pill green">Active</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
@@ -89,6 +90,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                         ))}
                         <button className="btn secondary" type="submit">Save clients</button>
                       </ConfirmForm>
+                      <form action="/api/admin/users" method="post">
+                        <input type="hidden" name="action" value="updates-editor" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <input type="hidden" name="enabled" value={person.updatesEditor ? "0" : "1"} />
+                        <button className="btn secondary tiny" type="submit">{person.updatesEditor ? "Remove Updates editor" : "Make Updates editor"}</button>
+                      </form>
                       <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
                         <input type="hidden" name="action" value="reassign" />
                         <input type="hidden" name="userId" value={person.id} />

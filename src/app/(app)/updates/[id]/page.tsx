@@ -5,7 +5,7 @@ import { HistoryPanel } from "@/components/history-panel";
 import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { can } from "@/lib/permissions";
+import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
@@ -17,7 +17,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   const query = await searchParams;
   const row = await getUpdate(user, id);
   if (!row) notFound();
-  const editable = can(user, "CLEARING", "edit");
+  const editable = canEditUpdates(user);
   const history = await auditTrail(row.id, user);
   const deleteRequested = await blDeleteRequested(row.id);
   return (
@@ -25,14 +25,14 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
       <div className="page-head">
         <div>
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
-          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null}</h1>
+          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
           <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
           {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
           {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
           {row.reefer ? <p className="pill red">REEFER</p> : null}
           {row.flags.filter((flag) => flag.tone === "red").map((flag) => <p className="pill red" key={flag.id}>{flag.text}</p>)}
-          {row.flags.some((flag) => flag.id === "eta-mismatch") && can(user, "CLEARING", "edit") ? (
+          {row.flags.some((flag) => flag.id === "eta-mismatch") && editable ? (
             <form action="/api/updates/accept-eta" method="post">
               <input type="hidden" name="blId" value={row.id} />
               <button className="btn secondary" type="submit">Accept port ETA</button>
@@ -109,7 +109,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <input type="hidden" name="blId" value={row.id} />
           <button className="btn secondary" type="submit">Delete file</button>
         </ConfirmForm>
-      ) : deleteRequested ? null : (
+      ) : !editable || deleteRequested ? null : (
         <ConfirmForm action="/api/files/delete-request" subject={`BL ${row.blNumber}`}>
           <input type="hidden" name="blId" value={row.id} />
           <button className="btn secondary" type="submit">Request deletion</button>

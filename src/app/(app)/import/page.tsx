@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { can } from "@/lib/permissions";
+import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
 export default async function ImportPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
@@ -11,7 +11,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       <div className="page-head"><div><p className="label">Excel</p><h1>Import</h1></div></div>
-      {can(user, "CLEARING", "edit") ? (
+      {canEditUpdates(user) ? (
         <section className="section">
           <h2>BL / container list</h2>
           <p className="muted">Columns: BL Number, Client, Consignee, Cargo Type, Container Number, Size, Container Type, ETA, Description, Entry Number.</p>

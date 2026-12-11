@@ -256,6 +256,23 @@ export function pendingEntryHeading(station?: string | null, other?: string | nu
   return `PENDING ENTRY ${clearanceLabel(station, other)}`;
 }
 
+/** The date a file started waiting: discharge if it is set, otherwise gate-in. */
+export function waitStart(discharge?: string | null, gate?: string | null): string | null {
+  const value = (discharge || "").trim() || (gate || "").trim();
+  return value ? value.slice(0, 10) : null;
+}
+
+/** Calendar days from start to end. 1 Dec to 11 Dec is 10. */
+export function daysWaited(start?: string | null, end?: string | null): number | null {
+  if (!start?.trim() || !end?.trim()) return null;
+  return daysBetween(start.slice(0, 10), end.slice(0, 10));
+}
+
+export function daysWaitedTone(days: number | null): "amber" | "red" | null {
+  if (days == null || days < 3) return null;
+  return days >= 5 ? "red" : "amber";
+}
+
 export function phaseLabel(phase: FilePhase): string {
   if (phase === "gated-in") return "Gated in";
   if (phase === "discharged") return "Discharged";

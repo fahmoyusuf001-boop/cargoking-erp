@@ -71,7 +71,7 @@ export async function viewerPrincipal(actorId: string): Promise<Principal | null
   const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
   if (!user || user.deletedAt) return null;
   const roleKeys = user.roles.map((row) => row.role.key);
-  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys) };
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor };
 }
 
 export function parseClientList(value: string): string[] {
