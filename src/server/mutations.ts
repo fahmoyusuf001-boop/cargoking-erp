@@ -16,7 +16,7 @@ import { roleChangeRefusal } from "@/lib/account-guards";
 import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
 import { canUploadSlot, slotMeta, uploadMime } from "@/lib/slots";
-import { parseContainerKind } from "@/lib/office";
+import { entryNumberIssue, parseContainerKind } from "@/lib/office";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
 import { writeAudit } from "@/lib/audit";
 import { getSettings, loadRecord } from "@/server/queries";
@@ -222,6 +222,9 @@ export async function addLoose(user: Principal, blId: string, fields: Record<str
 
 export async function saveCustoms(user: Principal, blId: string, fields: Record<string, string>) {
   if (!can(user, "CLEARING", "edit")) throw new AppError("You do not have access to this module", 403);
+  const current = await prisma.customsCase.findUnique({ where: { blId }, select: { entryNumber: true } });
+  const entryIssue = entryNumberIssue(fields.entryNumber, current?.entryNumber);
+  if (entryIssue) throw new AppError(entryIssue);
   await prisma.customsCase.upsert({
     where: { blId },
     create: {
@@ -825,7 +828,9 @@ export async function importBlRows(user: Principal, rows: Cell[][], confirm: boo
     if (!client) client = await prisma.client.create({ data: { name: clientName } });
     let consignee = await prisma.consignee.findFirst({ where: { name: consigneeName } });
     if (!consignee) consignee = await prisma.consignee.create({ data: { name: consigneeName } });
-    const existing = await prisma.billOfLading.findUnique({ where: { blNumber: row.blNumber } });
+    const existing = await prisma.billOfLading.findUnique({ where: { blNumber: row.blNumber }, include: { customs: true } });
+    const entryIssue = entryNumberIssue(row.entryNumber, existing?.officeEntryNumber || existing?.customs?.entryNumber);
+    if (entryIssue) throw new AppError(entryIssue);
     const bl =
       existing ??
       (await prisma.billOfLading.create({
@@ -862,6 +867,11 @@ export async function importBlRows(user: Principal, rows: Cell[][], confirm: boo
 export async function importStatementRows(user: Principal, rows: Cell[][], clientId: string, confirm: boolean) {
   if (!can(user, "ACCOUNTS", "edit")) throw new AppError("You do not have access to this module", 403);
   const parsed = parseStatementMatrix(rows);
+  for (const line of parsed.lines) {
+    const stored = await prisma.billOfLading.findUnique({ where: { blNumber: line.blNumber }, include: { customs: true } });
+    const entryIssue = entryNumberIssue(line.entryNumber, stored?.officeEntryNumber || stored?.customs?.entryNumber);
+    if (entryIssue) throw new AppError(entryIssue);
+  }
   if (!confirm) return { preview: parsed };
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) throw new AppError("Client not found", 404);

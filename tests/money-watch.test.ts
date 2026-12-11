@@ -35,8 +35,14 @@ describe("money watch rules", () => {
   it("requires entry number and station only when entry is registered", () => {
     expect(entryIssues({ status: "NOT_REGISTERED" })).toEqual([]);
     expect(entryIssues({ status: "REGISTERED", entryNumber: "", station: "" }).join(" ")).toMatch(/Entry Number and Station of registration are required/);
-    expect(entryIssues({ status: "REGISTERED", entryNumber: "ENT-1", station: "" })[0]).toMatch(/Station of registration is required/);
-    expect(entryIssues({ status: "REGISTERED", entryNumber: "ENT-1", station: "FOCUS" })).toEqual([]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "26MBAIM0001", station: "" })[0]).toMatch(/Station of registration is required/);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "26MBAIM0001", station: "FOCUS" })).toEqual([]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "25MBAIM0001", station: "FOCUS" })).toEqual(["Entered value is not valid entry number, if no entry registered, leave blank"]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "27MBAIM0001", station: "FOCUS", today: "2026-12-11" })).toEqual(["Entered value is not valid entry number, if no entry registered, leave blank"]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "letters", station: "FOCUS" })).toEqual(["Entered value is not valid entry number, if no entry registered, leave blank"]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "  26MBAIM0001  ", station: "FOCUS" })).toEqual([]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "26OLD", station: "FOCUS", previousEntryNumber: "26OLD", today: "2027-01-01" })).toEqual([]);
+    expect(entryIssues({ status: "REGISTERED", entryNumber: "27NEW", station: "FOCUS", today: "2027-01-01" })).toEqual([]);
     expect(doIssuedComplete({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28" })).toBe(true);
     expect(doIssuedComplete({ issued: true, doExpiry: "", guaranteeExpiry: "2026-12-28" })).toBe(false);
   });

@@ -2,7 +2,7 @@
  * Office flow: Updates → Delivery Order → Empty Return (containerised only) → Statements.
  * Add a column by extending the lists below — the forms, lists and exports read them.
  */
-import { daysBetween } from "./dates";
+import { daysBetween, nairobiToday } from "./dates";
 
 export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "OTHER"] as const;
 export const STATEMENT_CLIENTS = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"] as const;
@@ -754,9 +754,26 @@ export function doIssuedComplete(input: { issued?: boolean; doExpiry?: string | 
   return Boolean(input.issued && input.doExpiry && input.guaranteeExpiry);
 }
 
-export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null }): string[] {
+export const ENTRY_NUMBER_MESSAGE = "Entered value is not valid entry number, if no entry registered, leave blank";
+
+/** Two-digit calendar year in Nairobi, e.g. "26" on 11 Dec 2026. */
+export function entryYearPrefix(today = nairobiToday()): string {
+  return today.slice(2, 4);
+}
+
+/** Blank is allowed. An unchanged stored number stays allowed. A new or edited number must start with the current Nairobi year. */
+export function entryNumberIssue(value: string | null | undefined, previous?: string | null, today = nairobiToday()): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  if (trimmed === (previous ?? "").trim()) return null;
+  return trimmed.startsWith(entryYearPrefix(today)) ? null : ENTRY_NUMBER_MESSAGE;
+}
+
+export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null; previousEntryNumber?: string | null; today?: string }): string[] {
   if (input.status !== "REGISTERED" && input.status !== "NOT_REGISTERED") return ["Choose Entry Registered or Not Registered"];
   if (input.status === "NOT_REGISTERED") return [];
+  const yearIssue = entryNumberIssue(input.entryNumber, input.previousEntryNumber, input.today);
+  if (yearIssue) return [yearIssue];
   const missingNumber = !input.entryNumber?.trim();
   const missingStation = !ENTRY_STATIONS.includes((input.station || "") as (typeof ENTRY_STATIONS)[number]);
   if (missingNumber && missingStation) return ["Entry Number and Station of registration are required"];

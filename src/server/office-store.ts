@@ -399,7 +399,7 @@ export async function saveEntry(
   const bl = await prisma.billOfLading.findUnique({ where: { id: blId }, include: { containers: { select: { dischargeDate: true } } } });
   if (!bl) throw new OfficeError("BL not found", 404);
   if (!bl.containers.some((container) => container.dischargeDate)) throw new OfficeError("Entry registration opens after a container is discharged");
-  const issues = entryIssues(input);
+  const issues = entryIssues({ ...input, previousEntryNumber: bl.officeEntryNumber });
   if (issues.length) throw new OfficeError(issues[0]);
   const registered = input.status === "REGISTERED";
   await prisma.billOfLading.update({

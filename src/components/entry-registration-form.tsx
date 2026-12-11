@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { EntryNumberField } from "@/components/entry-number-field";
 import { ENTRY_STATIONS, entryIssues } from "@/lib/office";
 
 export function EntryRegistrationForm({
@@ -42,6 +43,7 @@ export function EntryRegistrationForm({
           status: String(data.get("status") || ""),
           entryNumber: String(data.get("entryNumber") || ""),
           station: String(data.get("station") || ""),
+          previousEntryNumber: entryNumber,
         });
         if (issues.length) {
           setError(issues.join(" "));
@@ -60,9 +62,7 @@ export function EntryRegistrationForm({
       </label>
       {registeredNow ? (
         <>
-          <label className="field">Entry Number
-            <input name="entryNumber" required defaultValue={entryNumber} aria-invalid={error ? true : undefined} />
-          </label>
+          <EntryNumberField label="Entry Number" defaultValue={entryNumber} previous={entryNumber} required />
           <label className="field">Station of registration
             <select name="station" required defaultValue={station}>
               <option value="">Choose</option>

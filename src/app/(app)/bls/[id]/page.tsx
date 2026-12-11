@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContainerSwitch } from "@/components/container-switch";
 import { UploadSlot } from "@/components/upload-slot";
+import { EntryNumberField } from "@/components/entry-number-field";
 import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { can, canOverrideReady } from "@/lib/permissions";
@@ -251,7 +252,7 @@ export default async function BlPage({
               <label className="field">IDF number<input name="idfNumber" defaultValue={view.customs.idfNumber || ""} /></label>
               <label className="field">IDF date<input type="date" name="idfDate" defaultValue={view.customs.idfDate || ""} /></label>
               <label className="field">iCMS ref<input name="icmsRef" defaultValue={view.customs.icmsRef || ""} /></label>
-              <label className="field">Entry number<input name="entryNumber" defaultValue={view.customs.entryNumber || ""} /></label>
+              <EntryNumberField defaultValue={view.customs.entryNumber || ""} previous={view.customs.entryNumber || ""} />
               <label className="field">Entry date<input type="date" name="entryDate" defaultValue={view.customs.entryDate || ""} /></label>
               <label className="field">Release date<input type="date" name="releaseDate" defaultValue={view.customs.releaseDate || ""} /></label>
               <label className="field">KEBS status<input name="kebsStatus" defaultValue={view.customs.kebsStatus || ""} /></label>
