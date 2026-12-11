@@ -1,0 +1,328 @@
+import { isSuperAdmin } from "@/lib/account-guards";
+
+export const MODULES = [
+  "CLEARING",
+  "PORT",
+  "TRANSPORT",
+  "GUARANTEES",
+  "ACCOUNTS",
+  "DOCUMENTS",
+  "ADMIN",
+  "DELIVERY",
+  "EMPTY",
+] as const;
+
+export type ModuleKey = (typeof MODULES)[number];
+export type AccessLevel = "view" | "edit";
+
+export type ModulePermission = { view: boolean; edit: boolean };
+
+export type Principal = {
+  id: string;
+  name: string;
+  email: string;
+  roleKeys: string[];
+  permissions: Record<ModuleKey, ModulePermission>;
+  updatesEditor?: boolean;
+};
+
+export type RolePreset = {
+  key: string;
+  name: string;
+  description: string;
+  grants: Partial<Record<ModuleKey, AccessLevel>>;
+};
+
+const ALL_EDIT = Object.fromEntries(MODULES.map((m) => [m, "edit"])) as Record<ModuleKey, AccessLevel>;
+
+export const ROLE_PRESETS: RolePreset[] = [
+  {
+    key: "OWNER",
+    name: "Admin",
+    description: "Super user. Every module, account approval, role changes and locked months.",
+    grants: ALL_EDIT,
+  },
+  {
+    key: "SUPER_ADMIN",
+    name: "Super Admin",
+    description: "Admin plus the only role that can delete or erase records.",
+    grants: ALL_EDIT,
+  },
+  {
+    key: "UPDATES",
+    name: "Updates Team",
+    description: "Records new files: consignee, client, BL, cargo, ETA and gate in. No money.",
+    grants: { CLEARING: "edit" },
+  },
+  {
+    key: "CLEARING_OFFICER",
+    name: "Clearing Officer",
+    description: "Clearing, release, port clocks and operational documents. No amounts.",
+    grants: { CLEARING: "edit", PORT: "edit", DOCUMENTS: "edit" },
+  },
+  {
+    key: "FIELD",
+    name: "Field / Release",
+    description: "Own allocated files only. Status updates and photos. No amounts, no facilitation.",
+    grants: { CLEARING: "edit", PORT: "view", TRANSPORT: "edit", DOCUMENTS: "edit" },
+  },
+  {
+    key: "TRANSPORT",
+    name: "Transport",
+    description: "Fleet, load plans, trips and empty-drop status. No amounts.",
+    grants: { TRANSPORT: "edit", PORT: "view", GUARANTEES: "edit", DOCUMENTS: "edit" },
+  },
+  {
+    key: "GUARANTEES",
+    name: "Guarantees",
+    description: "Empty return, depot, expiry and guarantee letters. Amounts stay with Accounts.",
+    grants: { GUARANTEES: "edit", PORT: "view", DOCUMENTS: "edit" },
+  },
+  {
+    key: "ACCOUNTANT",
+    name: "Accounts Team",
+    description: "Approves payments and writes statements. No other office module.",
+    grants: {
+      ACCOUNTS: "edit",
+      DOCUMENTS: "edit",
+      CLEARING: "view",
+      PORT: "view",
+      TRANSPORT: "view",
+      GUARANTEES: "view",
+    },
+  },
+  {
+    key: "READ_ONLY",
+    name: "Read-only",
+    description: "View operational modules only. No money and no edits.",
+    grants: {
+      CLEARING: "view",
+      PORT: "view",
+      TRANSPORT: "view",
+      GUARANTEES: "view",
+      DOCUMENTS: "view",
+    },
+  },
+  {
+    key: "DELIVERY",
+    name: "Delivery Order",
+    description: "Shipping payment, DO status and extra charges on gated-in files.",
+    grants: { DELIVERY: "edit" },
+  },
+  {
+    key: "EMPTY",
+    name: "Empty Return Team",
+    description: "Container return clock, interchange and depot. No money.",
+    grants: { EMPTY: "edit" },
+  },
+  {
+    key: "OTHER",
+    name: "Other",
+    description: "No module until an admin assigns one.",
+    grants: {},
+  },
+  {
+    key: "CUSTOMS",
+    name: "Customs Desk",
+    description: "Duty calculator, loose cargo and customs checks. No other office module.",
+    grants: {},
+  },
+];
+
+export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
+  return {
+    CLEARING: { view: false, edit: false },
+    PORT: { view: false, edit: false },
+    TRANSPORT: { view: false, edit: false },
+    GUARANTEES: { view: false, edit: false },
+    ACCOUNTS: { view: false, edit: false },
+    DOCUMENTS: { view: false, edit: false },
+    ADMIN: { view: false, edit: false },
+    DELIVERY: { view: false, edit: false },
+    EMPTY: { view: false, edit: false },
+  };
+}
+
+export function permissionsFor(roleKeys: string[]): Record<ModuleKey, ModulePermission> {
+  const out = emptyPermissions();
+  for (const key of roleKeys) {
+    const preset = ROLE_PRESETS.find((role) => role.key === key);
+    if (!preset) continue;
+    for (const [moduleKey, level] of Object.entries(preset.grants) as [ModuleKey, AccessLevel][]) {
+      out[moduleKey].view = true;
+      if (level === "edit") out[moduleKey].edit = true;
+    }
+  }
+  return out;
+}
+
+export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {}): Principal {
+  return {
+    id: extras.id ?? `user-${roleKeys.join("-").toLowerCase()}`,
+    name: extras.name ?? roleKeys.join(" + "),
+    email: extras.email ?? `${roleKeys.join(".").toLowerCase()}@demo.cargoking.test`,
+    roleKeys,
+    permissions: permissionsFor(roleKeys),
+    updatesEditor: extras.updatesEditor ?? false,
+  };
+}
+
+export function can(user: Principal | null | undefined, moduleKey: ModuleKey, level: AccessLevel): boolean {
+  if (!user) return false;
+  const permission = user.permissions[moduleKey];
+  if (!permission) return false;
+  return level === "view" ? permission.view : permission.edit;
+}
+
+export function canOverrideReady(user: Principal | null | undefined): boolean {
+  return !!user?.roleKeys.includes("OWNER");
+}
+
+export function isAdmin(user: Principal | null | undefined): boolean {
+  return !!user && (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "edit"));
+}
+
+export function canOpenUpdates(user: Principal | null | undefined): boolean {
+  return can(user, "CLEARING", "edit") || can(user, "CLEARING", "view");
+}
+
+/** Admins, the Super Admin, and people an admin has marked as Updates editors. */
+export function canEditUpdates(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return user.updatesEditor === true;
+}
+
+export function seesDoEntryAlert(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user) || user.roleKeys.includes("DELIVERY");
+}
+
+export function canUseCustoms(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return Boolean(user.roleKeys?.includes("CUSTOMS"));
+}
+
+export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
+
+export function officeLinks(user: Principal): OfficeLink[] {
+  const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
+  if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
+  if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
+  if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
+  if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
+  if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
+  if (isAdmin(user)) {
+    links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
+    links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
+    links.push({ href: "/admin", label: "Users", exact: true });
+  }
+  if (isSuperAdmin(user)) {
+    links.push({ href: "/profit", label: "Profit & Loss", heading: "Private" });
+    links.push({ href: "/admin/deleted", label: "Deleted files", exact: true });
+    links.push({ href: "/admin/mail", label: "Mail log", exact: true });
+  }
+  return links;
+}
+
+export function canSeeBl(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return (["CLEARING", "PORT", "TRANSPORT", "GUARANTEES", "ACCOUNTS", "DOCUMENTS", "DELIVERY", "EMPTY"] as ModuleKey[]).some(
+    (moduleKey) => can(user, moduleKey, "view"),
+  );
+}
+
+const BROAD_ROLES = ["OWNER", "CLEARING_OFFICER", "ACCOUNTANT", "TRANSPORT", "GUARANTEES", "READ_ONLY"];
+
+export function fieldRestricted(user: Principal): boolean {
+  return user.roleKeys.includes("FIELD") && !user.roleKeys.some((key) => BROAD_ROLES.includes(key));
+}
+
+export const MONEY_FIELDS = [
+  "amount",
+  "customsValue",
+  "dutyRate",
+  "exciseRate",
+  "fxRate",
+  "refundAmount",
+  "debit",
+  "credit",
+  "balance",
+  "paidAmount",
+] as const;
+
+export function bodyTouchesMoney(body: Record<string, unknown>): boolean {
+  return Object.keys(body).some((key) => {
+    if (!MONEY_FIELDS.includes(key as (typeof MONEY_FIELDS)[number])) return false;
+    const value = body[key];
+    return value !== "" && value != null;
+  });
+}
+
+const UPDATE_MODULES: Record<string, ModuleKey> = {
+  eta: "CLEARING",
+  vessel: "CLEARING",
+  voyage: "CLEARING",
+  portOfLoading: "CLEARING",
+  goodsDescription: "CLEARING",
+  commodityGroup: "CLEARING",
+  hsCode: "CLEARING",
+  stage: "CLEARING",
+  allocatedToId: "CLEARING",
+  cargoType: "CLEARING",
+  shippingLineId: "CLEARING",
+  fileType: "CLEARING",
+  cfsOrPort: "PORT",
+  freeDays: "PORT",
+  arrivalDate: "PORT",
+  pickupOrderDate: "PORT",
+  doDate: "CLEARING",
+  customsValue: "ACCOUNTS",
+  dutyRate: "ACCOUNTS",
+  exciseRate: "ACCOUNTS",
+  facilitationDecision: "ACCOUNTS",
+  noFacilitationRelease: "ACCOUNTS",
+  noFacilitationLoading: "ACCOUNTS",
+  profitReviewed: "ACCOUNTS",
+};
+
+export function modulesTouchedByUpdate(body: Record<string, unknown>): ModuleKey[] {
+  const modules = new Set<ModuleKey>();
+  for (const key of Object.keys(body)) {
+    if (body[key] === undefined) continue;
+    const moduleKey = UPDATE_MODULES[key];
+    if (moduleKey) modules.add(moduleKey);
+    if (MONEY_FIELDS.includes(key as (typeof MONEY_FIELDS)[number]) && body[key] !== "" && body[key] != null) {
+      modules.add("ACCOUNTS");
+    }
+  }
+  return [...modules];
+}
+
+export function denyUnless(
+  user: Principal | null | undefined,
+  moduleKey: ModuleKey,
+  level: AccessLevel,
+): { status: 401 | 403; body: { error: string; module?: ModuleKey } } | null {
+  if (!user) return { status: 401, body: { error: "Sign in required" } };
+  if (!can(user, moduleKey, level)) {
+    return { status: 403, body: { error: "You do not have access to this module", module: moduleKey } };
+  }
+  return null;
+}
+
+export function canSeeAuditRow(user: Principal, row: { moneyRecord: boolean }): boolean {
+  if (user.roleKeys.includes("OWNER") || can(user, "ADMIN", "view")) return true;
+  return row.moneyRecord && can(user, "ACCOUNTS", "view");
+}
+
+export function assertImport(
+  user: Principal | null,
+  kind: "bls" | "statement",
+): { status: 401 | 403; body: { error: string; module?: ModuleKey } } | null {
+  if (kind === "statement") return denyUnless(user, "ACCOUNTS", "edit");
+  if (!user) return { status: 401, body: { error: "Sign in required" } };
+  if (!canEditUpdates(user)) return { status: 403, body: { error: "Updates is read only for this account", module: "CLEARING" } };
+  return null;
+}

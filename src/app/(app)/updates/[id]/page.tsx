@@ -1,0 +1,122 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { FileForm } from "@/components/file-form";
+import { HistoryPanel } from "@/components/history-panel";
+import { ConfirmForm } from "@/components/confirm-form";
+import { EntryRegistrationForm } from "@/components/entry-registration-form";
+import { formatDisplayDate, isoDate } from "@/lib/dates";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { can, canEditUpdates } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { auditTrail, blDeleteRequested } from "@/server/flow-store";
+import { getUpdate } from "@/server/office-store";
+
+export default async function EditUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!can(user, "CLEARING", "edit")) redirect("/");
+  const { id } = await params;
+  const query = await searchParams;
+  const row = await getUpdate(user, id);
+  if (!row) notFound();
+  const editable = canEditUpdates(user);
+  const history = await auditTrail(row.id, user);
+  const deleteRequested = await blDeleteRequested(row.id);
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
+          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>}</h1>
+          <p>{row.consigneeName} · {row.summary}</p>
+          <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
+          {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
+          {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
+          {row.reefer ? <p className="pill red">REEFER</p> : null}
+          {row.flags.filter((flag) => flag.tone === "red").map((flag) => <p className="pill red" key={flag.id}>{flag.text}</p>)}
+          {row.flags.some((flag) => flag.id === "eta-mismatch") && editable ? (
+            <form action="/api/updates/accept-eta" method="post">
+              <input type="hidden" name="blId" value={row.id} />
+              <button className="btn secondary" type="submit">Accept port ETA</button>
+            </form>
+          ) : null}
+          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {formatDisplayDate(isoDate(row.dangerousConfirmedAt))}</p> : null}
+        </div>
+        <Link className="btn secondary" href="/updates">Back to the list</Link>
+      </div>
+      {editable ? (
+        <FileForm
+          mode="edit"
+          id={row.id}
+          flags={row.flags}
+          initial={{
+            blNumber: row.blNumber,
+            goodsDescription: row.goodsDescription,
+            dangerousCargo: row.dangerousCargo,
+            imdgClass: row.imdgClass,
+            unNumber: row.unNumber,
+            consigneeName: row.consigneeName,
+            cargoType: row.cargoType,
+            dateReceived: row.dateReceived,
+            eta: row.eta,
+            dischargeStatus: row.discharged ? "DISCHARGED" : "NONE_DISCHARGED",
+            dischargedCount: row.dischargedCount,
+            vessel: row.vessel,
+            voyage: row.voyage,
+            shippingLine: row.shippingLine,
+            containers: row.containers.map((container) => ({
+              size: container.size,
+              number: container.number,
+              kind: container.kind,
+              dischargeDate: container.dischargeDate,
+              gatedInDate: container.gatedInDate,
+            })),
+            weightKg: row.weightKg,
+            cbm: row.cbm,
+            client: row.clientKey,
+            clientOther: row.clientOther,
+            clearanceStation: row.clearanceStation,
+            clearanceStationOther: row.clearanceStationOther,
+          }}
+        />
+      ) : (
+        <section className="section">
+          <p>Received {row.dateReceived || "—"} · ETA {row.eta || "—"} · Gate in {row.gateInDate || "—"}</p>
+          <p>This login can view the file. The updates team records changes.</p>
+        </section>
+      )}
+      {row.discharged ? (
+        <section className="section">
+          <h2>Entry registration</h2>
+          {editable ? (
+            <EntryRegistrationForm
+              blId={row.id}
+              blNumber={row.blNumber}
+              registered={row.entryRegistered}
+              entryNumber={row.entryNumber}
+              station={row.entryStation || ""}
+              gateInDate={row.gateInDate}
+              containers={row.containers.map((container) => ({
+                id: container.id,
+                number: container.number,
+                gatedInDate: container.gatedInDate || row.gateInDate,
+              }))}
+              serverError={query.error || ""}
+            />
+          ) : <p>{row.entryRegistered ? `${row.entryNumber} · ${row.entryStation}` : "Not registered"}</p>}
+        </section>
+      ) : null}
+      {isSuperAdmin(user) ? (
+        <ConfirmForm action="/api/files/erase" subject={`BL ${row.blNumber}`}>
+          <input type="hidden" name="blId" value={row.id} />
+          <button className="btn secondary" type="submit">Delete file</button>
+        </ConfirmForm>
+      ) : !editable || deleteRequested ? null : (
+        <ConfirmForm action="/api/files/delete-request" subject={`BL ${row.blNumber}`}>
+          <input type="hidden" name="blId" value={row.id} />
+          <button className="btn secondary" type="submit">Request deletion</button>
+        </ConfirmForm>
+      )}
+      <HistoryPanel rows={history} />
+    </>
+  );
+}

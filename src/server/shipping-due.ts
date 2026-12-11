@@ -1,0 +1,144 @@
+import { prisma } from "@/lib/prisma";
+import { formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
+import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
+import { can, isAdmin, type Principal } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { dueTotals, nextScdNumber, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
+import { shippingDuePdf } from "@/lib/shipping-due-pdf";
+import { getSettings } from "@/server/queries";
+import { OfficeError } from "@/server/office-store";
+
+export function canSeeShippingDue(user: Principal | null | undefined): boolean {
+  return can(user, "ACCOUNTS", "view") || isAdmin(user) || isSuperAdmin(user);
+}
+
+function money(value: { toString(): string } | number | null | undefined): number {
+  if (value == null) return 0;
+  return Number(value);
+}
+
+export async function listShippingDue(onDate: string | null): Promise<{ lines: DueLine[]; cleared: DueLine[]; rate: number; rateOn: string }> {
+  const settings = await getSettings();
+  const rate = settings.usdToKsh > 0 ? settings.usdToKsh : 135;
+  const rateOn = settings.usdRateOn || nairobiToday();
+  const rows = await prisma.paymentRequest.findMany({
+    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }] },
+    include: {
+      bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true, attachments: { where: { slotKey: POP_SLOT, superseded: false } } } },
+    },
+  });
+  const reviewers = await prisma.user.findMany({ select: { id: true, name: true } });
+  const names = new Map(reviewers.map((user) => [user.id, user.name]));
+  const charges: DueChargeInput[] = rows.map((row) => ({
+    id: row.id,
+    blId: row.blId,
+    consignee: row.bl.consignee.name,
+    client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
+    blNumber: row.bl.blNumber,
+    goods: [
+      (row.bl.goodsDescription || "").trim() || "Not set",
+      dangerousTag(row.bl.dangerousCargo, row.bl.imdgClass) || "",
+      hasOpenTop(row.bl.containers.map((container) => container.containerType)) ? "OPEN TOP" : "",
+      row.bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER")
+        ? plugLabel(
+            reeferPlugDays(isoDate(row.bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate), nairobiToday()),
+            isoDate(row.bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate),
+            settings.reeferPlugUsd,
+          ) || "REEFER"
+        : "",
+    ].filter(Boolean).join(" · "),
+    shippingLine: row.bl.shippingLine?.name || "—",
+    containers: row.bl.containers.map((container) => ({ size: container.size, number: container.number })),
+    charge: chargeLabel(row.kind, row.chargeType, row.description),
+    approvedBy: names.get(row.reviewedById || "") || "—",
+    approvedAt: (row.reviewedAt ?? row.updatedAt).toISOString(),
+    currency: row.currency === "USD" ? "USD" : "KSH",
+    amount: money(row.amount),
+    doPaid: Boolean(row.bl.doRecord?.paid),
+    popAttached: row.bl.attachments.length > 0,
+    paidAt: row.bl.doRecord?.paidAt ? formatNairobiStamp(row.bl.doRecord.paidAt) : "",
+    paidBy: row.bl.doRecord?.paidByName || "",
+    popId: row.bl.attachments[0]?.id || "",
+    popName: row.bl.attachments[0]?.fileName || "",
+    entryNumber: row.bl.officeEntryNumber || "",
+    entryRegisteredAt: row.bl.entryRegisteredAt,
+  }));
+  return { lines: shippingDueLines(charges, onDate, rate), cleared: shippingClearedLines(charges, rate), rate, rateOn };
+}
+
+export async function listProcessedPayments() {
+  const rows = await prisma.paymentRequest.findMany({
+    where: { OR: [{ kind: "DO", bl: { doRecord: { is: { paid: true } } } }, { paidAmount: { not: null } }] },
+    include: { bl: { include: { consignee: true, doRecord: true, attachments: { where: { superseded: false } } } } },
+    orderBy: { paidAt: "desc" },
+  });
+  return rows.flatMap((row) => {
+    const slot = row.kind === "DO" ? POP_SLOT : `do:pop:${row.id}`;
+    const pop = row.bl.attachments.find((file) => file.slotKey === (row.kind === "DO" ? POP_SLOT : slot) && !file.missingNote) || (row.kind === "DO" ? row.bl.attachments.find((file) => file.slotKey === POP_SLOT && !file.missingNote) : undefined);
+    if (!pop) return [];
+    const requested = Number(row.amount);
+    const approved = Number(row.approvedAmount ?? row.amount);
+    const paid = Number(row.paidAmount ?? row.amount);
+    const gap = amountMismatch(approved, paid);
+    return [{
+      id: row.id,
+      blNumber: row.bl.blNumber,
+      consignee: row.bl.consignee.name,
+      client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
+      additional: row.additional || row.kind === "EXTRA",
+      label: chargeLabel(row.kind, row.chargeType, row.description),
+      currency: row.currency,
+      requested,
+      approved,
+      paid,
+      mismatch: gap.mismatch,
+      difference: gap.difference,
+      popId: pop.id,
+      popName: pop.fileName,
+      paidAt: row.paidAt || row.bl.doRecord?.paidAt || null,
+      paidBy: row.paidByName || row.bl.doRecord?.paidByName || "",
+    }];
+  });
+}
+
+export async function printShippingDue(actor: Principal, onDate: string | null): Promise<{ pdf: Buffer; number: string }> {
+  if (!canSeeShippingDue(actor)) throw new OfficeError("You cannot print this report", 403);
+  const { lines, rate, rateOn } = await listShippingDue(onDate);
+  const totals = dueTotals(lines);
+  const year = Number(nairobiToday().slice(0, 4));
+  const existing = await prisma.shippingDuePrintout.findMany({ where: { number: { startsWith: `SCD-${year}-` } }, select: { number: true } });
+  const number = nextScdNumber(year, existing.map((row) => row.number));
+  const printedAt = new Date();
+  const snapshot = lines.map((line) => ({
+    id: line.id,
+    blNumber: line.blNumber,
+    consignee: line.consignee,
+    usd: line.usd,
+    ksh: line.ksh,
+    flag: line.flag,
+  }));
+  await prisma.shippingDuePrintout.create({
+    data: {
+      number,
+      printedById: actor.id,
+      fxRate: rate,
+      fxRateOn: rateOn,
+      totalUsd: totals.usd,
+      totalKsh: totals.ksh,
+      itemIds: lines.map((line) => line.id),
+      snapshot,
+    },
+  });
+  const printedLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" }).format(printedAt);
+  const pdf = await shippingDuePdf({
+    number,
+    printedAt: printedLabel,
+    printedBy: actor.name,
+    fxRate: rate,
+    fxRateOn: rateOn,
+    lines,
+    totalUsd: totals.usd,
+    totalKsh: totals.ksh,
+  });
+  return { pdf, number };
+}

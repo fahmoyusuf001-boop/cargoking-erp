@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { can, canEditUpdates, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
+import {
+  chargeLinesForStatement,
+  dangerousCargoIssue,
+  blankContainerTypeBlocks,
+  containerTypeIssue,
+  freeDaysForTypes,
+  goodsDescriptionIssue,
+  pluggingReminder,
+  reeferAlertDue,
+  reeferPlugDays,
+  storageClock,
+  storageHoldLabel,
+  ACCOUNTING_EXPORT_COLUMNS,
+  ACCOUNTING_FIELDS,
+  UPDATE_EXPORT_COLUMNS,
+  accountingBreakdown,
+  accountingIssues,
+  amountOrZero,
+  buildContainerLines,
+  containerSummary,
+  daysWaited,
+  daysWaitedTone,
+  dischargeCountIssue,
+  shippingLineFromBl,
+  duplicateBl,
+  invoiceSlot,
+  entryNeedsDo,
+  isDischarged,
+  sortEntryFirst,
+  updatesStage,
+  isPriority,
+  isoContainerWarning,
+  missingInvoices,
+  sortAwaiting,
+  pendingEntryHeading,
+  updatesExportHasMoney,
+} from "../src/lib/office";
+
+describe("Updates stages", () => {
+  it("puts each file on one Updates tab from the ETA, a container discharge, and the entry number", () => {
+    const today = "2026-12-11";
+    expect(updatesStage({ today })).toBe("all");
+    expect(updatesStage({ today, eta: "2026-12-28" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-12" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-11" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-01" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-01", dischargeDate: "2026-12-10" })).toBe("gate");
+    expect(updatesStage({ today, entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");
+    expect(updatesStage({ today, entryNumber: "   ", dischargeDate: "2026-12-01" })).toBe("gate");
+    expect(pendingEntryHeading("CNT/PORT CLEARANCE")).toBe("PENDING ENTRY CNT/PORT CLEARANCE");
+    expect(pendingEntryHeading("MCT")).toBe("PENDING ENTRY MCT");
+    expect(pendingEntryHeading("OTHER", "Kilindini")).toBe("PENDING ENTRY Kilindini");
+    expect(UPDATE_EXPORT_COLUMNS.at(-1)).toBe("Station of Clearance");
+    expect(daysWaited("2026-12-01", "2026-12-11")).toBe(10);
+    expect(daysWaitedTone(2)).toBeNull();
+    expect(daysWaitedTone(3)).toBe("amber");
+    expect(daysWaitedTone(5)).toBe("red");
+    expect(daysWaited(null, "2026-12-11")).toBeNull();
+    expect(dischargeCountIssue("DISCHARGED", 3, ["2026-12-01", "2026-12-02", "", ""])).toBe("You said 3 discharged but filled 2 container dates.");
+    expect(dischargeCountIssue("DISCHARGED", 5, ["2026-12-01"])).toBe("How many discharged cannot be more than the 1 container on this BL.");
+    expect(dischargeCountIssue("NONE_DISCHARGED", null, ["", ""])).toBeNull();
+    expect(dischargeCountIssue("NONE_DISCHARGED", null, ["2026-12-01"])).toMatch(/blank/);
+    expect(dischargeCountIssue("DISCHARGED", 2, ["2026-12-01", "2026-12-03"])).toBeNull();
+    expect(shippingLineFromBl("OOLU2341973069")).toBe("OOCL");
+    expect(shippingLineFromBl("COSU1234567")).toBe("COSCO");
+    expect(shippingLineFromBl("ONEY1234567")).toBe("ONE");
+    expect(shippingLineFromBl("GGZ3320040")).toBeNull();
+    expect(shippingLineFromBl("277748571")).toBeNull();
+    expect(shippingLineFromBl("CSX123")).toBeNull();
+  });
+
+  it("alerts the delivery order team until DO Paid, and puts those files first", () => {
+    expect(entryNeedsDo({ entryNumber: "26MBAIM0001", doPaid: false })).toBe(true);
+    expect(entryNeedsDo({ entryNumber: "26MBAIM0001", doPaid: true })).toBe(false);
+    expect(entryNeedsDo({ entryNumber: "  ", doPaid: false })).toBe(false);
+    const rows = sortEntryFirst([
+      { blNumber: "A", entryAlert: false },
+      { blNumber: "B", entryAlert: true },
+      { blNumber: "C", entryAlert: false },
+    ]);
+    expect(rows.map((row) => row.blNumber)).toEqual(["B", "A", "C"]);
+    expect(seesDoEntryAlert(makePrincipal(["DELIVERY"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["OWNER"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(seesDoEntryAlert(makePrincipal(["UPDATES"]))).toBe(false);
+    expect(canEditUpdates(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["UPDATES"], { updatesEditor: true }))).toBe(true);
+    expect(canEditUpdates(makePrincipal(["UPDATES"]))).toBe(false);
+  });
+});
+
+describe("container lines", () => {
+  it("builds one pre-sized line per container", () => {
+    const lines = buildContainerLines(3, "40FT");
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => line.size === "40FT")).toBe(true);
+    expect(containerSummary(lines)).toBe("3X40FT");
+  });
+
+  it("summarises mixed sizes", () => {
+    expect(containerSummary([{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }])).toBe("1X20FT, 2X40FT");
+  });
+
+  it("warns on a non-ISO container number and still allows it", () => {
+    expect(isoContainerWarning("MSCU1234567")).toBeNull();
+    expect(isoContainerWarning("msku1234567")).toBeNull();
+    expect(isoContainerWarning("ABC123")).toMatch(/4 letters/);
+    expect(isoContainerWarning("")).toBeNull();
+  });
+});
+
+describe("BL identity and discharge", () => {
+  it("rejects a duplicate BL number ignoring case", () => {
+    expect(duplicateBl(["DEMOBL11001", "Other"], "demobl11001")).toBe(true);
+    expect(duplicateBl(["DEMOBL11001"], "DEMOBL11002")).toBe(false);
+    expect(duplicateBl(["DEMOBL11001"], "DEMOBL11001", "DEMOBL11001")).toBe(false);
+    expect(duplicateBl(["142650592941"], "142650592941")).toBe(true);
+    expect(duplicateBl([], "142650592941")).toBe(false);
+    expect(goodsDescriptionIssue("")).toMatch(/required/);
+    expect(goodsDescriptionIssue("x".repeat(301))).toMatch(/300/);
+    expect(goodsDescriptionIssue("Steel coils")).toBeNull();
+    expect(dangerousCargoIssue("", "")).toMatch(/Yes or No/);
+    expect(dangerousCargoIssue("yes", "")).toMatch(/IMDG class is required/);
+    expect(dangerousCargoIssue("yes", "3")).toBeNull();
+    expect(freeDaysForTypes(["GENERAL"], true)).toBe(0);
+    expect(freeDaysForTypes(["OPEN_TOP"], false)).toBe(0);
+    expect(freeDaysForTypes(["REEFER"], false)).toBe(0);
+    expect(freeDaysForTypes(["FLAT_RACK"], false)).toBe(0);
+    expect(freeDaysForTypes(["TANK"], false)).toBe(0);
+    expect(freeDaysForTypes(["HIGH_CUBE"], false)).toBe(5);
+    expect(freeDaysForTypes(["GENERAL", "REEFER"], false)).toBe(0);
+    expect(containerTypeIssue("")).toBe("Select a container type.");
+    expect(containerTypeIssue("OPEN_TOP")).toBeNull();
+    expect(blankContainerTypeBlocks("", "new")).toBe(true);
+    expect(blankContainerTypeBlocks("OPEN_TOP", "new")).toBe(false);
+    expect(blankContainerTypeBlocks("", "")).toBe(false);
+    expect(blankContainerTypeBlocks("", "GENERAL")).toBe(true);
+    expect(storageClock("2026-12-10", "2026-12-10", 0)).toMatchObject({ daysLeft: 0, tone: "red" });
+    expect(reeferPlugDays("2026-12-08", "2026-12-10")).toBe(2);
+    expect(reeferAlertDue(0)).toBe(false);
+    expect(reeferAlertDue(1)).toBe(true);
+    expect(pluggingReminder(true, 0)).toMatch(/not recorded/);
+    expect(pluggingReminder(true, 100)).toBeNull();
+    expect(storageHoldLabel({ dangerous: true, openTop: false })).toBe("No free days - Dangerous");
+    expect(storageHoldLabel({ dangerous: false, openTop: true })).toBe("No free days - Open Top");
+  });
+
+  it("marks ETA due or past, with no gate in, as priority", () => {
+    expect(isPriority("2026-12-10", null, "2026-12-10")).toBe(true);
+    expect(isPriority("2026-12-09", "", "2026-12-10")).toBe(true);
+    expect(isPriority("2026-12-11", null, "2026-12-10")).toBe(false);
+    expect(isPriority("2026-12-01", "2026-12-10", "2026-12-10")).toBe(false);
+    expect(isDischarged("2026-12-10")).toBe(true);
+    expect(isDischarged(null)).toBe(false);
+  });
+
+  it("sorts priority awaiting files first", () => {
+    const sorted = sortAwaiting([
+      { blNumber: "LATER", eta: "2026-12-20", priority: false },
+      { blNumber: "OLD", eta: "2026-12-01", priority: true },
+      { blNumber: "TODAY", eta: "2026-12-10", priority: true },
+    ]);
+    expect(sorted.map((row) => row.blNumber)).toEqual(["OLD", "TODAY", "LATER"]);
+  });
+});
+
+describe("accounting money", () => {
+  const base = {
+    cargoType: "CONTAINERIZED" as const,
+    portCfs: 0,
+    shippingAmount: 100,
+    shippingCurrency: "USD" as const,
+    kraFacilitation: 0,
+    operations: 0,
+    transportation: 1000,
+    destination: "NAKURU",
+    extraTransport: 500,
+    other: [{ description: "Waiting charge", amount: 200 }],
+    fxRate: 135,
+  };
+
+  it("converts USD shipping at 135 and totals in KSH", () => {
+    const result = accountingBreakdown(base);
+    expect(result.shippingKsh).toBe(13500);
+    expect(result.totalKsh).toBe(13500 + 1000 + 500 + 200);
+    expect(result.lines.find((line) => line.key === "shipping")).toMatchObject({ currency: "USD", original: 100, ksh: 13500 });
+  });
+
+  it("treats an empty amount as zero", () => {
+    expect(amountOrZero("")).toBe(0);
+    expect(amountOrZero(null)).toBe(0);
+    expect(amountOrZero("1,250.5")).toBe(1250.5);
+  });
+
+  it("requires port/CFS for loose cargo and extra transport outside Nairobi", () => {
+    expect(accountingIssues({ ...base, cargoType: "LOOSE", portCfs: 0 }).join(" ")).toMatch(/PORT\/CFS/);
+    expect(accountingIssues({ ...base, extraTransport: 0 }).join(" ")).toMatch(/EXTRA TRANSPORT/);
+    expect(accountingIssues({ ...base, destination: "Nairobi", extraTransport: 0, cargoType: "CONTAINERIZED" }, { shipping: true })).toEqual([]);
+    const nairobi = accountingBreakdown({ ...base, destination: "NAIROBI" });
+    expect(nairobi.lines.some((line) => line.key === "extraTransport")).toBe(false);
+    expect(nairobi.totalKsh).toBe(13500 + 1000 + 200);
+  });
+
+  it("requires an invoice only when a flagged amount is above zero", () => {
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "portCfs")?.requiresAttachment).toBe(true);
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "shipping")?.requiresAttachment).toBe(true);
+    expect(ACCOUNTING_FIELDS.find((field) => field.key === "operations")?.requiresAttachment).toBe(false);
+    expect(invoiceSlot("shipping")).toBe("invoice:shipping");
+    expect(missingInvoices(base, { portCfs: true }).map((item) => item.key)).toEqual(["shipping"]);
+    expect(accountingIssues(base, {}).join(" ")).toMatch(/Invoice required for SHIPPING CHARGES/);
+    expect(accountingIssues({ ...base, shippingAmount: 0, portCfs: 0 }, {}).some((issue) => issue.startsWith("Invoice required"))).toBe(false);
+    expect(missingInvoices({ ...base, portCfs: 8000 }, { shipping: true }).map((item) => item.key)).toEqual(["portCfs"]);
+  });
+});
+
+describe("plugging charge statement line", () => {
+  it("is its own line with the invoice reference and both currencies", () => {
+    const lines = chargeLinesForStatement(
+      {
+        gateInDate: "2026-12-10",
+        entryNumber: "ENT1",
+        blNumber: "BL1",
+        goodsDescription: "Frozen fish",
+        draft: {
+          cargoType: "CONTAINERIZED",
+          portCfs: 0,
+          shippingAmount: 0,
+          shippingCurrency: "KSH",
+          kraFacilitation: 0,
+          operations: 0,
+          transportation: 0,
+          destination: "NAIROBI",
+          extraTransport: 0,
+          other: [],
+        },
+        extras: [{ label: "Plugging charges (CFS/KPA)", ksh: 500, invoiceRef: "plug.pdf", sideBySide: "USD 3.70 · KSh 500.00" }],
+      },
+    );
+    const plug = lines.find((line) => line.description.includes("Plugging charges (CFS/KPA)"));
+    expect(plug?.description).toContain("plug.pdf");
+    expect(plug?.description).toContain("USD 3.70 · KSh 500.00");
+    expect(plug?.debit).toBe(500);
+  });
+});
+
+describe("exports stay inside the role", () => {
+  it("updates columns never include money", () => {
+    expect(updatesExportHasMoney(UPDATE_EXPORT_COLUMNS)).toBe(false);
+    expect(updatesExportHasMoney(ACCOUNTING_EXPORT_COLUMNS)).toBe(true);
+  });
+
+  it("an updates user cannot see accounts", () => {
+    const updates = makePrincipal(["UPDATES"]);
+    const accounts = makePrincipal(["ACCOUNTANT"]);
+    expect(can(updates, "ACCOUNTS", "view")).toBe(false);
+    expect(can(updates, "CLEARING", "edit")).toBe(true);
+    expect(can(accounts, "ACCOUNTS", "edit")).toBe(true);
+  });
+});

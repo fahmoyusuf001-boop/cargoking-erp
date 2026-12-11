@@ -1,0 +1,118 @@
+import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
+import { isOwnerEmail } from "@/lib/account-guards";
+import { ALL_CLIENTS } from "@/lib/client-access";
+import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
+import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
+import { getCurrentUser } from "@/lib/session";
+import { listPeople } from "@/server/flow-store";
+
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!isAdmin(user)) redirect("/");
+  const query = await searchParams;
+  const people = await listPeople();
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "CUSTOMS", "OTHER"].includes(role.key));
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Users</p>
+          <h1>Accounts and roles</h1>
+          <p>New sign-ups stay inactive until an admin approves them. Admins are super users. There can be five or more.</p>
+        </div>
+      </div>
+      <section className="section">
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {people.map((person) => (
+              <tr key={person.id}>
+                <td>{person.name}</td>
+                <td>{person.email}</td>
+                <td>
+                  {displayRoles(person.roles) || "No role"}
+                  {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
+                  {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
+                </td>
+                <td>{person.active ? <span className="pill green">Active</span> : <span className="pill amber">Waiting</span>}</td>
+                <td>
+                  {isOwnerEmail(person.email) ? null : (
+                    <>
+                      {!person.active ? (
+                        <div className="row">
+                          <form action="/api/admin/users" method="post">
+                            <input type="hidden" name="action" value="approve" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <button className="btn" type="submit">Approve</button>
+                          </form>
+                          <form action="/api/admin/users" method="post">
+                            <input type="hidden" name="action" value="reject" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <button className="btn secondary" type="submit">Reject</button>
+                          </form>
+                        </div>
+                      ) : null}
+                      <div className="row">
+                        {person.roles.map((role) => (
+                          <ConfirmForm key={role} action="/api/admin/users" subject={`${choices.find((item) => item.key === role)?.name || role} for ${person.name}`}>
+                            <input type="hidden" name="action" value="remove-role" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <input type="hidden" name="role" value={role} />
+                            <button className="btn secondary tiny" type="submit">Remove role</button>
+                          </ConfirmForm>
+                        ))}
+                      </div>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="add-role" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <select name="role" defaultValue="UPDATES">
+                          {choices.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+                        </select>
+                        <button className="btn secondary" type="submit">Add role</button>
+                      </ConfirmForm>
+                      <ConfirmForm action="/api/admin/users" subject={person.name}>
+                        <input type="hidden" name="action" value="clients" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <p>Updates clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "UPDATES" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Customs Desk clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`c-${client}`}><input type="checkbox" name={`customs_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "CUSTOMS" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Delivery Order clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`d-${client}`}><input type="checkbox" name={`delivery_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "DELIVERY" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <button className="btn secondary" type="submit">Save clients</button>
+                      </ConfirmForm>
+                      <form action="/api/admin/users" method="post">
+                        <input type="hidden" name="action" value="updates-editor" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <input type="hidden" name="enabled" value={person.updatesEditor ? "0" : "1"} />
+                        <button className="btn secondary tiny" type="submit">{person.updatesEditor ? "Remove Updates editor" : "Make Updates editor"}</button>
+                      </form>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="reassign" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <select name="toUserId" required>
+                          <option value="">Choose a person</option>
+                          {people.filter((other) => other.id !== person.id && other.active).map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
+                        </select>
+                        <button className="btn secondary" type="submit">Reassign clients</button>
+                      </ConfirmForm>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,15 @@
+node_modules
+.next
+.env
+.env.local
+storage
+data
+vendor/python
+__pycache__/
+*.pyc
+*.log
+dist
+coverage
+.DS_Store
+npm-debug.log*
+tsconfig.tsbuildinfo

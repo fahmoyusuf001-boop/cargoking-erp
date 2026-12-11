@@ -1,0 +1,46 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { isAdmin } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { LOST_UPLOAD_MESSAGE } from "@/server/stored-files";
+import { prisma } from "@/lib/prisma";
+
+export default async function MissingAttachmentsPage() {
+  const user = (await getCurrentUser())!;
+  if (!isAdmin(user)) redirect("/");
+  const rows = await prisma.attachment.findMany({
+    where: { missingNote: { not: null } },
+    include: { bl: { select: { blNumber: true } } },
+    orderBy: { uploadedAt: "desc" },
+  });
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="label">Admin</p>
+          <h1>Missing attachments</h1>
+          <p>{LOST_UPLOAD_MESSAGE}</p>
+        </div>
+        {isSuperAdmin(user) ? <a className="btn" href="/api/admin/backup">Download full backup</a> : null}
+      </div>
+      <section className="section">
+        <table>
+          <thead><tr><th>BL</th><th>File</th><th>Slot</th><th>Version</th><th>Note</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td><Link href={`/files/${row.blId}/audit`}>{row.bl.blNumber}</Link></td>
+                <td>{row.fileName}</td>
+                <td>{row.slotKey}</td>
+                <td>v{row.version}</td>
+                <td className="warn">{row.missingNote}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <p className="muted">No attachments are missing.</p> : null}
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duty Calculator</title><link rel="stylesheet" href="/static/style.css?v=__V__"></head>
+<body>
+<div id="login" class="overlay hidden"><div class="card">
+  <h2>Duty Calculator</h2>
+  <p id="loginMsg">Enter the office PIN.</p>
+  <input id="pin" type="password" placeholder="PIN" autocomplete="current-password">
+  <input id="initials" placeholder="Your initials (e.g. AK)" maxlength="8">
+  <button id="loginBtn" class="primary">Open</button>
+  <p class="err" id="loginErr"></p>
+</div></div>
+
+<header>
+  <div class="brand">DUTY CALCULATOR <small>Kenya / EAC import duty &amp; taxes</small></div>
+  <nav class="tabs"><a class="tab on" href="/customs/ui" id="tabDuty">Duty calculator</a><a class="tab" href="/customs/loose-ui" id="tabLoose" title="Loose / break-bulk cargo costing from a packing list – separate screen">Loose Cargo</a></nav>
+  <div class="net"><span id="conn" class="pill">checking…</span>
+    <span id="lan" class="lan" title="Other PCs and phones on the same Wi-Fi/LAN open this address"></span></div>
+  <div class="actions">
+    <button id="newBtn">New</button><button id="refreshBtn">Refresh</button><button id="openBtn">Open saved</button><button id="saveBtn">Save</button>
+    <button id="exportBtn" class="primary">Export Excel + PDF</button><button id="estBtn" class="primary" title="One-page duty estimate on the letterhead – duty and taxes only">Duty estimate (PDF)</button>
+    <button id="idfBtn">Confirm IDF DUTY</button><button id="ccBtn">Cross Check ACD</button><button id="curBtn" title="Today's Kenya rates that win over the 2022 tariff book and past sheets">Current rates</button><button id="instrBtn">Instructions</button><span id="who"></span><button id="logoutBtn">Log out</button>
+  </div>
+</header>
+<main>
+<section class="row2">
+  <div class="box"><h3>Shipment details</h3>
+    <div class="form">
+      <label>Consignee<input data-h="consignee" placeholder="e.g. MSINGIFULL"></label>
+      <label>BL No.<input data-h="bl"></label>
+      <label>Container size/count<input data-h="containers" placeholder="e.g. 2x40, 1x20, 1x20+2x40" autocomplete="off"></label>
+      <label>No. of containers<input data-h="container_count" type="text" inputmode="numeric" autocomplete="off"></label>
+      <p class="hint wide" id="cntHint"></p>
+      <label class="wide">Container numbers<input data-h="container_nos" placeholder="MSKU1234567 ..."></label>
+      <label>Invoice No.<input data-h="invoice"></label>
+      <label>Invoice date<input data-h="date" placeholder="dd.mm.yy"></label>
+      <label class="wide">Supplier / ref<input data-h="supplier"></label>
+      <label>IDF No.<input data-h="idf_no" autocomplete="off"></label>
+    </div></div>
+  <div class="box"><h3>Global parameters <small>(template cells B6–B11)</small></h3>
+    <div class="form">
+      <label>B6 Exchange rate (KES per USD)<input data-p="fx" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>B7 Total freight (USD)<input data-p="freight" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>B8 VAT %<input data-p="vat" data-pct="1" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>B9 IDF + RDL %<input data-p="idf" data-pct="1" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>B10 Default specific duty (USD/tonne)<input data-p="global_spec" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>B11 MSS levy (USD per tonne, × FX)<input data-p="mss" type="text" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <div class="form rates"><label>Default freight per 40ft (USD)<input id="rate40" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Default freight per 20ft (USD)<input id="rate20" type="text" inputmode="decimal" autocomplete="off"></label>
+      <button id="ratesSave">Save freight rates</button></div>
+    <p class="hint">The default rates only drive a check (e.g. 2x40 expects USD 6,000). B7 is never changed automatically. Rates are saved on the host PC (data folder) for everyone.</p>
+    <p class="hint">CIF = FOB + freight (no insurance). Freight is shared by gross weight. Specific duty applies only when Duty % &gt; 0; the higher of specific and ad valorem is charged.</p>
+  </div>
+</section>
+
+<section class="box" id="idfSection"><h3>Confirm IDF DUTY <small>(KRA Import Declaration Form PDF instead of a packing list)</small></h3>
+  <div class="imp">
+    <input type="file" id="idfFile" accept=".pdf">
+    <span id="idfStatus" class="hint">Upload the IDF (Form C.61 A) PDF. The items, HS codes, net mass, quantities, FOB, invoice and exchange rate are read; the duty is then worked out below with the normal checks. Nothing you type is changed.</span>
+  </div>
+  <div id="idfOut" class="hidden">
+    <div id="idfFreight" class="freightPrompt"><b>Enter freight (USD) or container size</b> – the IDF does not say the container size.
+      <label>Freight USD (B7)<input id="idfFr" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 6000"></label>
+      <label>or container size<input id="idfCnt" type="text" autocomplete="off" placeholder="e.g. 2x40"></label>
+      <span id="idfFrHint" class="hint"></span></div>
+    <div id="idfHead" class="hint"></div>
+    <table id="idfItems" class="cc"></table>
+    <div id="idfNotes"></div>
+  </div>
+</section>
+
+<section class="box"><h3>1. Packing list</h3>
+  <div class="imp">
+    <input type="file" id="plFile" accept=".xlsx,.xls,.et,.xlsm,.pdf">
+    <span id="impStatus" class="hint">Upload the supplier packing list / invoice (.xlsx, .xls, .et). Lines can also be typed in.</span>
+  </div>
+  <div id="impPanel" class="hidden">
+    <div class="imp">Sheet: <select id="sheetSel"></select> <button id="fixBtn">Fix columns…</button> <span id="impNotes" class="hint"></span></div>
+    <div id="mapPanel" class="hidden">
+      <p class="hint"><b>Fix columns</b> – tell the app where the item table is. 1) Type the Excel row number of the column titles (e.g. 9 if row 9 says DESCRIPTION / GROSS WEIGHT). 2) Leave "titles use 2 rows" unticked unless the titles really continue on the next row. 3) Pick the column for each field (at least Description and Gross weight; Amount for FOB). Leave the rest on "— none —". 4) Press the green button and check the line count and total GW shown above. The layout is remembered for this supplier.</p>
+      <div class="imp">Row number of the column titles (as in Excel): <input id="hdrRow" type="text" inputmode="numeric" style="width:5em">
+        <label><input type="checkbox" id="twoRow"> titles use 2 rows (the row below the titles is NOT the first item)</label></div>
+      <table id="mapTable" class="map"></table>
+      <button id="mapApply" class="primary">Re-read with these columns and remember</button>
+    </div>
+  </div>
+</section>
+
+<section class="box"><h3>2. Workings <small>(template columns A–Z)</small>
+  <span class="tools"><button id="addBtn">+ Line</button><button id="delBtn">Delete selected</button>
+  <button id="mergeBtn">Merge selected</button><button id="splitBtn">Split line</button>
+  <label><input type="checkbox" id="compact"> hide calculated columns</label></span></h3>
+  <div class="gridwrap"><table id="grid"></table></div>
+  <datalist id="dutyList"><option value="0"><option value="10"><option value="25"><option value="35"><option value="45"></datalist>
+  <div id="hsPop" class="pop hidden"></div>
+</section>
+
+<section class="row2">
+  <div class="box"><h3>Payment summary <small>(A40:D48)</small></h3><table id="summary" class="summary"></table></div>
+  <div class="box"><h3>Comments / checks <small id="checkState"></small></h3>
+    <div id="comments"></div>
+    <label class="note">Staff note (printed on the Excel/PDF)<textarea id="note" rows="3"></textarea></label>
+  </div>
+</section>
+<section class="box" id="ccSection"><h3>Cross Check ACD <small>finished duty sheet – (read-only – nothing on the uploaded sheet is changed)</small></h3>
+  <div class="imp">
+    <input type="file" id="ccFile" accept=".xlsx,.xls,.xlsm,.pdf">
+    <span id="ccStatus" class="hint">Upload a completed duty sheet in our normal Excel template (.xlsx/.xls) or its PDF printout. The app reads every input, recalculates independently and shows what matches and what is different, with the likely reason.</span>
+  </div>
+  <div id="ccOut" class="hidden">
+    <div id="ccVerdict" class="verdict"></div>
+    <div id="ccRates"></div>
+    <div class="imp"><a id="ccPdf" class="btnlink" href="#">⬇ Report PDF</a> <a id="ccXlsx" class="btnlink" href="#">⬇ Report Excel</a>
+      <span class="sep"></span><button id="ccCopy" title="Optional. Opens the uploaded inputs in the workings screen exactly as uploaded.">Copy into workings exactly as uploaded…</button></div>
+    <div id="ccNotes"></div>
+    <h4>Totals and payment summary</h4><table id="ccTotals" class="cc"></table>
+    <h4>Line by line <label class="hint"><input type="checkbox" id="ccAll"> show all columns</label></h4><div class="gridwrap"><table id="ccLines" class="cc"></table></div>
+    <div id="ccRows"></div>
+    <h4>HS / rate / freight checks <small>(suggestions only – nothing is changed)</small></h4><div id="ccFlags"></div>
+  </div>
+</section>
+</main>
+
+<div id="jobsDlg" class="overlay hidden"><div class="card wide"><h3>Saved jobs</h3><div id="jobsList"></div><button data-close>Close</button></div></div>
+<div id="instrDlg" class="overlay hidden"><div class="card wide"><h3>Instructions (from the template)</h3><div id="instrBody"></div><button data-close>Close</button></div></div>
+<div id="curDlg" class="overlay hidden"><div class="card xwide"><h3>Current rates <small id="curVer"></small></h3>
+<p class="hint" id="curHint">These rates win over the EAC CET 2022 book and over rates learned from past sheets. Lines that differ get a "current rate — confirm" check; nothing is changed on your sheet. Percentages are typed as numbers (45 = 45%). HS: one or more codes or prefixes, comma separated (e.g. 9403, 94032000).</p>
+<div class="row"><input id="curFind" placeholder="Find HS code or word (e.g. 9403, furniture, steel)" style="width:340px"><span id="curCount" class="hint"></span></div>
+<div class="curwrap"><table class="cc cur" id="curTable"><thead><tr><th>HS codes</th><th>Description</th><th>ID %</th><th>Specific USD/t</th><th>Excise %</th><th>Excise KES</th><th>per</th><th>VAT %</th><th title="Read-only &quot;confirm SQM&quot; check on every line of these HS codes. The per-sqm rates are shown, never applied.">Confirm SQM<br><small>ID / excise per sqm</small></th><th>Source / note</th><th>Confirm?</th><th></th></tr></thead><tbody></tbody></table></div>
+<div class="row"><button id="curAdd">+ Add rate</button><button id="curSave" class="primary">Save current rates</button><span id="curMsg" class="hint"></span></div>
+<p class="hint" id="curPath"></p><button data-close>Close</button></div></div>
+<div id="exportDlg" class="overlay hidden"><div class="card"><h3>Export</h3><div id="exportBody"></div><button data-close>Close</button></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js?v=__V__"></script>
+</body></html>

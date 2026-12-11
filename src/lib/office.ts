@@ -1,0 +1,1095 @@
+/**
+ * Office flow: Updates → Delivery Order → Empty Return (containerised only) → Statements.
+ * Add a column by extending the lists below — the forms, lists and exports read them.
+ */
+import { daysBetween, nairobiToday } from "./dates";
+
+export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "OTHER"] as const;
+export const STATEMENT_CLIENTS = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"] as const;
+export const ENTRY_STATIONS = ["FOCUS", "CNT", "MCT"] as const;
+export const STORAGE_FREE_DAYS = 5;
+export type OfficeClient = (typeof CLIENTS)[number];
+
+export const UPDATE_FIELDS = [
+  { key: "dateReceived", label: "Date received", kind: "date" },
+  { key: "consigneeName", label: "Consignee name", kind: "text" },
+  { key: "blNumber", label: "BL number", kind: "text" },
+  { key: "cargoType", label: "Cargo type", kind: "choice", options: ["CONTAINERIZED", "LOOSE CARGO"] },
+  { key: "eta", label: "ETA date", kind: "date" },
+  { key: "gateInDate", label: "Gate In date", kind: "date" },
+  { key: "client", label: "CLIENT", kind: "choice", options: [...CLIENTS] },
+] as const;
+
+export const CONTAINER_SIZES = ["20FT", "40FT"] as const;
+export type ContainerSize = (typeof CONTAINER_SIZES)[number];
+
+export const ACCOUNTING_FIELDS = [
+  { key: "portCfs", label: "PORT/CFS CHARGES", currency: false, requiredWhenLoose: true, requiresAttachment: true },
+  { key: "shipping", label: "SHIPPING CHARGES", currency: true, requiredWhenLoose: false, requiresAttachment: true },
+  { key: "kraFacilitation", label: "KRA FACILITATIONS", currency: false, requiredWhenLoose: false, requiresAttachment: false },
+  { key: "operations", label: "OPERATIONS", currency: false, requiredWhenLoose: false, requiresAttachment: false },
+  { key: "transportation", label: "TRANSPORTATION", currency: false, requiredWhenLoose: false, requiresAttachment: false },
+] as const;
+
+export type AccountingFieldKey = (typeof ACCOUNTING_FIELDS)[number]["key"];
+
+export type InvoiceFile = {
+  id: string;
+  fieldKey: string;
+  fileName: string;
+  version: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  superseded: boolean;
+  missingNote?: string | null;
+};
+
+/** Slot key for a charge invoice. Later fields opt in with requiresAttachment. */
+export function invoiceSlot(fieldKey: string): string {
+  return `invoice:${fieldKey}`;
+}
+
+export function doInvoiceSlot(paymentId?: string): string {
+  return paymentId ? `doinvoice:${paymentId}` : "doinvoice:shipping";
+}
+
+export const GUARANTEE_SLOT = "doguarantee";
+export const POP_SLOT = "do:pop";
+
+export function eirSlot(containerId: string): string {
+  return `returneir:${containerId}`;
+}
+
+export const DEFAULT_USD_TO_KSH = 135;
+
+export type CargoChoice = "CONTAINERIZED" | "LOOSE";
+
+export type ContainerKind = "GENERAL" | "HIGH_CUBE" | "REEFER" | "OPEN_TOP" | "FLAT_RACK" | "TANK";
+
+export const CONTAINER_KINDS: { key: ContainerKind; label: string; freeDays: number }[] = [
+  { key: "GENERAL", label: "General", freeDays: 5 },
+  { key: "HIGH_CUBE", label: "High Cube", freeDays: 5 },
+  { key: "REEFER", label: "Reefer", freeDays: 0 },
+  { key: "OPEN_TOP", label: "Open Top", freeDays: 0 },
+  { key: "FLAT_RACK", label: "Flat Rack", freeDays: 0 },
+  { key: "TANK", label: "Tank", freeDays: 0 },
+];
+
+export const NO_FREE_STORAGE_WARNING = "No free storage days at port. Storage starts from discharge.";
+
+const STORAGE_RISK: ContainerKind[] = ["REEFER", "OPEN_TOP", "FLAT_RACK", "TANK"];
+
+export const FREE_DAYS_BY_CONTAINER_TYPE: Record<string, number> = Object.fromEntries(
+  CONTAINER_KINDS.map((kind) => [kind.key, kind.freeDays]),
+);
+
+export const IMDG_CLASSES = [
+  { code: "1", name: "Explosives" },
+  { code: "2", name: "Gases" },
+  { code: "3", name: "Flammable liquids" },
+  { code: "4", name: "Flammable solids" },
+  { code: "5", name: "Oxidizers and organic peroxides" },
+  { code: "6", name: "Toxic and infectious substances" },
+  { code: "7", name: "Radioactive material" },
+  { code: "8", name: "Corrosives" },
+  { code: "9", name: "Miscellaneous dangerous substances" },
+] as const;
+
+export type ContainerLine = { size: string; number: string; kind?: ContainerKind | "" };
+
+/** A chosen container type. Blank and unknown values are not treated as General. */
+export function parseContainerKind(value: string | null | undefined): ContainerKind | null {
+  const key = (value || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (!key) return null;
+  if (key === "GP" || key === "GENERAL") return "GENERAL";
+  if (key === "HC" || key === "HIGH_CUBE") return "HIGH_CUBE";
+  if (key === "RF" || key === "REEFER") return "REEFER";
+  if (key === "OT" || key === "OPEN_TOP" || key === "OPENTOP") return "OPEN_TOP";
+  if (key === "FR" || key === "FLAT" || key === "FLAT_RACK") return "FLAT_RACK";
+  if (key === "TK" || key === "TANK") return "TANK";
+  return CONTAINER_KINDS.some((kind) => kind.key === key) ? (key as ContainerKind) : null;
+}
+
+export function containerTypeIssue(value: string | null | undefined): string | null {
+  return parseContainerKind(value) ? null : "Select a container type.";
+}
+
+/** A new container must have a type. An old container that was stored without one can stay blank, and a saved type cannot be cleared. */
+export function blankContainerTypeBlocks(submitted: string | null | undefined, stored: string | null | undefined | "new"): boolean {
+  if (!containerTypeIssue(submitted)) return false;
+  if (stored === "new") return true;
+  return !containerTypeIssue(stored);
+}
+
+export function isStorageRiskKind(value: string | null | undefined): boolean {
+  const key = parseContainerKind(value);
+  return key != null && STORAGE_RISK.includes(key);
+}
+
+export function normalizeContainerKind(value: string | null | undefined): ContainerKind {
+  const key = (value || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (key === "GP" || key === "GENERAL" || key === "") return "GENERAL";
+  if (key === "HC" || key === "HIGH_CUBE") return "HIGH_CUBE";
+  if (key === "RF" || key === "REEFER") return "REEFER";
+  if (key === "OT" || key === "OPEN_TOP") return "OPEN_TOP";
+  if (key === "FR" || key === "FLAT_RACK") return "FLAT_RACK";
+  if (key === "TK" || key === "TANK") return "TANK";
+  return CONTAINER_KINDS.some((kind) => kind.key === key) ? (key as ContainerKind) : "GENERAL";
+}
+
+export function containerKindLabel(value: string | null | undefined): string {
+  const key = normalizeContainerKind(value);
+  return CONTAINER_KINDS.find((kind) => kind.key === key)?.label ?? "General";
+}
+
+export function freeDaysForTypes(types: (string | null | undefined)[], dangerous?: boolean | null): number {
+  if (dangerous === true || types.some((type) => isStorageRiskKind(type))) return 0;
+  if (!types.length) return STORAGE_FREE_DAYS;
+  return Math.min(...types.map((type) => FREE_DAYS_BY_CONTAINER_TYPE[normalizeContainerKind(type)] ?? STORAGE_FREE_DAYS));
+}
+
+export function storageHoldLabel(input: { dangerous?: boolean | null; openTop?: boolean; types?: (string | null | undefined)[] }): string | null {
+  const parts: string[] = [];
+  if (input.dangerous === true) parts.push("No free days - Dangerous");
+  const labels = (input.types || [])
+    .map((type) => parseContainerKind(type))
+    .filter((kind): kind is ContainerKind => kind != null && STORAGE_RISK.includes(kind))
+    .map((kind) => CONTAINER_KINDS.find((item) => item.key === kind)?.label || kind);
+  if (input.openTop && !labels.includes("Open Top")) labels.push("Open Top");
+  for (const label of [...new Set(labels)]) parts.push(`No free days - ${label}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export function reeferPlugDays(discharge: string | null | undefined, today: string): number | null {
+  if (!discharge) return null;
+  return Math.max(0, daysBetween(discharge, today));
+}
+
+/** Daily reefer alert starts the day after discharge (day 1). */
+export function reeferAlertDue(days: number | null): boolean {
+  return days != null && days >= 1;
+}
+
+export function plugLabel(days: number | null, discharge: string | null | undefined, rateUsd: number | null | undefined): string | null {
+  if (days == null || !discharge) return null;
+  const base = `Plugged: ${days} day${days === 1 ? "" : "s"} since ${discharge}`;
+  if (rateUsd != null && rateUsd > 0) return `${base} · USD ${rateUsd}/day`;
+  return base;
+}
+
+export function hasOpenTop(types: (string | null | undefined)[]): boolean {
+  return types.some((type) => normalizeContainerKind(type) === "OPEN_TOP");
+}
+
+export function dangerousCargoIssue(choice: string | null | undefined, imdg: string | null | undefined): string | null {
+  if (choice !== "yes" && choice !== "no") return "Dangerous cargo must be Yes or No";
+  if (choice === "yes" && !IMDG_CLASSES.some((item) => item.code === (imdg || "").trim())) return "IMDG class is required when the cargo is dangerous";
+  return null;
+}
+
+export function dangerousTag(dangerous: boolean | null | undefined, imdg: string | null | undefined): string | null {
+  if (dangerous === true) return `DANGEROUS (Class ${imdg || "?"})`;
+  if (dangerous == null) return "Dangerous: not confirmed";
+  return null;
+}
+
+export function buildContainerLines(count: number, size: ContainerSize, kind: ContainerKind | "" = ""): ContainerLine[] {
+  const n = Math.max(0, Math.floor(count));
+  return Array.from({ length: n }, () => ({ size, number: "", kind }));
+}
+
+export function containerSummary(lines: { size: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    const size = (line.size || "").toUpperCase();
+    if (!size) continue;
+    counts.set(size, (counts.get(size) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([size, n]) => `${n}X${size}`)
+    .join(", ");
+}
+
+const ISO_CONTAINER = /^[A-Z]{4}\d{7}$/;
+
+/** Warning only. An empty number is not an ISO problem (the form asks for it separately). */
+export function isoContainerWarning(value: string): string | null {
+  const text = value.trim().toUpperCase();
+  if (!text) return null;
+  if (ISO_CONTAINER.test(text)) return null;
+  return "Container numbers are usually 4 letters and 7 digits. You can still save this.";
+}
+
+export function goodsDescriptionIssue(value: string | null | undefined): string | null {
+  const text = (value || "").trim();
+  if (!text) return "Description of Goods is required";
+  if (text.length > 300) return "Description of Goods must be 300 characters or less";
+  return null;
+}
+
+export function goodsLabel(value: string | null | undefined): string {
+  const text = (value || "").trim();
+  return text || "Not set";
+}
+
+export function duplicateBl(existing: string[], candidate: string, ignore?: string): boolean {
+  const norm = candidate.trim().toLowerCase();
+  if (!norm) return false;
+  const skip = ignore?.trim().toLowerCase();
+  return existing.some((bl) => {
+    const value = bl.trim().toLowerCase();
+    return value === norm && value !== skip;
+  });
+}
+
+export function isDischarged(gateInDate: string | null | undefined): boolean {
+  return Boolean(gateInDate && gateInDate.trim());
+}
+
+export type FilePhase = "awaiting" | "discharged" | "gated-in";
+
+/** Awaiting discharge has neither date. Discharge comes before per-container gate-in. */
+export function filePhase(input: { dischargeDate?: string | null; gateInDate?: string | null }): FilePhase {
+  if (input.gateInDate && input.gateInDate.trim()) return "gated-in";
+  if (input.dischargeDate && input.dischargeDate.trim()) return "discharged";
+  return "awaiting";
+}
+
+export const CLEARANCE_STATIONS = ["CNT/PORT CLEARANCE", "MCT", "FOCUS", "AUT", "LPC"] as const;
+export const DEFAULT_CLEARANCE_STATION = "CNT/PORT CLEARANCE";
+
+export type UpdatesListTab = "all" | "vessel" | "discharge" | "gate" | "registered";
+
+/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. A future ETA is Awaiting Vessel. Today's ETA, or an earlier one, is Awaiting Discharge. Anything still unclassified stays on All files. */
+export function updatesStage(input: {
+  entryNumber?: string | null;
+  eta?: string | null;
+  dischargeDate?: string | null;
+  gateInDate?: string | null;
+  today: string;
+}): UpdatesListTab {
+  if ((input.entryNumber || "").trim()) return "registered";
+  if ((input.dischargeDate || "").trim()) return "gate";
+  const eta = (input.eta || "").slice(0, 10);
+  const today = input.today.slice(0, 10);
+  if (eta && eta > today) return "vessel";
+  if (eta && eta <= today) return "discharge";
+  return "all";
+}
+
+export function clearanceIssues(station: string, other: string): string[] {
+  const key = station.trim();
+  if (key !== "OTHER" && !CLEARANCE_STATIONS.includes(key as (typeof CLEARANCE_STATIONS)[number])) return ["Choose a station of clearance"];
+  if (key === "OTHER" && !other.trim()) return ["Type the station name when Other is picked"];
+  return [];
+}
+
+export function clearanceLabel(station?: string | null, other?: string | null): string {
+  if ((station || "").trim() === "OTHER") return (other || "").trim() || "Other";
+  return (station || "").trim() || DEFAULT_CLEARANCE_STATION;
+}
+
+export function pendingEntryHeading(station?: string | null, other?: string | null): string {
+  return `PENDING ENTRY ${clearanceLabel(station, other)}`;
+}
+
+/** Days since discharge starts on the earliest container discharge date. A missing date is not today and not the gate-in. */
+export function dischargeCountIssue(status: string | null | undefined, howMany: number | null | undefined, dates: (string | null | undefined)[]): string | null {
+  const dated = dates.filter((date) => (date || "").trim()).length;
+  const total = dates.length;
+  if ((status || "NONE_DISCHARGED") !== "DISCHARGED") {
+    if (dated > 0) return "Container discharge dates must be blank when the status is NONE DISCHARGED.";
+    return null;
+  }
+  if (total < 1) return "Add the containers before marking the file discharged.";
+  if (howMany == null || !Number.isInteger(howMany) || howMany < 1) return "How many discharged is required.";
+  if (howMany > total) return `How many discharged cannot be more than the ${total} container${total === 1 ? "" : "s"} on this BL.`;
+  if (dated !== howMany) return `You said ${howMany} discharged but filled ${dated} container dates.`;
+  return null;
+}
+
+/** The date a file started waiting: discharge if it is set, otherwise gate-in. Days since discharge passes the earliest container discharge date and no gate-in. */
+export function waitStart(discharge?: string | null, gate?: string | null): string | null {
+  const value = (discharge || "").trim() || (gate || "").trim();
+  return value ? value.slice(0, 10) : null;
+}
+
+/** Calendar days from start to end. 1 Dec to 11 Dec is 10. */
+export function daysWaited(start?: string | null, end?: string | null): number | null {
+  if (!start?.trim() || !end?.trim()) return null;
+  return daysBetween(start.slice(0, 10), end.slice(0, 10));
+}
+
+export function daysWaitedTone(days: number | null): "amber" | "red" | null {
+  if (days == null || days < 3) return null;
+  return days >= 5 ? "red" : "amber";
+}
+
+export function phaseLabel(phase: FilePhase): string {
+  if (phase === "gated-in") return "Gated in";
+  if (phase === "discharged") return "Discharged";
+  return "Awaiting discharge";
+}
+
+export function earliestDate(dates: (string | null | undefined)[]): string | null {
+  const present = dates.map((date) => date?.slice(0, 10) || "").filter(Boolean).sort();
+  return present[0] || null;
+}
+
+/** Carrier prefixes that identify one shipping line. Ambiguous prefixes are omitted. */
+const BL_PREFIX_LINE: Record<string, string> = {
+  OOLU: "OOCL",
+  COSU: "COSCO",
+  ONEY: "ONE",
+  MSCU: "MSC",
+  MEDU: "MSC",
+  MSKU: "Maersk",
+  MAEU: "Maersk",
+  MRKU: "Maersk",
+  HLCU: "Hapag-Lloyd",
+  CMDU: "CMA CGM",
+  EGLV: "Evergreen",
+  YMLU: "Yang Ming",
+  ZIMU: "ZIM",
+  HDMU: "HMM",
+};
+
+/** A shipping line suggested by the BL prefix. Null when the prefix is missing or ambiguous. */
+export function shippingLineFromBl(blNumber: string | null | undefined): string | null {
+  const prefix = (blNumber || "").trim().toUpperCase().match(/^[A-Z]{4}/)?.[0];
+  return prefix ? BL_PREFIX_LINE[prefix] || null : null;
+}
+
+/** 2 days before ETA, on ETA day, then daily after ETA until the file is discharged. */
+export function etaAlert(eta: string | null | undefined, dischargeDate: string | null | undefined, today: string): "in-2-days" | "today" | "passed" | null {
+  if (!eta || (dischargeDate && dischargeDate.trim())) return null;
+  const days = daysBetween(today.slice(0, 10), eta.slice(0, 10));
+  if (days === 2) return "in-2-days";
+  if (days === 0) return "today";
+  if (days < 0) return "passed";
+  return null;
+}
+
+export function fieldChanges(before: Record<string, string>, after: Record<string, string>): string[] {
+  return Object.keys(after)
+    .filter((key) => (before[key] || "") !== (after[key] || ""))
+    .map((key) => `${key}: ${before[key] || "blank"} -> ${after[key] || "blank"}`);
+}
+
+/** ETA today or earlier, and the file is not yet discharged. */
+export function isPriority(eta: string | null | undefined, dischargeDate: string | null | undefined, today: string): boolean {
+  if (dischargeDate && dischargeDate.trim()) return false;
+  if (!eta) return false;
+  return eta.slice(0, 10) <= today.slice(0, 10);
+}
+
+export function sortAwaiting<T extends { eta: string | null; priority: boolean; blNumber: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority ? -1 : 1;
+    const eta = (a.eta ?? "9999-99-99").localeCompare(b.eta ?? "9999-99-99");
+    if (eta !== 0) return eta;
+    return a.blNumber.localeCompare(b.blNumber);
+  });
+}
+
+export function amountOrZero(value: unknown): number {
+  if (value == null) return 0;
+  const text = String(value).trim().replace(/,/g, "");
+  if (!text) return 0;
+  const number = Number(text);
+  if (!Number.isFinite(number)) return 0;
+  return Math.round(number * 100) / 100;
+}
+
+export type MoneyCurrency = "KSH" | "USD";
+
+export type AccountingDraft = {
+  cargoType: CargoChoice;
+  portCfs: number;
+  shippingAmount: number;
+  shippingCurrency: MoneyCurrency;
+  kraFacilitation: number;
+  operations: number;
+  transportation: number;
+  destination: string;
+  extraTransport: number;
+  other: { description: string; amount: number }[];
+  fxRate?: number;
+};
+
+export function isNairobi(destination: string): boolean {
+  return destination.trim().toUpperCase() === "NAIROBI";
+}
+
+export function toKsh(amount: number, currency: MoneyCurrency, fxRate = DEFAULT_USD_TO_KSH): number {
+  const rate = fxRate > 0 ? fxRate : DEFAULT_USD_TO_KSH;
+  const value = currency === "USD" ? amount * rate : amount;
+  return Math.round(value * 100) / 100;
+}
+
+export function sideBySide(amount: number, currency: MoneyCurrency, fxRate = DEFAULT_USD_TO_KSH): string {
+  const rate = fxRate > 0 ? fxRate : DEFAULT_USD_TO_KSH;
+  const usd = currency === "USD" ? amount : amount / rate;
+  const ksh = currency === "USD" ? amount * rate : amount;
+  const fmt = (value: number) => (Math.round(value * 100) / 100).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `USD ${fmt(usd)} · KSh ${fmt(ksh)}`;
+}
+
+export type AccountingLine = {
+  key: string;
+  label: string;
+  currency: MoneyCurrency;
+  original: number;
+  ksh: number;
+};
+
+export function accountingBreakdown(draft: AccountingDraft): { lines: AccountingLine[]; totalKsh: number; shippingKsh: number } {
+  const rate = draft.fxRate && draft.fxRate > 0 ? draft.fxRate : DEFAULT_USD_TO_KSH;
+  const shippingCurrency = draft.shippingCurrency === "USD" ? "USD" : "KSH";
+  const fixed: AccountingLine[] = [
+    { key: "portCfs", label: "PORT/CFS CHARGES", currency: "KSH", original: draft.portCfs, ksh: toKsh(draft.portCfs, "KSH", rate) },
+    {
+      key: "shipping",
+      label: "SHIPPING CHARGES",
+      currency: shippingCurrency,
+      original: draft.shippingAmount,
+      ksh: toKsh(draft.shippingAmount, shippingCurrency, rate),
+    },
+    { key: "kraFacilitation", label: "KRA FACILITATIONS", currency: "KSH", original: draft.kraFacilitation, ksh: toKsh(draft.kraFacilitation, "KSH", rate) },
+    { key: "operations", label: "OPERATIONS", currency: "KSH", original: draft.operations, ksh: toKsh(draft.operations, "KSH", rate) },
+    { key: "transportation", label: "TRANSPORTATION", currency: "KSH", original: draft.transportation, ksh: toKsh(draft.transportation, "KSH", rate) },
+  ];
+  if (!isNairobi(draft.destination)) {
+    fixed.push({
+      key: "extraTransport",
+      label: `EXTRA TRANSPORT (${draft.destination.trim() || "OTHER"})`,
+      currency: "KSH",
+      original: draft.extraTransport,
+      ksh: toKsh(draft.extraTransport, "KSH", rate),
+    });
+  }
+  const other = draft.other
+    .filter((line) => line.description.trim() || line.amount !== 0)
+    .map((line, index) => ({
+      key: `other-${index}`,
+      label: line.description.trim() || "OTHER CHARGES",
+      currency: "KSH" as const,
+      original: line.amount,
+      ksh: toKsh(line.amount, "KSH", rate),
+    }));
+  const lines = [...fixed, ...other];
+  const totalKsh = Math.round(lines.reduce((sum, line) => sum + line.ksh, 0) * 100) / 100;
+  const shippingKsh = lines.find((line) => line.key === "shipping")?.ksh ?? 0;
+  return { lines, totalKsh, shippingKsh };
+}
+
+export function fieldAmount(draft: AccountingDraft, key: string): number {
+  if (key === "shipping") return draft.shippingAmount;
+  if (key === "portCfs") return draft.portCfs;
+  if (key === "kraFacilitation") return draft.kraFacilitation;
+  if (key === "operations") return draft.operations;
+  if (key === "transportation") return draft.transportation;
+  return 0;
+}
+
+/** Amount greater than zero, and the field is flagged requiresAttachment, and no current invoice. */
+export function missingInvoices(draft: AccountingDraft, attached: Record<string, boolean> = {}): { key: string; label: string }[] {
+  return ACCOUNTING_FIELDS.filter((field) => field.requiresAttachment && fieldAmount(draft, field.key) > 0 && !attached[field.key]).map((field) => ({
+    key: field.key,
+    label: field.label,
+  }));
+}
+
+export function accountingIssues(draft: AccountingDraft, attached: Record<string, boolean> = {}): string[] {
+  const issues: string[] = [];
+  if (draft.cargoType === "LOOSE" && !(draft.portCfs > 0)) {
+    issues.push("PORT/CFS CHARGES are required for loose cargo");
+  }
+  if (!draft.destination.trim()) issues.push("Destination is required");
+  if (!isNairobi(draft.destination) && !(draft.extraTransport > 0)) {
+    issues.push("EXTRA TRANSPORT is required when the destination is not Nairobi");
+  }
+  for (const missing of missingInvoices(draft, attached)) {
+    issues.push(`Invoice required for ${missing.label}`);
+  }
+  return issues;
+}
+
+export const UPDATE_EXPORT_COLUMNS = [
+  "Date received",
+  "Consignee",
+  "Client",
+  "BL number",
+  "Description of Goods",
+  "Cargo",
+  "Containers / cargo",
+  "ETA",
+  "Vessel",
+  "Voyage",
+  "Shipping line",
+  "Discharge",
+  "Gate In",
+  "Status",
+  "Priority",
+  "Station of Clearance",
+] as const;
+
+export const ACCOUNTING_EXPORT_COLUMNS = [
+  ...UPDATE_EXPORT_COLUMNS.filter((column) => column !== "Priority" && column !== "Station of Clearance"),
+  "PORT/CFS CHARGES (KSH)",
+  "SHIPPING CHARGES",
+  "Shipping currency",
+  "Shipping in KSH",
+  "KRA FACILITATIONS (KSH)",
+  "OPERATIONS (KSH)",
+  "TRANSPORTATION (KSH)",
+  "Destination",
+  "EXTRA TRANSPORT (KSH)",
+  "Other charges (KSH)",
+  "TOTAL (KSH)",
+] as const;
+
+export function updatesExportHasMoney(columns: readonly string[]): boolean {
+  return columns.some((column) => /ksh|usd|total|charges|transportation|operations/i.test(column));
+}
+
+export function etaInRange(eta: string | null | undefined, from?: string | null, to?: string | null): boolean {
+  if (!eta) return false;
+  const day = eta.slice(0, 10);
+  if (from && day < from.slice(0, 10)) return false;
+  if (to && day > to.slice(0, 10)) return false;
+  return true;
+}
+
+export const SIGNUP_ROLES = [
+  { key: "UPDATES", label: "Updates Team" },
+  { key: "DELIVERY", label: "Delivery Order" },
+  { key: "ACCOUNTANT", label: "Accounts Team" },
+  { key: "EMPTY", label: "Empty Return Team" },
+  { key: "OTHER", label: "Other" },
+] as const;
+
+export const EXTRA_CHARGE_TYPES = [
+  { key: "DEMURRAGE", label: "Demurrage" },
+  { key: "DETENTION", label: "Detention" },
+  { key: "STORAGE", label: "Storage" },
+  { key: "GUARANTEE_VALIDATION", label: "Guarantee Validation" },
+  { key: "OTHER", label: "Other" },
+] as const;
+
+/** Ignore spaces, dashes and letter case so MEDU 123 and medu-123 are the same BL. */
+export function normaliseBl(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s-]+/g, "");
+}
+
+export function secondNormalPaymentBlock(input: { openOrPaid: boolean }): string | null {
+  if (!input.openOrPaid) return null;
+  return "This BL already has a payment request that is open or paid. A second normal request is not allowed. Use Additional charge for demurrage, detention, storage, or another extra.";
+}
+
+export function possibleDoublePayment(
+  blNumber: string,
+  selfId: string,
+  others: { id: string; blNumber: string; openOrPaid: boolean }[],
+): boolean {
+  const key = normaliseBl(blNumber);
+  if (!key) return false;
+  return others.some((other) => other.id !== selfId && other.openOrPaid && normaliseBl(other.blNumber) === key);
+}
+
+export function amountMismatch(approved: number, paid: number): { mismatch: boolean; difference: number } {
+  const difference = Math.round((paid - approved) * 100) / 100;
+  return { mismatch: Math.abs(difference) > 0.004, difference };
+}
+
+export type DoListTab = "fresh" | "approval" | "approved" | "status" | "rejected";
+
+/** One normal shipping payment moves Fresh → Pending Approval → Approved Payments → D.O Status. */
+export function doFileStage(input: { status?: string | null; paid?: boolean }): DoListTab {
+  if (input.status === "PENDING") return "approval";
+  if (input.status === "REJECTED") return "rejected";
+  if (input.status === "APPROVED" && input.paid) return "status";
+  if (input.status === "APPROVED") return "approved";
+  return "fresh";
+}
+
+export const SHIPPING_PAY_DAYS = 2;
+export const EMPTY_FREE_DAYS = 7;
+export const EXPIRY_SOON_DAYS = 2;
+
+export function clientIssues(client: string, specify: string): string[] {
+  const key = client.trim().toUpperCase();
+  if (!CLIENTS.includes(key as OfficeClient)) return ["CLIENT is required"];
+  if (key === "OTHER" && !specify.trim()) return ["Specify the client when OTHER is picked"];
+  return [];
+}
+
+export function clientLabel(client: string | null | undefined, specify?: string | null): string {
+  const key = (client || "").trim().toUpperCase();
+  if (!key) return "";
+  if (key === "OTHER") return specify?.trim() ? `OTHER: ${specify.trim()}` : "OTHER";
+  return key;
+}
+
+export function signupIssues(role: string, specify: string): string[] {
+  if (!SIGNUP_ROLES.some((item) => item.key === role)) return ["Choose a role"];
+  if (role === "OTHER" && !specify.trim()) return ["Specify the role when Other is picked"];
+  return [];
+}
+
+export function roleLabel(key: string): string {
+  if (key === "OWNER") return "Admin";
+  if (key === "CUSTOMS") return "Customs Desk";
+  return SIGNUP_ROLES.find((item) => item.key === key)?.label ?? key;
+}
+
+/** Assigned roles only. A free-text signup note such as "Admin" is not part of the role. */
+export function displayRoles(roleKeys: string[]): string {
+  return roleKeys.map((key) => roleLabel(key)).filter(Boolean).join(", ");
+}
+
+/** Gate in sends the file to Delivery Order. Accounting waits for an approved DO payment. */
+export function reachesDelivery(gateInDate: string | null | undefined): boolean {
+  return isDischarged(gateInDate);
+}
+
+/** Pending DO. Entry registration is not required. A discharge date or any container gate-in is enough. */
+export function showsOnDelivery(input: { gateInDate?: string | null; dischargeDate?: string | null; containerGateIn?: string | null }): boolean {
+  return [input.gateInDate, input.dischargeDate, input.containerGateIn].some((value) => Boolean(value && value.trim()));
+}
+
+export function reachesStatement(doApproved: boolean): boolean {
+  return doApproved;
+}
+
+export function reachesEmptyReturn(cargo: CargoChoice, doApproved: boolean): boolean {
+  return cargo === "CONTAINERIZED" && doApproved;
+}
+
+export function shippingUrgent(gateInDate: string | null | undefined, today: string, approved: boolean): boolean {
+  if (approved || !gateInDate) return false;
+  return daysBetween(gateInDate, today) >= SHIPPING_PAY_DAYS;
+}
+
+/** Entry number saved and the delivery order is not yet marked paid. */
+export function entryNeedsDo(input: { entryNumber?: string | null; doPaid?: boolean | null }): boolean {
+  return Boolean((input.entryNumber || "").trim()) && !input.doPaid;
+}
+
+export function sortEntryFirst<T extends { entryAlert?: boolean }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => Number(Boolean(b.entryAlert)) - Number(Boolean(a.entryAlert)));
+}
+
+export function sortByUrgency<T extends { urgent: boolean; gateInDate: string | null; blNumber: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    if (a.urgent !== b.urgent) return a.urgent ? -1 : 1;
+    const gate = (a.gateInDate ?? "9999-99-99").localeCompare(b.gateInDate ?? "9999-99-99");
+    if (gate !== 0) return gate;
+    return a.blNumber.localeCompare(b.blNumber);
+  });
+}
+
+export function payBlockers(amount: number, hasInvoice: boolean): string[] {
+  const issues: string[] = [];
+  if (!(amount > 0)) issues.push("Enter the charge amount");
+  if (!hasInvoice) issues.push("Invoice required");
+  return issues;
+}
+
+export const PLUGGING_SLOT = "invoice:plugging";
+
+export function pluggingReminder(reefer: boolean, amount: number): string | null {
+  if (!reefer || amount > 0) return null;
+  return "Reefer plugging charge not recorded yet";
+}
+
+export function chargeLabel(kind: string, chargeType: string, description?: string | null): string {
+  if (kind === "PLUGGING") return "Plugging charge";
+  if (kind === "DO") return "DO payment";
+  if (chargeType === "OTHER") return description?.trim() ? `Other: ${description.trim()}` : "Other";
+  return EXTRA_CHARGE_TYPES.find((item) => item.key === chargeType)?.label ?? chargeType;
+}
+
+export function isDoPayment(kind: string): boolean {
+  return kind === "DO";
+}
+
+export function rejectIssues(reason: string): string[] {
+  if (!reason.trim()) return ["A reason is required"];
+  return [];
+}
+
+/** A rejected request can be edited and sent back to Pending Approval. The rejection itself is kept. */
+export function afterRedo(status: string): "DRAFT" | null {
+  return status === "REJECTED" ? "DRAFT" : null;
+}
+
+export function doStatusIssues(input: {
+  paid?: boolean;
+  paidAt?: string | null;
+  hasPop?: boolean;
+  issued?: boolean;
+  doExpiry?: string | null;
+  guaranteeExpiry?: string | null;
+  hasGuarantee: boolean;
+  telexConfirmed: boolean;
+  telexConfirmedBy?: string | null;
+}): string[] {
+  const issues: string[] = [];
+  if (input.paid) {
+    if (!input.paidAt?.trim()) issues.push("Paid at is required");
+    if (!input.hasPop) issues.push("Proof of payment is required");
+  }
+  if (input.telexConfirmed && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required when telex release is ticked");
+  if (input.issued) {
+    if (!input.doExpiry) issues.push("DO Expiry Date is required");
+    if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");
+    if (!input.hasGuarantee) issues.push("Guarantee document is required");
+  }
+  return issues;
+}
+
+export function doIssuedComplete(input: { issued?: boolean; doExpiry?: string | null; guaranteeExpiry?: string | null }): boolean {
+  return Boolean(input.issued && input.doExpiry && input.guaranteeExpiry);
+}
+
+export const ENTRY_NUMBER_MESSAGE = "Entered value is not valid entry number, if no entry registered, leave blank";
+
+/** Two-digit calendar year in Nairobi, e.g. "26" on 11 Dec 2026. */
+export function entryYearPrefix(today = nairobiToday()): string {
+  return today.slice(2, 4);
+}
+
+/** Blank is allowed. An unchanged stored number stays allowed. A new or edited number must start with the current Nairobi year. */
+export function entryNumberIssue(value: string | null | undefined, previous?: string | null, today = nairobiToday()): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  if (trimmed === (previous ?? "").trim()) return null;
+  return trimmed.startsWith(entryYearPrefix(today)) ? null : ENTRY_NUMBER_MESSAGE;
+}
+
+export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null; previousEntryNumber?: string | null; today?: string }): string[] {
+  if (input.status !== "REGISTERED" && input.status !== "NOT_REGISTERED") return ["Choose Entry Registered or Not Registered"];
+  if (input.status === "NOT_REGISTERED") return [];
+  const yearIssue = entryNumberIssue(input.entryNumber, input.previousEntryNumber, input.today);
+  if (yearIssue) return [yearIssue];
+  const missingNumber = !input.entryNumber?.trim();
+  const missingStation = !ENTRY_STATIONS.includes((input.station || "") as (typeof ENTRY_STATIONS)[number]);
+  if (missingNumber && missingStation) return ["Entry Number and Station of registration are required"];
+  if (missingNumber) return ["Entry Number is required"];
+  if (missingStation) return ["Station of registration is required"];
+  return [];
+}
+
+export function statementClientTabs(labels: string[]): string[] {
+  const known = new Set<string>(STATEMENT_CLIENTS);
+  const extras = [...new Set(labels.map((label) => label.trim()).filter((label) => label && !known.has(label)))].sort();
+  return [...STATEMENT_CLIENTS, ...extras];
+}
+
+export type ClockTone = "green" | "amber" | "red";
+
+/** Free storage ends on gated-in + 5 days. Day 0 is the last free day. */
+export function storageClock(gatedIn: string, today: string, freeDays = STORAGE_FREE_DAYS): { daysLeft: number; overdue: boolean; tone: ClockTone } {
+  const daysLeft = freeDays - Math.max(0, daysBetween(gatedIn, today));
+  const tone: ClockTone = daysLeft > 2 ? "green" : daysLeft >= 1 ? "amber" : "red";
+  return { daysLeft, overdue: daysLeft < 0, tone };
+}
+
+export function storageDue(daysLeft: number): boolean {
+  return daysLeft === 2 || daysLeft === 1 || daysLeft <= 0;
+}
+
+export function expiryDue(daysLeft: number): boolean {
+  return daysLeft === 3 || daysLeft === 1 || daysLeft === 0;
+}
+
+export type WatchRole = "UPDATES" | "DELIVERY" | "EMPTY";
+
+export function storageWatchRole(input: { entryRegistered: boolean; issued: boolean; emptyStillOpen: boolean }): WatchRole | null {
+  if (!input.entryRegistered) return "UPDATES";
+  if (!input.issued) return "DELIVERY";
+  if (input.emptyStillOpen) return "EMPTY";
+  return null;
+}
+
+export type ExpiryState = "none" | "ok" | "soon" | "overdue";
+
+export function expiryState(date: string | null | undefined, today: string): ExpiryState {
+  if (!date) return "none";
+  const days = daysBetween(today, date);
+  if (days < 0) return "overdue";
+  if (days <= EXPIRY_SOON_DAYS) return "soon";
+  return "ok";
+}
+
+export function emptyClock(gateInDate: string, today: string): {
+  daysSince: number;
+  daysLeft: number;
+  detentionDays: number;
+  due: boolean;
+  overdue: boolean;
+} {
+  const daysSince = Math.max(0, daysBetween(gateInDate, today));
+  const daysLeft = Math.max(0, EMPTY_FREE_DAYS - daysSince);
+  const detentionDays = Math.max(0, daysSince - EMPTY_FREE_DAYS);
+  return {
+    daysSince,
+    daysLeft,
+    detentionDays,
+    due: detentionDays === 0 && daysLeft <= EXPIRY_SOON_DAYS,
+    overdue: detentionDays > 0,
+  };
+}
+
+export function returnMissing(input: {
+  dateReturned?: string | null;
+  confirmedBy?: string | null;
+  hasEir: boolean;
+  depot?: string | null;
+  dropConfirmed?: boolean;
+}): string[] {
+  const missing: string[] = [];
+  if (!input.dateReturned) missing.push("Date returned");
+  if (!input.confirmedBy?.trim()) missing.push("Confirmed by");
+  if (!input.hasEir) missing.push("Interchange (EIR)");
+  if (!input.depot?.trim()) missing.push("Depot name");
+  if (input.dropConfirmed === false) missing.push("Drop confirmed");
+  return missing;
+}
+
+export function containerReturned(input: {
+  dateReturned?: string | null;
+  confirmedBy?: string | null;
+  hasEir: boolean;
+  depot?: string | null;
+  dropConfirmed?: boolean;
+}): boolean {
+  return returnMissing(input).length === 0;
+}
+
+export function allContainersReturned(flags: boolean[]): boolean {
+  return flags.length > 0 && flags.every(Boolean);
+}
+
+/** CFS amount and the CFS invoice are both required before a statement line can be saved. */
+export function statementIssues(draft: AccountingDraft, attached: Record<string, boolean> = {}): string[] {
+  const issues: string[] = [];
+  if (!(draft.portCfs > 0)) issues.push("PORT/CFS CHARGES are required");
+  if (!attached.portCfs) issues.push("Invoice required");
+  if (!draft.destination.trim()) issues.push("Destination is required");
+  if (!isNairobi(draft.destination) && !(draft.extraTransport > 0)) {
+    issues.push("EXTRA TRANSPORT is required when the destination is not Nairobi");
+  }
+  return issues;
+}
+
+export function statementComplete(draft: AccountingDraft, attached: Record<string, boolean> = {}): boolean {
+  return statementIssues(draft, attached).length === 0;
+}
+
+export function monthKeyFromDate(iso: string | null | undefined): string {
+  return (iso || "").slice(0, 7);
+}
+
+export function previousMonthKey(today: string): string {
+  const [year, month] = today.slice(0, 7).split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function inFirstWeek(today: string): boolean {
+  return Number(today.slice(8, 10)) <= 7;
+}
+
+export function monthLocked(input: { closed: boolean; total: number; complete: number }): boolean {
+  if (input.closed) return true;
+  return input.total > 0 && input.complete === input.total;
+}
+
+export function canModifyLockedMonth(isAdminUser: boolean, locked: boolean): boolean {
+  return !locked || isAdminUser;
+}
+
+export type ChargeSource = {
+  date: string | null;
+  reference: string;
+  blNumber: string;
+  description: string;
+  debit: number;
+  credit: number;
+};
+
+export type LedgerRow = {
+  date: string;
+  reference: string;
+  description: string;
+  debit: number;
+  credit: number;
+  balance: number;
+};
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** Charge lines from a statement, in the same order the PDF prints them, plus any payments. */
+export function chargeLinesForStatement(
+  row: {
+    gateInDate: string | null;
+    entryNumber: string;
+    blNumber: string;
+    goodsDescription?: string | null;
+    draft: AccountingDraft;
+    extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
+  },
+  credits: { date: string; reference: string; description: string; amount: number }[] = [],
+): ChargeSource[] {
+  const money = accountingBreakdown(row.draft);
+  const reference = row.entryNumber.trim() || row.blNumber;
+  const goods = row.goodsDescription === undefined ? "" : ` · ${goodsLabel(row.goodsDescription)}`;
+  const charges: ChargeSource[] = money.lines.map((line) => ({
+    date: row.gateInDate,
+    reference,
+    blNumber: row.blNumber,
+    description: `${row.blNumber} · ${line.label}${goods}`,
+    debit: line.ksh > 0 ? line.ksh : 0,
+    credit: line.ksh < 0 ? round2(-line.ksh) : 0,
+  }));
+  for (const extra of row.extras) {
+    if (!extra.ksh) continue;
+    charges.push({
+      date: row.gateInDate,
+      reference,
+      blNumber: row.blNumber,
+      description: `${row.blNumber} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
+      debit: extra.ksh > 0 ? extra.ksh : 0,
+      credit: extra.ksh < 0 ? round2(-extra.ksh) : 0,
+    });
+  }
+  for (const credit of credits) {
+    charges.push({
+      date: credit.date,
+      reference: credit.reference,
+      blNumber: row.blNumber,
+      description: credit.description,
+      debit: 0,
+      credit: credit.amount,
+    });
+  }
+  return charges;
+}
+
+export function statementLedger(lines: ChargeSource[]): { rows: LedgerRow[]; totalDebit: number; totalCredit: number; balance: number } {
+  const sorted = [...lines].sort((a, b) => {
+    const date = (a.date ?? "").localeCompare(b.date ?? "");
+    if (date !== 0) return date;
+    const bl = a.blNumber.localeCompare(b.blNumber);
+    if (bl !== 0) return bl;
+    return a.description.localeCompare(b.description);
+  });
+  let balance = 0;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const rows = sorted.map((line) => {
+    const debit = round2(line.debit);
+    const credit = round2(line.credit);
+    totalDebit = round2(totalDebit + debit);
+    totalCredit = round2(totalCredit + credit);
+    balance = round2(balance + debit - credit);
+    return { date: line.date ?? "", reference: line.reference, description: line.description, debit, credit, balance };
+  });
+  return { rows, totalDebit, totalCredit, balance };
+}
+
+export function statementPeriod(month: string | null | undefined, from: string | null | undefined, to: string | null | undefined, dates: (string | null | undefined)[]): { from: string; to: string } {
+  const start = from?.slice(0, 10);
+  const end = to?.slice(0, 10);
+  if (start && end) return { from: start, to: end };
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    const [year, mon] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+    return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+  }
+  const present = dates.map((date) => date?.slice(0, 10) || "").filter(Boolean).sort();
+  if (present.length) return { from: present[0], to: present[present.length - 1] };
+  return { from: "", to: "" };
+}
+
+export function statementFileName(client: string, from: string, to: string): string {
+  const safe = client.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() || "All clients";
+  return `Statement ${safe} ${from}-${to}.xlsx`;
+}
+
+export type AlertItem = { tone: "red" | "amber"; title: string; detail: string; href: string };
+
+export type DashboardFacts = {
+  today: string;
+  urgentPayments: { id: string; blNumber: string }[];
+  rejected: { id: string; blNumber: string }[];
+  pendingApprovals: { id: string; blNumber: string; label: string }[];
+  missingCfs: { id: string; blNumber: string }[];
+  emptyAlerts: { id: string; blNumber: string; detail: string }[];
+  expiryAlerts: { id: string; blNumber: string; detail: string }[];
+  storageAlerts?: { id: string; blNumber: string; detail: string; role: string }[];
+  pluggingAlerts?: { id: string; blNumber: string; detail: string }[];
+  incompletePrevious: { id: string; blNumber: string }[];
+  etasDue: { id: string; blNumber: string }[];
+};
+
+export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): AlertItem[] {
+  const admin = roleKeys.includes("OWNER");
+  const items: AlertItem[] = [];
+  const show = (key: string) => admin || roleKeys.includes(key);
+  if (show("DELIVERY")) {
+    for (const row of facts.urgentPayments) {
+      items.push({ tone: "red", title: `Urgent payment · ${row.blNumber}`, detail: "Shipping invoice is due within 2 days of gate in.", href: `/delivery/${row.id}` });
+    }
+    for (const row of facts.rejected) {
+      items.push({ tone: "amber", title: `Rejected · ${row.blNumber}`, detail: "Accounts sent this payment back.", href: `/delivery?tab=rejected` });
+    }
+    for (const row of facts.expiryAlerts) {
+      items.push({ tone: "amber", title: `Expiry · ${row.blNumber}`, detail: row.detail, href: `/delivery/${row.id}?tab=status` });
+    }
+  }
+  if (show("ACCOUNTANT")) {
+    for (const row of facts.pluggingAlerts ?? []) {
+      items.push({ tone: "amber", title: `Plugging · ${row.blNumber}`, detail: row.detail, href: `/accounting/${row.id}` });
+    }
+    for (const row of facts.pendingApprovals) {
+      items.push({ tone: "amber", title: `Pending approval · ${row.blNumber}`, detail: row.label, href: "/accounting?tab=approval" });
+    }
+    for (const row of facts.missingCfs) {
+      items.push({ tone: "red", title: `CFS missing · ${row.blNumber}`, detail: "The statement needs the port/CFS amount and invoice.", href: `/accounting/${row.id}` });
+    }
+    if (inFirstWeek(facts.today)) {
+      for (const row of facts.incompletePrevious) {
+        items.push({ tone: "amber", title: `Last month incomplete · ${row.blNumber}`, detail: "Previous month statement is still open.", href: "/accounting?tab=statements" });
+      }
+    }
+  }
+  if (show("EMPTY")) {
+    for (const row of facts.emptyAlerts) {
+      items.push({ tone: "red", title: `Empty return · ${row.blNumber}`, detail: row.detail, href: `/empty/${row.id}` });
+    }
+  }
+  if (show("UPDATES")) {
+    for (const row of facts.etasDue) {
+      items.push({ tone: "red", title: `ETA due · ${row.blNumber}`, detail: "Awaiting discharge.", href: "/updates?tab=discharge" });
+    }
+  }
+  for (const row of facts.storageAlerts ?? []) {
+    if (!show(row.role)) continue;
+    const href = row.role === "UPDATES" ? "/updates?tab=gate" : row.role === "EMPTY" ? "/empty" : "/delivery";
+    items.push({ tone: "red", title: `Storage · ${row.blNumber}`, detail: row.detail, href });
+  }
+  if (admin) {
+    if (!inFirstWeek(facts.today)) {
+      for (const row of facts.incompletePrevious) {
+        items.push({ tone: "amber", title: `Previous month incomplete · ${row.blNumber}`, detail: "Statement for the last gate-in month is not finished.", href: "/accounting?tab=statements" });
+      }
+    }
+  }
+  return items;
+}

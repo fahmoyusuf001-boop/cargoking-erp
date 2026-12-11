@@ -1,0 +1,132 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ClearDoEntryAlert } from "@/components/clear-do-alert";
+import { ShippingLineEdit } from "@/components/shipping-line-edit";
+import { Tabs } from "@/components/tabs";
+import { seesDoEntryAlert, can } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
+import { daysWaited, daysWaitedTone } from "@/lib/office";
+import { statementClientTabs } from "@/lib/office";
+import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
+
+const TABS = [
+  ["fresh", "Fresh Files"],
+  ["approval", "Pending Approval"],
+  ["approved", "Approved Payments"],
+  ["status", "D.O Status"],
+  ["rejected", "Rejected"],
+] as const;
+
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!can(user, "DELIVERY", "view")) redirect("/");
+  const query = await searchParams;
+  const asked = query.tab === "pending" ? "fresh" : query.tab === "issued" ? "status" : query.tab;
+  const tab = TABS.some((item) => item[0] === asked) ? (asked as (typeof TABS)[number][0]) : "fresh";
+  const [fresh, approval, approved, status, rejected] = await Promise.all([
+    listDelivery(user, "fresh"),
+    listDelivery(user, "approval"),
+    listDelivery(user, "approved"),
+    listDelivery(user, "status"),
+    listDelivery(user, "rejected"),
+  ]);
+  const editable = can(user, "DELIVERY", "edit");
+  const lists = { fresh, approval, approved, status, rejected };
+  const { rows } = lists[tab];
+  const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
+  const q = (query.q || "").trim().toLowerCase();
+  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
+  const client = (query.client || "all").trim();
+  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const clientHref = (next: string) => {
+    const params = new URLSearchParams();
+    params.set("tab", tab);
+    if (next !== "all") params.set("client", next);
+    return `/delivery?${params.toString()}`;
+  };
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      {entryAlerts > 0 ? <p className="warn">{entryAlerts} file{entryAlerts === 1 ? "" : "s"} entry registered - D.O pending</p> : null}
+      <ClearDoEntryAlert show={entryAlerts > 0} />
+      <div className="page-head">
+        <div>
+          <p className="label">Delivery Order</p>
+          <h1>{TABS.find((item) => item[0] === tab)?.[1]}</h1>
+          <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
+        </div>
+      </div>
+      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
+      <Tabs tabs={[
+        { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
+        ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
+          href: clientHref(label),
+          label,
+          count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
+          active: client.toUpperCase() === label.toUpperCase(),
+        })),
+      ]} />
+      <section className="section">
+        <table>
+          <thead>
+            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => (
+              <tr key={row.id} className={row.entryAlert ? "entry-alert" : row.urgent ? "priority" : undefined}>
+                <td>{formatDisplayDate(row.gateInDate)}</td>
+                <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+                <td>{row.clientLabel}</td>
+                <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
+                <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
+                <td>
+                  {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+                  {row.tag ? <div className={`pill ${row.tag.startsWith("DANGEROUS") ? "red" : "amber"}`}>{row.tag}</div> : null}
+                  {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+                  {row.reefer ? <div className="pill red">REEFER</div> : null}
+                </td>
+                <td>
+                  <ShippingLineEdit
+                    blId={row.id}
+                    blNumber={row.blNumber}
+                    name={row.shippingLine}
+                    derived={row.shippingDerived}
+                    editable={editable}
+                    amount={row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : ""}
+                  />
+                </td>
+                <td>{(() => {
+                  if (!row.dischargeDate) return "—";
+                  const end = row.doPaid && row.doPaidAt ? row.doPaidAt : lists[tab].today;
+                  const days = daysWaited(row.dischargeDate, end);
+                  if (days == null) return "—";
+                  const tone = daysWaitedTone(days);
+                  return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.doPaid ? <small style={{ display: "block" }}>to D.O paid</small> : null}</>;
+                })()}</td>
+                <td>
+                  {row.urgent ? <span className="pill red">Urgent</span> : null}
+                  {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}
+                  {row.status === "REJECTED" ? <span className="pill red">Rejected</span> : null}
+                  {row.approved && !row.doPaid ? <span className="pill green">Approved</span> : null}
+                  {tab === "rejected" ? (
+                    <div>
+                      <div>{row.rejectReason || "—"}</div>
+                      <div>{row.rejectedBy || "—"}{row.rejectedAt ? ` · ${formatNairobiDateTime(row.rejectedAt)}` : ""}</div>
+                      <Link className="btn secondary tiny" href={`/delivery/${row.id}#payment`}>Re-do</Link>
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {visible.length === 0 ? <p className="muted">Nothing in this list.</p> : null}
+        {tab === "rejected" ? visible.filter((row) => row.rejectReason).map((row) => (
+          <p key={`${row.id}-reason`}><b>{row.blNumber}:</b> {row.rejectReason}</p>
+        )) : null}
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,1009 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CargoType {
+  CONTAINERISED
+  LOOSE
+  MIXED
+}
+
+enum BlStage {
+  DOCUMENTS
+  PRE_ARRIVAL
+  ARRIVAL
+  ENTRY_RELEASE
+  DO_PICKUP
+  TRANSPORT
+  EMPTY_RETURN
+  INVOICING
+  CLOSURE
+}
+
+enum Currency {
+  KES
+  USD
+}
+
+enum ModuleKey {
+  CLEARING
+  PORT
+  TRANSPORT
+  GUARANTEES
+  ACCOUNTS
+  DOCUMENTS
+  ADMIN
+  DELIVERY
+  EMPTY
+}
+
+enum ChargeClass {
+  DISBURSEMENT
+  FEE
+  TRIP_COST
+  FACILITATION
+}
+
+enum ChargeStatus {
+  UNPRICED
+  TO_CONFIRM
+  PRICED
+  PAID
+  NOT_APPLICABLE
+  BILLED_SEPARATELY
+  PENDING_APPROVAL
+}
+
+enum TripStatus {
+  PLANNED
+  LOADING
+  IN_TRANSIT
+  ARRIVED
+  DELIVERED
+}
+
+enum EmptyStatus {
+  PENDING
+  DROPPED
+  CONFIRMED
+}
+
+enum RefundStatus {
+  NOT_REQUESTED
+  REQUESTED
+  RECEIVED
+  NOT_APPLICABLE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum StatementStatus {
+  DRAFT
+  FINAL
+  LOCKED
+  DISPUTED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum JournalSource {
+  OPENING
+  INVOICE
+  RECEIPT
+  DEPOSIT
+  DISBURSEMENT
+  SUPPLIER_BILL
+  FACILITATION
+  TRIP_COST
+  MANUAL
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String
+  passwordHash String
+  active             Boolean        @default(true)
+  phone              String?
+  requestedRoleKey   String?
+  requestedRoleOther String?
+  requestedClients   String?
+  sessionVersion     Int            @default(0)
+  entryAlertSeenAt   DateTime?
+  updatesEditor      Boolean        @default(false)
+  signupRejectReason String?
+  deletedAt          DateTime?
+  createdAt          DateTime       @default(now())
+  roles        UserRole[]
+  clientAssignments ClientAssignment[]
+  allocated    BillOfLading[] @relation("Allocated")
+  auditLogs    AuditLog[]
+  passwordResets PasswordResetToken[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PasswordResetAttempt {
+  id        String   @id @default(cuid())
+  bucket    String
+  createdAt DateTime @default(now())
+
+  @@index([bucket, createdAt])
+}
+
+model ClientAssignment {
+  id        String @id @default(cuid())
+  userId    String
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module    String
+  clientKey String
+
+  @@unique([userId, module, clientKey])
+  @@index([module, clientKey])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  name        String
+  description String
+  system      Boolean          @default(true)
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model RolePermission {
+  id      String    @id @default(cuid())
+  roleId  String
+  role    Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module  ModuleKey
+  canView Boolean   @default(false)
+  canEdit Boolean   @default(false)
+
+  @@unique([roleId, module])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Client {
+  id              String         @id @default(cuid())
+  name            String
+  kraPin          String?
+  creditTermsDays Int            @default(30)
+  email           String?
+  phone           String?
+  demo            Boolean        @default(false)
+  bls             BillOfLading[]
+  deposits        Deposit[]
+  invoices        Invoice[]
+  receipts        Receipt[]
+  statements      Statement[]
+  rateCards       RateCard[]
+  addonRules      AddonRule[]
+}
+
+model Consignee {
+  id         String         @id @default(cuid())
+  name       String
+  aliases    String[]
+  demo       Boolean        @default(false)
+  bls        BillOfLading[]
+  rateCards  RateCard[]
+  addonRules AddonRule[]
+}
+
+model Destination {
+  id             String  @id @default(cuid())
+  name           String  @unique
+  outsideNairobi Boolean
+  active         Boolean @default(true)
+}
+
+model ShippingLine {
+  id       String         @id @default(cuid())
+  name     String         @unique
+  freeDays Int            @default(4)
+  bls      BillOfLading[]
+}
+
+model BillOfLading {
+  id                         String     @id @default(cuid())
+  blNumber                   String     @unique
+  fileType                   String     @default("BL")
+  clientId                   String
+  client                     Client     @relation(fields: [clientId], references: [id])
+  consigneeId                String
+  consignee                  Consignee  @relation(fields: [consigneeId], references: [id])
+  cargoType                  CargoType
+  shippingLineId             String?
+  shippingLine               ShippingLine? @relation(fields: [shippingLineId], references: [id])
+  vessel                     String?
+  voyage                     String?
+  portOfLoading              String?
+  cfsOrPort                  String?
+  goodsDescription           String?
+  dangerousCargo             Boolean?
+  imdgClass                  String?
+  unNumber                   String?
+  dangerousConfirmedBy       String?
+  dangerousConfirmedAt       DateTime?
+  commodityGroup             String?
+  hsCode                     String?
+  eta                        DateTime?
+  arrivalDate                DateTime?
+  pickupOrderDate            DateTime?
+  doDate                     DateTime?
+  stage                      BlStage    @default(DOCUMENTS)
+  stageUpdatedAt             DateTime   @default(now())
+  allocatedToId              String?
+  allocatedTo                User?      @relation("Allocated", fields: [allocatedToId], references: [id])
+  freeDays                   Int        @default(4)
+  customsValue               Decimal?   @db.Decimal(18, 2)
+  customsCurrency            Currency   @default(KES)
+  dutyRate                   Decimal?   @db.Decimal(8, 4)
+  exciseRate                 Decimal?   @db.Decimal(8, 4)
+  depositRequestedAt         DateTime?
+  facilitationDecision       String?
+  noFacilitationRelease      Boolean    @default(false)
+  noFacilitationLoading      Boolean    @default(false)
+  remarshallingIncurred      Boolean    @default(false)
+  escortRequired             Boolean    @default(false)
+  profitReviewedAt           DateTime?
+  readyOverride              Boolean    @default(false)
+  overrideReason             String?
+  overrideById               String?
+  overrideAt                 DateTime?
+  overrideSnapshot           Json?
+  closedAt                   DateTime?
+  closeReason                String?
+  demo                       Boolean    @default(false)
+  dateReceived               DateTime?
+  dischargeDate              DateTime?
+  gateInDate                 DateTime?
+  dischargeStatus            String     @default("NONE_DISCHARGED")
+  dischargedCount            Int?
+  looseWeightKg              Decimal?   @db.Decimal(14, 2)
+  looseCbm                   Decimal?   @db.Decimal(14, 3)
+  officeClient               String?
+  officeClientOther          String?
+  clearanceStation           String    @default("CNT/PORT CLEARANCE")
+  clearanceStationOther      String?
+  entryStatus                String?
+  officeEntryNumber          String?
+  entryRegisteredAt          DateTime?
+  entryStation               String?
+  accounting                 AccountingSheet?
+  payments                   PaymentRequest[]
+  doRecord                   DoRecord?
+  profitCharge               ProfitCharge?
+  createdAt                  DateTime   @default(now())
+  updatedAt                  DateTime   @updatedAt
+  containers                 Container[]
+  looseLines                 LooseCargoLine[]
+  trips                      Trip[]
+  charges                    ChargeLine[]
+  attachments                Attachment[]
+  guarantees                 Guarantee[]
+  facilitation               FacilitationEntry[]
+  invoices                   Invoice[]
+  holds                      Hold[]
+  waivers                    ChecklistWaiver[]
+  etaChanges                 EtaChange[]
+  customs                    CustomsCase?
+  deposits                   Deposit[]
+  notes                      Note[]
+  supplierBills              SupplierBill[]
+  deleteRequests             DeleteRequest[]
+  vesselChecks               VesselCheck[]
+}
+
+model Container {
+  id            String    @id @default(cuid())
+  blId          String
+  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  number        String
+  size          String
+  containerType String
+  seal          String?
+  weightKg      Decimal?  @db.Decimal(14, 2)
+  status        String    @default("EXPECTED")
+  station       String?
+  dischargeDate DateTime?
+  gatedInDate   DateTime?
+  location      String?
+  dg            Boolean   @default(false)
+  shortLanding  Boolean   @default(false)
+  guarantee     Guarantee?
+  trips         Trip[]
+  emptyReturn   ContainerReturn?
+
+  @@unique([blId, number])
+  @@index([number])
+}
+
+model LooseCargoLine {
+  id            String       @id @default(cuid())
+  blId          String
+  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  packageType   String
+  pieces        Int
+  weightKg      Decimal      @db.Decimal(14, 2)
+  cbm           Decimal?     @db.Decimal(14, 3)
+  marks         String?
+  trucksPlanned Int?
+  trips         Trip[]
+}
+
+model Truck {
+  id               String    @id @default(cuid())
+  registration     String    @unique
+  truckType        String
+  ownFleet         Boolean   @default(true)
+  status           String    @default("AVAILABLE")
+  insuranceExpiry  DateTime?
+  inspectionExpiry DateTime?
+  transporterName  String?
+  demo             Boolean   @default(false)
+  trips            Trip[]
+}
+
+model Driver {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String?
+  licenceExpiry DateTime?
+  active        Boolean   @default(true)
+  demo          Boolean   @default(false)
+  trips         Trip[]
+}
+
+model Trip {
+  id                  String     @id @default(cuid())
+  blId                String
+  bl                  BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  containerId         String?
+  container           Container? @relation(fields: [containerId], references: [id])
+  looseLineId         String?
+  looseLine           LooseCargoLine? @relation(fields: [looseLineId], references: [id])
+  piecesLoaded        Int?
+  tonnesLoaded        Decimal?   @db.Decimal(14, 3)
+  truckId             String?
+  truck               Truck?     @relation(fields: [truckId], references: [id])
+  driverId            String?
+  driver              Driver?    @relation(fields: [driverId], references: [id])
+  outsideTransporter  String?
+  destinationName     String
+  outsideNairobi      Boolean
+  outsideReason       String?
+  deliverySite        String?
+  destinationToConfirm Boolean   @default(false)
+  status              TripStatus @default(PLANNED)
+  loadingDate         DateTime?
+  deliveryDate        DateTime?
+  podAttached         Boolean    @default(false)
+  extraWaived         Boolean    @default(false)
+  extraWaiveReason    String?
+  charges             ChargeLine[]
+}
+
+model ChargeLine {
+  id           String       @id @default(cuid())
+  blId         String
+  bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  tripId       String?
+  trip         Trip?        @relation(fields: [tripId], references: [id])
+  containerId  String?
+  kind         String
+  chargeClass  ChargeClass
+  label        String
+  amount       Decimal?     @db.Decimal(18, 2)
+  currency     Currency     @default(KES)
+  fxRate       Decimal      @default(1) @db.Decimal(18, 6)
+  status       ChargeStatus @default(UNPRICED)
+  paidAt       DateTime?
+  paymentRef   String?
+  supplierRef  String?
+  naReason     String?
+  verified     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+}
+
+model CustomsCase {
+  id             String    @id @default(cuid())
+  blId           String    @unique
+  bl             BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  idfNumber      String?
+  idfDate        DateTime?
+  icmsRef        String?
+  entryNumber    String?
+  entryDate      DateTime?
+  releaseDate    DateTime?
+  kebsStatus     String?
+  cocNumber      String?
+  dutyPaidAt     DateTime?
+  dutyPaymentRef String?
+  scanningBooked Boolean   @default(false)
+  scanningDone   Boolean   @default(false)
+
+  @@index([entryNumber])
+}
+
+model Hold {
+  id        String    @id @default(cuid())
+  blId      String
+  bl        BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  authority String
+  reason    String
+  placedAt  DateTime  @default(now())
+  clearedAt DateTime?
+  clearNote String?
+}
+
+model Guarantee {
+  id             String       @id @default(cuid())
+  blId           String
+  bl             BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  containerId    String       @unique
+  container      Container    @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  depot          String?
+  guaranteeType  String?
+  amount         Decimal?     @db.Decimal(18, 2)
+  currency       Currency     @default(KES)
+  fxRate         Decimal      @default(1) @db.Decimal(18, 6)
+  expiryDate     DateTime?
+  expiryVerified Boolean      @default(false)
+  dropStatus     EmptyStatus  @default(PENDING)
+  dropDate       DateTime?
+  confirmedAt    DateTime?
+  refundStatus   RefundStatus @default(NOT_REQUESTED)
+  refundAmount   Decimal?     @db.Decimal(18, 2)
+  refundAt       DateTime?
+}
+
+model FacilitationEntry {
+  id               String   @id @default(cuid())
+  blId             String
+  bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  amount           Decimal  @db.Decimal(18, 2)
+  currency         Currency @default(KES)
+  fxRate           Decimal  @default(1) @db.Decimal(18, 6)
+  paidAt           DateTime
+  paidTo           String
+  paidById         String
+  stage            String
+  reason           String
+  containerId      String?
+  approvedById     String?
+  pendingApproval  Boolean  @default(false)
+  billedToClient   Boolean  @default(false)
+  billLabel        String?
+  createdAt        DateTime @default(now())
+}
+
+model StoredFile {
+  id           String       @id @default(cuid())
+  bytes        Bytes
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  fileName     String
+  uploadedById String
+  uploadedAt   DateTime     @default(now())
+  attachments  Attachment[]
+  profitCharges ProfitCharge[]
+}
+
+model Attachment {
+  id           String      @id @default(cuid())
+  blId         String
+  bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  slotKey      String
+  module       ModuleKey
+  financial    Boolean     @default(false)
+  fileName     String
+  storagePath  String?
+  storedFileId String?
+  storedFile   StoredFile? @relation(fields: [storedFileId], references: [id])
+  missingNote  String?
+  mimeType     String
+  sizeBytes    Int
+  version      Int
+  superseded   Boolean     @default(false)
+  uploadedById String
+  uploadedAt   DateTime    @default(now())
+
+  @@index([blId, slotKey])
+  @@index([missingNote])
+}
+
+model ChecklistWaiver {
+  id        String   @id @default(cuid())
+  blId      String
+  bl        BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  itemKey   String
+  reason    String
+  byId      String
+  createdAt DateTime @default(now())
+
+  @@unique([blId, itemKey])
+}
+
+model EtaChange {
+  id     String    @id @default(cuid())
+  blId   String
+  bl     BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  oldEta DateTime?
+  newEta DateTime?
+  byId   String
+  at     DateTime  @default(now())
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  blId      String
+  bl        BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  body      String
+  byId      String
+  createdAt DateTime @default(now())
+}
+
+model Account {
+  id       String      @id @default(cuid())
+  code     String      @unique
+  name     String
+  type     AccountType
+  lines    JournalLine[]
+}
+
+model JournalEntry {
+  id          String        @id @default(cuid())
+  date        DateTime
+  memo        String
+  currency    Currency
+  fxRate      Decimal       @db.Decimal(18, 6)
+  source      JournalSource
+  sourceId    String?
+  blId        String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  lines       JournalLine[]
+}
+
+model JournalLine {
+  id        String       @id @default(cuid())
+  entryId   String
+  entry     JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  accountId String
+  account   Account      @relation(fields: [accountId], references: [id])
+  debit     Decimal      @default(0) @db.Decimal(18, 2)
+  credit    Decimal      @default(0) @db.Decimal(18, 2)
+}
+
+model Deposit {
+  id         String       @id @default(cuid())
+  clientId   String
+  client     Client       @relation(fields: [clientId], references: [id])
+  blId       String?
+  bl         BillOfLading? @relation(fields: [blId], references: [id])
+  amount     Decimal      @db.Decimal(18, 2)
+  currency   Currency
+  fxRate     Decimal      @db.Decimal(18, 6)
+  receivedAt DateTime
+  method     String
+  reference  String
+  journalId  String?
+}
+
+model Invoice {
+  id         String        @id @default(cuid())
+  number     String        @unique
+  clientId   String
+  client     Client        @relation(fields: [clientId], references: [id])
+  blId       String
+  bl         BillOfLading  @relation(fields: [blId], references: [id])
+  status     InvoiceStatus @default(DRAFT)
+  currency   Currency      @default(KES)
+  fxRate     Decimal       @default(1) @db.Decimal(18, 6)
+  issuedAt   DateTime?
+  dueAt      DateTime?
+  notes      String?
+  lines      InvoiceLine[]
+  receipts   ReceiptAllocation[]
+}
+
+model InvoiceLine {
+  id           String   @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  chargeLineId String?
+  description  String
+  lineType     String
+  amount       Decimal  @db.Decimal(18, 2)
+  sort         Int
+}
+
+model Receipt {
+  id          String              @id @default(cuid())
+  number      String              @unique
+  clientId    String
+  client      Client              @relation(fields: [clientId], references: [id])
+  amount      Decimal             @db.Decimal(18, 2)
+  currency    Currency
+  fxRate      Decimal             @db.Decimal(18, 6)
+  receivedAt  DateTime
+  method      String
+  reference   String
+  journalId   String?
+  allocations ReceiptAllocation[]
+}
+
+model ReceiptAllocation {
+  id        String  @id @default(cuid())
+  receiptId String
+  receipt   Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount    Decimal @db.Decimal(18, 2)
+}
+
+model Statement {
+  id            String          @id @default(cuid())
+  clientId      String
+  client        Client          @relation(fields: [clientId], references: [id])
+  number        String
+  version       Int
+  periodStart   DateTime
+  periodEnd     DateTime
+  status        StatementStatus @default(DRAFT)
+  lockedAt      DateTime?
+  disputeReason String?
+  showPayments  Boolean         @default(true)
+  snapshot      Json
+  overrideReason String?
+  createdById   String
+  createdAt     DateTime        @default(now())
+
+  @@unique([clientId, number, version])
+}
+
+model RateCard {
+  id             String    @id @default(cuid())
+  clientId       String
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  consigneeId    String?
+  consignee      Consignee? @relation(fields: [consigneeId], references: [id])
+  containerSize  String?
+  commodityGroup String?
+  destination    String?
+  chargeKind     String
+  basis          String
+  amount         Decimal   @db.Decimal(18, 2)
+  currency       Currency  @default(KES)
+  effectiveFrom  DateTime
+  effectiveTo    DateTime?
+}
+
+model AddonRule {
+  id          String    @id @default(cuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  consigneeId String?
+  consignee   Consignee? @relation(fields: [consigneeId], references: [id])
+  name        String
+  basis       String
+  amount      Decimal   @db.Decimal(18, 2)
+  active      Boolean   @default(true)
+}
+
+model SupplierBill {
+  id         String    @id @default(cuid())
+  supplier   String
+  invoiceNo  String
+  blId       String?
+  bl         BillOfLading? @relation(fields: [blId], references: [id])
+  amount     Decimal   @db.Decimal(18, 2)
+  currency   Currency
+  fxRate     Decimal   @default(1) @db.Decimal(18, 6)
+  billDate   DateTime
+  dueDate    DateTime?
+  paidAt     DateTime?
+  paymentRef String?
+
+  @@unique([supplier, invoiceNo])
+}
+
+model BankLine {
+  id               String    @id @default(cuid())
+  accountCode      String
+  postedOn         DateTime
+  description      String
+  amount           Decimal   @db.Decimal(18, 2)
+  currency         Currency
+  reference        String?
+  matchedReceiptId String?
+  createdAt        DateTime  @default(now())
+}
+
+model DeletedFileLog {
+  id                 String   @id @default(cuid())
+  blNumber           String
+  consignee          String
+  client             String
+  containerNumbers   String
+  deletedBy          String
+  deletedAt          DateTime @default(now())
+  reason             String
+  snapshot           Json?
+}
+
+model BulkDeleteRequest {
+  id            String    @id @default(cuid())
+  blIds         Json
+  blNumbers     String
+  count         Int
+  reason        String    @default("")
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  decideNote    String?
+
+  @@index([status, requestedAt])
+}
+
+model DeleteRequest {
+  id            String       @id @default(cuid())
+  blId          String
+  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  reason        String
+  status        String       @default("PENDING")
+  requestedById String
+  requestedAt   DateTime     @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  refuseReason  String?
+
+  @@index([blId, status])
+}
+
+model Setting {
+  key   String @id
+  value Json
+}
+
+model CustomsCalculation {
+  id          String   @id @default(cuid())
+  kind        String
+  clientKey   String
+  consignee   String   @default("")
+  blNumber    String   @default("")
+  payload     Json
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clientKey, updatedAt])
+}
+
+model ShippingDuePrintout {
+  id          String   @id @default(cuid())
+  number      String   @unique
+  printedAt   DateTime @default(now())
+  printedById String?
+  fxRate      Decimal  @db.Decimal(12, 4)
+  fxRateOn    String
+  totalUsd    Decimal  @db.Decimal(18, 2)
+  totalKsh    Decimal  @db.Decimal(18, 2)
+  itemIds     Json
+  snapshot    Json
+}
+
+model AccountingSheet {
+  id               String   @id @default(cuid())
+  blId             String   @unique
+  bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  portCfs          Decimal  @default(0) @db.Decimal(18, 2)
+  shippingAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  shippingCurrency String   @default("KSH")
+  kraFacilitation  Decimal  @default(0) @db.Decimal(18, 2)
+  operations       Decimal  @default(0) @db.Decimal(18, 2)
+  transportation   Decimal  @default(0) @db.Decimal(18, 2)
+  destination      String   @default("NAIROBI")
+  extraTransport   Decimal  @default(0) @db.Decimal(18, 2)
+  entryNumber      String?
+  extras           AccountingExtra[]
+}
+
+model AccountingExtra {
+  id          String          @id @default(cuid())
+  sheetId     String
+  sheet       AccountingSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  description String
+  amount      Decimal         @default(0) @db.Decimal(18, 2)
+  sort        Int             @default(0)
+}
+
+model ProfitCharge {
+  id           String       @id @default(cuid())
+  blId         String       @unique
+  bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  amountKsh    Decimal      @db.Decimal(18, 2)
+  invoiceRef   String?
+  storedFileId String?
+  storedFile   StoredFile?  @relation(fields: [storedFileId], references: [id])
+  updatedById  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model AuditLog {
+  id          String     @id @default(cuid())
+  at          DateTime   @default(now())
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id])
+  action      String
+  entity      String
+  entityId    String?
+  module      ModuleKey?
+  moneyRecord Boolean    @default(false)
+  summary     String
+  before      Json?
+  after       Json?
+  blId        String?
+
+  @@index([entity, entityId])
+  @@index([moneyRecord, at])
+  @@index([blId])
+}
+
+model PaymentRequest {
+  id                      String         @id @default(cuid())
+  blId                    String
+  bl                      BillOfLading   @relation(fields: [blId], references: [id], onDelete: Cascade)
+  kind                    String
+  chargeType              String
+  description             String?
+  amount                  Decimal        @db.Decimal(18, 2)
+  approvedAmount          Decimal?       @db.Decimal(18, 2)
+  paidAmount              Decimal?       @db.Decimal(18, 2)
+  currency                String         @default("KSH")
+  status                  String         @default("DRAFT")
+  additional              Boolean        @default(false)
+  rejectReason            String?
+  submittedById           String?
+  submittedAt             DateTime?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  paidAt                  DateTime?
+  paidByName              String?
+  duplicateOverrideReason String?
+  duplicateOverrideById   String?
+  duplicateOverrideAt     DateTime?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  events                  PaymentEvent[]
+
+  @@index([blId, status])
+}
+
+model PaymentEvent {
+  id         String         @id @default(cuid())
+  paymentId  String
+  payment    PaymentRequest @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  kind       String
+  actorName  String
+  note       String         @default("")
+  at         DateTime       @default(now())
+
+  @@index([paymentId, at])
+}
+
+model DoRecord {
+  id               String       @id @default(cuid())
+  blId             String       @unique
+  bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  paid             Boolean      @default(false)
+  lodged           Boolean      @default(false)
+  telexConfirmed   Boolean      @default(false)
+  telexConfirmedBy String?
+  telexAt          DateTime?
+  issued           Boolean      @default(false)
+  issuedAt         DateTime?
+  issuedByName     String?
+  paidAt           DateTime?
+  paidByName       String?
+  lodgedAt         DateTime?
+  lodgedByName     String?
+  doExpiry         DateTime?
+  guaranteeExpiry  DateTime?
+}
+
+model ContainerReturn {
+  id           String    @id @default(cuid())
+  containerId  String    @unique
+  container    Container @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  dateReturned DateTime?
+  confirmedBy  String?
+  depot        String?
+  dropConfirmed Boolean  @default(false)
+  deadline      DateTime?
+}
+
+model ReminderSend {
+  id         String   @id @default(cuid())
+  kind       String
+  subjectKey String
+  dayKey     String
+  sentAt     DateTime @default(now())
+
+  @@unique([kind, subjectKey, dayKey])
+}
+
+model VesselCheck {
+  id         String       @id @default(cuid())
+  blId       String
+  bl         BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  checkedAt  DateTime     @default(now())
+  sourceUrl  String
+  status     String
+  berth      String?
+  detail     String       @default("")
+  portEta    DateTime?
+  vessel     String?
+  voyage     String?
+
+  @@index([blId, checkedAt])
+}
+
+model MailLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  kind      String
+  recipient String
+  result    String
+  detail    String   @default("")
+
+  @@index([at])
+}
+
+model StatementMonth {
+  id         String    @id @default(cuid())
+  monthKey   String    @unique
+  closedAt   DateTime?
+  closedById String?
+}

@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import {
+  afterRedo,
+  allContainersReturned,
+  canModifyLockedMonth,
+  chargeLabel,
+  clientIssues,
+  containerReturned,
+  dashboardAlerts,
+  doStatusIssues,
+  emptyClock,
+  expiryState,
+  inFirstWeek,
+  isDoPayment,
+  monthLocked,
+  payBlockers,
+  previousMonthKey,
+  reachesEmptyReturn,
+  reachesStatement,
+  showsOnDelivery,
+  rejectIssues,
+  shippingUrgent,
+  signupIssues,
+  sortByUrgency,
+  statementIssues,
+} from "../src/lib/office";
+import { can, makePrincipal } from "../src/lib/permissions";
+
+const draft = {
+  cargoType: "CONTAINERIZED" as const,
+  portCfs: 0,
+  shippingAmount: 100,
+  shippingCurrency: "KSH" as const,
+  kraFacilitation: 0,
+  operations: 0,
+  transportation: 0,
+  destination: "NAIROBI",
+  extraTransport: 0,
+  other: [],
+};
+
+describe("client and signup", () => {
+  it("requires a client, and a specify line for OTHER", () => {
+    expect(clientIssues("", "")).toEqual(["CLIENT is required"]);
+    expect(clientIssues("KAISH", "")).toEqual([]);
+    expect(clientIssues("OTHER", "")[0]).toMatch(/Specify/);
+    expect(clientIssues("OTHER", "DEMO Depot Co")).toEqual([]);
+  });
+
+  it("keeps a new account inactive until an admin approves the chosen role", () => {
+    expect(signupIssues("DELIVERY", "")).toEqual([]);
+    expect(signupIssues("OTHER", "")[0]).toMatch(/Specify/);
+    expect(signupIssues("OWNER", "")[0]).toMatch(/Choose a role/);
+    const waiting = makePrincipal(["DELIVERY"]);
+    expect(can(waiting, "DELIVERY", "edit")).toBe(true);
+    expect(can(waiting, "ACCOUNTS", "view")).toBe(false);
+    expect(can(waiting, "CLEARING", "view")).toBe(false);
+  });
+});
+
+describe("delivery payments", () => {
+  it("blocks Pay until the invoice is attached", () => {
+    expect(payBlockers(1000, false)).toContain("Invoice required");
+    expect(payBlockers(0, true)[0]).toMatch(/amount/);
+    expect(payBlockers(1000, true)).toEqual([]);
+  });
+
+  it("sends a rejection back to pending on re-do and keeps the reason required", () => {
+    expect(rejectIssues(" ")).toEqual(["A reason is required"]);
+    expect(rejectIssues("Invoice does not match the amount")).toEqual([]);
+    expect(afterRedo("REJECTED")).toBe("DRAFT");
+    expect(afterRedo("APPROVED")).toBeNull();
+  });
+
+  it("labels extra charges by type, not as a DO payment", () => {
+    expect(isDoPayment("DO")).toBe(true);
+    expect(chargeLabel("DO", "SHIPPING")).toBe("DO payment");
+    expect(chargeLabel("EXTRA", "DETENTION")).toBe("Detention");
+    expect(chargeLabel("EXTRA", "OTHER", "Scanner")).toBe("Other: Scanner");
+    expect(isDoPayment("EXTRA")).toBe(false);
+  });
+
+  it("flags shipping as urgent once gate in is 2 or more days old", () => {
+    expect(shippingUrgent("2026-12-08", "2026-12-10", false)).toBe(true);
+    expect(shippingUrgent("2026-12-09", "2026-12-10", false)).toBe(false);
+    expect(shippingUrgent("2026-12-01", "2026-12-10", true)).toBe(false);
+    const sorted = sortByUrgency([
+      { blNumber: "FRESH", urgent: false, gateInDate: "2026-12-10" },
+      { blNumber: "OLD", urgent: true, gateInDate: "2026-12-01" },
+      { blNumber: "OLDER", urgent: true, gateInDate: "2026-11-20" },
+    ]);
+    expect(sorted.map((row) => row.blNumber)).toEqual(["OLDER", "OLD", "FRESH"]);
+  });
+
+  it("shows a discharged or gated-in file on Delivery Order before entry is registered", () => {
+    expect(showsOnDelivery({ gateInDate: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({ dischargeDate: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({ containerGateIn: "2026-12-01" })).toBe(true);
+    expect(showsOnDelivery({})).toBe(false);
+  });
+
+  it("hides expiry dates until DO Issued, then requires both dates", () => {
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ issued: true, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false }).length).toBe(3);
+    expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: true, telexConfirmedBy: "" })[0]).toMatch(/Confirmed by/);
+    expect(doStatusIssues({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ paid: true, hasPop: false, paidAt: "", hasGuarantee: false, telexConfirmed: false }).join(" ")).toMatch(/Proof of payment/);
+    expect(doStatusIssues({ paid: true, hasPop: true, paidAt: "2026-12-10T20:20", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
+  });
+});
+
+describe("statements and months", () => {
+  it("requires the CFS amount and the CFS invoice before save", () => {
+    expect(statementIssues(draft, {})).toContain("PORT/CFS CHARGES are required");
+    expect(statementIssues({ ...draft, portCfs: 15000 }, {})).toContain("Invoice required");
+    expect(statementIssues({ ...draft, portCfs: 15000 }, { portCfs: true })).toEqual([]);
+    expect(statementIssues({ ...draft, portCfs: 15000, destination: "NAKURU", extraTransport: 0 }, { portCfs: true })[0]).toMatch(/EXTRA TRANSPORT/);
+  });
+
+  it("locks a month when it is closed or every statement is complete, and only an admin can edit", () => {
+    expect(monthLocked({ closed: false, total: 2, complete: 1 })).toBe(false);
+    expect(monthLocked({ closed: false, total: 2, complete: 2 })).toBe(true);
+    expect(monthLocked({ closed: true, total: 2, complete: 0 })).toBe(true);
+    expect(canModifyLockedMonth(false, true)).toBe(false);
+    expect(canModifyLockedMonth(true, true)).toBe(true);
+    expect(inFirstWeek("2026-12-07")).toBe(true);
+    expect(inFirstWeek("2026-12-10")).toBe(false);
+    expect(previousMonthKey("2026-12-10")).toBe("2026-11");
+  });
+});
+
+describe("empty returns", () => {
+  it("skips loose cargo and waits for an approved DO payment", () => {
+    expect(reachesEmptyReturn("LOOSE", true)).toBe(false);
+    expect(reachesEmptyReturn("CONTAINERIZED", false)).toBe(false);
+    expect(reachesEmptyReturn("CONTAINERIZED", true)).toBe(true);
+    expect(reachesStatement(true)).toBe(true);
+    expect(reachesStatement(false)).toBe(false);
+  });
+
+  it("counts a 7-day clock and confirms the BL only when every container is back", () => {
+    expect(emptyClock("2026-12-10", "2026-12-10")).toMatchObject({ daysLeft: 7, detentionDays: 0 });
+    expect(emptyClock("2026-12-04", "2026-12-10")).toMatchObject({ daysLeft: 1, due: true, overdue: false });
+    expect(emptyClock("2026-12-01", "2026-12-10")).toMatchObject({ daysLeft: 0, detentionDays: 2, overdue: true });
+    expect(containerReturned({ dateReturned: "2026-12-10", confirmedBy: "Grace", hasEir: true, depot: "DEMO Depot" })).toBe(true);
+    expect(containerReturned({ dateReturned: "2026-12-10", confirmedBy: "Grace", hasEir: false, depot: "DEMO Depot" })).toBe(false);
+    expect(allContainersReturned([true, false])).toBe(false);
+    expect(allContainersReturned([true, true])).toBe(true);
+    expect(allContainersReturned([])).toBe(false);
+    expect(expiryState("2026-12-12", "2026-12-10")).toBe("soon");
+    expect(expiryState("2026-12-09", "2026-12-10")).toBe("overdue");
+  });
+});
+
+describe("dashboards stay inside the role", () => {
+  const facts = {
+    today: "2026-12-10",
+    urgentPayments: [{ id: "1", blNumber: "DEMOBL-URGENT" }],
+    rejected: [{ id: "2", blNumber: "DEMOBL-REJECT" }],
+    pendingApprovals: [{ id: "3", blNumber: "DEMOBL-REVIEW", label: "DO payment" }],
+    missingCfs: [{ id: "4", blNumber: "DEMOBL-OPEN" }],
+    emptyAlerts: [{ id: "5", blNumber: "DEMOBL-LATE", detail: "2 detention day(s)" }],
+    expiryAlerts: [{ id: "6", blNumber: "DEMOBL-OPEN", detail: "Guarantee expiry overdue" }],
+    incompletePrevious: [{ id: "7", blNumber: "DEMOBL-OLD" }],
+    etasDue: [{ id: "8", blNumber: "DEMOBL-WAIT" }],
+  };
+
+  it("shows each team only its own tasks, and the admin sees the major alerts", () => {
+    const delivery = dashboardAlerts(["DELIVERY"], facts).map((item) => item.title).join(" ");
+    expect(delivery).toMatch(/Urgent/);
+    expect(delivery).toMatch(/Rejected/);
+    expect(delivery).not.toMatch(/CFS/);
+    const accounts = dashboardAlerts(["ACCOUNTANT"], facts).map((item) => item.title).join(" ");
+    expect(accounts).toMatch(/Pending approval/);
+    expect(accounts).toMatch(/CFS/);
+    expect(accounts).not.toMatch(/DEMOBL-OLD/);
+    const week = dashboardAlerts(["ACCOUNTANT"], { ...facts, today: "2026-12-03" }).map((item) => item.title).join(" ");
+    expect(week).toMatch(/DEMOBL-OLD/);
+    expect(dashboardAlerts(["EMPTY"], facts).map((item) => item.title).join(" ")).toMatch(/DEMOBL-LATE/);
+    expect(dashboardAlerts(["UPDATES"], facts).map((item) => item.title).join(" ")).toMatch(/DEMOBL-WAIT/);
+    const admin = dashboardAlerts(["OWNER"], facts).map((item) => item.detail).join(" ");
+    expect(admin).toMatch(/Guarantee expiry/);
+    expect(admin).toMatch(/DEMOBL-OLD|last gate-in month|Previous month/i);
+  });
+});

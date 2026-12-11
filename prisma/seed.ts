@@ -1,0 +1,153 @@
+import bcrypt from "bcryptjs";
+import { PrismaClient } from "@prisma/client";
+import { addDays, nairobiToday } from "../src/lib/dates";
+import { previousMonthKey } from "../src/lib/office";
+import { doInvoiceSlot, GUARANTEE_SLOT, eirSlot } from "../src/lib/office";
+import { makePrincipal, ROLE_PRESETS, permissionsFor } from "../src/lib/permissions";
+import { DEFAULT_SETTINGS } from "../src/lib/settings";
+import { sha256 } from "../src/lib/zip-store";
+import { demoSeedRefusal } from "../src/lib/bootstrap";
+import { saveUpdateFile } from "../src/server/office-store";
+import { createExtra, decidePayment, saveContainerReturn, saveDoStatus, saveStatement, submitDoPayment, submitExtra } from "../src/server/flow-store";
+
+const prisma = new PrismaClient();
+
+async function wipe() {
+  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+  `;
+  for (const table of tables) {
+    await prisma.$executeRawUnsafe(`TRUNCATE TABLE "${table.tablename}" RESTART IDENTITY CASCADE`);
+  }
+}
+
+async function main() {
+  const refusal = demoSeedRefusal(process.env);
+  if (refusal) {
+    console.error(refusal);
+    process.exit(1);
+  }
+  await wipe();
+  const passwordHash = await bcrypt.hash("Demo#2026", 10);
+  for (const preset of ROLE_PRESETS) {
+    const role = await prisma.role.create({
+      data: { key: preset.key, name: preset.name, description: preset.description, system: true },
+    });
+    const grants = permissionsFor([preset.key]);
+    await prisma.rolePermission.createMany({
+      data: Object.entries(grants).map(([module, permission]) => ({
+        roleId: role.id,
+        module: module as never,
+        canView: permission.view,
+        canEdit: permission.edit,
+      })),
+    });
+  }
+  const roles = new Map((await prisma.role.findMany()).map((role) => [role.key, role.id]));
+  async function user(email: string, name: string, role: string, active = true, specify?: string) {
+    const created = await prisma.user.create({
+      data: { email, name, passwordHash, active, requestedRoleKey: role, requestedRoleOther: specify ?? null },
+    });
+    await prisma.userRole.create({ data: { userId: created.id, roleId: roles.get(role)! } });
+    return created;
+  }
+  const owner = await user("amina.owner@demo.cargoking.test", "Amina Yusuf (DEMO Admin)", "OWNER");
+  const updates = await user("updates.team@demo.cargoking.test", "Peter Otieno (DEMO Updates)", "UPDATES");
+  const delivery = await user("do.team@demo.cargoking.test", "Hassan Ali (DEMO Delivery)", "DELIVERY");
+  const accounts = await user("wanjiku.accounts@demo.cargoking.test", "Wanjiku Otieno (DEMO Accounts)", "ACCOUNTANT");
+  const empty = await user("empty.team@demo.cargoking.test", "Grace Mwangi (DEMO Empty)", "EMPTY");
+  await user("pending.signup@demo.cargoking.test", "Temporary Clerk (DEMO)", "OTHER", false, "Temporary clerk");
+  await prisma.setting.create({ data: { key: "app", value: DEFAULT_SETTINGS } });
+
+  const today = nairobiToday();
+  const accountsUser = makePrincipal(["ACCOUNTANT"], { id: accounts.id, name: accounts.name });
+
+  async function attach(blId: string, slot: string, name: string, module: "ACCOUNTS" | "DELIVERY" | "EMPTY", financial: boolean, userId: string, version = 1, superseded = false) {
+    const bytes = Buffer.from(name);
+    const stored = await prisma.storedFile.create({
+      data: { bytes, mimeType: "application/pdf", sizeBytes: bytes.length, sha256: sha256(bytes), fileName: name, uploadedById: userId },
+    });
+    await prisma.attachment.create({
+      data: { blId, slotKey: slot, module, financial, fileName: name, storedFileId: stored.id, mimeType: "application/pdf", sizeBytes: bytes.length, version, superseded, uploadedById: userId },
+    });
+  }
+
+  async function file(input: Parameters<typeof saveUpdateFile>[0]) {
+    return saveUpdateFile({ ...input, demo: true }, undefined, updates.id);
+  }
+
+  await file({ blNumber: "DEMOBL-WAIT", consigneeName: "DEMO Northline Commodities", client: "KAISH", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -6), eta: today, gateInDate: null, containers: [{ size: "40FT", number: "DMOU1000001" }, { size: "40FT", number: "DMOU1000002" }], weightKg: null, cbm: null });
+  await file({ blNumber: "DEMOBL-C20", consigneeName: "DEMO Ridge Plant Co", client: "ORIENT", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -1), eta: addDays(today, 12), gateInDate: null, containers: [{ size: "20FT", number: "DMOU2000001" }, { size: "20FT", number: "DMOU2000002" }, { size: "20FT", number: "DMOU2000003" }], weightKg: null, cbm: null });
+  await file({ blNumber: "DEMOBL-LOOSE-WAIT", consigneeName: "DEMO Savanna Steel", client: "SUMMER", cargoType: "LOOSE", dateReceived: today, eta: today, gateInDate: null, containers: [], weightKg: 9000, cbm: 12 });
+
+  const urgent = await file({ blNumber: "DEMOBL-URGENT", consigneeName: "DEMO Coastline Mills", client: "SMART", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -5), eta: addDays(today, -4), gateInDate: addDays(today, -3), containers: [{ size: "40FT", number: "DMOU4000001" }], weightKg: null, cbm: null });
+  await file({ blNumber: "DEMOBL-FRESH", consigneeName: "DEMO Harbour Mills", client: "BASHIR", cargoType: "CONTAINERIZED", dateReceived: today, eta: addDays(today, -1), gateInDate: today, containers: [{ size: "20FT", number: "DMOU5000001" }], weightKg: null, cbm: null });
+
+  const review = await file({ blNumber: "DEMOBL-REVIEW", consigneeName: "DEMO Inland Grain", client: "SUMMER", cargoType: "LOOSE", dateReceived: addDays(today, -4), eta: addDays(today, -2), gateInDate: addDays(today, -1), containers: [], weightKg: 4200, cbm: 8.5 });
+  await attach(review.id, doInvoiceSlot(), "DEMO-shipping-review.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, review.id, 80, "USD");
+
+  const rejected = await file({ blNumber: "DEMOBL-REJECT", consigneeName: "DEMO Port Traders", client: "BASHIR", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -6), eta: addDays(today, -3), gateInDate: addDays(today, -2), containers: [{ size: "40FT", number: "DMOU6000001" }], weightKg: null, cbm: null });
+  await attach(rejected.id, doInvoiceSlot(), "DEMO-shipping-reject.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, rejected.id, 25000, "KSH");
+  const rejectedPay = await prisma.paymentRequest.findFirst({ where: { blId: rejected.id, kind: "DO" } });
+  await decidePayment(accounts.id, rejectedPay!.id, "reject", "Invoice does not match the amount");
+
+  const open = await file({ blNumber: "DEMOBL-OPEN", consigneeName: "DEMO Coastline Mills", client: "KAISH", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -8), eta: addDays(today, -7), gateInDate: addDays(today, -6), containers: [{ size: "40FT", number: "DMOU7000001" }, { size: "20FT", number: "DMOU7000002" }], weightKg: null, cbm: null });
+  await attach(open.id, doInvoiceSlot(), "DEMO-shipping-open.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, open.id, 100, "USD");
+  const openPay = await prisma.paymentRequest.findFirst({ where: { blId: open.id, kind: "DO" } });
+  await decidePayment(accounts.id, openPay!.id, "approve", "");
+  await attach(open.id, GUARANTEE_SLOT, "DEMO-guarantee.pdf", "DELIVERY", false, delivery.id);
+  await saveDoStatus(delivery.id, open.id, { paid: true, lodged: false, telexConfirmed: true, telexConfirmedBy: "Hassan Ali", doExpiry: addDays(today, 1), guaranteeExpiry: addDays(today, -1) });
+  const extraId = await createExtra(delivery.id, open.id, "DETENTION", "", 15000, "KSH");
+  await attach(open.id, doInvoiceSlot(extraId), "DEMO-detention.pdf", "DELIVERY", true, delivery.id);
+  await submitExtra(delivery.id, extraId);
+
+  const late = await file({ blNumber: "DEMOBL-LATE", consigneeName: "DEMO Ridge Plant Co", client: "ORIENT", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -12), eta: addDays(today, -10), gateInDate: addDays(today, -9), containers: [{ size: "40FT", number: "DMOU8000001" }], weightKg: null, cbm: null });
+  await attach(late.id, doInvoiceSlot(), "DEMO-shipping-late.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, late.id, 64000, "KSH");
+  const latePay = await prisma.paymentRequest.findFirst({ where: { blId: late.id, kind: "DO" } });
+  await decidePayment(accounts.id, latePay!.id, "approve", "");
+
+  const back = await file({ blNumber: "DEMOBL-BACK", consigneeName: "DEMO Northline Commodities", client: "SMART", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -16), eta: addDays(today, -14), gateInDate: addDays(today, -12), containers: [{ size: "40FT", number: "DMOU9000001" }], weightKg: null, cbm: null });
+  await attach(back.id, doInvoiceSlot(), "DEMO-shipping-v1.pdf", "DELIVERY", true, delivery.id, 1, true);
+  await attach(back.id, doInvoiceSlot(), "DEMO-shipping.pdf", "DELIVERY", true, delivery.id, 2, false);
+  await submitDoPayment(delivery.id, back.id, 90000, "KSH");
+  const backPay = await prisma.paymentRequest.findFirst({ where: { blId: back.id, kind: "DO" } });
+  await decidePayment(owner.id, backPay!.id, "approve", "");
+  const backBox = await prisma.container.findFirst({ where: { blId: back.id } });
+  await attach(back.id, eirSlot(backBox!.id), "DEMO-eir.pdf", "EMPTY", false, empty.id);
+  await saveContainerReturn(empty.id, backBox!.id, { dateReturned: addDays(today, -2), confirmedBy: "Grace Mwangi", depot: "DEMO Mombasa Depot" });
+  await attach(back.id, "invoice:portCfs", "DEMO-port.pdf", "ACCOUNTS", true, accounts.id);
+  await saveStatement(accountsUser, back.id, { portCfs: 22000, kraFacilitation: 1500, operations: 800, transportation: 45000, destination: "NAIROBI", extraTransport: 0, entryNumber: "ENT-1001", other: [{ description: "Waiting charge", amount: 1500 }] });
+  const billed = await createExtra(delivery.id, back.id, "GUARANTEE_VALIDATION", "", 4000, "KSH");
+  await attach(back.id, doInvoiceSlot(billed), "DEMO-validation.pdf", "DELIVERY", true, delivery.id);
+  await submitExtra(delivery.id, billed);
+  await decidePayment(accounts.id, billed, "approve", "");
+
+  const loose = await file({ blNumber: "DEMOBL-LOOSE", consigneeName: "DEMO Harbour Mills", client: "OTHER", clientOther: "DEMO Depot Co", cargoType: "LOOSE", dateReceived: addDays(today, -9), eta: addDays(today, -7), gateInDate: addDays(today, -4), containers: [], weightKg: 18500, cbm: 22.4 });
+  await attach(loose.id, doInvoiceSlot(), "DEMO-shipping-loose.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, loose.id, 12000, "KSH");
+  const loosePay = await prisma.paymentRequest.findFirst({ where: { blId: loose.id, kind: "DO" } });
+  await decidePayment(accounts.id, loosePay!.id, "approve", "");
+  await attach(loose.id, "invoice:portCfs", "DEMO-port-loose.pdf", "ACCOUNTS", true, accounts.id);
+  await saveStatement(accountsUser, loose.id, { portCfs: 45000, kraFacilitation: 0, operations: 0, transportation: 60000, destination: "NAIROBI", extraTransport: 0, entryNumber: "ENT-2002", other: [] });
+
+  const oldMonth = `${previousMonthKey(today)}-15`;
+  const old = await file({ blNumber: "DEMOBL-OLD", consigneeName: "DEMO Savanna Steel", client: "KAISH", cargoType: "CONTAINERIZED", dateReceived: addDays(oldMonth, -3), eta: addDays(oldMonth, -1), gateInDate: oldMonth, containers: [{ size: "20FT", number: "DMOU1100001" }], weightKg: null, cbm: null });
+  await attach(old.id, doInvoiceSlot(), "DEMO-shipping-old.pdf", "DELIVERY", true, delivery.id);
+  await submitDoPayment(delivery.id, old.id, 18000, "KSH");
+  const oldPay = await prisma.paymentRequest.findFirst({ where: { blId: old.id, kind: "DO" } });
+  await decidePayment(accounts.id, oldPay!.id, "approve", "");
+
+  console.log(`Seeded DEMO office for ${today}. Password Demo#2026.`);
+}
+
+main()
+  .then(() => prisma.$disconnect())
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });

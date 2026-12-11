@@ -1,0 +1,73 @@
+import { redirect } from "next/navigation";
+import { MobileMenu } from "@/components/mobile-menu";
+import { NavLink } from "@/components/nav-link";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
+import { roleLabel } from "@/lib/office";
+import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
+import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
+import { countPendingAccounts } from "@/lib/users";
+
+export const dynamic = "force-dynamic";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const session = await readSession();
+  if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
+  if (session.status !== "ok") redirect("/login");
+  const user = session.user;
+  const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
+  const deleteRequests = isSuperAdmin(user) ? await countPendingDeleteRequests() : 0;
+  const doAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
+  const links = officeLinks(user).map((link) => {
+    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
+    if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
+    if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
+    return link;
+  });
+  const search = links.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href ?? "/";
+
+  return (
+    <div className="shell">
+      <aside className="side" id="app-nav">
+        <div className="brand">
+          <img className="brand-logo" src="/brand/logo.png" alt="CargoKing Express" />
+        </div>
+        <nav className="nav">
+          {links.map((link) => (
+            <span key={link.href} className="nav-item">
+            {link.heading ? <span className="nav-heading">{link.heading}</span> : null}
+            <NavLink href={link.href} exact={link.exact}>
+              <span>{link.label}</span>
+              {typeof link.count === "number" ? (
+                <span className={link.count > 0 ? "count alert" : "count"}>{link.count}</span>
+              ) : null}
+            </NavLink>
+            </span>
+          ))}
+        </nav>
+        <div className="who">
+          <b>{user.name}</b>
+          {user.roleKeys.map((key) => roleLabel(key)).join(" · ")}
+          <form action="/api/auth/logout" method="post">
+            <button className="btn secondary tiny" style={{ marginTop: 8 }} type="submit">
+              Sign out
+            </button>
+          </form>
+        </div>
+      </aside>
+      <div className="main">
+        <header className="top">
+          <MobileMenu />
+          <img className="header-mark" src="/brand/mark.png" alt="" />
+          <form className="search" action={search} method="get">
+            <input name="q" placeholder="Search BL or consignee" aria-label="Search" />
+            <button className="btn" type="submit">
+              Search
+            </button>
+          </form>
+        </header>
+        <div className="content">{children}</div>
+      </div>
+    </div>
+  );
+}

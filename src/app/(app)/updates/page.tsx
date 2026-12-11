@@ -1,0 +1,209 @@
+import Link from "next/link";
+import { Fragment } from "react";
+import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
+import { StationChange } from "@/components/station-change";
+import { BlToggle, ContainerPanel, UpdatesAccordion } from "@/components/updates-containers";
+import { Tabs } from "@/components/tabs";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { can, canEditUpdates } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { pendingDeleteBlIds } from "@/server/flow-store";
+import { listUpdates, type UpdateRow } from "@/server/office-store";
+import { formatDisplayDate } from "@/lib/dates";
+import { containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { getSettings } from "@/server/queries";
+
+const TITLES: Record<UpdatesListTab, string> = {
+  all: "All files",
+  vessel: "Awaiting Vessel",
+  discharge: "Awaiting Discharge",
+  gate: "Discharged/Gate In",
+  registered: "Entry Registered",
+};
+
+function readTab(value?: string): UpdatesListTab {
+  if (value === "vessel") return "vessel";
+  if (value === "discharge" || value === "awaiting") return "discharge";
+  if (value === "gate" || value === "discharged" || value === "gated") return "gate";
+  if (value === "registered") return "registered";
+  return "all";
+}
+
+function stationGroups(rows: UpdateRow[]) {
+  const order = ["CNT/PORT CLEARANCE", "MCT", "FOCUS", "AUT", "LPC"];
+  const buckets = new Map<string, { heading: string; rows: UpdateRow[] }>();
+  for (const row of rows) {
+    const key = row.clearanceStation === "OTHER" ? `OTHER:${row.clearanceStationOther.toUpperCase()}` : row.clearanceStation;
+    const current = buckets.get(key) ?? { heading: pendingEntryHeading(row.clearanceStation, row.clearanceStationOther), rows: [] };
+    current.rows.push(row);
+    current.rows.sort((a, b) => (a.dischargeDate || "9999-99-99").localeCompare(b.dischargeDate || "9999-99-99"));
+    buckets.set(key, current);
+  }
+  const fixed = order.map((key) => buckets.get(key)).filter((group): group is { heading: string; rows: UpdateRow[] } => Boolean(group && group.rows.length));
+  const rest = [...buckets.entries()]
+    .filter(([key]) => !order.includes(key))
+    .map(([, group]) => group)
+    .filter((group) => group.rows.length)
+    .sort((a, b) => a.heading.localeCompare(b.heading));
+  return [...fixed, ...rest];
+}
+
+export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!can(user, "CLEARING", "edit")) {
+    return <section className="section"><h1>Updates is for the updates team.</h1></section>;
+  }
+  const query = await searchParams;
+  const tab = query.tab ? readTab(query.tab) : "gate";
+  const [all, vessel, discharge, gate, registered] = await Promise.all([
+    listUpdates(user, "all"),
+    listUpdates(user, "vessel"),
+    listUpdates(user, "discharge"),
+    listUpdates(user, "gate"),
+    listUpdates(user, "registered"),
+  ]);
+  const lists = { all, vessel, discharge, gate, registered };
+  const { rows, today } = lists[tab];
+  const requested = new Set(await pendingDeleteBlIds());
+  const settings = await getSettings();
+  const q = (query.q || "").trim().toLowerCase();
+  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const client = (query.client || "all").trim();
+  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const clientHref = (next: string) => {
+    const params = new URLSearchParams();
+    params.set("tab", tab);
+    if (next !== "all") params.set("client", next);
+    const text = params.toString();
+    return text ? `/updates?${text}` : "/updates";
+  };
+  const editor = canEditUpdates(user);
+  const bulk = editor ? (isSuperAdmin(user) ? "erase" : "request") : null;
+  const showDays = tab === "gate" || tab === "registered";
+  const backParams = new URLSearchParams();
+  backParams.set("tab", tab);
+  if (query.q) backParams.set("q", query.q);
+  if (client.toLowerCase() !== "all") backParams.set("client", client);
+  const back = backParams.toString() ? `/updates?${backParams.toString()}` : "/updates";
+  const stageName = (row: UpdateRow) => {
+    const stage = updatesStage({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, gateInDate: row.gateInDate, today });
+    return stage === "registered" ? "Entry registered" : stage === "gate" ? "Discharged/Gate In" : stage === "vessel" ? "Awaiting vessel" : stage === "discharge" ? "Awaiting discharge" : "New file";
+  };
+  const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);
+  const dataRow = (row: UpdateRow) => (
+    <Fragment key={row.id}>
+    <tr className={row.priority ? "priority" : undefined}>
+      {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
+      <td>{formatDisplayDate(row.dateReceived)}</td>
+      <td>{row.consigneeName}</td>
+      <td>{row.clientLabel || "—"}</td>
+      <td>
+        <BlToggle id={row.id} blNumber={row.blNumber} />
+        {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
+      </td>
+      <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
+      <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
+      <td>
+        {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+        {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
+        {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+        {row.reefer ? <div className="pill red">REEFER</div> : null}
+        {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
+      </td>
+      <td>{formatDisplayDate(row.eta)}</td>
+      <td>{stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}</td>
+      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+      <td>
+        {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
+        {row.entryRegistered ? <span className="pill green">Entry</span> : null}
+      </td>
+      {showDays ? <td>{(() => {
+        const start = row.dischargeDate;
+        if (!start) return "—";
+        const end = tab === "registered" ? (row.entryRegisteredAt || null) : today;
+        const days = daysWaited(start, end);
+        if (days == null) return null;
+        const tone = daysWaitedTone(days);
+        return tone ? <span className={`pill ${tone}`}>{days}</span> : days;
+      })()}</td> : null}
+      <td>
+        {row.clearanceLabel}
+        {tab === "gate" && editor ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : null}
+      </td>
+    </tr>
+    <ContainerPanel
+      id={row.id}
+      colSpan={columns}
+      containers={row.containers.map((container) => ({
+        number: container.number,
+        sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
+        discharge: formatDisplayDate(container.dischargeDate),
+        gateIn: container.gatedInDate ? formatDisplayDate(container.gatedInDate) : "",
+      }))}
+    />
+    </Fragment>
+  );
+  const body = tab === "gate"
+    ? stationGroups(shown).flatMap((group) => [
+        <tr className="station-head" key={group.heading}><td colSpan={columns}><b>{group.heading}</b> <span className="count">{group.rows.length}</span></td></tr>,
+        ...group.rows.map(dataRow),
+      ])
+    : shown.map(dataRow);
+  const table = (
+    <section className="section">
+      <table>
+        <thead>
+          <tr>
+            {bulk ? <th><SelectAll /> Select all</th> : null}
+            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>{showDays ? <th>{tab === "registered" ? "Days to entry" : "Days since discharge"}</th> : null}<th>Station of Clearance</th>
+          </tr>
+        </thead>
+        <tbody>{body}</tbody>
+      </table>
+      {shown.length === 0 ? <p className="muted">No files in this list.</p> : null}
+    </section>
+  );
+  return (
+    <UpdatesAccordion>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Updates · {today}</p>
+          <h1>{TITLES[tab]} {editor ? null : <span className="pill ink">Read only</span>}</h1>
+          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. An entry number finishes it on Entry Registered.</p>
+        </div>
+        <div className="row">
+          {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}
+          <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=xlsx`}>Excel</a>
+          <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=pdf`}>PDF</a>
+          {tab === "discharge" || tab === "gate" ? <a className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}`}>Print PDF</a> : null}
+        </div>
+      </div>
+      <div className="row">
+        <Tabs tabs={[
+          { href: "/updates?tab=all", label: "All files", count: all.rows.length, active: tab === "all" },
+          { href: "/updates?tab=vessel", label: "Awaiting Vessel", count: vessel.rows.length, active: tab === "vessel" },
+          { href: "/updates?tab=discharge", label: "Awaiting Discharge", count: discharge.rows.length, active: tab === "discharge" },
+          { href: "/updates?tab=gate", label: "Discharged/Gate In", count: gate.rows.length, active: tab === "gate" },
+          { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
+        ]} />
+        <form className="updates-search" action="/updates" method="get">
+          <input type="hidden" name="tab" value={tab} />
+          {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          <input className="pill-search" name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
+        </form>
+      </div>
+      <Tabs tabs={[
+        { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
+        ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
+          href: clientHref(label),
+          label,
+          count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
+          active: client.toUpperCase() === label.toUpperCase(),
+        })),
+      ]} />
+      {bulk ? <BulkDeleteForm mode={bulk} back={back}>{table}</BulkDeleteForm> : table}
+    </UpdatesAccordion>
+  );
+}
