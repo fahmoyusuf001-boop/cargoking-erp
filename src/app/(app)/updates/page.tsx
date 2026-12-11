@@ -112,7 +112,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       </td>
       <td>{formatDisplayDate(row.eta)}</td>
       <td>{stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}</td>
-      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
       <td>
         {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
         {row.entryRegistered ? <span className="pill green">Entry</span> : null}

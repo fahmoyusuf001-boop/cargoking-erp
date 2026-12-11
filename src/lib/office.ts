@@ -69,11 +69,15 @@ export type ContainerKind = "GENERAL" | "HIGH_CUBE" | "REEFER" | "OPEN_TOP" | "F
 export const CONTAINER_KINDS: { key: ContainerKind; label: string; freeDays: number }[] = [
   { key: "GENERAL", label: "General", freeDays: 5 },
   { key: "HIGH_CUBE", label: "High Cube", freeDays: 5 },
-  { key: "REEFER", label: "Reefer", freeDays: 5 },
+  { key: "REEFER", label: "Reefer", freeDays: 0 },
   { key: "OPEN_TOP", label: "Open Top", freeDays: 0 },
-  { key: "FLAT_RACK", label: "Flat Rack", freeDays: 5 },
-  { key: "TANK", label: "Tank", freeDays: 5 },
+  { key: "FLAT_RACK", label: "Flat Rack", freeDays: 0 },
+  { key: "TANK", label: "Tank", freeDays: 0 },
 ];
+
+export const NO_FREE_STORAGE_WARNING = "No free storage days at port. Storage starts from discharge.";
+
+const STORAGE_RISK: ContainerKind[] = ["REEFER", "OPEN_TOP", "FLAT_RACK", "TANK"];
 
 export const FREE_DAYS_BY_CONTAINER_TYPE: Record<string, number> = Object.fromEntries(
   CONTAINER_KINDS.map((kind) => [kind.key, kind.freeDays]),
@@ -91,7 +95,29 @@ export const IMDG_CLASSES = [
   { code: "9", name: "Miscellaneous dangerous substances" },
 ] as const;
 
-export type ContainerLine = { size: string; number: string; kind?: ContainerKind };
+export type ContainerLine = { size: string; number: string; kind?: ContainerKind | "" };
+
+/** A chosen container type. Blank and unknown values are not treated as General. */
+export function parseContainerKind(value: string | null | undefined): ContainerKind | null {
+  const key = (value || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (!key) return null;
+  if (key === "GP" || key === "GENERAL") return "GENERAL";
+  if (key === "HC" || key === "HIGH_CUBE") return "HIGH_CUBE";
+  if (key === "RF" || key === "REEFER") return "REEFER";
+  if (key === "OT" || key === "OPEN_TOP" || key === "OPENTOP") return "OPEN_TOP";
+  if (key === "FR" || key === "FLAT" || key === "FLAT_RACK") return "FLAT_RACK";
+  if (key === "TK" || key === "TANK") return "TANK";
+  return CONTAINER_KINDS.some((kind) => kind.key === key) ? (key as ContainerKind) : null;
+}
+
+export function containerTypeIssue(value: string | null | undefined): string | null {
+  return parseContainerKind(value) ? null : "Select a container type.";
+}
+
+export function isStorageRiskKind(value: string | null | undefined): boolean {
+  const key = parseContainerKind(value);
+  return key != null && STORAGE_RISK.includes(key);
+}
 
 export function normalizeContainerKind(value: string | null | undefined): ContainerKind {
   const key = (value || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
@@ -110,15 +136,20 @@ export function containerKindLabel(value: string | null | undefined): string {
 }
 
 export function freeDaysForTypes(types: (string | null | undefined)[], dangerous?: boolean | null): number {
-  if (dangerous === true || hasOpenTop(types)) return 0;
+  if (dangerous === true || types.some((type) => isStorageRiskKind(type))) return 0;
   if (!types.length) return STORAGE_FREE_DAYS;
   return Math.min(...types.map((type) => FREE_DAYS_BY_CONTAINER_TYPE[normalizeContainerKind(type)] ?? STORAGE_FREE_DAYS));
 }
 
-export function storageHoldLabel(input: { dangerous?: boolean | null; openTop: boolean }): string | null {
+export function storageHoldLabel(input: { dangerous?: boolean | null; openTop?: boolean; types?: (string | null | undefined)[] }): string | null {
   const parts: string[] = [];
   if (input.dangerous === true) parts.push("No free days - Dangerous");
-  if (input.openTop) parts.push("No free days - Open Top");
+  const labels = (input.types || [])
+    .map((type) => parseContainerKind(type))
+    .filter((kind): kind is ContainerKind => kind != null && STORAGE_RISK.includes(kind))
+    .map((kind) => CONTAINER_KINDS.find((item) => item.key === kind)?.label || kind);
+  if (input.openTop && !labels.includes("Open Top")) labels.push("Open Top");
+  for (const label of [...new Set(labels)]) parts.push(`No free days - ${label}`);
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -155,7 +186,7 @@ export function dangerousTag(dangerous: boolean | null | undefined, imdg: string
   return null;
 }
 
-export function buildContainerLines(count: number, size: ContainerSize, kind: ContainerKind = "GENERAL"): ContainerLine[] {
+export function buildContainerLines(count: number, size: ContainerSize, kind: ContainerKind | "" = ""): ContainerLine[] {
   const n = Math.max(0, Math.floor(count));
   return Array.from({ length: n }, () => ({ size, number: "", kind }));
 }

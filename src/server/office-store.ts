@@ -26,7 +26,9 @@ import {
   dangerousCargoIssue,
   freeDaysForTypes,
   hasOpenTop,
+  containerTypeIssue,
   normalizeContainerKind,
+  parseContainerKind,
   reeferPlugDays,
   storageClock,
   goodsDescriptionIssue,
@@ -522,10 +524,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const numbers = (await prisma.billOfLading.findMany({ select: { blNumber: true, id: true } })).filter((row) => row.id !== existingId).map((row) => row.blNumber);
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
 
+  if (input.cargoType === "CONTAINERIZED") {
+    input.containers.forEach((line, index) => {
+      if (containerTypeIssue(line.kind)) throw new OfficeError(`Container ${index + 1}: select a container type.`, 400);
+    });
+  }
   let containers = input.containers.map((line) => ({
     size: (line.size || "40FT").toUpperCase(),
     number: line.number.trim().toUpperCase(),
-    kind: normalizeContainerKind(line.kind),
+    kind: parseContainerKind(line.kind) || "",
     dischargeDate: (line.dischargeDate || "").trim(),
     gatedInDate: (line.gatedInDate || "").trim(),
   }));

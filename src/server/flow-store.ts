@@ -182,7 +182,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       entryRegisteredAt: bl.entryRegisteredAt,
       entryAlert: entryNeedsDo({ entryNumber: bl.officeEntryNumber, doPaid: bl.doRecord?.paid }),
       storage: gateIn ? storageClock(gateIn, today, freeDaysForTypes(bl.containers.map((container) => container.containerType), bl.dangerousCargo)) : null,
-      hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
+      hold: storageHoldLabel({ dangerous: bl.dangerousCargo, types: bl.containers.map((container) => container.containerType) }),
       tag: dangerousTag(bl.dangerousCargo, bl.imdgClass),
       openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
       reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
@@ -289,7 +289,7 @@ export async function getDelivery(user: Principal, id: string) {
     dangerousConfirmedAt: bl.dangerousConfirmedAt ? bl.dangerousConfirmedAt.toISOString() : null,
     tag: dangerousTag(bl.dangerousCargo, bl.imdgClass),
     openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
-    hold: storageHoldLabel({ dangerous: bl.dangerousCargo, openTop: hasOpenTop(bl.containers.map((container) => container.containerType)) }),
+    hold: storageHoldLabel({ dangerous: bl.dangerousCargo, types: bl.containers.map((container) => container.containerType) }),
     reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
     plug: plugLabel(
       reeferPlugDays(isoDate(bl.containers.find((container) => normalizeContainerKind(container.containerType) === "REEFER")?.dischargeDate) || facts.discharge, today),

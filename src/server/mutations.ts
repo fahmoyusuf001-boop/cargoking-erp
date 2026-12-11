@@ -16,6 +16,7 @@ import { roleChangeRefusal } from "@/lib/account-guards";
 import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
 import { slotMeta } from "@/lib/slots";
+import { parseContainerKind } from "@/lib/office";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
 import { writeAudit } from "@/lib/audit";
 import { getSettings, loadRecord } from "@/server/queries";
@@ -185,13 +186,14 @@ export async function updateBl(user: Principal, blId: string, fields: Record<str
 
 export async function addContainer(user: Principal, blId: string, fields: Record<string, string>) {
   if (!can(user, "CLEARING", "edit")) throw new AppError("You do not have access to this module", 403);
-  if (!fields.number || !fields.size || !fields.containerType) throw new AppError("Number, size and type are required");
+  const kind = parseContainerKind(fields.containerType);
+  if (!fields.number || !fields.size || !kind) throw new AppError("Number, size and container type are required");
   await prisma.container.create({
     data: {
       blId,
       number: fields.number.trim(),
       size: fields.size.trim(),
-      containerType: fields.containerType.trim(),
+      containerType: kind,
       seal: fields.seal || null,
       weightKg: fields.weightKg ? Number(fields.weightKg) : null,
       status: fields.status || "EXPECTED",
@@ -842,10 +844,12 @@ export async function importBlRows(user: Principal, rows: Cell[][], confirm: boo
       }));
     if (!existing) await prisma.customsCase.create({ data: { blId: bl.id, entryNumber: row.entryNumber || null } });
     if (row.containerNumber) {
+      const kind = parseContainerKind(row.containerType);
+      if (!kind) throw new AppError(`Container ${row.containerNumber} on ${row.blNumber} has no container type. Choose General, High Cube, Reefer, Open Top, Flat Rack or Tank.`);
       await prisma.container.upsert({
         where: { blId_number: { blId: bl.id, number: row.containerNumber } },
-        create: { blId: bl.id, number: row.containerNumber, size: row.size || "40", containerType: row.containerType || "GP", seal: row.seal },
-        update: { size: row.size || "40", containerType: row.containerType || "GP" },
+        create: { blId: bl.id, number: row.containerNumber, size: row.size || "40", containerType: kind, seal: row.seal },
+        update: { size: row.size || "40", containerType: kind },
       });
     }
     if (row.cargoType !== "CONTAINERISED" && row.pieces) {

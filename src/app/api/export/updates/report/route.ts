@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   const reportRows: ReportRow[] = source.map((row) => {
     const start = tab === "gate" ? row.dischargeDate : null;
     const days = daysWaited(start, today);
-    const storage = storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop });
+    const storage = storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) });
     return {
       received: formatDisplayDate(row.dateReceived),
       consignee: row.consigneeName,

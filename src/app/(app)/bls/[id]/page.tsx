@@ -196,7 +196,7 @@ export default async function BlPage({
               <input type="hidden" name="_back" value={`/bls/${loaded.full.id}`} />
               <label className="field">Number<input name="number" required /></label>
               <label className="field">Size<select name="size"><option>20</option><option>40</option></select></label>
-              <label className="field">Type<select name="containerType"><option>GP</option><option>HC</option><option>Reefer</option><option>Flat</option></select></label>
+              <label className="field">Type<select name="containerType" required defaultValue=""><option value="">Select container type</option><option value="GENERAL">General</option><option value="HIGH_CUBE">High Cube</option><option value="REEFER">Reefer</option><option value="OPEN_TOP">Open Top</option><option value="FLAT_RACK">Flat Rack</option><option value="TANK">Tank</option></select></label>
               <label className="field">Seal<input name="seal" /></label>
               <label className="field">Discharge<input type="date" name="dischargeDate" /></label>
               <button className="btn" type="submit">Add container</button>

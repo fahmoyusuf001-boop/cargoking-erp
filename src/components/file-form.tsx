@@ -2,10 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, dischargeCountIssue, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, buildContainerLines, containerSummary, containerTypeIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
-type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string; gatedInDate: string };
+type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string };
 
 export function FileForm({
   mode,
@@ -44,9 +44,10 @@ export function FileForm({
   const [cargo, setCargo] = useState<CargoChoice>(initial?.cargoType ?? "CONTAINERIZED");
   const [count, setCount] = useState(initial?.containers.length || 1);
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
-  const [kind, setKind] = useState<ContainerKind>((initial?.containers[0]?.kind as ContainerKind) || "GENERAL");
+  const [kind, setKind] = useState<ContainerKind | "">("");
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
-  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "", gatedInDate: "" })));
+  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "" as const, dischargeDate: "", gatedInDate: "" })));
+  const [typeErrors, setTypeErrors] = useState(false);
   const datedOnOpen = (initial?.containers || []).filter((line) => (line.dischargeDate || "").trim()).length;
   const [dischargeStatus, setDischargeStatus] = useState(initial?.dischargeStatus === "DISCHARGED" || datedOnOpen > 0 ? "DISCHARGED" : "NONE_DISCHARGED");
   const [howMany, setHowMany] = useState(initial?.dischargedCount ? String(initial.dischargedCount) : datedOnOpen ? String(datedOnOpen) : "");
@@ -57,15 +58,15 @@ export function FileForm({
   const [pending, setPending] = useState(false);
   const summary = useMemo(() => containerSummary(lines), [lines]);
 
-  function applyBatch(nextCount: number, nextSize: ContainerSize, nextKind: ContainerKind = kind) {
+  function applyBatch(nextCount: number, nextSize: ContainerSize, nextKind?: ContainerKind | "") {
     setCount(nextCount);
     setSize(nextSize);
-    setKind(nextKind);
+    if (nextKind !== undefined) setKind(nextKind);
     setLines((current) =>
       Array.from({ length: Math.max(1, nextCount) }, (_, index) => ({
         number: current[index]?.number ?? "",
         size: nextSize,
-        kind: nextKind,
+        kind: nextKind !== undefined ? nextKind : (current[index]?.kind ?? ""),
         dischargeDate: current[index]?.dischargeDate ?? "",
         gatedInDate: current[index]?.gatedInDate ?? "",
       })),
@@ -106,6 +107,11 @@ export function FileForm({
         };
         if (dangerous !== "yes" && dangerous !== "no") {
           setError("Dangerous cargo must be Yes or No");
+          return;
+        }
+        if (cargo === "CONTAINERIZED" && lines.some((line) => containerTypeIssue(line.kind))) {
+          setTypeErrors(true);
+          setError("Select a container type for every container.");
           return;
         }
         if (cargo === "CONTAINERIZED") {
@@ -235,9 +241,11 @@ export function FileForm({
               </select>
             </label>
             <label className="field">Container type
-              <select value={kind} onChange={(event) => applyBatch(count, size, event.target.value as ContainerKind)}>
+              <select value={kind} onChange={(event) => { const value = event.target.value as ContainerKind | ""; setKind(value); if (value) applyBatch(count, size, value); }}>
+                <option value="">Select container type</option>
                 {CONTAINER_KINDS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
               </select>
+              {isStorageRiskKind(kind) ? <span className="field-error">{NO_FREE_STORAGE_WARNING}</span> : null}
             </label>
             <p className="stamp">{summary || "—"}</p>
           </div>
@@ -258,9 +266,12 @@ export function FileForm({
                       </select>
                     </td>
                     <td>
-                      <select value={line.kind} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, kind: event.target.value as ContainerKind } : item)))}>
+                      <select value={line.kind} aria-invalid={typeErrors && !line.kind ? true : undefined} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, kind: event.target.value as ContainerKind | "" } : item)))}>
+                        <option value="">Select container type</option>
                         {CONTAINER_KINDS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
                       </select>
+                      {typeErrors && !line.kind ? <div className="field-error">Select a container type.</div> : null}
+                      {isStorageRiskKind(line.kind) ? <div className="field-error">{NO_FREE_STORAGE_WARNING}</div> : null}
                       {line.kind === "OPEN_TOP" ? <div className="pill red">OPEN TOP</div> : null}
                       {line.kind === "REEFER" ? <div className="pill red">REEFER</div> : null}
                     </td>
