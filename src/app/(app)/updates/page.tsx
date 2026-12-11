@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
 import { StationChange } from "@/components/station-change";
+import { BlToggle, ContainerPanel, UpdatesAccordion } from "@/components/updates-containers";
 import { Tabs } from "@/components/tabs";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, canEditUpdates } from "@/lib/permissions";
@@ -8,7 +10,7 @@ import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
-import { dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 
 const TITLES: Record<UpdatesListTab, string> = {
@@ -87,14 +89,16 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     const stage = updatesStage({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, gateInDate: row.gateInDate, today });
     return stage === "registered" ? "Entry registered" : stage === "gate" ? "Discharged/Gate In" : stage === "vessel" ? "Awaiting vessel" : stage === "discharge" ? "Awaiting discharge" : "New file";
   };
+  const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);
   const dataRow = (row: UpdateRow) => (
-    <tr key={row.id} className={row.priority ? "priority" : undefined}>
+    <Fragment key={row.id}>
+    <tr className={row.priority ? "priority" : undefined}>
       {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
       <td>{formatDisplayDate(row.dateReceived)}</td>
       <td>{row.consigneeName}</td>
       <td>{row.clientLabel || "—"}</td>
       <td>
-        <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
+        <BlToggle id={row.id} blNumber={row.blNumber} />
         {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
       </td>
       <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
@@ -127,8 +131,18 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         {tab === "gate" && editor ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : null}
       </td>
     </tr>
+    <ContainerPanel
+      id={row.id}
+      colSpan={columns}
+      containers={row.containers.map((container) => ({
+        number: container.number,
+        sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
+        discharge: formatDisplayDate(container.dischargeDate),
+        gateIn: container.gatedInDate ? formatDisplayDate(container.gatedInDate) : "",
+      }))}
+    />
+    </Fragment>
   );
-  const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);
   const body = tab === "gate"
     ? stationGroups(shown).flatMap((group) => [
         <tr className="station-head" key={group.heading}><td colSpan={columns}><b>{group.heading}</b> <span className="count">{group.rows.length}</span></td></tr>,
@@ -150,7 +164,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     </section>
   );
   return (
-    <>
+    <UpdatesAccordion>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">
@@ -190,6 +204,6 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         })),
       ]} />
       {bulk ? <BulkDeleteForm mode={bulk} back={back}>{table}</BulkDeleteForm> : table}
-    </>
+    </UpdatesAccordion>
   );
 }

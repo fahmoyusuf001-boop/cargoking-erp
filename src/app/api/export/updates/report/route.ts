@@ -1,10 +1,24 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { containerKindLabel, daysWaited, storageHoldLabel } from "@/lib/office";
+import { daysWaited, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { updatesReportPdf, type ReportRow } from "@/lib/updates-report-pdf";
 import { getCurrentUser } from "@/lib/session";
 import { listUpdates } from "@/server/office-store";
+
+const KIND_CODE: Record<string, string> = {
+  GENERAL: "GP",
+  HIGH_CUBE: "HC",
+  REEFER: "RF",
+  OPEN_TOP: "OT",
+  FLAT_RACK: "FR",
+  TANK: "TK",
+};
+
+function compactType(size: string, kind: string) {
+  const feet = size.toUpperCase().replace("FT", "");
+  return `${feet}${KIND_CODE[kind] || kind}`;
+}
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -50,7 +64,7 @@ export async function GET(req: Request) {
       heading: tab === "gate" ? `PENDING ENTRY ${row.clearanceLabel} · ${shown.filter((item) => item.clearanceLabel === row.clearanceLabel).length}` : undefined,
       containers: row.containers.map((container) => ({
         number: container.number,
-        sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
+        sizeType: compactType(container.size, container.kind),
         discharge: formatDisplayDate(container.dischargeDate),
       })),
     };
