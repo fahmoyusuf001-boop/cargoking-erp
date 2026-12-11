@@ -76,9 +76,17 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             <PayForm blId={row.id} hasInvoice={row.hasShippingInvoice} fxRate={row.fxRate} amountDefault={payment ? Number(payment.amount) : undefined} currencyDefault={payment?.currency === "USD" ? "USD" : "KSH"} blocked={payment?.status === "REJECTED" ? null : row.paymentBlock} resubmit={payment?.status === "REJECTED"} />
           </>
         ) : null}
-        {showRecord && payment ? (
-          <RecordPaymentForm blId={row.id} currency={payment.currency} approved={Number(payment.approvedAmount ?? payment.amount)} hasPop={row.files.some((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote)} paidAt={nairobiDateTimeLocal()} />
-        ) : null}
+        {(() => {
+          const pop = row.files.find((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote);
+          return (
+            <>
+              {showRecord && payment ? (
+                <RecordPaymentForm blId={row.id} currency={payment.currency} approved={Number(payment.approvedAmount ?? payment.amount)} hasPop={Boolean(pop)} existingPop={pop ? { id: pop.id, fileName: pop.fileName } : null} paidAt={nairobiDateTimeLocal()} />
+              ) : null}
+              {pop && !showRecord ? <p className="flash good">Proof of payment attached: {pop.fileName} <a href={`/api/attachments/${pop.id}`}>View</a></p> : null}
+            </>
+          );
+        })()}
       </section>
 
       <section className="section">

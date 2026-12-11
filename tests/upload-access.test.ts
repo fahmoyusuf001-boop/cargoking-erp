@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
-import { canUploadSlot, slotMeta, uploadMime } from "../src/lib/slots";
+import { canUploadSlot, confirmedUpload, slotMeta, uploadMime } from "../src/lib/slots";
 
 describe("proof of payment uploads", () => {
   it("treats the D.O proof slot as a delivery document, not a general document", () => {
@@ -27,6 +27,15 @@ describe("proof of payment uploads", () => {
     expect(canUploadSlot(makePrincipal(["DELIVERY"]), "invoice:portCfs")).toBe(false);
     expect(canUploadSlot(makePrincipal(["UPDATES"]), "bl_copy")).toBe(false);
     expect(canUploadSlot(makePrincipal(["READ_ONLY"]), "bl_copy")).toBe(false);
+  });
+});
+
+describe("upload confirmation", () => {
+  it("treats a response as saved only when the server returns the stored file id", () => {
+    expect(confirmedUpload({ ok: true, message: "Document attached" })).toBeNull();
+    expect(confirmedUpload({ id: "", fileName: "pop.pdf" })).toBeNull();
+    expect(confirmedUpload(null)).toBeNull();
+    expect(confirmedUpload({ id: "file-1", fileName: "pop.pdf" })).toEqual({ id: "file-1", fileName: "pop.pdf" });
   });
 });
 

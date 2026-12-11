@@ -66,6 +66,14 @@ export function uploadMime(type: string, fileName: string): string | null {
   return MIME_BY_EXT[ext] ?? null;
 }
 
+/** A stored file the server has confirmed. A response without an id is not a success. */
+export function confirmedUpload(payload: unknown): { id: string; fileName: string } | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as { id?: unknown; fileName?: unknown };
+  if (typeof record.id !== "string" || !record.id) return null;
+  return { id: record.id, fileName: typeof record.fileName === "string" && record.fileName ? record.fileName : "File" };
+}
+
 /** Delivery Order can attach proof of payment. Accounts can attach it too. A missing slot is not treated as a documents upload. */
 export function canUploadSlot(user: Principal | null | undefined, slotKey: string): boolean {
   if (!user) return false;
