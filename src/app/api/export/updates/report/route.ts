@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, storageHoldLabel } from "@/lib/office";
+import { containerKindLabel, daysWaited, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { updatesReportPdf, type ReportRow } from "@/lib/updates-report-pdf";
 import { getCurrentUser } from "@/lib/session";
@@ -48,6 +48,11 @@ export async function GET(req: Request) {
       storage: storage || (row.storage ? `${row.storage.daysLeft < 0 ? Math.abs(row.storage.daysLeft) : row.storage.daysLeft}d` : "—"),
       station: row.clearanceLabel,
       heading: tab === "gate" ? `PENDING ENTRY ${row.clearanceLabel} · ${shown.filter((item) => item.clearanceLabel === row.clearanceLabel).length}` : undefined,
+      containers: row.containers.map((container) => ({
+        number: container.number,
+        sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
+        discharge: formatDisplayDate(container.dischargeDate),
+      })),
     };
   });
   const stamp = formatNairobiDateTime(new Date());
