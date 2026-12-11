@@ -1,19 +1,38 @@
+const NAIROBI = "Africa/Nairobi";
+/** Nairobi is UTC+3 all year. datetime-local values are this wall clock. */
+const EAT_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+function nairobiParts(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: NAIROBI,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return { year: part("year"), month: part("month"), day: part("day"), hour: part("hour"), minute: part("minute") };
+}
+
+/** Calendar day in Nairobi. A date-only string stays that day. A real instant uses the Nairobi date, not the UTC date. */
 export function isoDate(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   if (typeof value === "string") {
-    const m = value.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (m) return m[1];
-    const dmy = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    const trimmed = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const dmy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (dmy) {
       const dd = dmy[1].padStart(2, "0");
       const mm = dmy[2].padStart(2, "0");
       return `${dmy[3]}-${mm}-${dd}`;
     }
-    const parsed = new Date(value);
+    const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) return null;
-    return parsed.toISOString().slice(0, 10);
+    return nairobiToday(parsed);
   }
-  return value.toISOString().slice(0, 10);
+  return nairobiToday(value);
 }
 
 export function parseISODate(iso: string): Date {
@@ -32,30 +51,33 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round(ms / 86_400_000);
 }
 
+/** Wall-clock value for a datetime-local input, in Nairobi. */
 export function nairobiDateTimeLocal(value: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Africa/Nairobi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(value);
-  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+  const part = nairobiParts(value);
+  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}`;
 }
 
+/** Read a datetime-local value as Nairobi time and return the UTC instant to store. */
 export function clockTime(value: string): Date | null {
   const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
   if (!match) return null;
-  const parsed = new Date(`${match[1]}T${match[2]}:${match[3]}:00.000Z`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  const wall = new Date(`${match[1]}T${match[2]}:${match[3]}:00.000Z`);
+  if (Number.isNaN(wall.getTime())) return null;
+  return new Date(wall.getTime() - EAT_OFFSET_MS);
+}
+
+/** Compact timestamp for history and lists: 2026-12-11 20:19 in Nairobi. */
+export function formatNairobiStamp(value: Date | string | null | undefined): string {
+  if (!value) return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const part = nairobiParts(date);
+  return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
 }
 
 export function formatNairobiDateTime(value: Date | string): string {
   return `${new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Africa/Nairobi",
+    timeZone: NAIROBI,
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -66,12 +88,8 @@ export function formatNairobiDateTime(value: Date | string): string {
 }
 
 export function nairobiToday(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Nairobi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  const part = nairobiParts(now);
+  return `${part.year}-${part.month}-${part.day}`;
 }
 
 export function etaMonthKey(iso: string | null | undefined): string | null {
@@ -95,10 +113,11 @@ export function shiftMonth(key: string, delta: number): string {
   return `${dt.getUTCFullYear()}-${mm}`;
 }
 
+/** Inclusive start and exclusive end of a Nairobi calendar month, as UTC instants. */
 export function monthRange(key: string): { start: Date; end: Date } {
   const [y, m] = key.split("-").map(Number);
-  const start = new Date(Date.UTC(y, m - 1, 1));
-  const end = new Date(Date.UTC(y, m, 1));
+  const start = new Date(Date.UTC(y, m - 1, 1) - EAT_OFFSET_MS);
+  const end = new Date(Date.UTC(y, m, 1) - EAT_OFFSET_MS);
   return { start, end };
 }
 

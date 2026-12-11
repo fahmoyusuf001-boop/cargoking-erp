@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
-import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
 import { dueTotals } from "@/lib/shipping-due";
 import { getCurrentUser } from "@/lib/session";
@@ -64,7 +64,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
                 <td>{line.containersLabel}</td>
                 <td>{line.charge}{line.flag ? <small style={{ display: "block" }}>{line.flag}</small> : null}{paidView && line.popId ? <small style={{ display: "block" }}><a href={`/api/attachments/${line.popId}`}>{line.popName || "Proof of payment"}</a> · {line.paidBy} · {line.paidAt}</small> : null}</td>
                 <td>{line.approvedBy}</td>
-                <td>{line.approvedAt.slice(0, 16).replace("T", " ")}</td>
+                <td>{formatNairobiStamp(line.approvedAt)}</td>
                 <td className="num">{line.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td className="num">{line.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 {paidView && admin ? (

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -21,7 +21,7 @@ export default async function FacilitationPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{formatDisplayDate(row.paidAt.toISOString())}</td>
+                <td>{formatDisplayDate(isoDate(row.paidAt))}</td>
                 <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
                 <td>{row.paidTo}</td>
                 <td>{names.get(row.paidById) || "Staff"}</td>

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { formatNairobiStamp } from "@/lib/dates";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +25,7 @@ export default async function MailLogPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.at.toISOString().slice(0, 16).replace("T", " ")}</td>
+                <td>{formatNairobiStamp(row.at)}</td>
                 <td>{row.kind}</td>
                 <td>{row.recipient}</td>
                 <td>{row.result}</td>

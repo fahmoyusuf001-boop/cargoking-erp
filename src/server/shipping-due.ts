@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { isoDate, nairobiToday } from "@/lib/dates";
+import { formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
 import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
@@ -56,7 +56,7 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     amount: money(row.amount),
     doPaid: Boolean(row.bl.doRecord?.paid),
     popAttached: row.bl.attachments.length > 0,
-    paidAt: row.bl.doRecord?.paidAt?.toISOString().slice(0, 16).replace("T", " ") || "",
+    paidAt: row.bl.doRecord?.paidAt ? formatNairobiStamp(row.bl.doRecord.paidAt) : "",
     paidBy: row.bl.doRecord?.paidByName || "",
     popId: row.bl.attachments[0]?.id || "",
     popName: row.bl.attachments[0]?.fileName || "",

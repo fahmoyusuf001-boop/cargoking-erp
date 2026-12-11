@@ -650,7 +650,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       Containers: containers.map((line) => `${line.number} ${line.size} ${line.kind} discharge ${line.dischargeDate || "blank"} gate-in ${line.gatedInDate || "blank"}`).join(", "),
     };
     const changes = fieldChanges(before, after);
-    const dangerNote = dangerChanged ? `Dangerous cargo confirmed by ${actor?.name || "Updates"}, ${confirmedAt.toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.` : "";
+    const dangerNote = dangerChanged ? `Dangerous cargo confirmed by ${actor?.name || "Updates"}, ${nairobiToday(confirmedAt)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.` : "";
     const latestCheck = matchingCheck(
       await prisma.vesselCheck.findFirst({ where: { blId: existingId }, orderBy: { checkedAt: "desc" } }),
       data.vessel,
@@ -695,7 +695,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     entityId: created.id,
     blId: created.id,
     module: "CLEARING",
-    summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${(created.dangerousConfirmedAt ?? new Date()).toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}. Discharge status ${dischargeStatus === "DISCHARGED" ? `DISCHARGED, ${dischargedCount} of ${containers.length}` : "NONE DISCHARGED"}.`,
+    summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${nairobiToday(created.dangerousConfirmedAt ?? new Date())}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}. Discharge status ${dischargeStatus === "DISCHARGED" ? `DISCHARGED, ${dischargedCount} of ${containers.length}` : "NONE DISCHARGED"}.`,
   });
   return { id: created.id, warnings, tab: updatesStage({ eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
 }

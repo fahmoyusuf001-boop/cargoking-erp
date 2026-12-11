@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -18,7 +18,7 @@ export default async function LedgerPage() {
           <tbody>
             {entries.map((entry) => entry.lines.map((line) => (
               <tr key={line.id}>
-                <td>{formatDisplayDate(entry.date.toISOString())}</td>
+                <td>{formatDisplayDate(isoDate(entry.date))}</td>
                 <td>{entry.memo}</td>
                 <td>{line.account.code} {line.account.name}</td>
                 <td className="num">{Number(line.debit) ? formatMoney(Number(line.debit), entry.currency) : ""}</td>

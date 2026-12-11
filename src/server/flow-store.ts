@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
-import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
+import { clockTime, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
@@ -1172,7 +1172,7 @@ export async function permanentlyDeleteBill(actor: Principal, blId: string, reas
     entity: "BillOfLading",
     entityId: bl.id,
     module: "ADMIN",
-    summary: `Permanently deleted BL ${bl.blNumber} at ${deletedAt.toISOString()}. By ${actor.name}. Reason: ${reason.trim()}`,
+    summary: `Permanently deleted BL ${bl.blNumber} at ${formatNairobiStamp(deletedAt)}. By ${actor.name}. Reason: ${reason.trim()}`,
   });
 }
 

@@ -42,7 +42,7 @@ function normHeader(value: string): string {
 
 function asText(cell: Cell): string {
   if (cell == null) return "";
-  if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+  if (cell instanceof Date) return isoDate(cell) || "";
   return String(cell).trim();
 }
 

@@ -4,6 +4,7 @@ import { FileForm } from "@/components/file-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
+import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -38,7 +39,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
               <button className="btn secondary" type="submit">Accept port ETA</button>
             </form>
           ) : null}
-          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {row.dangerousConfirmedAt?.slice(0, 10)}</p> : null}
+          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {formatDisplayDate(isoDate(row.dangerousConfirmedAt))}</p> : null}
         </div>
         <Link className="btn secondary" href="/updates">Back to the list</Link>
       </div>

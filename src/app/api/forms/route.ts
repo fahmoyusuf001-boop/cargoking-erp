@@ -1,3 +1,4 @@
+import { isoDate } from "@/lib/dates";
 import { respond } from "@/lib/http";
 import { getCurrentUser } from "@/lib/session";
 import {
@@ -38,7 +39,7 @@ async function sheetRows(file: File): Promise<Cell[][]> {
   sheet.eachRow((row) => {
     const values = row.values as Cell[];
     rows.push(values.slice(1).map((value) => {
-      if (value instanceof Date) return value.toISOString().slice(0, 10);
+      if (value instanceof Date) return isoDate(value);
       if (value && typeof value === "object" && "text" in value) return String((value as { text: string }).text);
       return value as Cell;
     }));

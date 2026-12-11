@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { isoDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
@@ -30,7 +31,7 @@ async function fetchBuffer(url: string): Promise<Buffer> {
 function cellText(value: unknown): string {
   if (value == null) return "";
   if (typeof value === "string" || typeof value === "number") return String(value);
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) return isoDate(value) || "";
   if (typeof value === "object" && value && "text" in value) return String((value as { text?: unknown }).text ?? "");
   if (typeof value === "object" && value && "result" in value) return cellText((value as { result?: unknown }).result);
   return "";

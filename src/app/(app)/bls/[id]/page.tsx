@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContainerSwitch } from "@/components/container-switch";
 import { UploadSlot } from "@/components/upload-slot";
-import { formatDisplayDate, formatMonthLabel } from "@/lib/dates";
+import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { can, canOverrideReady } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
@@ -589,7 +589,7 @@ function SlotList({ files }: { files: { id: string; fileName: string; version: n
       {files.map((file) => (
         <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
           {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
-          <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}</span>
+          <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}</span>
         </div>
       ))}
     </div>

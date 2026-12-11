@@ -6,7 +6,7 @@ import { PayForm } from "@/components/pay-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { FileLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
-import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -21,7 +21,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   if (!row) notFound();
   const editable = can(user, "DELIVERY", "edit");
   const history = await auditTrail(row.id, user);
-  const stamp = (name?: string | null, at?: Date | string | null) => (name && at ? `${name} · ${String(at).slice(0, 16).replace("T", " ")}` : "");
+  const stamp = (name?: string | null, at?: Date | string | null) => (name && at ? `${name} · ${formatNairobiStamp(at)}` : "");
   const payment = row.payment;
   const showPayForm = editable && (!payment || payment.status === "DRAFT" || payment.status === "REJECTED");
   const showRecord = editable && payment?.status === "APPROVED" && !row.doRecord?.paid;
@@ -40,7 +40,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           {row.reefer ? <p className="pill red">REEFER</p> : null}
           {row.reefer && row.plug ? <p>{row.plug}</p> : null}
           {row.hold ? <p>{row.hold}</p> : null}
-          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {row.dangerousConfirmedAt?.slice(0, 10)}</p> : null}
+          {row.dangerousConfirmedBy ? <p className="muted">Confirmed by {row.dangerousConfirmedBy}, {formatDisplayDate(isoDate(row.dangerousConfirmedAt))}</p> : null}
         </div>
         <div className="row">
           <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>
@@ -70,7 +70,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             {row.files.filter((file) => file.slotKey === doInvoiceSlot()).map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
                 <FileLink file={file} />
-                <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
+                <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
             <PayForm blId={row.id} hasInvoice={row.hasShippingInvoice} fxRate={row.fxRate} amountDefault={payment ? Number(payment.amount) : undefined} currencyDefault={payment?.currency === "USD" ? "USD" : "KSH"} blocked={payment?.status === "REJECTED" ? null : row.paymentBlock} resubmit={payment?.status === "REJECTED"} />

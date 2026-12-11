@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatNairobiStamp } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { getCurrentUser } from "@/lib/session";
@@ -34,7 +35,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
                 <td>{row.slotKey}</td>
                 <td>v{row.version}</td>
-                <td>{row.uploadedAt.toISOString().slice(0, 16).replace("T", " ")}</td>
+                <td>{formatNairobiStamp(row.uploadedAt)}</td>
               </tr>
             ))}
           </tbody>

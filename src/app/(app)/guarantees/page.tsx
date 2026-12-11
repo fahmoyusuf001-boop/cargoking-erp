@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -28,7 +28,7 @@ export default async function GuaranteesPage() {
                 <td>{row.container.number}</td>
                 <td>{row.depot || "—"}</td>
                 <td>{row.dropStatus}</td>
-                <td>{formatDisplayDate(row.expiryDate?.toISOString().slice(0, 10))}</td>
+                <td>{formatDisplayDate(isoDate(row.expiryDate))}</td>
                 <td>{row.refundStatus === "RECEIVED" ? "recorded" : "pending"}</td>
                 {accounts ? <td className="num">{row.amount == null ? "—" : formatMoney(Number(row.amount), row.currency)}</td> : null}
               </tr>

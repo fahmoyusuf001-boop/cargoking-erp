@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { UploadSlot } from "@/components/upload-slot";
+import { formatNairobiStamp } from "@/lib/dates";
 import { ACCOUNTING_FIELDS, accountingBreakdown, amountOrZero, invoiceSlot, isNairobi, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
 
 export function AccountingForm({
@@ -121,7 +122,7 @@ export function AccountingForm({
             {versions.map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
                 {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
-                <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
+                <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
           </section>
@@ -135,7 +136,7 @@ export function AccountingForm({
           {invoices.filter((file) => file.fieldKey === "shipping" || file.fieldKey === "doinvoice:shipping").map((file) => (
             <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
               {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
-              <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
+              <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}{file.superseded ? " · replaced" : ""}</span>
             </div>
           ))}
         </section>

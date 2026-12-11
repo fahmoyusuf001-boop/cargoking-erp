@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { formatNairobiStamp } from "@/lib/dates";
 import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail } from "@/server/flow-store";
@@ -31,7 +32,7 @@ export default async function AuditPage({ params }: { params: Promise<{ id: stri
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.at.slice(0, 16).replace("T", " ")}</td>
+                <td>{formatNairobiStamp(row.at)}</td>
                 <td>{row.who}</td>
                 <td>{row.action}</td>
                 <td>{row.summary}</td>

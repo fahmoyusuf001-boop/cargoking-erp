@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { formatNairobiStamp } from "@/lib/dates";
 import type { DueLine } from "@/lib/shipping-due";
 
 export function shippingDuePdf(input: {
@@ -53,7 +54,7 @@ export function shippingDuePdf(input: {
         line.containersLabel,
         line.flag ? `${line.charge} !` : line.charge,
         line.approvedBy,
-        line.approvedAt.slice(0, 16).replace("T", " "),
+        formatNairobiStamp(line.approvedAt),
         line.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
         line.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
       ],

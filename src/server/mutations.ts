@@ -10,7 +10,7 @@ import {
   invoiceIssued,
   tripCostPaid,
 } from "@/lib/accounts";
-import { isoDate } from "@/lib/dates";
+import { isoDate, nairobiToday } from "@/lib/dates";
 import { needsApproval, roundMoney, toKes } from "@/lib/money";
 import { roleChangeRefusal } from "@/lib/account-guards";
 import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
@@ -865,7 +865,7 @@ export async function importStatementRows(user: Principal, rows: Cell[][], clien
   if (!confirm) return { preview: parsed };
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) throw new AppError("Client not found", 404);
-  const number = parsed.title || `IMPORT-${new Date().toISOString().slice(0, 10)}`;
+  const number = parsed.title || `IMPORT-${nairobiToday()}`;
   const latest = await prisma.statement.findFirst({ where: { clientId, number }, orderBy: { version: "desc" } });
   await prisma.statement.create({
     data: {

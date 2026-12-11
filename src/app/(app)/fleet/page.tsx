@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { formatDisplayDate, nairobiToday } from "@/lib/dates";
+import { formatDisplayDate, isoDate, nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +24,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
           <thead><tr><th>Registration</th><th>Type</th><th>Fleet</th><th>Status</th><th>Insurance</th><th>Inspection</th></tr></thead>
           <tbody>
             {trucks.map((truck) => {
-              const insurance = truck.insuranceExpiry?.toISOString().slice(0, 10);
+              const insurance = isoDate(truck.insuranceExpiry);
               return (
                 <tr key={truck.id}>
                   <td>{truck.registration}</td>
@@ -32,7 +32,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
                   <td>{truck.ownFleet ? "Own" : truck.transporterName || "Hired"}</td>
                   <td>{truck.status}</td>
                   <td>{insurance && insurance < today ? `Expired ${formatDisplayDate(insurance)}` : formatDisplayDate(insurance)}</td>
-                  <td>{formatDisplayDate(truck.inspectionExpiry?.toISOString().slice(0, 10))}</td>
+                  <td>{formatDisplayDate(isoDate(truck.inspectionExpiry))}</td>
                 </tr>
               );
             })}
@@ -51,7 +51,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
       </section>
       <section className="section">
         <h2>Drivers</h2>
-        <ul>{drivers.map((driver) => <li key={driver.id}>{driver.name} · licence {formatDisplayDate(driver.licenceExpiry?.toISOString().slice(0, 10))}</li>)}</ul>
+        <ul>{drivers.map((driver) => <li key={driver.id}>{driver.name} · licence {formatDisplayDate(isoDate(driver.licenceExpiry))}</li>)}</ul>
       </section>
       <section className="section">
         <h2>Recent legs</h2>
