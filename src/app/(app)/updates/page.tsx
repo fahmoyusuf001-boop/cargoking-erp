@@ -94,7 +94,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <td>{row.consigneeName}</td>
       <td>{row.clientLabel || "—"}</td>
       <td>
-        {tab === "gate" && editor ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>}
+        <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
         {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
       </td>
       <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
@@ -115,13 +115,17 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       </td>
       {showDays ? <td>{(() => {
         const start = waitStart(row.dischargeDate, row.gateInDate);
+        if (!start) return "—";
         const end = tab === "registered" ? (row.entryRegisteredAt || null) : today;
         const days = daysWaited(start, end);
-        const tone = daysWaitedTone(days);
         if (days == null) return null;
+        const tone = daysWaitedTone(days);
         return tone ? <span className={`pill ${tone}`}>{days}</span> : days;
       })()}</td> : null}
-      <td>{row.clearanceLabel}</td>
+      <td>
+        {row.clearanceLabel}
+        {tab === "gate" && editor ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : null}
+      </td>
     </tr>
   );
   const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);

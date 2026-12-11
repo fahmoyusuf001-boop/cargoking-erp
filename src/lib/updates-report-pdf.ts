@@ -16,14 +16,18 @@ export type ReportRow = {
   heading?: string;
 };
 
-const WIDTHS = [58, 78, 58, 74, 100, 60, 70, 58, 42, 62, 48, 78];
+const WITH_DAYS = [58, 78, 58, 74, 100, 60, 70, 58, 42, 62, 48, 78];
+const WITHOUT_DAYS = [58, 78, 58, 74, 142, 60, 70, 58, 62, 48, 78];
 
 export function updatesReportPdf(input: { title: string; subtitle: string; rows: ReportRow[]; grouped: boolean }): Promise<Buffer> {
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 28, bufferPages: true });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-  const headers = ["Received", "Consignee", "Client", "BL", "Description of Goods", "Vessel", "Cargo", "ETA", input.grouped ? "Days since discharge" : "Days since ETA", "Status", "Storage", "Station of Clearance"];
+  const widths = input.grouped ? WITH_DAYS : WITHOUT_DAYS;
+  const headers = input.grouped
+    ? ["Received", "Consignee", "Client", "BL", "Description of Goods", "Vessel", "Cargo", "ETA", "Days since discharge", "Status", "Storage", "Station of Clearance"]
+    : ["Received", "Consignee", "Client", "BL", "Description of Goods", "Vessel", "Cargo", "ETA", "Status", "Storage", "Station of Clearance"];
   const left = 28;
   const bottom = 560;
 
@@ -32,8 +36,8 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
     let x = left;
     const y = doc.y;
     headers.forEach((label, index) => {
-      doc.text(label, x, y, { width: WIDTHS[index] - 4 });
-      x += WIDTHS[index];
+      doc.text(label, x, y, { width: widths[index] - 4 });
+      x += widths[index];
     });
     const line = y + 22;
     doc.moveTo(left, line).lineTo(814, line).strokeColor("#c5d0dc").stroke();
@@ -57,9 +61,11 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
       doc.moveDown(0.2);
       lastHeading = row.heading;
     }
-    const cells = [row.received, row.consignee, row.client, row.bl, row.goods, row.vessel, row.cargo, row.eta, row.days, row.status, row.storage, row.station];
+    const cells = input.grouped
+      ? [row.received, row.consignee, row.client, row.bl, row.goods, row.vessel, row.cargo, row.eta, row.days, row.status, row.storage, row.station]
+      : [row.received, row.consignee, row.client, row.bl, row.goods, row.vessel, row.cargo, row.eta, row.status, row.storage, row.station];
     doc.font("Helvetica").fontSize(8);
-    const height = Math.max(14, ...cells.map((cell, index) => doc.heightOfString(cell || "—", { width: WIDTHS[index] - 4 })));
+    const height = Math.max(14, ...cells.map((cell, index) => doc.heightOfString(cell || "—", { width: widths[index] - 4 })));
     if (doc.y + height > bottom) {
       doc.addPage();
       drawHeader();
@@ -67,8 +73,8 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
     const y = doc.y;
     let x = left;
     cells.forEach((cell, index) => {
-      doc.fillColor("#1b1f24").text(cell || "—", x, y, { width: WIDTHS[index] - 4 });
-      x += WIDTHS[index];
+      doc.fillColor("#1b1f24").text(cell || "—", x, y, { width: widths[index] - 4 });
+      x += widths[index];
     });
     const line = y + height + 3;
     doc.moveTo(left, line).lineTo(814, line).strokeColor("#e1e5ea").stroke();

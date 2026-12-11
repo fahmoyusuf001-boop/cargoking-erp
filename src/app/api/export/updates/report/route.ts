@@ -31,7 +31,7 @@ export async function GET(req: Request) {
     return (a.eta || "9999-99-99").localeCompare(b.eta || "9999-99-99");
   });
   const reportRows: ReportRow[] = source.map((row) => {
-    const start = tab === "gate" ? waitStart(row.dischargeDate, row.gateInDate) : row.eta;
+    const start = tab === "gate" ? waitStart(row.dischargeDate, row.gateInDate) : null;
     const days = daysWaited(start, today);
     const storage = storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop });
     return {

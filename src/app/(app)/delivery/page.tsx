@@ -87,7 +87,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 </td>
                 <td>{row.amount ? `${row.currency} ${row.amount.toLocaleString("en-KE")}` : "—"}</td>
                 {tab === "fresh" || tab === "approval" || tab === "approved" ? <td>{(() => {
-                  if (!row.dischargeDate) return null;
+                  if (!row.dischargeDate) return "—";
                   const end = row.doPaid && row.doPaidAt ? row.doPaidAt : lists[tab].today;
                   const days = daysWaited(row.dischargeDate, end);
                   const tone = daysWaitedTone(days);

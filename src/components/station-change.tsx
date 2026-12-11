@@ -23,7 +23,12 @@ export function StationChange({
   const [pending, setPending] = useState(false);
   return (
     <>
-      <button className="linkish" type="button" onClick={() => { setChoice(station || "CNT/PORT CLEARANCE"); setName(other); setError(""); setOpen(true); }}>{blNumber}</button>
+      <button className="icon-btn" type="button" aria-label={`Edit station of clearance for ${blNumber}`} title="Edit station" onClick={() => { setChoice(station || "CNT/PORT CLEARANCE"); setName(other); setError(""); setOpen(true); }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      </button>
       {open ? (
         <div className="modal-back" role="presentation">
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="station-title">
