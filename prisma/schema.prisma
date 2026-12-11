@@ -309,6 +309,7 @@ model BillOfLading {
   accounting                 AccountingSheet?
   payments                   PaymentRequest[]
   doRecord                   DoRecord?
+  profitCharge               ProfitCharge?
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
   containers                 Container[]
@@ -523,6 +524,7 @@ model StoredFile {
   uploadedById String
   uploadedAt   DateTime     @default(now())
   attachments  Attachment[]
+  profitCharges ProfitCharge[]
 }
 
 model Attachment {
@@ -854,6 +856,19 @@ model AccountingExtra {
   description String
   amount      Decimal         @default(0) @db.Decimal(18, 2)
   sort        Int             @default(0)
+}
+
+model ProfitCharge {
+  id           String       @id @default(cuid())
+  blId         String       @unique
+  bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  amountKsh    Decimal      @db.Decimal(18, 2)
+  invoiceRef   String?
+  storedFileId String?
+  storedFile   StoredFile?  @relation(fields: [storedFileId], references: [id])
+  updatedById  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 }
 
 model AuditLog {

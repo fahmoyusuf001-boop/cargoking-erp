@@ -65,5 +65,9 @@ describe("money watch rules", () => {
     expect(officeLinks(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" })).some((link) => link.href === "/admin/mail" && link.label === "Mail log")).toBe(true);
     expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/admin/deleted")).toBe(false);
     expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/admin/mail")).toBe(false);
+    const superLinks = officeLinks(makePrincipal(["SUPER_ADMIN"], { email: "lead@cargokingexp.co.ke" }));
+    expect(superLinks.some((link) => link.href === "/profit" && link.label === "Profit & Loss")).toBe(true);
+    expect(superLinks.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href).not.toBe("/profit");
+    expect(officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).some((link) => link.href === "/profit")).toBe(false);
   });
 });
