@@ -20,6 +20,7 @@ import {
   containerSummary,
   daysWaited,
   daysWaitedTone,
+  dischargeCountIssue,
   duplicateBl,
   invoiceSlot,
   entryNeedsDo,
@@ -35,14 +36,14 @@ import {
 } from "../src/lib/office";
 
 describe("Updates stages", () => {
-  it("puts each file on one Updates tab from the ETA, the gate-in, and the entry number", () => {
+  it("puts each file on one Updates tab from the ETA, a container discharge, and the entry number", () => {
     const today = "2026-12-11";
     expect(updatesStage({ today })).toBe("all");
     expect(updatesStage({ today, eta: "2026-12-28" })).toBe("vessel");
     expect(updatesStage({ today, eta: "2026-12-12" })).toBe("vessel");
     expect(updatesStage({ today, eta: "2026-12-11" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-01" })).toBe("discharge");
-    expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("gate");
+    expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("vessel");
     expect(updatesStage({ today, eta: "2026-12-01", dischargeDate: "2026-12-10" })).toBe("gate");
     expect(updatesStage({ today, entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");
     expect(updatesStage({ today, entryNumber: "   ", dischargeDate: "2026-12-01" })).toBe("gate");
@@ -55,6 +56,11 @@ describe("Updates stages", () => {
     expect(daysWaitedTone(3)).toBe("amber");
     expect(daysWaitedTone(5)).toBe("red");
     expect(daysWaited(null, "2026-12-11")).toBeNull();
+    expect(dischargeCountIssue("DISCHARGED", 3, ["2026-12-01", "2026-12-02", "", ""])).toBe("You said 3 discharged but filled 2 container dates.");
+    expect(dischargeCountIssue("DISCHARGED", 5, ["2026-12-01"])).toBe("How many discharged cannot be more than the 1 container on this BL.");
+    expect(dischargeCountIssue("NONE_DISCHARGED", null, ["", ""])).toBeNull();
+    expect(dischargeCountIssue("NONE_DISCHARGED", null, ["2026-12-01"])).toMatch(/blank/);
+    expect(dischargeCountIssue("DISCHARGED", 2, ["2026-12-01", "2026-12-03"])).toBeNull();
   });
 
   it("alerts the delivery order team until DO Paid, and puts those files first", () => {

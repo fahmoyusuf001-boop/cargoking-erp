@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
-import { dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, waitStart, type UpdatesListTab } from "@/lib/office";
+import { dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 
 const TITLES: Record<UpdatesListTab, string> = {
@@ -34,7 +34,7 @@ function stationGroups(rows: UpdateRow[]) {
     const key = row.clearanceStation === "OTHER" ? `OTHER:${row.clearanceStationOther.toUpperCase()}` : row.clearanceStation;
     const current = buckets.get(key) ?? { heading: pendingEntryHeading(row.clearanceStation, row.clearanceStationOther), rows: [] };
     current.rows.push(row);
-    current.rows.sort((a, b) => (waitStart(a.dischargeDate, a.gateInDate) || "9999-99-99").localeCompare(waitStart(b.dischargeDate, b.gateInDate) || "9999-99-99"));
+    current.rows.sort((a, b) => (a.dischargeDate || "9999-99-99").localeCompare(b.dischargeDate || "9999-99-99"));
     buckets.set(key, current);
   }
   const fixed = order.map((key) => buckets.get(key)).filter((group): group is { heading: string; rows: UpdateRow[] } => Boolean(group && group.rows.length));
@@ -107,14 +107,14 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
       </td>
       <td>{formatDisplayDate(row.eta)}</td>
-      <td>{stageName(row)}</td>
+      <td>{stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}</td>
       <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
       <td>
         {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
         {row.entryRegistered ? <span className="pill green">Entry</span> : null}
       </td>
       {showDays ? <td>{(() => {
-        const start = waitStart(row.dischargeDate, row.gateInDate);
+        const start = row.dischargeDate;
         if (!start) return "—";
         const end = tab === "registered" ? (row.entryRegisteredAt || null) : today;
         const days = daysWaited(start, end);
@@ -157,7 +157,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <div>
           <p className="label">Updates · {today}</p>
           <h1>{TITLES[tab]} {editor ? null : <span className="pill ink">Read only</span>}</h1>
-          <p>A new file stays on All files until its ETA, discharge, or gate-in date shows where it belongs. An entry number finishes it on Entry Registered.</p>
+          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. An entry number finishes it on Entry Registered.</p>
         </div>
         <div className="row">
           {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}

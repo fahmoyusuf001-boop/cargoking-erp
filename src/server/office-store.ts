@@ -13,6 +13,7 @@ import {
   clientIssues,
   clientLabel,
   duplicateBl,
+  dischargeCountIssue,
   earliestDate,
   etaInRange,
   entryIssues,
@@ -167,6 +168,8 @@ export type UpdateRow = {
   clearanceStation: string;
   clearanceStationOther: string;
   clearanceLabel: string;
+  dischargedCount: number;
+  containerCount: number;
   storage: { daysLeft: number; overdue: boolean; tone: "green" | "amber" | "red" } | null;
   priority: boolean;
   discharged: boolean;
@@ -221,7 +224,8 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     dischargeDate: isoDate(container.dischargeDate),
   }));
   const reefer = containers.some((container) => container.kind === "REEFER");
-  const fileDischarge = isoDate(bl.dischargeDate);
+  const fileDischarge = earliestDate(containers.map((container) => container.dischargeDate));
+  const dischargedCount = containers.filter((container) => container.dischargeDate).length;
   const discharge = containers.find((container) => container.kind === "REEFER")?.dischargeDate || fileDischarge;
   const storageGate = loose ? isoDate(bl.gateInDate) : earliestDate(containers.map((container) => container.gatedInDate));
   const phase = filePhase({ dischargeDate: fileDischarge, gateInDate: storageGate });
@@ -277,9 +281,11 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     clearanceStation: bl.clearanceStation || "CNT/PORT CLEARANCE",
     clearanceStationOther: bl.clearanceStationOther ?? "",
     clearanceLabel: clearanceLabel(bl.clearanceStation, bl.clearanceStationOther),
+    dischargedCount,
+    containerCount: containers.length,
     storage: storageGate ? storageClock(storageGate, today, freeDays) : null,
     priority: isPriority(isoDate(bl.eta), fileDischarge, today),
-    discharged: phase !== "awaiting",
+    discharged: dischargedCount > 0,
     entryRegistered: bl.entryStatus === "REGISTERED",
     weightKg: num(bl.looseWeightKg),
     cbm: num(bl.looseCbm),
@@ -389,9 +395,9 @@ export async function saveEntry(
 ) {
   await requireUpdatesEditor(actorId);
   if (!(await visibleFileId(await principalOf(actorId), blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
-  const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId }, include: { containers: { select: { dischargeDate: true } } } });
   if (!bl) throw new OfficeError("BL not found", 404);
-  if (!bl.dischargeDate && !bl.gateInDate) throw new OfficeError("Entry registration opens after discharge");
+  if (!bl.containers.some((container) => container.dischargeDate)) throw new OfficeError("Entry registration opens after a container is discharged");
   const issues = entryIssues(input);
   if (issues.length) throw new OfficeError(issues[0]);
   const registered = input.status === "REGISTERED";
@@ -461,6 +467,8 @@ export type FileInput = {
   eta: string | null;
   dischargeDate?: string | null;
   gateInDate: string | null;
+  dischargeStatus?: string | null;
+  dischargedCount?: number | null;
   vessel?: string | null;
   voyage?: string | null;
   shippingLine?: string | null;
@@ -518,11 +526,14 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     size: (line.size || "40FT").toUpperCase(),
     number: line.number.trim().toUpperCase(),
     kind: normalizeContainerKind(line.kind),
-    dischargeDate: line.dischargeDate || (normalizeContainerKind(line.kind) === "REEFER" ? input.dischargeDate || "" : ""),
-    gatedInDate: line.gatedInDate || "",
+    dischargeDate: (line.dischargeDate || "").trim(),
+    gatedInDate: (line.gatedInDate || "").trim(),
   }));
-  if (containers.some((line) => line.kind === "REEFER" && (input.dischargeDate || line.gatedInDate) && !line.dischargeDate)) {
-    throw new OfficeError("Discharge date is required for a reefer");
+  const dischargeStatus = input.cargoType === "CONTAINERIZED" && input.dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE_DISCHARGED";
+  const dischargedCount = dischargeStatus === "DISCHARGED" ? Number(input.dischargedCount) : null;
+  if (input.cargoType === "CONTAINERIZED") {
+    const countIssue = dischargeCountIssue(dischargeStatus, dischargedCount, containers.map((line) => line.dischargeDate));
+    if (countIssue) throw new OfficeError(countIssue);
   }
   if (input.cargoType === "CONTAINERIZED") {
     if (containers.length === 0) throw new OfficeError("Enter the container count and size");
@@ -537,7 +548,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const clientId = await houseClientId();
   const consignee = await consigneeId(input.consigneeName);
   const lineId = await shippingLineId(input.shippingLine || "");
-  const storageGate = input.cargoType === "LOOSE" ? input.gateInDate : earliestDate(containers.map((line) => line.gatedInDate));
+  const storageGate = input.cargoType === "LOOSE" ? null : earliestDate(containers.map((line) => line.gatedInDate));
+  const earliestDischarge = earliestDate(containers.map((line) => line.dischargeDate));
   const data = {
     blNumber,
     goodsDescription,
@@ -549,19 +561,19 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     cargoType: input.cargoType === "LOOSE" ? ("LOOSE" as const) : ("CONTAINERISED" as const),
     dateReceived: day(input.dateReceived),
     eta: day(input.eta),
-    dischargeDate: day(input.dischargeDate),
     vessel: (input.vessel || "").trim() || null,
     voyage: (input.voyage || "").trim() || null,
     shippingLineId: lineId,
-    gateInDate: day(storageGate),
-    arrivalDate: day(storageGate),
+    ...(storageGate ? { arrivalDate: day(storageGate) } : {}),
     looseWeightKg: input.cargoType === "LOOSE" ? input.weightKg : null,
     looseCbm: input.cargoType === "LOOSE" ? input.cbm : null,
     officeClient: input.client.trim().toUpperCase(),
     officeClientOther: input.client.trim().toUpperCase() === "OTHER" ? (input.clientOther || "").trim() : null,
     clearanceStation: station,
     clearanceStationOther: station === "OTHER" ? stationOther : null,
-    stage: storageGate ? ("ARRIVAL" as const) : input.dischargeDate ? ("ARRIVAL" as const) : ("DOCUMENTS" as const),
+    dischargeStatus,
+    dischargedCount: dischargeStatus === "DISCHARGED" ? dischargedCount : null,
+    stage: storageGate || earliestDischarge ? ("ARRIVAL" as const) : ("DOCUMENTS" as const),
   };
   const warnings = containers.map((line) => isoContainerWarning(line.number)).filter((warning): warning is string => Boolean(warning));
 
@@ -605,8 +617,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       Consignee: previous.consignee.name,
       "Description of Goods": (previous.goodsDescription || "").trim(),
       ETA: isoDate(previous.eta) || "",
-      Discharge: isoDate(previous.dischargeDate) || "",
-      "Gate in": isoDate(previous.gateInDate) || "",
+      "Discharge status": previous.dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE DISCHARGED",
+      "How many discharged": previous.dischargedCount == null ? "" : String(previous.dischargedCount),
       Vessel: previous.vessel || "",
       Voyage: previous.voyage || "",
       "Shipping line": previous.shippingLine?.name || "",
@@ -617,8 +629,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       Consignee: input.consigneeName.trim(),
       "Description of Goods": goodsDescription,
       ETA: isoDate(data.eta) || "",
-      Discharge: isoDate(data.dischargeDate) || "",
-      "Gate in": isoDate(data.gateInDate) || "",
+      "Discharge status": dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE DISCHARGED",
+      "How many discharged": dischargeStatus === "DISCHARGED" && dischargedCount != null ? String(dischargedCount) : "",
       Vessel: data.vessel || "",
       Voyage: data.voyage || "",
       "Shipping line": (input.shippingLine || "").trim(),
@@ -637,7 +649,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       fileEta: isoDate(data.eta),
       portEta: latestCheck && latestCheck.status !== "CHECK_FAILED" && latestCheck.status !== "NOT_FOUND" ? isoDate(latestCheck.portEta) : null,
       portStatus: latestCheck && latestCheck.status !== "CHECK_FAILED" && latestCheck.status !== "NOT_FOUND" ? latestCheck.status : null,
-      dischargeDate: isoDate(data.dischargeDate),
+      dischargeDate: earliestDischarge,
       gateInDates: [storageGate, ...containers.map((line) => line.gatedInDate)],
     }));
     if (changes.length || dangerNote || flagNote) {
@@ -653,7 +665,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
         after,
       });
     }
-    return { id: existingId, warnings, tab: updatesStage({ entryNumber: previous.officeEntryNumber, eta: input.eta, dischargeDate: input.dischargeDate, gateInDate: storageGate, today: nairobiToday() }) };
+    return { id: existingId, warnings, tab: updatesStage({ entryNumber: previous.officeEntryNumber, eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
   }
   const created = await prisma.billOfLading.create({
     data: {
@@ -671,9 +683,9 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     entityId: created.id,
     blId: created.id,
     module: "CLEARING",
-    summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${(created.dangerousConfirmedAt ?? new Date()).toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}.${input.gateInDate ? " Gate in sends it to Delivery Order" : ""}`,
+    summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${(created.dangerousConfirmedAt ?? new Date()).toISOString().slice(0, 10)}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}. Discharge status ${dischargeStatus === "DISCHARGED" ? `DISCHARGED, ${dischargedCount} of ${containers.length}` : "NONE DISCHARGED"}.`,
   });
-  return { id: created.id, warnings, tab: updatesStage({ eta: input.eta, dischargeDate: input.dischargeDate, gateInDate: storageGate, today: nairobiToday() }) };
+  return { id: created.id, warnings, tab: updatesStage({ eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
 }
 
 export async function saveClearanceStation(actorId: string, blId: string, station: string, other: string) {

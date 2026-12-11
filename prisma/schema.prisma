@@ -294,6 +294,8 @@ model BillOfLading {
   dateReceived               DateTime?
   dischargeDate              DateTime?
   gateInDate                 DateTime?
+  dischargeStatus            String     @default("NONE_DISCHARGED")
+  dischargedCount            Int?
   looseWeightKg              Decimal?   @db.Decimal(14, 2)
   looseCbm                   Decimal?   @db.Decimal(14, 3)
   officeClient               String?

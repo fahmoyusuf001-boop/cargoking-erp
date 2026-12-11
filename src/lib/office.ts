@@ -223,7 +223,7 @@ export const DEFAULT_CLEARANCE_STATION = "CNT/PORT CLEARANCE";
 
 export type UpdatesListTab = "all" | "vessel" | "discharge" | "gate" | "registered";
 
-/** One Updates list only. Entry number wins. A gate-in or discharge date is Discharged/Gate In. A future ETA is Awaiting Vessel. Today's ETA, or an earlier one, is Awaiting Discharge. Anything still unclassified stays on All files. */
+/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. A future ETA is Awaiting Vessel. Today's ETA, or an earlier one, is Awaiting Discharge. Anything still unclassified stays on All files. */
 export function updatesStage(input: {
   entryNumber?: string | null;
   eta?: string | null;
@@ -232,7 +232,7 @@ export function updatesStage(input: {
   today: string;
 }): UpdatesListTab {
   if ((input.entryNumber || "").trim()) return "registered";
-  if ((input.gateInDate || "").trim() || (input.dischargeDate || "").trim()) return "gate";
+  if ((input.dischargeDate || "").trim()) return "gate";
   const eta = (input.eta || "").slice(0, 10);
   const today = input.today.slice(0, 10);
   if (eta && eta > today) return "vessel";
@@ -256,7 +256,22 @@ export function pendingEntryHeading(station?: string | null, other?: string | nu
   return `PENDING ENTRY ${clearanceLabel(station, other)}`;
 }
 
-/** The date a file started waiting: discharge if it is set, otherwise gate-in. */
+/** Days since discharge starts on the earliest container discharge date. A missing date is not today and not the gate-in. */
+export function dischargeCountIssue(status: string | null | undefined, howMany: number | null | undefined, dates: (string | null | undefined)[]): string | null {
+  const dated = dates.filter((date) => (date || "").trim()).length;
+  const total = dates.length;
+  if ((status || "NONE_DISCHARGED") !== "DISCHARGED") {
+    if (dated > 0) return "Container discharge dates must be blank when the status is NONE DISCHARGED.";
+    return null;
+  }
+  if (total < 1) return "Add the containers before marking the file discharged.";
+  if (howMany == null || !Number.isInteger(howMany) || howMany < 1) return "How many discharged is required.";
+  if (howMany > total) return `How many discharged cannot be more than the ${total} container${total === 1 ? "" : "s"} on this BL.`;
+  if (dated !== howMany) return `You said ${howMany} discharged but filled ${dated} container dates.`;
+  return null;
+}
+
+/** The date a file started waiting: discharge if it is set, otherwise gate-in. Days since discharge passes the earliest container discharge date and no gate-in. */
 export function waitStart(discharge?: string | null, gate?: string | null): string | null {
   const value = (discharge || "").trim() || (gate || "").trim();
   return value ? value.slice(0, 10) : null;

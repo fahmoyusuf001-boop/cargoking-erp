@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, dischargeCountIssue, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string; gatedInDate: string };
@@ -23,12 +23,12 @@ export function FileForm({
     cargoType: CargoChoice;
     dateReceived: string | null;
     eta: string | null;
-    gateInDate: string | null;
     containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; gatedInDate?: string | null }[];
     vessel?: string | null;
     voyage?: string | null;
     shippingLine?: string | null;
-    dischargeDate?: string | null;
+    dischargeStatus?: string | null;
+    dischargedCount?: number | null;
     dangerousCargo?: boolean | null;
     imdgClass?: string | null;
     unNumber?: string | null;
@@ -47,6 +47,9 @@ export function FileForm({
   const [kind, setKind] = useState<ContainerKind>((initial?.containers[0]?.kind as ContainerKind) || "GENERAL");
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
   const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "", gatedInDate: "" })));
+  const datedOnOpen = (initial?.containers || []).filter((line) => (line.dischargeDate || "").trim()).length;
+  const [dischargeStatus, setDischargeStatus] = useState(initial?.dischargeStatus === "DISCHARGED" || datedOnOpen > 0 ? "DISCHARGED" : "NONE_DISCHARGED");
+  const [howMany, setHowMany] = useState(initial?.dischargedCount ? String(initial.dischargedCount) : datedOnOpen ? String(datedOnOpen) : "");
   const [client, setClient] = useState(initial?.client || "");
   const [station, setStation] = useState(initial?.clearanceStation || "CNT/PORT CLEARANCE");
   const [error, setError] = useState("");
@@ -85,8 +88,8 @@ export function FileForm({
           cargoType: cargo,
           dateReceived: String(form.get("dateReceived") || ""),
           eta: String(form.get("eta") || ""),
-          gateInDate: String(form.get("gateInDate") || ""),
-          dischargeDate: String(form.get("dischargeDate") || ""),
+          dischargeStatus: cargo === "CONTAINERIZED" ? dischargeStatus : "NONE_DISCHARGED",
+          dischargedCount: cargo === "CONTAINERIZED" && dischargeStatus === "DISCHARGED" ? Number(howMany) : null,
           vessel: String(form.get("vessel") || ""),
           voyage: String(form.get("voyage") || ""),
           shippingLine: String(form.get("shippingLine") || ""),
@@ -104,6 +107,13 @@ export function FileForm({
         if (dangerous !== "yes" && dangerous !== "no") {
           setError("Dangerous cargo must be Yes or No");
           return;
+        }
+        if (cargo === "CONTAINERIZED") {
+          const countIssue = dischargeCountIssue(dischargeStatus, dischargeStatus === "DISCHARGED" ? Number(howMany) : null, lines.map((line) => line.dischargeDate));
+          if (countIssue) {
+            setError(countIssue);
+            return;
+          }
         }
         setPending(true);
         const response = await fetch("/api/updates", {
@@ -157,16 +167,6 @@ export function FileForm({
           <input type="date" name="eta" required defaultValue={initial?.eta ?? ""} />
           {flags.filter((flag) => flag.field === "eta").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
         </label>
-        <label className="field">Discharge date
-          <input type="date" name="dischargeDate" defaultValue={initial?.dischargeDate ?? ""} />
-          <span className="muted">Optional. Reefer plugging starts on this date. It does not start storage.</span>
-          {flags.filter((flag) => flag.field === "discharge").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
-        </label>
-        <label className="field">Gate In date
-          <input type="date" name="gateInDate" defaultValue={initial?.gateInDate ?? ""} />
-          <span className="muted">Not required to save. Loose cargo storage starts here. Container gate-in is on each line.</span>
-          {flags.filter((flag) => flag.field === "gateIn").map((flag) => <span className="warn" key={flag.id}>{flag.text}</span>)}
-        </label>
         <label className="field">Vessel name
           <input name="vessel" defaultValue={initial?.vessel ?? ""} placeholder="Needed for KPA tracking" />
         </label>
@@ -206,6 +206,17 @@ export function FileForm({
         <section className="section">
           <h2>Containers</h2>
           <p className="muted">Enter the count and one size. The form makes one line per container, already marked with that size. You can change a single line if a box is a different size.</p>
+          <fieldset className="field">
+            <legend>Discharge status</legend>
+            <label><input type="radio" name="dischargeStatus" checked={dischargeStatus === "NONE_DISCHARGED"} onChange={() => { setDischargeStatus("NONE_DISCHARGED"); setLines((current) => current.map((item) => ({ ...item, dischargeDate: "" }))); }} /> NONE DISCHARGED</label>
+            <label><input type="radio" name="dischargeStatus" checked={dischargeStatus === "DISCHARGED"} onChange={() => setDischargeStatus("DISCHARGED")} /> DISCHARGED</label>
+            {dischargeStatus === "DISCHARGED" ? (
+              <label className="field">How many discharged
+                <input type="number" min={1} max={Math.max(1, lines.length)} required value={howMany} onChange={(event) => setHowMany(event.target.value)} />
+                <span className="muted">From 1 to {lines.length}, the number of containers on this BL. That many container discharge dates are required, and the rest stay blank.</span>
+              </label>
+            ) : <p className="muted">Nothing more is required. Container discharge dates stay blank.</p>}
+          </fieldset>
           <div className="form-grid">
             <label className="field">Container count
               <input
@@ -262,7 +273,7 @@ export function FileForm({
                       {warning ? <div className="warn">{warning}</div> : null}
                     </td>
                     <td>
-                      <input type="date" value={line.dischargeDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
+                      <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
                     </td>
                     <td>
                       <input type="date" value={line.gatedInDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, gatedInDate: event.target.value } : item)))} />

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, storageHoldLabel, waitStart } from "@/lib/office";
+import { daysWaited, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { updatesReportPdf, type ReportRow } from "@/lib/updates-report-pdf";
 import { getCurrentUser } from "@/lib/session";
@@ -26,12 +26,12 @@ export async function GET(req: Request) {
       };
       const station = rank(a.clearanceLabel) - rank(b.clearanceLabel) || a.clearanceLabel.localeCompare(b.clearanceLabel);
       if (station) return station;
-      return (waitStart(a.dischargeDate, a.gateInDate) || "9999-99-99").localeCompare(waitStart(b.dischargeDate, b.gateInDate) || "9999-99-99");
+      return (a.dischargeDate || "9999-99-99").localeCompare(b.dischargeDate || "9999-99-99");
     }
     return (a.eta || "9999-99-99").localeCompare(b.eta || "9999-99-99");
   });
   const reportRows: ReportRow[] = source.map((row) => {
-    const start = tab === "gate" ? waitStart(row.dischargeDate, row.gateInDate) : null;
+    const start = tab === "gate" ? row.dischargeDate : null;
     const days = daysWaited(start, today);
     const storage = storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop });
     return {
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
       cargo: row.cargoType === "LOOSE" ? `LOOSE CARGO · ${row.summary}` : row.summary,
       eta: formatDisplayDate(row.eta),
       days: days == null ? "" : String(days),
-      status: tab === "gate" ? "Discharged/Gate In" : "Awaiting discharge",
+      status: tab === "gate" ? `${row.dischargedCount} of ${row.containerCount} discharged` : "Awaiting discharge",
       storage: storage || (row.storage ? `${row.storage.daysLeft < 0 ? Math.abs(row.storage.daysLeft) : row.storage.daysLeft}d` : "—"),
       station: row.clearanceLabel,
       heading: tab === "gate" ? `PENDING ENTRY ${row.clearanceLabel} · ${shown.filter((item) => item.clearanceLabel === row.clearanceLabel).length}` : undefined,
