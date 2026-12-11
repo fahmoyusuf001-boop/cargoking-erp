@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import { makePrincipal } from "../src/lib/permissions";
 import { chargeLinesForStatement, statementFileName, statementLedger, type AccountingDraft } from "../src/lib/office";
-import { plainStatementXlsx } from "../src/lib/office-export";
+import { matrixXlsx, plainStatementXlsx } from "../src/lib/office-export";
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/server/flow-store", () => ({ getStatement: vi.fn(), creditsForBls: vi.fn(), listStatements: vi.fn() }));
@@ -81,6 +81,14 @@ describe("BL charges download", () => {
   beforeEach(() => {
     vi.mocked(getCurrentUser).mockReset();
     vi.mocked(getStatement).mockReset();
+  });
+
+  it("exports Discharged/Gate In even though Excel sheet names cannot contain a slash", async () => {
+    const bytes = await matrixXlsx("Discharged/Gate In", [["BL"], ["DEMOBL-OPEN"]]);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(bytes);
+    expect(book.worksheets[0]?.name).toBe("Discharged Gate In");
+    expect(book.worksheets[0]?.getRow(2).getCell(1).value).toBe("Discharged/Gate In");
   });
 
   it("uses the same accounts check as statements and does not open the BL", async () => {

@@ -26,8 +26,7 @@ import {
   dangerousCargoIssue,
   freeDaysForTypes,
   hasOpenTop,
-  containerTypeIssue,
-  normalizeContainerKind,
+  blankContainerTypeBlocks,
   parseContainerKind,
   reeferPlugDays,
   storageClock,
@@ -220,7 +219,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     id: container.id,
     size: container.size,
     number: container.number,
-    kind: normalizeContainerKind(container.containerType),
+    kind: parseContainerKind(container.containerType) || "",
     warning: isoContainerWarning(container.number),
     gatedInDate: isoDate(container.gatedInDate),
     dischargeDate: isoDate(container.dischargeDate),
@@ -524,9 +523,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const numbers = (await prisma.billOfLading.findMany({ select: { blNumber: true, id: true } })).filter((row) => row.id !== existingId).map((row) => row.blNumber);
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
 
+  const previousContainers = existingId
+    ? await prisma.container.findMany({ where: { blId: existingId }, select: { number: true, containerType: true } })
+    : [];
   if (input.cargoType === "CONTAINERIZED") {
     input.containers.forEach((line, index) => {
-      if (containerTypeIssue(line.kind)) throw new OfficeError(`Container ${index + 1}: select a container type.`, 400);
+      const stored = previousContainers.find((container) => container.number === line.number.trim().toUpperCase());
+      if (blankContainerTypeBlocks(line.kind, stored ? stored.containerType : "new")) {
+        throw new OfficeError(`Container ${index + 1}: select a container type.`, 400);
+      }
     });
   }
   let containers = input.containers.map((line) => ({

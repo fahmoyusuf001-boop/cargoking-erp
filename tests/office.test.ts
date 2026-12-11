@@ -3,6 +3,7 @@ import { can, canEditUpdates, makePrincipal, seesDoEntryAlert } from "../src/lib
 import {
   chargeLinesForStatement,
   dangerousCargoIssue,
+  blankContainerTypeBlocks,
   containerTypeIssue,
   freeDaysForTypes,
   goodsDescriptionIssue,
@@ -134,6 +135,10 @@ describe("BL identity and discharge", () => {
     expect(freeDaysForTypes(["GENERAL", "REEFER"], false)).toBe(0);
     expect(containerTypeIssue("")).toBe("Select a container type.");
     expect(containerTypeIssue("OPEN_TOP")).toBeNull();
+    expect(blankContainerTypeBlocks("", "new")).toBe(true);
+    expect(blankContainerTypeBlocks("OPEN_TOP", "new")).toBe(false);
+    expect(blankContainerTypeBlocks("", "")).toBe(false);
+    expect(blankContainerTypeBlocks("", "GENERAL")).toBe(true);
     expect(storageClock("2026-12-10", "2026-12-10", 0)).toMatchObject({ daysLeft: 0, tone: "red" });
     expect(reeferPlugDays("2026-12-08", "2026-12-10")).toBe(2);
     expect(reeferAlertDue(0)).toBe(false);

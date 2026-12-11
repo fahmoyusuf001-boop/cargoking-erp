@@ -15,7 +15,7 @@ import { needsApproval, roundMoney, toKes } from "@/lib/money";
 import { roleChangeRefusal } from "@/lib/account-guards";
 import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
-import { slotMeta } from "@/lib/slots";
+import { canUploadSlot, slotMeta, uploadMime } from "@/lib/slots";
 import { parseContainerKind } from "@/lib/office";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
 import { writeAudit } from "@/lib/audit";
@@ -23,7 +23,6 @@ import { getSettings, loadRecord } from "@/server/queries";
 import { blInclude, toReadyInput } from "@/server/map";
 import { postJournal } from "@/server/post";
 import { saveUpload, uploadTooLarge } from "@/server/stored-files";
-import { ALLOWED_MIME } from "@/lib/slots";
 
 export class AppError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -500,17 +499,15 @@ export async function waiveItem(user: Principal, blId: string, itemKey: string, 
 export async function uploadSlot(user: Principal, blId: string, slotKey: string, file: File) {
   if (!(await visibleFileId(user, blId))) throw new AppError("BL not found", 404);
   const meta = slotMeta(slotKey);
-  const ownsSlot = can(user, meta.module, "edit");
-  const accounts = can(user, "ACCOUNTS", "edit");
-  const allowed = meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts);
-  if (!allowed) {
+  if (!canUploadSlot(user, slotKey)) {
     throw new AppError("You do not have access to this module", 403);
   }
-  if (!ALLOWED_MIME.has(file.type)) throw new AppError("Upload a PDF, JPG or PNG");
+  const mime = uploadMime(file.type, file.name);
+  if (!mime) throw new AppError("Upload a PDF, JPG, PNG or a phone photo");
   const bytes = Buffer.from(await file.arrayBuffer());
   const tooBig = uploadTooLarge(bytes.length);
   if (tooBig) throw new AppError(tooBig);
-  const stored = await saveUpload({ bytes, mimeType: file.type, fileName: file.name, uploadedById: user.id });
+  const stored = await saveUpload({ bytes, mimeType: mime, fileName: file.name, uploadedById: user.id });
   const existing = await prisma.attachment.findMany({ where: { blId, slotKey } });
   const version = existing.reduce((max, row) => Math.max(max, row.version), 0) + 1;
   await prisma.attachment.updateMany({ where: { blId, slotKey, superseded: false }, data: { superseded: true } });
@@ -522,7 +519,7 @@ export async function uploadSlot(user: Principal, blId: string, slotKey: string,
       financial: meta.financial,
       fileName: file.name,
       storedFileId: stored.id,
-      mimeType: file.type,
+      mimeType: mime,
       sizeBytes: bytes.length,
       version,
       uploadedById: user.id,

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, buildContainerLines, containerSummary, containerTypeIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string };
@@ -109,7 +109,10 @@ export function FileForm({
           setError("Dangerous cargo must be Yes or No");
           return;
         }
-        if (cargo === "CONTAINERIZED" && lines.some((line) => containerTypeIssue(line.kind))) {
+        const openedBlank = new Set(
+          (initial?.containers || []).filter((saved) => !saved.kind).map((saved) => saved.number.trim().toUpperCase()),
+        );
+        if (cargo === "CONTAINERIZED" && lines.some((line) => blankContainerTypeBlocks(line.kind, mode === "edit" && openedBlank.has(line.number.trim().toUpperCase()) ? "" : "new"))) {
           setTypeErrors(true);
           setError("Select a container type for every container.");
           return;

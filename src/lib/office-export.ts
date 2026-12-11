@@ -73,7 +73,8 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
 
 export async function matrixXlsx(title: string, matrix: (string | number)[][]): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet(title.slice(0, 31));
+  const sheetName = title.replace(/[\\/?*[\]:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 31) || "Export";
+  const sheet = book.addWorksheet(sheetName);
   sheet.addRow(["CARGOKING EXPRESS LIMITED"]);
   sheet.addRow([title]);
   sheet.addRow([]);

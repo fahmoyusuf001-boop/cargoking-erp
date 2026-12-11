@@ -5,7 +5,12 @@ import { AppError, uploadSlot } from "@/server/mutations";
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
-  const form = await req.formData();
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return respond(req, 400, "That file is too large to attach. Use a PDF, JPG, PNG or phone photo under 15 MB.", "/delivery");
+  }
   const file = form.get("file");
   const blId = String(form.get("blId") || "");
   const slot = String(form.get("slot") || "");

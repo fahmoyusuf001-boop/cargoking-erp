@@ -1,4 +1,4 @@
-import type { ModuleKey } from "./permissions";
+import { can, type ModuleKey, type Principal } from "./permissions";
 
 export type SlotMeta = {
   module: ModuleKey;
@@ -36,6 +36,7 @@ export const SLOT_META: Record<string, SlotMeta> = {
   doinvoice: { module: "DELIVERY", financial: true, label: "DO or extra-charge invoice" },
   doguarantee: { module: "DELIVERY", financial: false, label: "Guarantee document" },
   returneir: { module: "EMPTY", financial: false, label: "Interchange (EIR)" },
+  do: { module: "DELIVERY", financial: true, label: "Proof of payment" },
 };
 
 export function slotMeta(slotKey: string): SlotMeta {
@@ -43,4 +44,33 @@ export function slotMeta(slotKey: string): SlotMeta {
   return SLOT_META[prefix] ?? { module: "DOCUMENTS", financial: false, label: slotKey };
 }
 
-export const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+export const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+
+const MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
+/** The type we will store, or null when the file is not a PDF, JPG, PNG, WEBP or phone photo. */
+export function uploadMime(type: string, fileName: string): string | null {
+  const raw = (type || "").split(";")[0].trim().toLowerCase();
+  const named = raw === "image/jpg" ? "image/jpeg" : raw;
+  if (ALLOWED_MIME.has(named)) return named;
+  if (named && named !== "application/octet-stream") return null;
+  const ext = (fileName.split(".").pop() || "").toLowerCase();
+  return MIME_BY_EXT[ext] ?? null;
+}
+
+/** Delivery Order can attach proof of payment. Accounts can attach it too. A missing slot is not treated as a documents upload. */
+export function canUploadSlot(user: Principal | null | undefined, slotKey: string): boolean {
+  if (!user) return false;
+  const meta = slotMeta(slotKey);
+  const ownsSlot = can(user, meta.module, "edit");
+  const accounts = can(user, "ACCOUNTS", "edit");
+  return meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts);
+}

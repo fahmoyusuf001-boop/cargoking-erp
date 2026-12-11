@@ -114,6 +114,13 @@ export function containerTypeIssue(value: string | null | undefined): string | n
   return parseContainerKind(value) ? null : "Select a container type.";
 }
 
+/** A new container must have a type. An old container that was stored without one can stay blank, and a saved type cannot be cleared. */
+export function blankContainerTypeBlocks(submitted: string | null | undefined, stored: string | null | undefined | "new"): boolean {
+  if (!containerTypeIssue(submitted)) return false;
+  if (stored === "new") return true;
+  return !containerTypeIssue(stored);
+}
+
 export function isStorageRiskKind(value: string | null | undefined): boolean {
   const key = parseContainerKind(value);
   return key != null && STORAGE_RISK.includes(key);
