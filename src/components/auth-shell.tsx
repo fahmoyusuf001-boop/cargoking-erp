@@ -1,3 +1,5 @@
+import { AuthPhotos } from "@/components/auth-photos";
+
 export function AuthShell({
   asideTitle,
   asideText,
@@ -13,10 +15,7 @@ export function AuthShell({
 }) {
   return (
     <div className="auth-screen">
-      <div className="auth-backdrop" aria-hidden="true">
-        <div className="auth-grid" />
-        <div className="auth-shape" />
-      </div>
+      <AuthPhotos />
       <main className="auth-stage">
         <aside className="auth-aside">
           <p className="auth-kicker">Port of Mombasa · KES and USD</p>
