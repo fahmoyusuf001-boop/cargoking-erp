@@ -1,5 +1,3 @@
-import { readFileSync } from "fs";
-import path from "path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
@@ -223,9 +221,33 @@ export function cleanStatementPdf(consignee: string, from: string | null, to: st
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
-const TOP = 117.5;
-const SIDE = 34;
-const BOTTOM = 81;
+const SIDE = 40;
+const HEADER = 92;
+const FOOTER = 42;
+const TRIBUTE = "© 2027 Cargoking Express Limited · In loving memory of Abdulahi Yusuf Gudweyne";
+
+type StatementHeading = { title: string; client: string; period: string };
+
+function drawStatementFrame(
+  page: ReturnType<PdfLibDocument["addPage"]>,
+  font: Awaited<ReturnType<PdfLibDocument["embedFont"]>>,
+  bold: Awaited<ReturnType<PdfLibDocument["embedFont"]>>,
+  heading: StatementHeading,
+  pageNo: number,
+  pageCount: number,
+) {
+  const navy = rgb(0.07, 0.16, 0.4);
+  const ink = rgb(0.09, 0.13, 0.18);
+  const muted = rgb(0.33, 0.4, 0.48);
+  page.drawText("CARGOKING EXPRESS LIMITED", { x: SIDE, y: PAGE_H - 28, size: 12, font: bold, color: navy });
+  page.drawText(heading.title.slice(0, 90), { x: SIDE, y: PAGE_H - 46, size: 11, font: bold, color: navy });
+  page.drawText(`Client: ${heading.client || "—"}`.slice(0, 110), { x: SIDE, y: PAGE_H - 62, size: 9, font, color: ink });
+  page.drawText(`Period: ${heading.period || "—"}`.slice(0, 110), { x: SIDE, y: PAGE_H - 76, size: 9, font, color: ink });
+  const pages = `Page ${pageNo} of ${pageCount}`;
+  page.drawText(pages, { x: PAGE_W - SIDE - font.widthOfTextAtSize(pages, 8), y: 26, size: 8, font, color: muted });
+  const tributeWidth = font.widthOfTextAtSize(TRIBUTE, 8);
+  page.drawText(TRIBUTE, { x: Math.max(SIDE, (PAGE_W - tributeWidth) / 2), y: 12, size: 8, font, color: muted });
+}
 
 type LetterheadRow = {
   gateInDate: string | null;
@@ -242,34 +264,31 @@ type LetterheadRow = {
   extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
 };
 
-/** Portrait A4 statement on the official letterhead. The artwork includes a 3.3 mm bleed, so it sits slightly off the page. */
-export async function letterheadStatementPdf(title: string, rows: LetterheadRow[]): Promise<Buffer> {
+/** Portrait A4 statement. Plain text header, no letterhead. The tribute footer stays. */
+export async function letterheadStatementPdf(title: string, rows: LetterheadRow[], details?: { client?: string; period?: string }): Promise<Buffer> {
   const pdf = await PdfLibDocument.create();
-  const source = await PdfLibDocument.load(readFileSync(path.join(process.cwd(), "public/brand/letterhead.pdf")));
-  const background = await pdf.embedPage(source.getPages()[0]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const navy = rgb(0.07, 0.16, 0.4);
   const ink = rgb(0.09, 0.13, 0.18);
   const muted = rgb(0.33, 0.4, 0.48);
+  const heading: StatementHeading = { title, client: details?.client || "—", period: details?.period || "—" };
+  const made: ReturnType<PdfLibDocument["addPage"]>[] = [];
 
   let page = pdf.addPage([PAGE_W, PAGE_H]);
-  const paint = () => page.drawPage(background, { x: -9.583, y: -9.395 });
-  paint();
-  let y = PAGE_H - TOP - 16;
+  made.push(page);
+  let y = PAGE_H - HEADER;
 
   const nextPage = () => {
     page = pdf.addPage([PAGE_W, PAGE_H]);
-    paint();
-    y = PAGE_H - TOP - 16;
+    made.push(page);
+    y = PAGE_H - HEADER;
   };
   const room = (need: number) => {
-    if (y - need < BOTTOM) nextPage();
+    if (y - need < FOOTER) nextPage();
   };
 
-  room(40);
-  page.drawText(title.slice(0, 78), { x: SIDE, y, size: 15, font: bold, color: navy });
-  y -= 16;
+  room(20);
   page.drawText("Amounts in KSH. A USD charge is shown in both currencies.", { x: SIDE, y, size: 9, font, color: muted });
   y -= 18;
 
@@ -318,6 +337,7 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
     page.drawText(label, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(label, 12), y, size: 12, font: bold, color: navy });
   }
 
+  made.forEach((sheet, index) => drawStatementFrame(sheet, font, bold, heading, index + 1, made.length));
   return Buffer.from(await pdf.save());
 }
 
@@ -361,7 +381,7 @@ export async function plainStatementXlsx(input: {
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
-/** One BL on the same letterhead. The full statement PDF is unchanged. */
+/** One BL's statement of charges. Plain header, no letterhead. */
 export async function letterheadChargesPdf(input: {
   blNumber: string;
   client: string;
@@ -371,38 +391,34 @@ export async function letterheadChargesPdf(input: {
   lines: ChargeSource[];
 }): Promise<Buffer> {
   const pdf = await PdfLibDocument.create();
-  const source = await PdfLibDocument.load(readFileSync(path.join(process.cwd(), "public/brand/letterhead.pdf")));
-  const background = await pdf.embedPage(source.getPages()[0]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const navy = rgb(0.07, 0.16, 0.4);
   const ink = rgb(0.09, 0.13, 0.18);
-  const muted = rgb(0.33, 0.4, 0.48);
   const ledger = statementLedger(input.lines);
+  const heading: StatementHeading = {
+    title: `Statement — ${input.blNumber}`,
+    client: input.client,
+    period: input.date || "—",
+  };
+  const made: ReturnType<PdfLibDocument["addPage"]>[] = [];
   let page = pdf.addPage([PAGE_W, PAGE_H]);
-  const paint = () => page.drawPage(background, { x: -9.583, y: -9.395 });
-  paint();
-  let y = PAGE_H - TOP - 16;
+  made.push(page);
+  let y = PAGE_H - HEADER;
   const nextPage = () => {
     page = pdf.addPage([PAGE_W, PAGE_H]);
-    paint();
-    y = PAGE_H - TOP - 16;
+    made.push(page);
+    y = PAGE_H - HEADER;
   };
   const room = (need: number) => {
-    if (y - need < BOTTOM) nextPage();
+    if (y - need < FOOTER) nextPage();
   };
-  room(70);
-  page.drawText(`Charges for BL ${input.blNumber}`.slice(0, 70), { x: SIDE, y, size: 15, font: bold, color: navy });
-  y -= 16;
-  page.drawText(`Client: ${input.client}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
-  y -= 13;
+  room(56);
   page.drawText(`BL: ${input.blNumber}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Description of Goods: ${(input.goodsDescription || "Not set").slice(0, 90)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Containers: ${input.containers || "—"}`.slice(0, 100), { x: SIDE, y, size: 10, font, color: ink });
-  y -= 13;
-  page.drawText(`Date: ${input.date || "—"}`, { x: SIDE, y, size: 10, font, color: muted });
   y -= 18;
   for (const line of ledger.rows) {
     room(16);
@@ -414,5 +430,6 @@ export async function letterheadChargesPdf(input: {
   room(20);
   const closing = `BALANCE  KSH ${ksh(ledger.balance)}`;
   page.drawText(closing, { x: PAGE_W - SIDE - bold.widthOfTextAtSize(closing, 11), y, size: 11, font: bold, color: navy });
+  made.forEach((sheet, index) => drawStatementFrame(sheet, font, bold, heading, index + 1, made.length));
   return Buffer.from(await pdf.save());
 }

@@ -34,13 +34,14 @@ export async function GET(req: Request) {
   const fromQuery = url.searchParams.get("from");
   const toQuery = url.searchParams.get("to");
   const title = client ? `Statement — ${client} — ${month || "all months"}` : consignee ? statementTitle(consignee, fromQuery, toQuery) : `Statements ${month || ""}`.trim();
+  const period = statementPeriod(month, fromQuery, toQuery, rows.map((row) => row.gateInDate));
+  const clientName = client || (consignee ? consignee : rows.length === 1 ? rows[0].clientLabel : "All clients");
+  const periodLabel = period.from && period.to ? `${period.from} to ${period.to}` : month || "All dates";
   if (format === "pdf") {
-    const buffer = await letterheadStatementPdf(title, rows);
+    const buffer = await letterheadStatementPdf(title, rows, { client: clientName, period: periodLabel });
     const pdfName = client || month ? "cargoking-statement.pdf" : "cargoking-accounting.pdf";
     return download(buffer, "application/pdf", pdfName);
   }
-  const period = statementPeriod(month, fromQuery, toQuery, rows.map((row) => row.gateInDate));
-  const clientName = client || (consignee ? consignee : rows.length === 1 ? rows[0].clientLabel : "All clients");
   const credits = await creditsForBls(rows.map((row) => row.id));
   const lines = rows.flatMap((row) => chargeLinesForStatement({ ...row, goodsDescription: row.goodsDescription }, credits.filter((credit) => credit.blId === row.id)));
   const buffer = await plainStatementXlsx({ client: clientName, from: period.from, to: period.to, generated: nairobiToday(), lines });

@@ -1,8 +1,10 @@
+import { execFileSync } from "child_process";
+import { writeFileSync } from "fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import { makePrincipal } from "../src/lib/permissions";
 import { chargeLinesForStatement, statementFileName, statementLedger, type AccountingDraft } from "../src/lib/office";
-import { matrixXlsx, plainStatementXlsx } from "../src/lib/office-export";
+import { letterheadChargesPdf, letterheadStatementPdf, matrixXlsx, plainStatementXlsx } from "../src/lib/office-export";
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/server/flow-store", () => ({ getStatement: vi.fn(), creditsForBls: vi.fn(), listStatements: vi.fn() }));
@@ -74,6 +76,42 @@ describe("statement ledger", () => {
     const dumped = JSON.stringify(sheet.getSheetValues());
     expect(dumped).not.toMatch(/Power Beyond Cargo|letterhead/i);
     expect(statementFileName("KAISH", "2026-12-01", "2026-12-31")).toBe("Statement KAISH 2026-12-01-2026-12-31.xlsx");
+  });
+});
+
+describe("statement PDFs", () => {
+  it("prints a statement without the quotation letterhead", async () => {
+    const buffer = await letterheadStatementPdf("Statement — KAISH — 2026-12", [{
+      gateInDate: "2026-12-04",
+      entryNumber: "ENT-1",
+      clientLabel: "KAISH",
+      consigneeName: "DEMO Consignee",
+      blNumber: "DEMOBL-OPEN",
+      goodsDescription: "DEMO GOODS",
+      draft,
+      extras: [],
+    }], { client: "KAISH", period: "2026-12-01 to 2026-12-31" });
+    writeFileSync("/tmp/statement-plain.pdf", buffer);
+    const text = execFileSync("pdftotext", ["-layout", "/tmp/statement-plain.pdf", "-"], { encoding: "utf8" });
+    expect(text).toContain("CARGOKING EXPRESS LIMITED");
+    expect(text).toContain("loving memory");
+    expect(text).toContain("Client: KAISH");
+    expect(text).toContain("Period: 2026-12-01 to 2026-12-31");
+    expect(text).toContain("Page 1 of 1");
+    expect(text).not.toMatch(/Power Beyond Cargo/);
+    const charges = await letterheadChargesPdf({
+      blNumber: "DEMOBL-OPEN",
+      client: "KAISH",
+      containers: "40 DEMO",
+      goodsDescription: "DEMO GOODS",
+      date: "2026-12-04",
+      lines: [],
+    });
+    writeFileSync("/tmp/statement-charges.pdf", charges);
+    const chargesText = execFileSync("pdftotext", ["-layout", "/tmp/statement-charges.pdf", "-"], { encoding: "utf8" });
+    expect(chargesText).toContain("Statement");
+    expect(chargesText).toContain("loving memory");
+    expect(chargesText).not.toMatch(/Power Beyond Cargo/);
   });
 });
 

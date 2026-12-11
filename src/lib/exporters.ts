@@ -48,16 +48,19 @@ export async function monthWorkbook(rows: Record<string, string | number | null>
   return workbookToBuffer(book);
 }
 
+const TRIBUTE = "© 2027 Cargoking Express Limited · In loving memory of Abdulahi Yusuf Gudweyne";
+
 export function statementPdf(model: StatementModel): Promise<Buffer> {
-  const doc = new PDFDocument({ margin: 36, size: "A4", layout: "landscape" });
+  const doc = new PDFDocument({ margin: 36, size: "A4", layout: "landscape", bufferPages: true });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-  doc.fontSize(11).text("CARGOKING EXPRESS LIMITED — DEMO STATEMENT", { align: "center" });
-  doc.moveDown(0.3);
-  doc.fontSize(13).text(model.title, { align: "center" });
-  doc.fontSize(10).text(model.clientName, { align: "center" });
-  doc.moveDown(0.6);
+  doc.font("Helvetica-Bold").fontSize(12).text("CARGOKING EXPRESS LIMITED", { align: "center" });
+  doc.moveDown(0.15);
+  doc.font("Helvetica-Bold").fontSize(11).text(model.title, { align: "center" });
+  doc.font("Helvetica").fontSize(9).text(`Client: ${model.clientName}`, { align: "center" });
+  doc.text(`Period: ${model.title}`, { align: "center" });
+  doc.moveDown(0.5);
   const columns = [130, 110, 100, 160, 80, 80];
   const headers = model.columns;
   let x = doc.x;
@@ -83,6 +86,15 @@ export function statementPdf(model: StatementModel): Promise<Buffer> {
   }
   doc.fontSize(10).text(`TOTAL WILL BE    ${model.total}`);
   if (model.balance != null) doc.text(`Balance    ${model.balance}`);
+  const range = doc.bufferedPageRange();
+  for (let index = 0; index < range.count; index += 1) {
+    doc.switchToPage(range.start + index);
+    const width = doc.page.width;
+    const height = doc.page.height;
+    doc.font("Helvetica").fontSize(8).fillColor("#445566");
+    doc.text(`Page ${index + 1} of ${range.count}`, 36, height - 36, { width: width - 72, align: "right", lineBreak: false });
+    doc.text(TRIBUTE, 36, height - 22, { width: width - 72, align: "center", lineBreak: false });
+  }
   doc.end();
   return done;
 }
