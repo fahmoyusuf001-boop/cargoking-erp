@@ -14,12 +14,11 @@ export type ReportRow = {
   storage: string;
   station: string;
   heading?: string;
-  containers: { number: string; sizeType: string; discharge: string }[];
+  containers: { number: string; discharge: string }[];
 };
 
-const WITH_DAYS = [58, 78, 58, 74, 100, 60, 70, 58, 42, 62, 48, 78];
-const WITHOUT_DAYS = [58, 78, 58, 74, 142, 60, 70, 58, 62, 48, 78];
-const CONTENT_WIDTH = 786;
+const WITH_DAYS = [58, 78, 58, 90, 84, 60, 70, 58, 42, 62, 48, 78];
+const WITHOUT_DAYS = [58, 78, 58, 90, 126, 60, 70, 58, 62, 48, 78];
 
 export function updatesReportPdf(input: { title: string; subtitle: string; rows: ReportRow[]; grouped: boolean }): Promise<Buffer> {
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 28, bufferPages: true });
@@ -47,23 +46,6 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
     doc.fillColor("#1b1f24");
   }
 
-  function wrapNotes(items: string[]): string[] {
-    doc.font("Helvetica").fontSize(7.5);
-    const lines: string[] = [];
-    let current = "";
-    for (const item of items) {
-      const next = current ? `${current}    ${item}` : item;
-      if (current && doc.widthOfString(next) > CONTENT_WIDTH - 8) {
-        lines.push(current);
-        current = item;
-      } else {
-        current = next;
-      }
-    }
-    if (current) lines.push(current);
-    return lines.length ? lines : ["No containers"];
-  }
-
   doc.font("Helvetica-Bold").fontSize(14).fillColor("#12315c").text(input.title, { align: "left" });
   doc.font("Helvetica").fontSize(10).fillColor("#445").text(input.subtitle);
   doc.moveDown(0.4);
@@ -74,11 +56,15 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
     const cells = input.grouped
       ? [row.received, row.consignee, row.client, row.bl, row.goods, row.vessel, row.cargo, row.eta, row.days, row.status, row.storage, row.station]
       : [row.received, row.consignee, row.client, row.bl, row.goods, row.vessel, row.cargo, row.eta, row.status, row.storage, row.station];
+    const blWidth = widths[3] - 4;
+    doc.font("Helvetica").fontSize(6.5);
+    const containerLines = row.containers.map((container) => {
+      const dated = `${container.number}  ${container.discharge || "—"}`;
+      return doc.widthOfString(dated) <= blWidth ? dated : container.number;
+    });
     doc.font("Helvetica").fontSize(8);
-    const rowHeight = Math.max(14, ...cells.map((cell, index) => doc.heightOfString(cell || "—", { width: widths[index] - 4 })));
-    const notes = wrapNotes(row.containers.map((container) => `${container.number} ${container.sizeType} disch ${container.discharge || "—"}`));
-    const noteHeight = notes.length * 11;
-    const block = rowHeight + noteHeight + 8;
+    const cellHeight = Math.max(14, ...cells.map((cell, index) => doc.heightOfString(cell || "—", { width: widths[index] - 4 })));
+    const block = cellHeight + containerLines.length * 9;
     const newHead = Boolean(input.grouped && row.heading && row.heading !== lastHeading);
     const headHeight = newHead ? 18 : 0;
     if (doc.y > 80 && doc.y + headHeight + block > bottom) {
@@ -93,19 +79,20 @@ export function updatesReportPdf(input: { title: string; subtitle: string; rows:
     const y = doc.y;
     let x = left;
     doc.font("Helvetica").fontSize(8).fillColor("#1b1f24");
+    const blTextHeight = doc.heightOfString(row.bl || "—", { width: blWidth });
     cells.forEach((cell, index) => {
-      doc.text(cell || "—", x, y, { width: widths[index] - 4 });
+      doc.font("Helvetica").fontSize(8).fillColor("#1b1f24").text(cell || "—", x, y, { width: widths[index] - 4 });
+      if (index === 3) {
+        doc.font("Helvetica").fontSize(6.5).fillColor("#445");
+        containerLines.forEach((line, lineIndex) => {
+          doc.text(line, x, y + blTextHeight + 1 + lineIndex * 9, { width: blWidth, lineBreak: false });
+        });
+      }
       x += widths[index];
     });
-    const line = y + rowHeight + 2;
+    const line = y + block + 2;
     doc.moveTo(left, line).lineTo(814, line).strokeColor("#e1e5ea").stroke();
-    let noteY = line + 3;
-    doc.font("Helvetica").fontSize(7.5).fillColor("#445");
-    for (const note of notes) {
-      doc.text(note, left + 8, noteY, { width: CONTENT_WIDTH - 8, lineBreak: false });
-      noteY += 11;
-    }
-    doc.y = noteY + 4;
+    doc.y = line + 3;
   }
 
   const range = doc.bufferedPageRange();
