@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AccountsNav } from "@/components/accounts-nav";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
 import { dueTotals } from "@/lib/shipping-due";
 import { getCurrentUser } from "@/lib/session";
 import { isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { canSeeShippingDue, listShippingDue } from "@/server/shipping-due";
+import { canSeeShippingDue, listProcessedPayments, listShippingDue } from "@/server/shipping-due";
 
 export default async function ShippingDuePage({ searchParams }: { searchParams: Promise<{ on?: string; view?: string; ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -14,7 +15,9 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
   const query = await searchParams;
   const on = /^\d{4}-\d{2}-\d{2}$/.test(query.on || "") ? query.on! : null;
   const paidView = query.view === "paid";
+  const processedView = query.view === "processed" || paidView;
   const { lines, cleared, rate, rateOn } = await listShippingDue(on);
+  const processed = processedView ? await listProcessedPayments() : [];
   const admin = isAdmin(user) || isSuperAdmin(user);
   const printHref = on ? `/api/export/shipping-due?on=${on}` : "/api/export/shipping-due";
   const shown = [...(paidView ? cleared : lines)].sort((a, b) => Number(entryNeedsDo(b)) - Number(entryNeedsDo(a)));
@@ -26,27 +29,24 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
       <div className="page-head">
         <div>
           <p className="label">Accounts</p>
-          <h1>{paidView ? "Shipping charges paid" : "Shipping Charges Due"}</h1>
-          <p>{paidView ? "Cleared after DO Paid and a proof of payment. The charge is kept." : on ? `Approved on ${formatDisplayDate(on)}` : "Due today · an approved shipping charge stays here until DO Paid has a proof of payment."} Rate 1 USD = {rate} KSh ({rateOn}).</p>
+          <h1>{processedView ? "Processed Payments" : "Approved for Payment"}</h1>
+          <p>{processedView ? "Paid with proof of payment. Cleared from the other payment lists. The charge is kept." : on ? `Approved on ${formatDisplayDate(on)}` : "Approved by Accounts and still waiting to be paid. This list prints as Shipping charges due."} Rate 1 USD = {rate} KSh ({rateOn}).</p>
         </div>
         <div className="row">
-          <a className="btn" href={printHref}>Print PDF</a>
+          {processedView ? null : <a className="btn" href={printHref}>Print PDF</a>}
           <Link className="btn secondary" href="/accounting">Back</Link>
         </div>
       </div>
-      <div className="tabs">
-        <Link className={paidView ? "tab" : "tab on"} href="/accounting/shipping-due">Due {lines.length}</Link>
-        <Link className={paidView ? "tab on" : "tab"} href="/accounting/shipping-due?view=paid">Paid {cleared.length}</Link>
-      </div>
-      <form action="/accounting/shipping-due" method="get" className="row">
+      <AccountsNav active={processedView ? "processed" : "approved"} counts={{ approved: lines.length, processed: processed.length || cleared.length }} />
+      {processedView ? null : <form action="/accounting/shipping-due" method="get" className="row">
         <label className="field">Approved on
           <input type="date" name="on" defaultValue={on || ""} />
         </label>
         <button className="btn secondary" type="submit">Filter</button>
         {on ? <Link href="/accounting/shipping-due">Clear</Link> : null}
-      </form>
+      </form>}
       <section className="section">
-        <table>
+        {processedView ? null : <table>
           <thead>
             <tr>
               <th>#</th><th>Consignee</th><th>Client</th><th>BL No.</th><th>Entry Registered</th><th>Shipping line</th><th>Containers</th><th>Charge</th><th>Approved by</th><th>Approved at</th><th>USD</th><th>KSh</th>{paidView && admin ? <th></th> : null}
@@ -86,8 +86,29 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
               <th className="num">{totals.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</th>
             </tr>
           </tfoot>
-        </table>
-        {shown.length === 0 ? <p className="muted">{paidView ? "Nothing has been cleared." : "Nothing is due."}</p> : null}
+        </table>}
+        {shown.length === 0 && !processedView ? <p className="muted">Nothing is waiting to be paid.</p> : null}
+        {processedView ? (
+          <table>
+            <thead><tr><th>BL</th><th>Client</th><th>Charge</th><th>Requested</th><th>Approved</th><th>Paid</th><th>Proof</th><th>Paid at</th><th>By</th></tr></thead>
+            <tbody>
+              {processed.map((row) => (
+                <tr key={row.id} className={row.mismatch ? "priority" : undefined}>
+                  <td>{row.blNumber}{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
+                  <td>{row.client}</td>
+                  <td>{row.label}{row.mismatch ? <div className="pill red">Mismatch {row.currency} {row.paid.toLocaleString("en-KE")} paid vs {row.approved.toLocaleString("en-KE")} approved ({row.difference > 0 ? "+" : ""}{row.difference.toLocaleString("en-KE")})</div> : null}</td>
+                  <td>{row.currency} {row.requested.toLocaleString("en-KE")}</td>
+                  <td>{row.currency} {row.approved.toLocaleString("en-KE")}</td>
+                  <td>{row.currency} {row.paid.toLocaleString("en-KE")}</td>
+                  <td><a href={`/api/attachments/${row.popId}`}>{row.popName}</a></td>
+                  <td>{row.paidAt ? formatNairobiDateTime(row.paidAt) : "—"}</td>
+                  <td>{row.paidBy || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+        {processedView && processed.length === 0 ? <p className="muted">Nothing has been paid with proof of payment.</p> : null}
       </section>
     </>
   );

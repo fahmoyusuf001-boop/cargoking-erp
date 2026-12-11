@@ -872,24 +872,45 @@ model AuditLog {
 }
 
 model PaymentRequest {
-  id            String       @id @default(cuid())
-  blId          String
-  bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
-  kind          String
-  chargeType    String
-  description   String?
-  amount        Decimal      @db.Decimal(18, 2)
-  currency      String       @default("KSH")
-  status        String       @default("DRAFT")
-  rejectReason  String?
-  submittedById String?
-  submittedAt   DateTime?
-  reviewedById  String?
-  reviewedAt    DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id                      String         @id @default(cuid())
+  blId                    String
+  bl                      BillOfLading   @relation(fields: [blId], references: [id], onDelete: Cascade)
+  kind                    String
+  chargeType              String
+  description             String?
+  amount                  Decimal        @db.Decimal(18, 2)
+  approvedAmount          Decimal?       @db.Decimal(18, 2)
+  paidAmount              Decimal?       @db.Decimal(18, 2)
+  currency                String         @default("KSH")
+  status                  String         @default("DRAFT")
+  additional              Boolean        @default(false)
+  rejectReason            String?
+  submittedById           String?
+  submittedAt             DateTime?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  paidAt                  DateTime?
+  paidByName              String?
+  duplicateOverrideReason String?
+  duplicateOverrideById   String?
+  duplicateOverrideAt     DateTime?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  events                  PaymentEvent[]
 
   @@index([blId, status])
+}
+
+model PaymentEvent {
+  id         String         @id @default(cuid())
+  paymentId  String
+  payment    PaymentRequest @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  kind       String
+  actorName  String
+  note       String         @default("")
+  at         DateTime       @default(now())
+
+  @@index([paymentId, at])
 }
 
 model DoRecord {

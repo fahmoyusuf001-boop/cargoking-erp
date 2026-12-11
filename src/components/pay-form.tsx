@@ -9,12 +9,16 @@ export function PayForm({
   fxRate,
   currencyDefault,
   amountDefault,
+  blocked,
+  resubmit,
 }: {
   blId: string;
   hasInvoice: boolean;
   fxRate: number;
   currencyDefault?: MoneyCurrency;
   amountDefault?: number;
+  blocked?: string | null;
+  resubmit?: boolean;
 }) {
   const [amount, setAmount] = useState(amountDefault ? String(amountDefault) : "");
   const [currency, setCurrency] = useState<MoneyCurrency>(currencyDefault || "KSH");
@@ -37,7 +41,8 @@ export function PayForm({
       </label>
       {currency === "USD" ? <p>USD {value.toLocaleString("en-KE")} × {fxRate} = KSH {ksh.toLocaleString("en-KE")}</p> : null}
       {!hasInvoice ? <p className="flash bad">Invoice required</p> : null}
-      <button className="btn" type="submit" disabled={!ready}>Pay</button>
+      {blocked ? <p className="flash bad">{blocked}</p> : null}
+      <button className="btn" type="submit" disabled={!ready || Boolean(blocked)}>{resubmit ? "Re-do and request payment" : "Request payment"}</button>
     </form>
   );
 }

@@ -9,26 +9,27 @@ import { statementClientTabs } from "@/lib/office";
 import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
 
 const TABS = [
-  ["pending", "Pending Payment"],
+  ["fresh", "Fresh Files"],
+  ["approval", "Pending Approval"],
   ["approved", "Approved Payments"],
-  ["rejected", "Rejected"],
   ["status", "D.O Status"],
-  ["issued", "Issued"],
+  ["rejected", "Rejected"],
 ] as const;
 
 export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
-  const tab = TABS.some((item) => item[0] === query.tab) ? (query.tab as (typeof TABS)[number][0]) : "pending";
-  const [pending, approved, rejected, status, issued] = await Promise.all([
-    listDelivery(user, "pending"),
+  const asked = query.tab === "pending" ? "fresh" : query.tab === "issued" ? "status" : query.tab;
+  const tab = TABS.some((item) => item[0] === asked) ? (asked as (typeof TABS)[number][0]) : "fresh";
+  const [fresh, approval, approved, status, rejected] = await Promise.all([
+    listDelivery(user, "fresh"),
+    listDelivery(user, "approval"),
     listDelivery(user, "approved"),
-    listDelivery(user, "rejected"),
     listDelivery(user, "status"),
-    listDelivery(user, "issued"),
+    listDelivery(user, "rejected"),
   ]);
-  const lists = { pending, approved, rejected, status, issued };
+  const lists = { fresh, approval, approved, status, rejected };
   const { rows } = lists[tab];
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const q = (query.q || "").trim().toLowerCase();
@@ -51,7 +52,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <div>
           <p className="label">Delivery Order</p>
           <h1>{TABS.find((item) => item[0] === tab)?.[1]}</h1>
-          <p>Gate in lands here. Shipping must be paid within 2 days. Urgent files are first.</p>
+          <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
         </div>
       </div>
       <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
@@ -75,7 +76,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 <td>{formatDisplayDate(row.gateInDate)}</td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
                 <td>{row.clientLabel}</td>
-                <td><Link href={`/delivery/${row.id}${tab === "status" || tab === "issued" ? "?tab=status" : ""}`}>{row.blNumber}</Link></td>
+                <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
                 <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>
                   {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
@@ -88,7 +89,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   {row.urgent ? <span className="pill red">Urgent</span> : null}
                   {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}
                   {row.status === "REJECTED" ? <span className="pill red">Rejected</span> : null}
-                  {row.approved ? <span className="pill green">Approved</span> : null}
+                  {row.approved && !row.doPaid ? <span className="pill green">Approved</span> : null}
+                  {tab === "rejected" ? (
+                    <div>
+                      <div>{row.rejectReason || "—"}</div>
+                      <div>{row.rejectedBy || "—"}{row.rejectedAt ? ` · ${formatNairobiDateTime(row.rejectedAt)}` : ""}</div>
+                      <Link className="btn secondary tiny" href={`/delivery/${row.id}#payment`}>Re-do</Link>
+                    </div>
+                  ) : null}
                 </td>
               </tr>
             ))}

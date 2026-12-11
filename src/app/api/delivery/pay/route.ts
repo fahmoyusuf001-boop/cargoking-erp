@@ -17,5 +17,5 @@ export async function POST(req: Request) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     throw error;
   }
-  return respond(req, 200, "Payment sent to Accounts", "/delivery?tab=pending");
+  return respond(req, 200, "Payment requested. It is with Accounts.", "/delivery?tab=approval");
 }

@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConfirmForm } from "@/components/confirm-form";
+import { AccountsNav } from "@/components/accounts-nav";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
 import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { listApprovals, listStatements } from "@/server/flow-store";
 
@@ -14,7 +15,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
   const query = await searchParams;
   const tab = query.tab === "statements" ? "statements" : "approval";
   const [approvals, statements] = await Promise.all([listApprovals(), listStatements(user)]);
-  const admin = isAdmin(user);
+  const admin = isAdmin(user) || isSuperAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
     ? statements.rows.filter((row) => row.monthKey === statements.previousMonth && !row.complete)
     : [];
@@ -28,14 +29,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       <div className="page-head">
         <div>
           <p className="label">Accounting</p>
-          <h1>{tab === "approval" ? "Pending approval" : "Statements"}</h1>
+          <h1>{tab === "approval" ? "Pending Approvals" : "Statements"}</h1>
         </div>
         <div className="row">
-          <Tabs tabs={[
-            { href: "/accounting?tab=approval", label: "Pending approval", count: approvals.length, active: tab === "approval" },
-            { href: "/accounting?tab=statements", label: "Statements", count: statements.rows.length, active: tab === "statements" },
-          ]} />
-          <Link className="btn secondary" href="/accounting/shipping-due">Shipping charges due</Link>
+          <AccountsNav active={tab === "statements" ? "statements" : "approval"} counts={{ approval: approvals.length, statements: statements.rows.length }} />
+          <Link className="btn secondary" href="/accounting/shipping-due">Print shipping charges due</Link>
         </div>
       </div>
       {tab === "approval" ? (
@@ -47,16 +45,30 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                 <tr key={row.id}>
                   <td>{row.blNumber}</td>
                   <td>{row.clientLabel}</td>
-                  <td>{row.doPayment ? "DO payment" : row.label}</td>
+                  <td>{row.additional ? <span className="pill amber">ADDITIONAL</span> : null} {row.doPayment ? "DO payment" : row.label}{row.duplicate ? <div className="pill red">Possible double payment</div> : null}</td>
                   <td>{row.currency} {row.amount.toLocaleString("en-KE")} · KSH {row.ksh.toLocaleString("en-KE")}</td>
                   <td>{row.fileId ? <a href={`/api/attachments/${row.fileId}`}>{row.fileName}</a> : "Missing"}</td>
                   <td>
                     {can(user, "ACCOUNTS", "edit") ? (
-                      <ConfirmForm action="/api/accounting/decide" className="row" subject={`payment for BL ${row.blNumber}`}>
-                        <input type="hidden" name="paymentId" value={row.id} />
-                        <button className="btn" name="decision" value="approve" type="submit">Approve</button>
-                        <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
-                      </ConfirmForm>
+                      row.duplicate && !admin ? (
+                        <>
+                          <p className="flash bad">Possible double payment. An Admin must approve with a reason.</p>
+                          <form action="/api/accounting/decide" method="post" className="row">
+                            <input type="hidden" name="paymentId" value={row.id} />
+                            <input type="hidden" name="decision" value="reject" />
+                            <input name="reason" required placeholder="Reason to reject" />
+                            <button className="btn secondary" type="submit">Reject</button>
+                          </form>
+                        </>
+                      ) : (
+                        <form action="/api/accounting/decide" method="post" className="grid">
+                          <input type="hidden" name="paymentId" value={row.id} />
+                          {row.duplicate ? <input name="overrideReason" required placeholder="Reason to override the duplicate" /> : null}
+                          <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+                          <input name="reason" placeholder="Reason to reject" />
+                          <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+                        </form>
+                      )
                     ) : null}
                   </td>
                 </tr>

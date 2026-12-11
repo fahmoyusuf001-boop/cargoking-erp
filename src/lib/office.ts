@@ -449,10 +449,48 @@ export const SIGNUP_ROLES = [
 ] as const;
 
 export const EXTRA_CHARGE_TYPES = [
+  { key: "DEMURRAGE", label: "Demurrage" },
   { key: "DETENTION", label: "Detention" },
+  { key: "STORAGE", label: "Storage" },
   { key: "GUARANTEE_VALIDATION", label: "Guarantee Validation" },
   { key: "OTHER", label: "Other" },
 ] as const;
+
+/** Ignore spaces, dashes and letter case so MEDU 123 and medu-123 are the same BL. */
+export function normaliseBl(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s-]+/g, "");
+}
+
+export function secondNormalPaymentBlock(input: { openOrPaid: boolean }): string | null {
+  if (!input.openOrPaid) return null;
+  return "This BL already has a payment request that is open or paid. A second normal request is not allowed. Use Additional charge for demurrage, detention, storage, or another extra.";
+}
+
+export function possibleDoublePayment(
+  blNumber: string,
+  selfId: string,
+  others: { id: string; blNumber: string; openOrPaid: boolean }[],
+): boolean {
+  const key = normaliseBl(blNumber);
+  if (!key) return false;
+  return others.some((other) => other.id !== selfId && other.openOrPaid && normaliseBl(other.blNumber) === key);
+}
+
+export function amountMismatch(approved: number, paid: number): { mismatch: boolean; difference: number } {
+  const difference = Math.round((paid - approved) * 100) / 100;
+  return { mismatch: Math.abs(difference) > 0.004, difference };
+}
+
+export type DoListTab = "fresh" | "approval" | "approved" | "status" | "rejected";
+
+/** One normal shipping payment moves Fresh → Pending Approval → Approved Payments → D.O Status. */
+export function doFileStage(input: { status?: string | null; paid?: boolean }): DoListTab {
+  if (input.status === "PENDING") return "approval";
+  if (input.status === "REJECTED") return "rejected";
+  if (input.status === "APPROVED" && input.paid) return "status";
+  if (input.status === "APPROVED") return "approved";
+  return "fresh";
+}
 
 export const SHIPPING_PAY_DAYS = 2;
 export const EMPTY_FREE_DAYS = 7;
@@ -560,7 +598,7 @@ export function rejectIssues(reason: string): string[] {
   return [];
 }
 
-/** A rejected request goes back to Pending Payment as a fresh draft. */
+/** A rejected request can be edited and sent back to Pending Approval. The rejection itself is kept. */
 export function afterRedo(status: string): "DRAFT" | null {
   return status === "REJECTED" ? "DRAFT" : null;
 }

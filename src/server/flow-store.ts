@@ -42,7 +42,11 @@ import {
   reachesEmptyReturn,
   rejectIssues,
   returnMissing,
+  EXTRA_CHARGE_TYPES,
+  doFileStage,
   entryNeedsDo,
+  possibleDoublePayment,
+  secondNormalPaymentBlock,
   shippingUrgent,
   signupIssues,
   sortByUrgency,
@@ -119,7 +123,8 @@ function doPayment(bl: NonNullable<Loaded>) {
   return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
 }
 
-export async function listDelivery(user: Principal, tab: "pending" | "approved" | "rejected" | "status" | "issued") {
+export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
+  const key = tab === "pending" ? "fresh" : tab === "issued" ? "status" : tab;
   const today = nairobiToday();
   const access = await officeAccessWhere(user, "DELIVERY");
   const rows = await prisma.billOfLading.findMany({
@@ -138,15 +143,21 @@ export async function listDelivery(user: Principal, tab: "pending" | "approved" 
     include: blInclude,
     orderBy: { gateInDate: "asc" },
   });
+  const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
   const mapped = rows.map((bl) => {
     const payment = doPayment(bl);
     const approved = payment?.status === "APPROVED";
+    const doPaid = Boolean(bl.doRecord?.paid);
     const gateIn = isoDate(bl.gateInDate) || earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate)));
     const issued = doIssuedComplete({
       issued: bl.doRecord?.issued,
       doExpiry: isoDate(bl.doRecord?.doExpiry),
       guaranteeExpiry: isoDate(bl.doRecord?.guaranteeExpiry),
     });
+    const awaitingAccounts = bl.payments.some((row) => row.status === "PENDING");
+    const awaitingPay = bl.payments.some((row) => row.status === "APPROVED" && (row.kind === "DO" ? !doPaid : row.paidAmount == null));
+    const hasRejected = bl.payments.some((row) => row.status === "REJECTED");
+    const pendingExtra = bl.payments.find((row) => row.status === "PENDING" && (row.additional || row.kind === "EXTRA"));
     return {
       id: bl.id,
       blNumber: bl.blNumber,
@@ -166,18 +177,26 @@ export async function listDelivery(user: Principal, tab: "pending" | "approved" 
       status: payment?.status ?? "DRAFT",
       amount: num(payment?.amount),
       currency: (payment?.currency === "USD" ? "USD" : "KSH") as MoneyCurrency,
-      rejectReason: payment?.rejectReason ?? "",
       urgent: shippingUrgent(gateIn, today, approved),
       approved,
+      doPaid,
       issued,
+      stage: doFileStage({ status: payment?.status, paid: doPaid }),
+      awaitingAccounts,
+      awaitingPay,
+      hasRejected,
+      additional: Boolean(pendingExtra),
+      rejectReason: payment?.status === "REJECTED" ? payment.rejectReason || "" : bl.payments.find((row) => row.status === "REJECTED")?.rejectReason || "",
+      rejectedBy: names.get((payment?.status === "REJECTED" ? payment.reviewedById : bl.payments.find((row) => row.status === "REJECTED")?.reviewedById) || "") || "",
+      rejectedAt: (payment?.status === "REJECTED" ? payment.reviewedAt : bl.payments.find((row) => row.status === "REJECTED")?.reviewedAt) ?? null,
     };
   });
-  const ordered = (rows: typeof mapped) => sortEntryFirst(tab === "pending" ? sortByUrgency(rows) : rows);
-  if (tab === "issued") return { today, rows: ordered(mapped.filter((row) => row.issued)) };
-  if (tab === "status") return { today, rows: ordered(mapped.filter((row) => row.approved && !row.issued)) };
-  if (tab === "approved") return { today, rows: ordered(mapped.filter((row) => row.approved)) };
-  if (tab === "rejected") return { today, rows: ordered(mapped.filter((row) => row.status === "REJECTED")) };
-  return { today, rows: ordered(mapped.filter((row) => row.status === "DRAFT" || row.status === "PENDING")) };
+  const ordered = (list: typeof mapped) => sortEntryFirst(key === "fresh" ? sortByUrgency(list) : list);
+  if (key === "approval") return { today, rows: ordered(mapped.filter((row) => row.awaitingAccounts)) };
+  if (key === "approved") return { today, rows: ordered(mapped.filter((row) => row.awaitingPay)) };
+  if (key === "status") return { today, rows: ordered(mapped.filter((row) => row.doPaid)) };
+  if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected)) };
+  return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts)) };
 }
 
 export async function countUnseenDoEntryAlerts(user: Principal) {
@@ -266,6 +285,8 @@ export async function getDelivery(user: Principal, id: string) {
     ),
     hasShippingInvoice: files.some((file) => file.slotKey === doInvoiceSlot() && !file.superseded),
     hasGuarantee: files.some((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded),
+    paymentBlock: secondNormalPaymentBlock({ openOrPaid: Boolean(bl.doRecord?.paid) || payment?.status === "PENDING" || payment?.status === "APPROVED" }),
+    reviewedByName: payment?.reviewedById ? (await prisma.user.findUnique({ where: { id: payment.reviewedById }, select: { name: true } }))?.name || "" : "",
   };
 }
 
@@ -274,12 +295,21 @@ async function requireFile(actorId: string, blId: string, scope: "any" | "UPDATE
   if (!actor || !(await visibleFileId(actor, blId, scope))) throw new OfficeError("BL not found", 404);
 }
 
+async function notePayment(paymentId: string, kind: string, actorId: string, note = "") {
+  const actor = await viewerPrincipal(actorId);
+  await prisma.paymentEvent.create({ data: { paymentId, kind, actorName: actor?.name || "Staff", note } });
+}
+
 export async function submitDoPayment(actorId: string, blId: string, amount: number, currency: MoneyCurrency) {
   await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl?.gateInDate) throw new OfficeError("Gate in is required before a DO payment");
   const current = doPayment(bl);
-  if (current?.status === "PENDING") throw new OfficeError("This DO payment is already with Accounts");
+  const openOrPaid = Boolean(bl.doRecord?.paid) || bl.payments.some((row) => row.kind === "DO" && (row.status === "PENDING" || row.status === "APPROVED") && row.id !== current?.id);
+  const blocked = secondNormalPaymentBlock({ openOrPaid: openOrPaid || current?.status === "PENDING" || current?.status === "APPROVED" || Boolean(bl.doRecord?.paid && current?.kind === "DO") });
+  if (current?.status === "PENDING" || current?.status === "APPROVED" || (bl.doRecord?.paid && current)) {
+    throw new OfficeError(blocked || "This BL already has a payment request that is open or paid.");
+  }
   if (current && amountChangeResetsApproval(current.status, num(current.amount), current.currency, amount, currency)) {
     await prisma.paymentRequest.update({
       where: { id: current.id },
@@ -305,20 +335,23 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
     submittedById: actorId,
     submittedAt: new Date(),
   };
-  if (current) await prisma.paymentRequest.update({ where: { id: current.id }, data });
-  else await prisma.paymentRequest.create({ data: { blId: bl.id, ...data } });
-  await audit(actorId, bl.id, "CREATE", `DO payment submitted, ${currency} ${amount}`, true);
+  const saved = current
+    ? await prisma.paymentRequest.update({ where: { id: current.id }, data })
+    : await prisma.paymentRequest.create({ data: { blId: bl.id, ...data } });
+  if (current?.status === "REJECTED") await notePayment(saved.id, "REDO", actorId, current.rejectReason || "");
+  await notePayment(saved.id, "REQUESTED", actorId, `${currency} ${amount}`);
+  await audit(actorId, bl.id, "CREATE", `DO payment requested, ${currency} ${amount}`, true);
 }
 
 export async function createExtra(actorId: string, blId: string, chargeType: string, description: string, amount: number, currency: MoneyCurrency) {
   await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl?.gateInDate) throw new OfficeError("Gate in is required");
-  if (!["DETENTION", "GUARANTEE_VALIDATION", "OTHER"].includes(chargeType)) throw new OfficeError("Choose a charge type");
+  if (!EXTRA_CHARGE_TYPES.some((type) => type.key === chargeType)) throw new OfficeError("Choose a charge type");
   if (chargeType === "OTHER" && !description.trim()) throw new OfficeError("Describe the other charge");
   if (!(amount > 0)) throw new OfficeError("Enter the charge amount");
   const created = await prisma.paymentRequest.create({
-    data: { blId: bl.id, kind: "EXTRA", chargeType, description: description.trim() || null, amount, currency, status: "DRAFT" },
+    data: { blId: bl.id, kind: "EXTRA", chargeType, description: description.trim() || null, amount, currency, status: "DRAFT", additional: true },
   });
   await audit(actorId, bl.id, "CREATE", `Extra charge drafted: ${chargeLabel("EXTRA", chargeType, description)}`, true);
   return created.id;
@@ -333,9 +366,10 @@ export async function submitExtra(actorId: string, paymentId: string) {
   if (issues.length) throw new OfficeError(issues[0]);
   await prisma.paymentRequest.update({
     where: { id: payment.id },
-    data: { status: "PENDING", rejectReason: null, submittedById: actorId, submittedAt: new Date() },
+    data: { status: "PENDING", additional: true, rejectReason: null, submittedById: actorId, submittedAt: new Date() },
   });
-  await audit(actorId, payment.blId, "CREATE", `Extra charge submitted: ${chargeLabel(payment.kind, payment.chargeType, payment.description)}`, true);
+  await notePayment(payment.id, "REQUESTED", actorId, chargeLabel(payment.kind, payment.chargeType, payment.description));
+  await audit(actorId, payment.blId, "CREATE", `Additional charge requested: ${chargeLabel(payment.kind, payment.chargeType, payment.description)}`, true);
   return payment.blId;
 }
 
@@ -343,12 +377,38 @@ export async function redoPayment(actorId: string, paymentId: string) {
   const payment = await prisma.paymentRequest.findUnique({ where: { id: paymentId } });
   if (!payment) throw new OfficeError("Payment not found", 404);
   if (!afterRedo(payment.status)) throw new OfficeError("Only a rejected payment can be re-done");
+  await notePayment(payment.id, "REDO", actorId, payment.rejectReason || "");
   await prisma.paymentRequest.update({
     where: { id: payment.id },
-    data: { status: "DRAFT", rejectReason: null, reviewedById: null, reviewedAt: null },
+    data: { status: "DRAFT", reviewedById: null, reviewedAt: null },
   });
-  await audit(actorId, payment.blId, "UPDATE", `Re-opened rejected ${isDoPayment(payment.kind) ? "DO payment" : chargeLabel(payment.kind, payment.chargeType, payment.description)}`);
+  await audit(actorId, payment.blId, "UPDATE", `Re-opened rejected ${isDoPayment(payment.kind) ? "DO payment" : chargeLabel(payment.kind, payment.chargeType, payment.description)}. Previous reason kept: ${payment.rejectReason || ""}`);
   return payment.blId;
+}
+
+export async function recordDoPaid(actor: { id: string; name: string }, blId: string, paidAmount: number, paidAtRaw: string) {
+  await requireFile(actor.id, blId, "DELIVERY");
+  const bl = await loadBl(blId);
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const payment = doPayment(bl);
+  if (!payment || payment.status !== "APPROVED") throw new OfficeError("Record the payment after Accounts approves it");
+  if (bl.doRecord?.paid) throw new OfficeError("This BL is already paid");
+  if (!(paidAmount > 0)) throw new OfficeError("Enter the amount paid");
+  const pop = await currentSlot(bl.id, POP_SLOT);
+  if (!pop) throw new OfficeError("Proof of payment is required");
+  const paidAt = clockTime(paidAtRaw);
+  if (!paidAt) throw new OfficeError("Paid at is required");
+  await prisma.doRecord.upsert({
+    where: { blId: bl.id },
+    create: { blId: bl.id, paid: true, paidAt, paidByName: actor.name },
+    update: { paid: true, paidAt, paidByName: actor.name },
+  });
+  await prisma.paymentRequest.update({
+    where: { id: payment.id },
+    data: { paidAmount, paidAt, paidByName: actor.name, approvedAmount: payment.approvedAmount ?? payment.amount },
+  });
+  await notePayment(payment.id, "PAID", actor.id, `${payment.currency} ${paidAmount}. Proof of payment: /api/attachments/${pop.id} (${pop.fileName})`);
+  await audit(actor.id, bl.id, "UPDATE", `DO Paid by ${actor.name}. Requested ${payment.currency} ${num(payment.amount)}. Approved ${payment.currency} ${num(payment.approvedAmount ?? payment.amount)}. Paid ${payment.currency} ${paidAmount}. Proof of payment: /api/attachments/${pop.id} (${pop.fileName})`, true);
 }
 
 export async function saveDoStatus(
@@ -359,11 +419,9 @@ export async function saveDoStatus(
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl) throw new OfficeError("BL not found", 404);
-  if (doPayment(bl)?.status !== "APPROVED") throw new OfficeError("DO status opens after Accounts approves the shipping payment");
+  if (!bl.doRecord?.paid) throw new OfficeError("D.O status opens after the payment is recorded");
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
-  const pop = input.paid ? await currentSlot(bl.id, POP_SLOT) : null;
-  const paidAt = input.paid ? clockTime(input.paidAt || "") : null;
-  const issues = doStatusIssues({ ...input, hasGuarantee, hasPop: Boolean(pop), paidAt: input.paidAt });
+  const issues = doStatusIssues({ ...input, paid: false, hasGuarantee, hasPop: true, paidAt: "" });
   if (issues.length) throw new OfficeError(issues[0]);
   const previous = bl.doRecord;
   const now = new Date();
@@ -372,15 +430,10 @@ export async function saveDoStatus(
     if (!was) return { at: now, name: actor.name };
     return { at: at ?? now, name: name || actor.name };
   };
-  const paidName = input.paid ? previous?.paid && previous.paidByName ? previous.paidByName : actor.name : null;
   const lodged = keep(input.lodged, Boolean(previous?.lodged), previous?.lodgedAt, previous?.lodgedByName);
-  const paidStamp = input.paid ? paidAt : null;
   const telexOn = input.telexConfirmed;
   const issued = keep(input.issued, Boolean(previous?.issued), previous?.issuedAt, previous?.issuedByName);
   const data = {
-    paid: input.paid,
-    paidAt: paidStamp,
-    paidByName: paidName,
     lodged: input.lodged,
     lodgedAt: lodged.at,
     lodgedByName: lodged.name,
@@ -395,9 +448,6 @@ export async function saveDoStatus(
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
   const changes: string[] = [];
-  if (Boolean(previous?.paid) !== input.paid || (input.paid && previous?.paidAt?.toISOString() !== paidStamp?.toISOString())) {
-    changes.push(input.paid ? `DO Paid ticked by ${actor.name} at ${paidStamp?.toISOString().slice(0, 16).replace("T", " ")}. Proof of payment: /api/attachments/${pop?.id} (${pop?.fileName})` : `DO Paid cleared by ${actor.name}`);
-  }
   if (Boolean(previous?.lodged) !== input.lodged) changes.push(`DO Lodged ${input.lodged ? "ticked" : "cleared"}`);
   if (Boolean(previous?.telexConfirmed) !== telexOn) changes.push(`Telex Released ${telexOn ? "ticked" : "cleared"}`);
   if (Boolean(previous?.issued) !== input.issued) changes.push(`DO Issued ${input.issued ? "ticked" : "cleared"}`);
@@ -413,6 +463,7 @@ export async function undoDoPaid(actor: Principal, blId: string, reason: string)
   const bl = await loadBl(blId);
   if (!bl?.doRecord?.paid) throw new OfficeError("This file is not marked DO Paid", 404);
   await prisma.doRecord.update({ where: { blId: bl.id }, data: { paid: false, paidAt: null, paidByName: null } });
+  await prisma.paymentRequest.updateMany({ where: { blId: bl.id, kind: "DO" }, data: { paidAmount: null, paidAt: null, paidByName: null } });
   await audit(actor.id, bl.id, "UPDATE", `DO Paid undone by ${actor.name}. Reason: ${reason.trim()}`, true, {
     before: { paid: true, paidAt: bl.doRecord.paidAt, paidByName: bl.doRecord.paidByName },
     after: { paid: false, paidAt: null, paidByName: null, reason: reason.trim() },
@@ -426,6 +477,7 @@ export async function listApprovals() {
     include: { bl: { include: { consignee: true, attachments: { where: { superseded: false } } } } },
     orderBy: { submittedAt: "asc" },
   });
+  const open = await openPaymentBls();
   return rows.map((row) => {
     const slot = row.kind === "DO" ? doInvoiceSlot() : doInvoiceSlot(row.id);
     const file = row.bl.attachments.find((item) => item.slotKey === slot);
@@ -435,7 +487,9 @@ export async function listApprovals() {
       blNumber: row.bl.blNumber,
       clientLabel: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
       label: chargeLabel(row.kind, row.chargeType, row.description),
+      additional: row.additional || row.kind === "EXTRA",
       doPayment: isDoPayment(row.kind),
+      duplicate: possibleDoublePayment(row.bl.blNumber, row.blId, open.map((item) => ({ ...item, openOrPaid: true }))),
       amount: num(row.amount),
       currency: row.currency,
       ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
@@ -446,8 +500,15 @@ export async function listApprovals() {
   });
 }
 
-export async function decidePayment(actorId: string, paymentId: string, decision: "approve" | "reject", reason: string) {
-  const payment = await prisma.paymentRequest.findUnique({ where: { id: paymentId } });
+async function openPaymentBls() {
+  return prisma.billOfLading.findMany({
+    where: { payments: { some: { kind: "DO", status: { in: ["PENDING", "APPROVED"] } } } },
+    select: { id: true, blNumber: true },
+  });
+}
+
+export async function decidePayment(actorId: string, paymentId: string, decision: "approve" | "reject", reason: string, overrideReason = "") {
+  const payment = await prisma.paymentRequest.findUnique({ where: { id: paymentId }, include: { bl: true } });
   if (!payment || payment.status !== "PENDING") throw new OfficeError("This request is not waiting for approval");
   if (decision === "reject") {
     const issues = rejectIssues(reason);
@@ -456,13 +517,28 @@ export async function decidePayment(actorId: string, paymentId: string, decision
       where: { id: payment.id },
       data: { status: "REJECTED", rejectReason: reason.trim(), reviewedById: actorId, reviewedAt: new Date() },
     });
+    await notePayment(payment.id, "REJECTED", actorId, reason.trim());
     await audit(actorId, payment.blId, "REJECT", `Rejected ${chargeLabel(payment.kind, payment.chargeType, payment.description)}: ${reason.trim()}`, true);
     return;
   }
+  const open = await openPaymentBls();
+  const duplicate = possibleDoublePayment(payment.bl.blNumber, payment.blId, open.map((row) => ({ ...row, openOrPaid: true })));
+  if (duplicate && !payment.duplicateOverrideReason) {
+    const actor = await viewerPrincipal(actorId);
+    if (!actor || (!isAdmin(actor) && !isSuperAdmin(actor))) throw new OfficeError("Possible double payment. An Admin must approve with a reason.", 403);
+    if (!overrideReason.trim()) throw new OfficeError("Possible double payment. Enter a reason to override.");
+    await prisma.paymentRequest.update({
+      where: { id: payment.id },
+      data: { duplicateOverrideReason: overrideReason.trim(), duplicateOverrideById: actorId, duplicateOverrideAt: new Date() },
+    });
+    await notePayment(payment.id, "DUPLICATE_OVERRIDE", actorId, overrideReason.trim());
+    await audit(actorId, payment.blId, "UPDATE", `Possible double payment overridden by ${actor.name}. Reason: ${overrideReason.trim()}`, true);
+  }
   await prisma.paymentRequest.update({
     where: { id: payment.id },
-    data: { status: "APPROVED", rejectReason: null, reviewedById: actorId, reviewedAt: new Date() },
+    data: { status: "APPROVED", approvedAmount: payment.amount, rejectReason: null, reviewedById: actorId, reviewedAt: new Date() },
   });
+  await notePayment(payment.id, "APPROVED", actorId, `${payment.currency} ${num(payment.amount)}`);
   if (payment.kind === "DO") {
     const bl = await prisma.billOfLading.findUnique({ where: { id: payment.blId } });
     await prisma.accountingSheet.upsert({

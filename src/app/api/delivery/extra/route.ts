@@ -11,6 +11,7 @@ export async function POST(req: Request) {
   if (denied) return respond(req, denied.status, denied.body.error, "/login");
   const fields = await readFields(req);
   try {
+    if (!fields.paymentId && fields.confirmAdditional !== "on") throw new OfficeError("Tick that this is an additional charge");
     if (fields.paymentId) {
       const blId = await submitExtra(user!.id, fields.paymentId);
       return respond(req, 200, "Extra charge sent to Accounts", `/delivery/${blId}`);

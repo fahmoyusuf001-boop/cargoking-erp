@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
-import { POP_SLOT, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
+import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { dueTotals, nextScdNumber, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
@@ -64,6 +64,41 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     entryRegisteredAt: row.bl.entryRegisteredAt,
   }));
   return { lines: shippingDueLines(charges, onDate, rate), cleared: shippingClearedLines(charges, rate), rate, rateOn };
+}
+
+export async function listProcessedPayments() {
+  const rows = await prisma.paymentRequest.findMany({
+    where: { OR: [{ kind: "DO", bl: { doRecord: { is: { paid: true } } } }, { paidAmount: { not: null } }] },
+    include: { bl: { include: { consignee: true, doRecord: true, attachments: { where: { superseded: false } } } } },
+    orderBy: { paidAt: "desc" },
+  });
+  return rows.flatMap((row) => {
+    const slot = row.kind === "DO" ? POP_SLOT : `do:pop:${row.id}`;
+    const pop = row.bl.attachments.find((file) => file.slotKey === (row.kind === "DO" ? POP_SLOT : slot) && !file.missingNote) || (row.kind === "DO" ? row.bl.attachments.find((file) => file.slotKey === POP_SLOT && !file.missingNote) : undefined);
+    if (!pop) return [];
+    const requested = Number(row.amount);
+    const approved = Number(row.approvedAmount ?? row.amount);
+    const paid = Number(row.paidAmount ?? row.amount);
+    const gap = amountMismatch(approved, paid);
+    return [{
+      id: row.id,
+      blNumber: row.bl.blNumber,
+      consignee: row.bl.consignee.name,
+      client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
+      additional: row.additional || row.kind === "EXTRA",
+      label: chargeLabel(row.kind, row.chargeType, row.description),
+      currency: row.currency,
+      requested,
+      approved,
+      paid,
+      mismatch: gap.mismatch,
+      difference: gap.difference,
+      popId: pop.id,
+      popName: pop.fileName,
+      paidAt: row.paidAt || row.bl.doRecord?.paidAt || null,
+      paidBy: row.paidByName || row.bl.doRecord?.paidByName || "",
+    }];
+  });
 }
 
 export async function printShippingDue(actor: Principal, onDate: string | null): Promise<{ pdf: Buffer; number: string }> {

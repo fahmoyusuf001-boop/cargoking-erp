@@ -3,10 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import { DoStatusForm } from "@/components/do-status-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
+import { RecordPaymentForm } from "@/components/record-payment-form";
 import { FileLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
-import { formatDisplayDate } from "@/lib/dates";
-import { nairobiDateTimeLocal } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -23,7 +23,9 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const history = await auditTrail(row.id, user);
   const stamp = (name?: string | null, at?: Date | string | null) => (name && at ? `${name} · ${String(at).slice(0, 16).replace("T", " ")}` : "");
   const payment = row.payment;
-  const showStatus = query.tab === "status" || row.approved;
+  const showPayForm = editable && (!payment || payment.status === "DRAFT" || payment.status === "REJECTED");
+  const showRecord = editable && payment?.status === "APPROVED" && !row.doRecord?.paid;
+  const showStatus = Boolean(row.doRecord?.paid);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -59,17 +61,10 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         {payment?.status === "PENDING" ? <p className="pill amber">With Accounts for approval</p> : null}
         {payment?.status === "APPROVED" ? <p className="pill green">Approved · {payment.currency} {Number(payment.amount).toLocaleString("en-KE")} = KSH {toKsh(Number(payment.amount), payment.currency === "USD" ? "USD" : "KSH", row.fxRate).toLocaleString("en-KE")}</p> : null}
         {payment?.status === "REJECTED" ? (
-          <>
-            <p className="flash bad">Rejected: {payment.rejectReason}</p>
-            {editable ? (
-              <form action="/api/delivery/redo" method="post">
-                <input type="hidden" name="paymentId" value={payment.id} />
-                <button className="btn" type="submit">Re-do</button>
-              </form>
-            ) : null}
-          </>
+          <p className="flash bad">Rejected{row.reviewedByName ? ` by ${row.reviewedByName}` : ""}{payment.reviewedAt ? ` · ${formatNairobiDateTime(payment.reviewedAt)}` : ""}: {payment.rejectReason}</p>
         ) : null}
-        {(!payment || payment.status === "DRAFT") && editable ? (
+        {row.paymentBlock && !showRecord ? <p className="flash bad">{row.paymentBlock}</p> : null}
+        {showPayForm ? (
           <>
             <UploadSlot blId={row.id} slot={doInvoiceSlot()} label="Shipping invoice (required)" back={`/delivery/${row.id}`} />
             {row.files.filter((file) => file.slotKey === doInvoiceSlot()).map((file) => (
@@ -78,17 +73,20 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
                 <span>v{file.version} · {file.uploadedBy} · {file.uploadedAt.slice(0, 16).replace("T", " ")}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
-            <PayForm blId={row.id} hasInvoice={row.hasShippingInvoice} fxRate={row.fxRate} amountDefault={payment ? Number(payment.amount) : undefined} currencyDefault={payment?.currency === "USD" ? "USD" : "KSH"} />
+            <PayForm blId={row.id} hasInvoice={row.hasShippingInvoice} fxRate={row.fxRate} amountDefault={payment ? Number(payment.amount) : undefined} currencyDefault={payment?.currency === "USD" ? "USD" : "KSH"} blocked={payment?.status === "REJECTED" ? null : row.paymentBlock} resubmit={payment?.status === "REJECTED"} />
           </>
+        ) : null}
+        {showRecord && payment ? (
+          <RecordPaymentForm blId={row.id} currency={payment.currency} approved={Number(payment.approvedAmount ?? payment.amount)} hasPop={row.files.some((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote)} paidAt={nairobiDateTimeLocal()} />
         ) : null}
       </section>
 
       <section className="section">
         <h2>Extra charges</h2>
-        <p className="muted">Detention, guarantee validation, or another charge. Each one needs an invoice and is labelled with its type, not as a DO payment.</p>
+        <p className="muted">ADDITIONAL charge on this BL (demurrage, detention, storage, or other). It is not a second shipping payment. Accounts still has to approve it.</p>
         {row.extras.map((extra) => (
           <div key={extra.id}>
-            <p><b>{chargeLabel(extra.kind, extra.chargeType, extra.description)}</b> · {extra.currency} {Number(extra.amount).toLocaleString("en-KE")} · {extra.status}</p>
+            <p><span className="pill amber">ADDITIONAL</span> <b>{chargeLabel(extra.kind, extra.chargeType, extra.description)}</b> · {extra.currency} {Number(extra.amount).toLocaleString("en-KE")} · {extra.status}</p>
             {extra.status === "REJECTED" ? <p className="flash bad">{extra.rejectReason}</p> : null}
             {extra.status === "REJECTED" && editable ? (
               <form action="/api/delivery/redo" method="post">
@@ -116,6 +114,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         {editable ? (
           <form action="/api/delivery/extra" method="post" className="form-grid">
             <input type="hidden" name="blId" value={row.id} />
+            <input type="hidden" name="additional" value="1" />
+            <label className="field"><input type="checkbox" name="confirmAdditional" required /> This is an additional charge, not a second shipping payment</label>
             <label className="field">Type
               <select name="chargeType" required>
                 {EXTRA_CHARGE_TYPES.map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
@@ -131,7 +131,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         ) : null}
       </section>
 
-      {showStatus && row.approved ? (
+      {showStatus ? (
         <section className="section" id="status">
           <h2>D.O status</h2>
           {row.doRecord?.issued ? (
@@ -144,7 +144,6 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           {editable ? (
             <DoStatusForm
               blId={row.id}
-              paid={Boolean(row.doRecord?.paid)}
               lodged={Boolean(row.doRecord?.lodged)}
               telex={Boolean(row.doRecord?.telexConfirmed)}
               telexBy={row.doRecord?.telexConfirmedBy ?? ""}
@@ -152,10 +151,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
               doExpiry={row.doExpiry ?? ""}
               guaranteeExpiry={row.guaranteeExpiry ?? ""}
               hasGuarantee={row.hasGuarantee}
-              hasPop={row.files.some((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote)}
-              paidAt={row.doRecord?.paidAt ? row.doRecord.paidAt.toISOString().slice(0, 16) : nairobiDateTimeLocal()}
               stamps={{
-                paid: stamp(row.doRecord?.paidByName, row.doRecord?.paidAt),
                 lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),
                 telex: stamp(row.doRecord?.telexConfirmedBy, row.doRecord?.telexAt),
                 issued: stamp(row.doRecord?.issuedByName, row.doRecord?.issuedAt),

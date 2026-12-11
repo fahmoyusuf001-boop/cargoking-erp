@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   if (denied) return respond(req, denied.status, denied.body.error, "/login");
   const fields = await readFields(req);
   try {
-    await decidePayment(user!.id, fields.paymentId, fields.decision === "reject" ? "reject" : "approve", fields.reason || "");
+    await decidePayment(user!.id, fields.paymentId, fields.decision === "reject" ? "reject" : "approve", fields.reason || "", fields.overrideReason || "");
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, "/accounting?tab=approval");
     throw error;
