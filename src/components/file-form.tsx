@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, buildContainerLines, containerSummary, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind; dischargeDate: string; gatedInDate: string };
@@ -36,6 +36,8 @@ export function FileForm({
     cbm: number | null;
     client?: string;
     clientOther?: string;
+    clearanceStation?: string;
+    clearanceStationOther?: string;
   };
 }) {
   const router = useRouter();
@@ -46,6 +48,7 @@ export function FileForm({
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
   const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "GENERAL", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "GENERAL" as ContainerKind, dischargeDate: "", gatedInDate: "" })));
   const [client, setClient] = useState(initial?.client || "");
+  const [station, setStation] = useState(initial?.clearanceStation || "CNT/PORT CLEARANCE");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -92,6 +95,8 @@ export function FileForm({
           cbm: cargo === "LOOSE" ? form.get("cbm") : null,
           client,
           clientOther: String(form.get("clientOther") || ""),
+          clearanceStation: station,
+          clearanceStationOther: String(form.get("clearanceStationOther") || ""),
           dangerousCargo: dangerous,
           imdgClass: String(form.get("imdgClass") || ""),
           unNumber: String(form.get("unNumber") || ""),
@@ -106,14 +111,15 @@ export function FileForm({
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
         });
-        const payload = (await response.json()) as { error?: string; id?: string; warnings?: string[] };
+        const payload = (await response.json()) as { error?: string; id?: string; warnings?: string[]; tab?: string };
         setPending(false);
         if (!response.ok) {
           setError(payload.error || "Could not save");
           return;
         }
         if (payload.warnings?.length) setWarnings(payload.warnings);
-        router.push(body.gateInDate ? "/updates?tab=discharged&ok=Discharged" : "/updates?tab=awaiting&ok=Saved");
+        const next = payload.tab && payload.tab !== "all" ? `/updates?tab=${payload.tab}&ok=Saved` : "/updates?ok=Saved";
+        router.push(next);
         router.refresh();
       }}
     >
@@ -170,6 +176,17 @@ export function FileForm({
         <label className="field">Shipping line
           <input name="shippingLine" defaultValue={initial?.shippingLine ?? ""} placeholder="Strongly recommended" />
         </label>
+        <label className="field">Station of Clearance
+          <select value={station} onChange={(event) => setStation(event.target.value)}>
+            {CLEARANCE_STATIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+            <option value="OTHER">Other</option>
+          </select>
+        </label>
+        {station === "OTHER" ? (
+          <label className="field">Station name
+            <input name="clearanceStationOther" required defaultValue={initial?.clearanceStationOther ?? ""} />
+          </label>
+        ) : null}
         <label className="field">Cargo type
           <select
             value={cargo}

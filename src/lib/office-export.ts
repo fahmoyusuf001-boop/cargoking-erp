@@ -31,6 +31,7 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
     row.gateInDate ?? "",
     phaseLabel(row.phase),
     row.priority ? "PRIORITY" : "",
+    row.clearanceLabel,
   ]);
   return [[...UPDATE_EXPORT_COLUMNS], ...body];
 }

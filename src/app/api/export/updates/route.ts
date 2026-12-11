@@ -11,10 +11,11 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "You do not have access to this module" }, { status: 403 });
   }
   const url = new URL(req.url);
-  const tab = url.searchParams.get("tab") === "discharged" ? "discharged" : url.searchParams.get("tab") === "awaiting" ? "awaiting" : "all";
+  const raw = url.searchParams.get("tab") || "all";
+  const tab = raw === "vessel" ? "vessel" : raw === "discharge" || raw === "awaiting" ? "discharge" : raw === "gate" || raw === "discharged" || raw === "gated" ? "gate" : raw === "registered" ? "registered" : "all";
   const { rows } = await listUpdates(user, tab);
   const matrix = updatesMatrix(rows);
-  const title = tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : "All files";
+  const title = tab === "vessel" ? "Awaiting Vessel" : tab === "discharge" ? "Awaiting Discharge" : tab === "gate" ? "Discharged/Gate In" : tab === "registered" ? "Entry Registered" : "All files";
   if (url.searchParams.get("format") === "pdf") {
     const buffer = await matrixPdf(title, matrix);
     return new NextResponse(new Uint8Array(buffer), {

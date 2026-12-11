@@ -297,6 +297,8 @@ model BillOfLading {
   looseCbm                   Decimal?   @db.Decimal(14, 3)
   officeClient               String?
   officeClientOther          String?
+  clearanceStation           String    @default("CNT/PORT CLEARANCE")
+  clearanceStationOther      String?
   entryStatus                String?
   officeEntryNumber          String?
   entryRegisteredAt          DateTime?

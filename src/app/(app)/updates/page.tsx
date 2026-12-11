@@ -1,14 +1,49 @@
 import Link from "next/link";
 import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
+import { StationChange } from "@/components/station-change";
 import { Tabs } from "@/components/tabs";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
-import { listUpdates } from "@/server/office-store";
+import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { formatDisplayDate } from "@/lib/dates";
-import { dangerousTag, plugLabel, statementClientTabs, storageHoldLabel } from "@/lib/office";
+import { dangerousTag, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
+
+const TITLES: Record<UpdatesListTab, string> = {
+  all: "All files",
+  vessel: "Awaiting Vessel",
+  discharge: "Awaiting Discharge",
+  gate: "Discharged/Gate In",
+  registered: "Entry Registered",
+};
+
+function readTab(value?: string): UpdatesListTab {
+  if (value === "vessel") return "vessel";
+  if (value === "discharge" || value === "awaiting") return "discharge";
+  if (value === "gate" || value === "discharged" || value === "gated") return "gate";
+  if (value === "registered") return "registered";
+  return "all";
+}
+
+function stationGroups(rows: UpdateRow[]) {
+  const order = ["CNT/PORT CLEARANCE", "MCT", "FOCUS", "AUT", "LPC"];
+  const buckets = new Map<string, { heading: string; rows: UpdateRow[] }>();
+  for (const row of rows) {
+    const key = row.clearanceStation === "OTHER" ? `OTHER:${row.clearanceStationOther.toUpperCase()}` : row.clearanceStation;
+    const current = buckets.get(key) ?? { heading: pendingEntryHeading(row.clearanceStation, row.clearanceStationOther), rows: [] };
+    current.rows.push(row);
+    buckets.set(key, current);
+  }
+  const fixed = order.map((key) => buckets.get(key)).filter((group): group is { heading: string; rows: UpdateRow[] } => Boolean(group && group.rows.length));
+  const rest = [...buckets.entries()]
+    .filter(([key]) => !order.includes(key))
+    .map(([, group]) => group)
+    .filter((group) => group.rows.length)
+    .sort((a, b) => a.heading.localeCompare(b.heading));
+  return [...fixed, ...rest];
+}
 
 export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -16,15 +51,16 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
-  const tab = query.tab === "registered" ? "registered" : query.tab === "gated" ? "gated" : query.tab === "discharged" ? "discharged" : query.tab === "awaiting" ? "awaiting" : "all";
-  const [all, awaiting, discharged, gated, registered] = await Promise.all([
+  const tab = readTab(query.tab);
+  const [all, vessel, discharge, gate, registered] = await Promise.all([
     listUpdates(user, "all"),
-    listUpdates(user, "awaiting"),
-    listUpdates(user, "discharged"),
-    listUpdates(user, "gated"),
+    listUpdates(user, "vessel"),
+    listUpdates(user, "discharge"),
+    listUpdates(user, "gate"),
     listUpdates(user, "registered"),
   ]);
-  const { rows, today } = tab === "awaiting" ? awaiting : tab === "discharged" ? discharged : tab === "gated" ? gated : tab === "registered" ? registered : all;
+  const lists = { all, vessel, discharge, gate, registered };
+  const { rows, today } = lists[tab];
   const requested = new Set(await pendingDeleteBlIds());
   const settings = await getSettings();
   const q = (query.q || "").trim().toLowerCase();
@@ -45,45 +81,56 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   if (query.q) backParams.set("q", query.q);
   if (client.toLowerCase() !== "all") backParams.set("client", client);
   const back = backParams.toString() ? `/updates?${backParams.toString()}` : "/updates";
+  const stageName = (row: UpdateRow) => {
+    const stage = updatesStage({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, gateInDate: row.gateInDate, today });
+    return stage === "registered" ? "Entry registered" : stage === "gate" ? "Discharged/Gate In" : stage === "vessel" ? "Awaiting vessel" : stage === "discharge" ? "Awaiting discharge" : "New file";
+  };
+  const dataRow = (row: UpdateRow) => (
+    <tr key={row.id} className={row.priority ? "priority" : undefined}>
+      {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
+      <td>{formatDisplayDate(row.dateReceived)}</td>
+      <td>{row.consigneeName}</td>
+      <td>{row.clientLabel || "—"}</td>
+      <td>
+        {tab === "gate" ? <StationChange blId={row.id} blNumber={row.blNumber} station={row.clearanceStation} other={row.clearanceStationOther} /> : <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>}
+        {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
+      </td>
+      <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
+      <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
+      <td>
+        {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
+        {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
+        {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
+        {row.reefer ? <div className="pill red">REEFER</div> : null}
+        {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
+      </td>
+      <td>{formatDisplayDate(row.eta)}</td>
+      <td>{stageName(row)}</td>
+      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+      <td>
+        {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
+        {row.entryRegistered ? <span className="pill green">Entry</span> : null}
+      </td>
+      <td>{row.clearanceLabel}</td>
+    </tr>
+  );
+  const columns = (bulk ? 1 : 0) + 12;
+  const body = tab === "gate"
+    ? stationGroups(shown).flatMap((group) => [
+        <tr className="station-head" key={group.heading}><td colSpan={columns}><b>{group.heading}</b> <span className="count">{group.rows.length}</span></td></tr>,
+        ...group.rows.map(dataRow),
+      ])
+    : shown.map(dataRow);
   const table = (
     <section className="section">
       <table>
         <thead>
           <tr>
             {bulk ? <th><SelectAll /> Select all</th> : null}
-            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th>
+            <th>Received</th><th>Consignee</th><th>Client</th><th>BL</th><th>Description of Goods</th><th>Vessel</th><th>Cargo</th><th>ETA</th><th>Status</th><th>Storage</th><th></th><th>Station of Clearance</th>
           </tr>
         </thead>
-        <tbody>
-          {shown.map((row) => (
-            <tr key={row.id} className={row.priority ? "priority" : undefined}>
-              {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
-              <td>{formatDisplayDate(row.dateReceived)}</td>
-              <td>{row.consigneeName}</td>
-              <td>{row.clientLabel || "—"}</td>
-              <td>
-                <Link href={`/updates/${row.id}`}>{row.blNumber}</Link>
-                {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
-              </td>
-              <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
-              <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
-              <td>
-                {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
-                {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
-                {row.openTop ? <div className="pill red">OPEN TOP</div> : null}
-                {row.reefer ? <div className="pill red">REEFER</div> : null}
-                {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
-              </td>
-              <td>{formatDisplayDate(row.eta)}</td>
-              <td>{row.phase === "gated-in" ? "Gated in" : row.phase === "discharged" ? "Discharged" : "Awaiting discharge"}</td>
-              <td>{storageHoldLabel({ dangerous: row.dangerousCargo, openTop: row.openTop }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
-              <td>
-                {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
-                {row.entryRegistered ? <span className="pill green">Entry</span> : row.priority ? <span className="pill red">Priority</span> : row.discharged ? <span className="pill amber">Discharged</span> : <span className="pill amber">Awaiting</span>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
+        <tbody>{body}</tbody>
       </table>
       {shown.length === 0 ? <p className="muted">No files in this list.</p> : null}
     </section>
@@ -95,8 +142,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <p className="label">Updates · {today}</p>
-          <h1>{tab === "awaiting" ? "Awaiting discharge" : tab === "discharged" ? "Discharged" : tab === "gated" ? "Gated in" : tab === "registered" ? "Entry Registered" : "All files"}</h1>
-          <p>Save a file without a gate-in date. Discharge comes first. Storage starts only when a container is gated in.</p>
+          <h1>{TITLES[tab]}</h1>
+          <p>A new file stays on All files until its ETA, discharge, or gate-in date shows where it belongs. An entry number finishes it on Entry Registered.</p>
         </div>
         <div className="row">
           {editable ? <Link className="btn" href="/updates/new">New file</Link> : null}
@@ -107,14 +154,15 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <div className="row">
         <Tabs tabs={[
           { href: "/updates", label: "All files", count: all.rows.length, active: tab === "all" },
-          { href: "/updates?tab=awaiting", label: "Awaiting discharge", count: awaiting.rows.length, active: tab === "awaiting" },
-          { href: "/updates?tab=discharged", label: "Discharged", count: discharged.rows.length, active: tab === "discharged" },
-          { href: "/updates?tab=gated", label: "Gated in", count: gated.rows.length, active: tab === "gated" },
+          { href: "/updates?tab=vessel", label: "Awaiting Vessel", count: vessel.rows.length, active: tab === "vessel" },
+          { href: "/updates?tab=discharge", label: "Awaiting Discharge", count: discharge.rows.length, active: tab === "discharge" },
+          { href: "/updates?tab=gate", label: "Discharged/Gate In", count: gate.rows.length, active: tab === "gate" },
           { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
         ]} />
-        <form action="/updates" method="get">
+        <form className="updates-search" action="/updates" method="get">
           {tab !== "all" ? <input type="hidden" name="tab" value={tab} /> : null}
-          <input name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
+          {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          <input className="pill-search" name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
         </form>
       </div>
       <Tabs tabs={[

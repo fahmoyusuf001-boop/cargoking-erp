@@ -28,18 +28,26 @@ import {
   isoContainerWarning,
   missingInvoices,
   sortAwaiting,
+  pendingEntryHeading,
   updatesExportHasMoney,
 } from "../src/lib/office";
 
 describe("Updates stages", () => {
-  it("keeps a file in exactly one stage and moves it to Entry Registered when the entry number is saved", () => {
-    expect(updatesStage({})).toBe("awaiting");
-    expect(updatesStage({ dischargeDate: "2026-12-01" })).toBe("discharged");
-    expect(updatesStage({ dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("gated");
-    expect(updatesStage({ entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01" })).toBe("registered");
-    expect(updatesStage({ entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");
-    expect(updatesStage({ entryNumber: "  26MBAIM0001  " })).toBe("registered");
-    expect(updatesStage({ entryNumber: "   ", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("gated");
+  it("puts each file on one Updates tab from the ETA, the gate-in, and the entry number", () => {
+    const today = "2026-12-11";
+    expect(updatesStage({ today })).toBe("all");
+    expect(updatesStage({ today, eta: "2026-12-28" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-12" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-11" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-01" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("gate");
+    expect(updatesStage({ today, eta: "2026-12-01", dischargeDate: "2026-12-10" })).toBe("gate");
+    expect(updatesStage({ today, entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");
+    expect(updatesStage({ today, entryNumber: "   ", dischargeDate: "2026-12-01" })).toBe("gate");
+    expect(pendingEntryHeading("CNT/PORT CLEARANCE")).toBe("PENDING ENTRY CNT/PORT CLEARANCE");
+    expect(pendingEntryHeading("MCT")).toBe("PENDING ENTRY MCT");
+    expect(pendingEntryHeading("OTHER", "Kilindini")).toBe("PENDING ENTRY Kilindini");
+    expect(UPDATE_EXPORT_COLUMNS.at(-1)).toBe("Station of Clearance");
   });
 
   it("alerts the delivery order team until DO Paid, and puts those files first", () => {

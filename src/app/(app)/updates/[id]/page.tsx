@@ -73,6 +73,8 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
             cbm: row.cbm,
             client: row.clientKey,
             clientOther: row.clientOther,
+            clearanceStation: row.clearanceStation,
+            clearanceStationOther: row.clearanceStationOther,
           }}
         />
       ) : (

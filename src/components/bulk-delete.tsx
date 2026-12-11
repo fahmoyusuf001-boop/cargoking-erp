@@ -51,7 +51,7 @@ export function BulkDeleteForm({ mode, back, children }: { mode: "erase" | "requ
         <input type="hidden" name="back" value={back} />
         <input ref={confirmRef} type="hidden" name="confirm" defaultValue="" />
         <input ref={reasonRef} type="hidden" name="reason" defaultValue="" />
-        <div className="row">
+        <div className="row bulk-bar">
           <button className={mode === "erase" ? "btn danger" : "btn"} type="submit">{mode === "erase" ? "Delete selected" : "Request delete"}</button>
           {error && !open ? <p className="flash bad">{error}</p> : null}
         </div>

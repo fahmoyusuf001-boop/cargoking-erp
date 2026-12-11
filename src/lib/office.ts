@@ -218,15 +218,42 @@ export function filePhase(input: { dischargeDate?: string | null; gateInDate?: s
   return "awaiting";
 }
 
-export type UpdatesStage = "awaiting" | "discharged" | "gated" | "registered";
+export const CLEARANCE_STATIONS = ["CNT/PORT CLEARANCE", "MCT", "FOCUS", "AUT", "LPC"] as const;
+export const DEFAULT_CLEARANCE_STATION = "CNT/PORT CLEARANCE";
 
-/** An entry number ends the Updates team's work. That file is only Entry Registered, whatever the discharge and gate-in dates say. */
-export function updatesStage(input: { entryNumber?: string | null; dischargeDate?: string | null; gateInDate?: string | null }): UpdatesStage {
+export type UpdatesListTab = "all" | "vessel" | "discharge" | "gate" | "registered";
+
+/** One Updates list only. Entry number wins. A gate-in or discharge date is Discharged/Gate In. A future ETA is Awaiting Vessel. Today's ETA, or an earlier one, is Awaiting Discharge. Anything still unclassified stays on All files. */
+export function updatesStage(input: {
+  entryNumber?: string | null;
+  eta?: string | null;
+  dischargeDate?: string | null;
+  gateInDate?: string | null;
+  today: string;
+}): UpdatesListTab {
   if ((input.entryNumber || "").trim()) return "registered";
-  const phase = filePhase(input);
-  if (phase === "gated-in") return "gated";
-  if (phase === "discharged") return "discharged";
-  return "awaiting";
+  if ((input.gateInDate || "").trim() || (input.dischargeDate || "").trim()) return "gate";
+  const eta = (input.eta || "").slice(0, 10);
+  const today = input.today.slice(0, 10);
+  if (eta && eta > today) return "vessel";
+  if (eta && eta <= today) return "discharge";
+  return "all";
+}
+
+export function clearanceIssues(station: string, other: string): string[] {
+  const key = station.trim();
+  if (key !== "OTHER" && !CLEARANCE_STATIONS.includes(key as (typeof CLEARANCE_STATIONS)[number])) return ["Choose a station of clearance"];
+  if (key === "OTHER" && !other.trim()) return ["Type the station name when Other is picked"];
+  return [];
+}
+
+export function clearanceLabel(station?: string | null, other?: string | null): string {
+  if ((station || "").trim() === "OTHER") return (other || "").trim() || "Other";
+  return (station || "").trim() || DEFAULT_CLEARANCE_STATION;
+}
+
+export function pendingEntryHeading(station?: string | null, other?: string | null): string {
+  return `PENDING ENTRY ${clearanceLabel(station, other)}`;
 }
 
 export function phaseLabel(phase: FilePhase): string {
@@ -411,10 +438,11 @@ export const UPDATE_EXPORT_COLUMNS = [
   "Gate In",
   "Status",
   "Priority",
+  "Station of Clearance",
 ] as const;
 
 export const ACCOUNTING_EXPORT_COLUMNS = [
-  ...UPDATE_EXPORT_COLUMNS.filter((column) => column !== "Priority"),
+  ...UPDATE_EXPORT_COLUMNS.filter((column) => column !== "Priority" && column !== "Station of Clearance"),
   "PORT/CFS CHARGES (KSH)",
   "SHIPPING CHARGES",
   "Shipping currency",
@@ -937,12 +965,12 @@ export function dashboardAlerts(roleKeys: string[], facts: DashboardFacts): Aler
   }
   if (show("UPDATES")) {
     for (const row of facts.etasDue) {
-      items.push({ tone: "red", title: `ETA due · ${row.blNumber}`, detail: "Awaiting discharge.", href: "/updates?tab=awaiting" });
+      items.push({ tone: "red", title: `ETA due · ${row.blNumber}`, detail: "Awaiting discharge.", href: "/updates?tab=discharge" });
     }
   }
   for (const row of facts.storageAlerts ?? []) {
     if (!show(row.role)) continue;
-    const href = row.role === "UPDATES" ? "/updates?tab=discharged" : row.role === "EMPTY" ? "/empty" : "/delivery";
+    const href = row.role === "UPDATES" ? "/updates?tab=gate" : row.role === "EMPTY" ? "/empty" : "/delivery";
     items.push({ tone: "red", title: `Storage · ${row.blNumber}`, detail: row.detail, href });
   }
   if (admin) {
