@@ -621,6 +621,14 @@ export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel:
 }
 
 /** One normal shipping payment moves Fresh → Pending Approval → Approved Payments → D.O Status. */
+/** Only an explicit approve is an approval. Anything else, including a missing value, is not approved. */
+export function paymentDecision(value: string | null | undefined): "approve" | "reject" | null {
+  const text = (value || "").trim().toLowerCase();
+  if (text === "approve") return "approve";
+  if (text === "reject") return "reject";
+  return null;
+}
+
 export function doFileStage(input: { status?: string | null; paid?: boolean }): DoListTab {
   if (input.status === "PENDING") return "approval";
   if (input.status === "REJECTED") return "rejected";

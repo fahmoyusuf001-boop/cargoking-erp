@@ -580,7 +580,7 @@ export async function decidePayment(actorId: string, paymentId: string, decision
     if (issues.length) throw new OfficeError(issues[0]);
     await prisma.paymentRequest.update({
       where: { id: payment.id },
-      data: { status: "REJECTED", rejectReason: reason.trim(), reviewedById: actorId, reviewedAt: new Date() },
+      data: { status: "REJECTED", approvedAmount: null, rejectReason: reason.trim(), reviewedById: actorId, reviewedAt: new Date() },
     });
     await notePayment(payment.id, "REJECTED", actorId, reason.trim());
     await audit(actorId, payment.blId, "REJECT", `Rejected ${chargeLabel(payment.kind, payment.chargeType, payment.description)}: ${reason.trim()}`, true);

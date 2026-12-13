@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountMismatch, doFileStage, doRecordTab, matchesDoSearch, normaliseBl, possibleDoublePayment, secondNormalPaymentBlock } from "../src/lib/office";
+import { amountMismatch, doFileStage, doRecordTab, matchesDoSearch, normaliseBl, paymentDecision, possibleDoublePayment, secondNormalPaymentBlock } from "../src/lib/office";
 
 describe("payment request pipeline", () => {
   it("treats spaced and dashed BL numbers as the same", () => {
@@ -44,5 +44,15 @@ describe("payment request pipeline", () => {
     expect(matchesDoSearch("142604414717", row)).toBe(true);
     expect(matchesDoSearch("summer", row)).toBe(true);
     expect(matchesDoSearch("other client", row)).toBe(false);
+  });
+
+  it("never treats a reject, or a missing choice, as approved", () => {
+    expect(paymentDecision("reject")).toBe("reject");
+    expect(paymentDecision("Reject")).toBe("reject");
+    expect(paymentDecision("approve")).toBe("approve");
+    expect(paymentDecision("")).toBeNull();
+    expect(paymentDecision(undefined)).toBeNull();
+    expect(doFileStage({ status: "REJECTED" })).toBe("rejected");
+    expect(doFileStage({ status: "REJECTED", paid: true })).toBe("rejected");
   });
 });
