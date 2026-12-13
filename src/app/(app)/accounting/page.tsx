@@ -62,18 +62,20 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                           </form>
                         </>
                       ) : (
-                        <form action="/api/accounting/decide" method="post" className="row">
-                          <input type="hidden" name="paymentId" value={row.id} />
-                          <input type="hidden" name="decision" value="approve" />
-                          {row.duplicate ? <input name="overrideReason" required placeholder="Reason to override the duplicate" /> : null}
-                          <button className="btn" type="submit">Approve</button>
-                        </form>
-                        <form action="/api/accounting/decide" method="post" className="row">
-                          <input type="hidden" name="paymentId" value={row.id} />
-                          <input type="hidden" name="decision" value="reject" />
-                          <input name="reason" required placeholder="Reason to reject" />
-                          <button className="btn secondary" type="submit">Reject</button>
-                        </form>
+                        <>
+                          <form action="/api/accounting/decide" method="post" className="row">
+                            <input type="hidden" name="paymentId" value={row.id} />
+                            <input type="hidden" name="decision" value="approve" />
+                            {row.duplicate ? <input name="overrideReason" required placeholder="Reason to override the duplicate" /> : null}
+                            <button className="btn" type="submit">Approve</button>
+                          </form>
+                          <form action="/api/accounting/decide" method="post" className="row">
+                            <input type="hidden" name="paymentId" value={row.id} />
+                            <input type="hidden" name="decision" value="reject" />
+                            <input name="reason" required placeholder="Reason to reject" />
+                            <button className="btn secondary" type="submit">Reject</button>
+                          </form>
+                        </>
                       )
                     ) : null}
                   </td>
