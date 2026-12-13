@@ -832,6 +832,23 @@ model DeleteRequest {
   @@index([blId, status])
 }
 
+model RecordDeleteRequest {
+  id            String    @id @default(cuid())
+  entity        String
+  entityId      String
+  label         String
+  reason        String
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  decideNote    String?
+
+  @@index([status, requestedAt])
+  @@index([entity, entityId, status])
+}
+
 model Setting {
   key   String @id
   value Json

@@ -1,3 +1,4 @@
+import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
@@ -7,6 +8,7 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const fields = await readFields(req);
+  if (!isSuperAdmin(user)) return respond(req, 403, "Only a Super Admin can decide a delete request", "/admin/deleted");
   try {
     if (fields.decision === "refuse") await refuseBillDeletion(user, fields.requestId, fields.reason || "");
     else await approveBillDeletion(user, fields.requestId);

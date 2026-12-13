@@ -3,6 +3,7 @@ import { normalizeEmail } from "@/lib/email-policy";
 export const ADMIN_ROLE = "OWNER";
 export const OWNER_LOCK_MESSAGE = "The owner account stays Admin and active";
 export const LAST_ADMIN_MESSAGE = "The last admin cannot be removed";
+export const SUPER_ADMIN_USER_MESSAGE = "Only a Super Admin can change users or roles";
 
 export function ownerEmail(): string {
   return normalizeEmail(process.env.OWNER_EMAIL || "");

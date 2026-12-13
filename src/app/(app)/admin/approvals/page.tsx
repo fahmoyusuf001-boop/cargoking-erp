@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
-import { isOwnerEmail } from "@/lib/account-guards";
+import { isOwnerEmail, isSuperAdmin } from "@/lib/account-guards";
 import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
 import { isWaitingSignup } from "@/lib/email-policy";
@@ -11,6 +11,7 @@ import { listPeople } from "@/server/flow-store";
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
+  const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
   const waiting = (await listPeople()).filter((person) => isWaitingSignup(person));
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
@@ -23,7 +24,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
         <div>
           <p className="label">Approvals</p>
           <h1>Waiting for admin approval</h1>
-          <p>Self-registered accounts stay inactive until an admin approves them. They cannot sign in before that.</p>
+          <p>{superAdmin ? "Self-registered accounts stay inactive until you approve them. They cannot sign in before that." : "You can see who is waiting. Only a Super Admin can approve or reject an account."}</p>
         </div>
       </div>
       <section className="section">
@@ -39,7 +40,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                   {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
                 </td>
                 <td>
-                  {isOwnerEmail(person.email) ? null : (
+                  {isOwnerEmail(person.email) || !superAdmin ? <span className="muted">Read only</span> : (
                     <>
                     <form action="/api/admin/users" method="post">
                       <input type="hidden" name="action" value="approve" />

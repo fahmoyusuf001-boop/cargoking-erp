@@ -11,7 +11,10 @@ export async function POST(req: Request) {
   const action = String(form.get("action") || "");
   try {
     if (action === "days") await saveDropDays(user, Number(form.get("days")));
-    else if (action === "archive") await archiveDepot(user, String(form.get("id") || ""));
+    else if (action === "archive") {
+      const result = await archiveDepot(user, String(form.get("id") || ""), String(form.get("reason") || ""));
+      return new NextResponse(null, { status: 303, headers: { Location: relativeLocation("/admin/depots", { key: "ok", value: result === "requested" ? "Delete requested. A Super Admin has to approve it." : "Depot removed" }) } });
+    }
     else await saveDepot(user, String(form.get("name") || ""));
   } catch (error) {
     if (error instanceof OfficeError) return new NextResponse(null, { status: 303, headers: { Location: relativeLocation("/admin/depots", { key: "error", value: error.message }) } });

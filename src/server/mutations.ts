@@ -12,8 +12,8 @@ import {
 } from "@/lib/accounts";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { needsApproval, roundMoney, toKes } from "@/lib/money";
-import { roleChangeRefusal } from "@/lib/account-guards";
-import { can, canOverrideReady, isAdmin, type Principal } from "@/lib/permissions";
+import { SUPER_ADMIN_USER_MESSAGE, isSuperAdmin, roleChangeRefusal } from "@/lib/account-guards";
+import { can, canOverrideReady, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
 import { canUploadSlot, slotMeta, uploadMime } from "@/lib/slots";
 import { entryNumberIssue, parseContainerKind } from "@/lib/office";
@@ -902,7 +902,7 @@ export async function importStatementRows(user: Principal, rows: Cell[][], clien
 }
 
 export async function saveUserRoles(actor: Principal, userId: string, roleKeys: string[]) {
-  if (!isAdmin(actor)) throw new AppError("Only an admin can change a role", 403);
+  if (!isSuperAdmin(actor)) throw new AppError(SUPER_ADMIN_USER_MESSAGE, 403);
   const target = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
   if (!target) throw new AppError("Account not found", 404);
   const owners = await prisma.userRole.findMany({ where: { role: { key: "OWNER" } }, select: { userId: true } });

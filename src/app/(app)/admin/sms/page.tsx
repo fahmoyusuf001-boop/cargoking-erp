@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { formatNairobiStamp } from "@/lib/dates";
 import { isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -23,11 +25,19 @@ export default async function SmsPage({ searchParams }: { searchParams: Promise<
       <ul>
         {recipients.filter((person) => person.active).map((person) => (
           <li key={person.id}>{person.name} {person.phone}
-            <form action="/api/admin/sms" method="post">
-              <input type="hidden" name="action" value="archive" />
-              <input type="hidden" name="id" value={person.id} />
-              <button className="btn secondary tiny" type="submit">Remove</button>
-            </form>
+            {isSuperAdmin(user) ? (
+              <form action="/api/admin/sms" method="post">
+                <input type="hidden" name="action" value="archive" />
+                <input type="hidden" name="id" value={person.id} />
+                <button className="btn secondary tiny" type="submit">Remove</button>
+              </form>
+            ) : (
+              <ConfirmForm action="/api/admin/sms" subject={person.name}>
+                <input type="hidden" name="action" value="archive" />
+                <input type="hidden" name="id" value={person.id} />
+                <button className="btn secondary tiny" type="submit">Request deletion</button>
+              </ConfirmForm>
+            )}
           </li>
         ))}
       </ul>

@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -28,11 +30,19 @@ export default async function DepotsPage({ searchParams }: { searchParams: Promi
         {depots.filter((depot) => depot.active).map((depot) => (
           <li key={depot.id}>
             {depot.name}
-            <form action="/api/admin/depots" method="post">
-              <input type="hidden" name="action" value="archive" />
-              <input type="hidden" name="id" value={depot.id} />
-              <button className="btn secondary tiny" type="submit">Remove</button>
-            </form>
+            {isSuperAdmin(user) ? (
+              <form action="/api/admin/depots" method="post">
+                <input type="hidden" name="action" value="archive" />
+                <input type="hidden" name="id" value={depot.id} />
+                <button className="btn secondary tiny" type="submit">Remove</button>
+              </form>
+            ) : (
+              <ConfirmForm action="/api/admin/depots" subject={depot.name}>
+                <input type="hidden" name="action" value="archive" />
+                <input type="hidden" name="id" value={depot.id} />
+                <button className="btn secondary tiny" type="submit">Request deletion</button>
+              </ConfirmForm>
+            )}
           </li>
         ))}
       </ul>

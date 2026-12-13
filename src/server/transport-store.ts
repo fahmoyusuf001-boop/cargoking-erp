@@ -2,7 +2,9 @@ import { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel, containerReturned, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { isAdmin, type Principal } from "@/lib/permissions";
+import { requestRecordDeletion } from "@/server/record-delete";
 import { prisma } from "@/lib/prisma";
 import { sendSms, smsText } from "@/lib/sms";
 import {
@@ -704,9 +706,17 @@ export async function saveDepot(actor: Principal, name: string) {
   await prisma.depot.upsert({ where: { name: clean }, create: { name: clean }, update: { active: true } });
 }
 
-export async function archiveDepot(actor: Principal, id: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit depots", 403);
+export async function archiveDepot(actor: Principal, id: string, reason = "") {
+  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only an admin can edit depots", 403);
+  const depot = await prisma.depot.findUnique({ where: { id } });
+  if (!depot || !depot.active) throw new OfficeError("Depot not found", 404);
+  if (!isSuperAdmin(actor)) {
+    await requestRecordDeletion(actor, "Depot", depot.id, depot.name, reason);
+    return "requested" as const;
+  }
   await prisma.depot.update({ where: { id }, data: { active: false } });
+  await writeAudit({ userId: actor.id, action: "DELETE", entity: "Depot", entityId: id, module: "ADMIN", summary: `Removed depot ${depot.name}. By ${actor.name}.` });
+  return "removed" as const;
 }
 
 export async function saveDropDays(actor: Principal, days: number) {
@@ -727,9 +737,17 @@ export async function saveSmsRecipient(actor: Principal, name: string, phone: st
   await prisma.smsRecipient.upsert({ where: { phone: cleanPhone }, create: { name: name.trim(), phone: cleanPhone }, update: { name: name.trim(), active: true } });
 }
 
-export async function archiveSmsRecipient(actor: Principal, id: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit SMS recipients", 403);
+export async function archiveSmsRecipient(actor: Principal, id: string, reason = "") {
+  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only an admin can edit SMS recipients", 403);
+  const person = await prisma.smsRecipient.findUnique({ where: { id } });
+  if (!person || !person.active) throw new OfficeError("Recipient not found", 404);
+  if (!isSuperAdmin(actor)) {
+    await requestRecordDeletion(actor, "SmsRecipient", person.id, `${person.name} ${person.phone}`, reason);
+    return "requested" as const;
+  }
   await prisma.smsRecipient.update({ where: { id }, data: { active: false } });
+  await writeAudit({ userId: actor.id, action: "DELETE", entity: "SmsRecipient", entityId: id, module: "ADMIN", summary: `Removed SMS recipient ${person.name}. By ${actor.name}.` });
+  return "removed" as const;
 }
 
 export async function smsAdminData() {

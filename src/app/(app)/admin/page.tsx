@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
-import { isOwnerEmail } from "@/lib/account-guards";
+import { isOwnerEmail, isSuperAdmin } from "@/lib/account-guards";
 import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
 import { isWaitingSignup } from "@/lib/email-policy";
@@ -11,7 +11,8 @@ import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
-  await ensureOfficeRoles();
+  const superAdmin = isSuperAdmin(user);
+  if (superAdmin) await ensureOfficeRoles();
   const query = await searchParams;
   const people = await listPeople();
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
@@ -23,7 +24,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         <div>
           <p className="label">Users</p>
           <h1>Accounts and roles</h1>
-          <p>New sign-ups stay inactive until an admin approves them. Admins are super users. There can be five or more.</p>
+          <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
         </div>
       </div>
       <section className="section">
@@ -41,7 +42,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 </td>
                 <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
-                  {isOwnerEmail(person.email) ? null : (
+                  {isOwnerEmail(person.email) || !superAdmin ? null : (
                     <>
                       {isWaitingSignup(person) ? (
                         <div className="row">

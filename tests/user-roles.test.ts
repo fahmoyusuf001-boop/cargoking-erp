@@ -16,7 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { makePrincipal } from "../src/lib/permissions";
 import { addUserRole, reassignClients, removeUserRole } from "../src/server/flow-store";
 
-const admin = makePrincipal(["OWNER"], { id: "owner", email: "fahmoyusuf001@gmail.com" });
+const admin = makePrincipal(["SUPER_ADMIN"], { id: "owner", email: "fahmoyusuf001@gmail.com" });
 
 describe("adding and removing roles", () => {
   beforeEach(() => {

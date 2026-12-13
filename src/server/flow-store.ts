@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
 import { clockTime, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
+import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, SUPER_ADMIN_USER_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
@@ -1113,8 +1113,12 @@ async function loadAccount(userId: string) {
   return user;
 }
 
+function assertSuperUser(actor: Principal) {
+  if (!isSuperAdmin(actor)) throw new OfficeError(SUPER_ADMIN_USER_MESSAGE, 403);
+}
+
 export async function setUpdatesEditor(actor: Principal, userId: string, enabled: boolean) {
-  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only an admin can change Updates editors", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   if (target.updatesEditor === enabled) return;
   await prisma.user.update({ where: { id: userId }, data: { updatesEditor: enabled } });
@@ -1131,7 +1135,7 @@ export async function setUpdatesEditor(actor: Principal, userId: string, enabled
 }
 
 export async function approveAccount(actor: Principal, userId: string, input?: { roles?: string[]; updatesClients?: string[]; deliveryClients?: string[] }) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can approve an account", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const requested = (input?.roles || []).map((role) => role.trim()).filter(Boolean);
   if (requested.length) {
@@ -1157,7 +1161,7 @@ export async function approveAccount(actor: Principal, userId: string, input?: {
 }
 
 export async function rejectAccount(actor: Principal, userId: string, reason = "") {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can reject an account", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const locked = ownerMutationRefusal(target.email);
   if (locked) throw new OfficeError(locked, 403);
@@ -1409,11 +1413,13 @@ export async function decideBulkDelete(actor: Principal, requestId: string, deci
 }
 
 export async function countPendingDeleteRequests() {
-  const [single, bulk] = await Promise.all([
+  const { countRecordDeleteRequests } = await import("@/server/record-delete");
+  const [single, bulk, records] = await Promise.all([
     prisma.deleteRequest.count({ where: { status: "PENDING" } }),
     prisma.bulkDeleteRequest.count({ where: { status: "PENDING" } }),
+    countRecordDeleteRequests(),
   ]);
-  return single + bulk;
+  return single + bulk + records;
 }
 
 export async function pendingDeleteBlIds() {
@@ -1445,7 +1451,7 @@ export async function blDeleteRequested(blId: string) {
 }
 
 export async function deactivateAccount(actor: Principal, userId: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can deactivate an account", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const refusal = deactivateRefusal({
     targetEmail: target.email,
@@ -1458,7 +1464,7 @@ export async function deactivateAccount(actor: Principal, userId: string) {
 }
 
 export async function changeAccountEmail(actor: Principal, userId: string, nextEmail: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change an email", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const locked = ownerMutationRefusal(target.email);
   if (locked) throw new OfficeError(locked, 403);
@@ -1506,7 +1512,7 @@ async function replaceClientAssignments(userId: string, updates: string[], deliv
 }
 
 export async function addUserRole(actor: Principal, userId: string, roleKey: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const role = await ensurePresetRole(roleKey);
   const before = target.roles.map((row) => row.role.key);
@@ -1527,7 +1533,7 @@ export async function addUserRole(actor: Principal, userId: string, roleKey: str
 }
 
 export async function removeUserRole(actor: Principal, userId: string, roleKey: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const keys = target.roles.map((row) => row.role.key);
   if (isOwnerEmail(target.email) && roleKey === "OWNER") throw new OfficeError(OWNER_LOCK_MESSAGE, 403);
@@ -1547,7 +1553,7 @@ export async function removeUserRole(actor: Principal, userId: string, roleKey: 
 }
 
 export async function setClientAssignments(actor: Principal, userId: string, updates: string[], delivery: string[], customs?: string[]) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can assign clients", 403);
+  assertSuperUser(actor);
   const target = await loadAccount(userId);
   const before = target.clientAssignments.map((row) => `${row.module}:${row.clientKey}`).join(", ");
   await replaceClientAssignments(userId, updates, delivery, customs);
@@ -1564,7 +1570,7 @@ export async function setClientAssignments(actor: Principal, userId: string, upd
 }
 
 export async function reassignClients(actor: Principal, fromId: string, toId: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can reassign clients", 403);
+  assertSuperUser(actor);
   if (!fromId || !toId || fromId === toId) throw new OfficeError("Choose a different person");
   const [from, to] = await Promise.all([loadAccount(fromId), loadAccount(toId)]);
   if (!from.clientAssignments.length) throw new OfficeError("That account has no clients to reassign");
@@ -1584,7 +1590,7 @@ export async function reassignClients(actor: Principal, fromId: string, toId: st
 }
 
 export async function changeRole(actor: Principal, userId: string, roleKey: string) {
-  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change a role", 403);
+  assertSuperUser(actor);
   const preset = ROLE_PRESETS.find((role) => role.key === roleKey);
   if (!preset) throw new OfficeError("Choose a role");
   const target = await loadAccount(userId);

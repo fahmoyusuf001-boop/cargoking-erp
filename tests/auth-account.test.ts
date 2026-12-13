@@ -47,6 +47,7 @@ import {
 import { NextRequest } from "next/server";
 import { relativeRedirect } from "../src/lib/http";
 import { middleware } from "../src/middleware";
+import { SUPER_ADMIN_USER_MESSAGE } from "../src/lib/account-guards";
 import { changeAccountEmail, changeRole, deactivateAccount, rejectAccount } from "../src/server/flow-store";
 
 const OWNER = "fahmoyusuf001@gmail.com";
@@ -111,9 +112,12 @@ describe("admin and owner guards", () => {
 
   it("enforces the rules in the account mutations, including for a non-owner admin", async () => {
     const admin = makePrincipal(["OWNER"], { id: "admin-2", email: "admin@cargokingexp.co.ke" });
+    const superAdmin = makePrincipal(["SUPER_ADMIN"], { id: "super", email: "lead@cargokingexp.co.ke" });
     const staffActor = makePrincipal(["UPDATES"], { id: "updates" });
-    await expect(changeRole(staffActor, "someone", "DELIVERY")).rejects.toThrow(/Only an admin/);
-    await expect(rejectAccount(staffActor, "someone")).rejects.toThrow(/Only an admin/);
+    await expect(changeRole(staffActor, "someone", "DELIVERY")).rejects.toThrow(SUPER_ADMIN_USER_MESSAGE);
+    await expect(rejectAccount(staffActor, "someone")).rejects.toThrow(SUPER_ADMIN_USER_MESSAGE);
+    await expect(changeRole(admin, "someone", "DELIVERY")).rejects.toThrow(SUPER_ADMIN_USER_MESSAGE);
+    await expect(rejectAccount(admin, "staff", "Not on this team")).rejects.toThrow(SUPER_ADMIN_USER_MESSAGE);
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: "owner-id",
@@ -122,10 +126,10 @@ describe("admin and owner guards", () => {
       roles: [{ role: { key: "OWNER" } }],
     } as never);
     vi.mocked(prisma.userRole.findMany).mockResolvedValue([{ userId: "owner-id" }, { userId: "admin-2" }] as never);
-    await expect(changeRole(admin, "owner-id", "UPDATES")).rejects.toThrow(OWNER_LOCK_MESSAGE);
-    await expect(deactivateAccount(admin, "owner-id")).rejects.toThrow(OWNER_LOCK_MESSAGE);
-    await expect(changeAccountEmail(admin, "owner-id", "new@cargokingexp.co.ke")).rejects.toThrow(OWNER_LOCK_MESSAGE);
-    await expect(rejectAccount(admin, "owner-id")).rejects.toThrow(OWNER_LOCK_MESSAGE);
+    await expect(changeRole(superAdmin, "owner-id", "UPDATES")).rejects.toThrow(OWNER_LOCK_MESSAGE);
+    await expect(deactivateAccount(superAdmin, "owner-id")).rejects.toThrow(OWNER_LOCK_MESSAGE);
+    await expect(changeAccountEmail(superAdmin, "owner-id", "new@cargokingexp.co.ke")).rejects.toThrow(OWNER_LOCK_MESSAGE);
+    await expect(rejectAccount(superAdmin, "owner-id")).rejects.toThrow(OWNER_LOCK_MESSAGE);
     expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(prisma.user.delete).not.toHaveBeenCalled();
@@ -136,8 +140,8 @@ describe("admin and owner guards", () => {
       active: false,
       roles: [{ role: { key: "OTHER" } }],
     } as never);
-    await expect(rejectAccount(admin, "staff")).rejects.toThrow(/reason/);
-    await rejectAccount(admin, "staff", "Not on this team");
+    await expect(rejectAccount(superAdmin, "staff")).rejects.toThrow(/reason/);
+    await rejectAccount(superAdmin, "staff", "Not on this team");
     expect(prisma.user.delete).not.toHaveBeenCalled();
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: "staff" },
@@ -152,7 +156,7 @@ describe("admin and owner guards", () => {
     } as never);
     vi.mocked(prisma.role.upsert).mockResolvedValue({ id: "role-delivery" } as never);
     vi.mocked(prisma.rolePermission.upsert).mockResolvedValue({} as never);
-    await changeRole(admin, "staff", "DELIVERY");
+    await changeRole(superAdmin, "staff", "DELIVERY");
     expect(prisma.userRole.create).toHaveBeenCalled();
   });
 });

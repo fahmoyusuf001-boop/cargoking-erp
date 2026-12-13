@@ -1,3 +1,4 @@
+import { SUPER_ADMIN_USER_MESSAGE, isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
@@ -11,6 +12,7 @@ export async function POST(req: Request) {
   const checked = (prefix: string) =>
     [...form.entries()].filter(([key, value]) => key.startsWith(prefix) && value === "yes").map(([key]) => key.slice(prefix.length));
   const back = fields.returnTo === "/admin/approvals" ? "/admin/approvals" : "/admin";
+  if (!isSuperAdmin(user)) return respond(req, 403, SUPER_ADMIN_USER_MESSAGE, back);
   try {
     if (fields.action === "approve") {
       await approveAccount(user, fields.userId, {

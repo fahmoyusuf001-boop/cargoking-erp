@@ -1,3 +1,4 @@
+import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
@@ -8,6 +9,7 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const back = "/admin/deleted";
   if (!user) return respond(req, 401, "Sign in required", "/login");
+  if (!isSuperAdmin(user)) return respond(req, 403, "Only a Super Admin can decide a delete request", back);
   try {
     const decision = String(form.get("decision") || "");
     const count = await decideBulkDelete(user, String(form.get("requestId") || ""), decision, String(form.get("reason") || ""));

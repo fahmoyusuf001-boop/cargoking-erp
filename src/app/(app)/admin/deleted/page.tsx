@@ -5,12 +5,13 @@ import { isSuperAdmin } from "@/lib/account-guards";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
 import { listBulkDeleteRequests, listDeleteRequests, listDeletedFiles } from "@/server/flow-store";
+import { listRecordDeleteRequests } from "@/server/record-delete";
 
 export default async function DeletedFilesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isSuperAdmin(user)) redirect("/");
   const query = await searchParams;
-  const [requests, bulks, files] = await Promise.all([listDeleteRequests(), listBulkDeleteRequests(), listDeletedFiles()]);
+  const [requests, bulks, records, files] = await Promise.all([listDeleteRequests(), listBulkDeleteRequests(), listRecordDeleteRequests(), listDeletedFiles()]);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -78,6 +79,29 @@ export default async function DeletedFilesPage({ searchParams }: { searchParams:
           </tbody>
         </table>
         {bulks.length === 0 ? <p className="muted">No bulk delete requests are waiting.</p> : null}
+        <h2>Other delete requests</h2>
+        <table>
+          <thead><tr><th>Record</th><th>Requested by</th><th>When (EAT)</th><th>Reason</th><th></th></tr></thead>
+          <tbody>
+            {records.map((request) => (
+              <tr key={request.id}>
+                <td>{request.entity} · {request.label}</td>
+                <td>{request.requestedBy}</td>
+                <td>{formatNairobiDateTime(request.requestedAt)}</td>
+                <td>{request.reason}</td>
+                <td>
+                  <form action="/api/admin/record-delete" method="post" className="row">
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+                    <input name="reason" placeholder="Reason to reject" />
+                    <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {records.length === 0 ? <p className="muted">No other delete requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Permanently deleted</h2>
