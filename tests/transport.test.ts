@@ -1,4 +1,7 @@
+import { execFileSync } from "child_process";
+import { writeFileSync } from "fs";
 import { describe, expect, it } from "vitest";
+import { tripStatementPdf } from "../src/lib/transport-pdf";
 import { makePrincipal, officeLinks } from "../src/lib/permissions";
 import {
   CONTAINER_MISSING,
@@ -60,5 +63,26 @@ describe("transport and empty return", () => {
     expect(smsDue(null, "2026-12-14")).toBe(true);
     expect(smsDue("2026-12-13", "2026-12-14")).toBe(false);
     expect(smsDue("2026-12-12", "2026-12-14")).toBe(true);
+  });
+
+  it("prints a transporter statement without the letterhead", async () => {
+    const pdf = await tripStatementPdf({
+      owner: "Nexus",
+      from: "2026-12-01",
+      to: "2026-12-31",
+      rows: [{ date: "2026-12-01", container: "DMOU7000001", blNumber: "DEMOBL-OPEN", client: "KAISH", destination: "Nairobi", base: 45000, extra: 0, fuel: 0, net: 45000, due: "2026-12-15" }],
+    });
+    writeFileSync("/tmp/trip-statement.pdf", pdf);
+    const text = execFileSync("pdftotext", ["-layout", "/tmp/trip-statement.pdf", "-"], { encoding: "utf8" });
+    expect(text).toContain("CARGOKING EXPRESS LIMITED");
+    expect(text).toContain("Trip statement");
+    expect(text).toContain("Owner: Nexus");
+    expect(text).toContain("01/12/2026 to 31/12/2026");
+    expect(text).toContain("DMOU7000001");
+    expect(text).toContain("15/12/2026");
+    expect(text).toContain("net owed KSh 45,000.00");
+    expect(text).toContain("loving memory");
+    expect(text).toContain("Page 1 of 1");
+    expect(text).not.toContain("Power Beyond Cargo");
   });
 });
