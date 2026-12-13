@@ -605,6 +605,21 @@ export function amountMismatch(approved: number, paid: number): { mismatch: bool
 
 export type DoListTab = "fresh" | "approval" | "approved" | "status" | "rejected";
 
+/** Paid files stay on D.O Status until the DO is issued. Issued files leave that list. */
+export function doRecordTab(input: { doPaid: boolean; issued: boolean }): "status" | "issued" | null {
+  if (input.issued) return "issued";
+  if (input.doPaid) return "status";
+  return null;
+}
+
+/** Match a delivery-order search against the client, the BL, or a container number. */
+export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel: string; consigneeName?: string; containers?: { number: string }[] }): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const hay = [row.blNumber, row.clientLabel, row.consigneeName || "", ...(row.containers || []).map((container) => container.number)].join(" ").toLowerCase();
+  return hay.includes(needle);
+}
+
 /** One normal shipping payment moves Fresh → Pending Approval → Approved Payments → D.O Status. */
 export function doFileStage(input: { status?: string | null; paid?: boolean }): DoListTab {
   if (input.status === "PENDING") return "approval";

@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const denied = denyUnless(user, "DELIVERY", "edit");
   if (denied) return respond(req, denied.status, denied.body.error, "/login");
   const fields = await readFields(req);
-  const back = `/delivery/${fields.blId}?tab=status`;
+  const back = fields.issued === "on" ? "/delivery?tab=issued" : `/delivery/${fields.blId}?tab=status`;
   try {
     await saveDoStatus(user!, fields.blId, {
       paid: fields.paid === "on",
@@ -27,5 +27,5 @@ export async function POST(req: Request) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     throw error;
   }
-  return respond(req, 200, "DO status saved", back);
+  return respond(req, 200, fields.issued === "on" ? "DO issued. The file is on D.O Issued." : "DO status saved", back);
 }

@@ -5,9 +5,10 @@ import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { DocLink, FileLink } from "@/components/file-link";
+import { IssuedDoRecord } from "@/components/issued-do-record";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
-import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
+import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, getDelivery } from "@/server/flow-store";
@@ -26,6 +27,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const showPayForm = editable && (!payment || payment.status === "DRAFT" || payment.status === "REJECTED");
   const showRecord = editable && payment?.status === "APPROVED" && !row.doRecord?.paid;
   const showStatus = Boolean(row.doRecord?.paid);
+  const issued = Boolean(row.doRecord?.issued);
+  const kept = row.files.filter((file) => !file.superseded && !file.missingNote);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -44,9 +47,52 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         </div>
         <div className="row">
           <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>
-          <Link className="btn secondary" href="/delivery">Back</Link>
+          <Link className="btn secondary" href={issued ? "/delivery?tab=issued" : "/delivery"}>Back</Link>
         </div>
       </div>
+      {issued ? (
+        <IssuedDoRecord record={{
+          id: row.id,
+          blNumber: row.blNumber,
+          client: row.clientLabel,
+          consignee: row.consigneeName,
+          containers: row.containers.map((container) => ({ size: container.size, number: container.number })),
+          shippingLine: row.shippingLine,
+          gateIn: row.gateInDate,
+          discharge: row.dischargeDate,
+          received: row.dateReceived,
+          eta: row.eta,
+          paidAt: row.doRecord?.paidAt ?? null,
+          paidBy: row.doRecord?.paidByName || "",
+          lodgedAt: row.doRecord?.lodgedAt ?? null,
+          lodgedBy: row.doRecord?.lodgedByName || "",
+          telexAt: row.doRecord?.telexAt ?? null,
+          telexBy: row.doRecord?.telexConfirmedBy || "",
+          issuedAt: row.doRecord?.issuedAt ?? null,
+          issuedBy: row.doRecord?.issuedByName || "",
+          doExpiry: row.doExpiry,
+          guaranteeExpiry: row.guaranteeExpiry,
+          guaranteeNumber: row.doRecord?.guaranteeNumber || "",
+          guaranteeDepot: row.doRecord?.guaranteeDepot || "",
+          currency: payment?.currency === "USD" ? "USD" : "KSH",
+          amount: payment ? Number(payment.amount) : 0,
+          approvedAmount: payment?.approvedAmount == null ? null : Number(payment.approvedAmount),
+          status: payment?.status || "—",
+          reviewedBy: row.reviewedByName,
+          reviewedAt: payment?.reviewedAt ?? null,
+          shippingFiles: kept.filter((file) => file.slotKey === doInvoiceSlot()),
+          pops: kept.filter((file) => file.slotKey === POP_SLOT),
+          guaranteeFiles: kept.filter((file) => file.slotKey === GUARANTEE_SLOT),
+          extras: row.extras.map((extra) => ({
+            id: extra.id,
+            label: chargeLabel(extra.kind, extra.chargeType, extra.description),
+            currency: extra.currency === "USD" ? "USD" : "KSH",
+            amount: Number(extra.amount),
+            status: extra.status,
+            files: kept.filter((file) => file.slotKey === doInvoiceSlot(extra.id)),
+          })),
+        }} />
+      ) : (<>
       <section className="section">
         <div className="kvs">
           <span>Received</span><b>{formatDisplayDate(row.dateReceived)}</b>
@@ -172,6 +218,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           <HistoryPanel rows={history} />
         </section>
       ) : null}
+      </>)}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountMismatch, doFileStage, normaliseBl, possibleDoublePayment, secondNormalPaymentBlock } from "../src/lib/office";
+import { amountMismatch, doFileStage, doRecordTab, matchesDoSearch, normaliseBl, possibleDoublePayment, secondNormalPaymentBlock } from "../src/lib/office";
 
 describe("payment request pipeline", () => {
   it("treats spaced and dashed BL numbers as the same", () => {
@@ -32,5 +32,17 @@ describe("payment request pipeline", () => {
     expect(doFileStage({ status: "APPROVED", paid: false })).toBe("approved");
     expect(doFileStage({ status: "APPROVED", paid: true })).toBe("status");
     expect(doFileStage({ status: "REJECTED" })).toBe("rejected");
+  });
+
+  it("moves an issued DO off D.O Status and finds it by container", () => {
+    expect(doRecordTab({ doPaid: true, issued: false })).toBe("status");
+    expect(doRecordTab({ doPaid: true, issued: true })).toBe("issued");
+    expect(doRecordTab({ doPaid: false, issued: true })).toBe("issued");
+    expect(doRecordTab({ doPaid: false, issued: false })).toBeNull();
+    const row = { blNumber: "142604414717", clientLabel: "SUMMER", consigneeName: "KILIMA LIVING", containers: [{ number: "EGSU6272785" }, { number: "TGBU6929312" }] };
+    expect(matchesDoSearch("egsu6272785", row)).toBe(true);
+    expect(matchesDoSearch("142604414717", row)).toBe(true);
+    expect(matchesDoSearch("summer", row)).toBe(true);
+    expect(matchesDoSearch("other client", row)).toBe(false);
   });
 });

@@ -6,8 +6,9 @@ import { Tabs } from "@/components/tabs";
 import { seesDoEntryAlert, can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, daysWaitedTone } from "@/lib/office";
+import { daysWaited, daysWaitedTone, matchesDoSearch } from "@/lib/office";
 import { statementClientTabs } from "@/lib/office";
+import { IssuedDoRecord } from "@/components/issued-do-record";
 import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
 
 const TABS = [
@@ -15,6 +16,7 @@ const TABS = [
   ["approval", "Pending Approval"],
   ["approved", "Approved Payments"],
   ["status", "D.O Status"],
+  ["issued", "D.O Issued"],
   ["rejected", "Rejected"],
 ] as const;
 
@@ -22,26 +24,28 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
-  const asked = query.tab === "pending" ? "fresh" : query.tab === "issued" ? "status" : query.tab;
+  const asked = query.tab === "pending" ? "fresh" : query.tab;
   const tab = TABS.some((item) => item[0] === asked) ? (asked as (typeof TABS)[number][0]) : "fresh";
-  const [fresh, approval, approved, status, rejected] = await Promise.all([
+  const [fresh, approval, approved, status, issued, rejected] = await Promise.all([
     listDelivery(user, "fresh"),
     listDelivery(user, "approval"),
     listDelivery(user, "approved"),
     listDelivery(user, "status"),
+    listDelivery(user, "issued"),
     listDelivery(user, "rejected"),
   ]);
   const editable = can(user, "DELIVERY", "edit");
-  const lists = { fresh, approval, approved, status, rejected };
+  const lists = { fresh, approval, approved, status, issued, rejected };
   const { rows } = lists[tab];
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
-  const q = (query.q || "").trim().toLowerCase();
-  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.clientLabel}`.toLowerCase().includes(q)) : rows;
+  const q = (query.q || "").trim();
+  const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
   const client = (query.client || "all").trim();
   const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
   const clientHref = (next: string) => {
     const params = new URLSearchParams();
     params.set("tab", tab);
+    if (q) params.set("q", q);
     if (next !== "all") params.set("client", next);
     return `/delivery?${params.toString()}`;
   };
@@ -59,6 +63,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
       <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
+      {tab === "issued" ? (
+        <form className="row" method="get">
+          <input type="hidden" name="tab" value="issued" />
+          {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          <label className="field">Search client, BL or container<input name="q" defaultValue={query.q || ""} /></label>
+          <button className="btn" type="submit">Search</button>
+        </form>
+      ) : null}
       <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
         ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
@@ -68,6 +80,48 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           active: client.toUpperCase() === label.toUpperCase(),
         })),
       ]} />
+      {tab === "issued" ? (
+        <section className="section">
+          <p className="muted">Issued delivery orders are kept here as a record. There is nothing left to do on them.</p>
+          {shown.map((row) => (
+            <IssuedDoRecord key={row.id} record={{
+              id: row.id,
+              blNumber: row.blNumber,
+              client: row.clientLabel,
+              consignee: row.consigneeName,
+              containers: row.containers,
+              shippingLine: row.shippingLine,
+              gateIn: row.gateInDate,
+              discharge: row.dischargeDate,
+              received: row.dateReceived,
+              eta: row.eta,
+              paidAt: row.paidAt,
+              paidBy: row.paidByName,
+              lodgedAt: row.lodgedAt,
+              lodgedBy: row.lodgedByName,
+              telexAt: row.telexAt,
+              telexBy: row.telexBy,
+              issuedAt: row.issuedAt,
+              issuedBy: row.issuedByName,
+              doExpiry: row.doExpiry,
+              guaranteeExpiry: row.guaranteeExpiry,
+              guaranteeNumber: row.guaranteeNumber,
+              guaranteeDepot: row.guaranteeDepot,
+              currency: row.currency,
+              amount: row.amount,
+              approvedAmount: row.approvedAmount,
+              status: row.status,
+              reviewedBy: row.reviewedBy,
+              reviewedAt: row.reviewedAt,
+              shippingFiles: row.shippingFiles,
+              pops: row.pops,
+              guaranteeFiles: row.guaranteeFiles,
+              extras: row.extras,
+            }} />
+          ))}
+          {shown.length === 0 ? <p className="muted">No issued delivery orders.</p> : null}
+        </section>
+      ) : (
       <section className="section">
         <table>
           <thead>
@@ -127,6 +181,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <p key={`${row.id}-reason`}><b>{row.blNumber}:</b> {row.rejectReason}</p>
         )) : null}
       </section>
+      )}
     </>
   );
 }

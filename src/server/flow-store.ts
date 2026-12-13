@@ -19,7 +19,6 @@ import {
   containerReturned,
   dashboardAlerts,
   doInvoiceSlot,
-  doIssuedComplete,
   doStatusIssues,
   earliestDate,
   shippingLineFromBl,
@@ -46,6 +45,7 @@ import {
   returnMissing,
   EXTRA_CHARGE_TYPES,
   doFileStage,
+  doRecordTab,
   entryNeedsDo,
   possibleDoublePayment,
   secondNormalPaymentBlock,
@@ -133,7 +133,7 @@ function containerFacts(bl: { gateInDate: Date | null; containers: { dischargeDa
 }
 
 export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
-  const key = tab === "pending" ? "fresh" : tab === "issued" ? "status" : tab;
+  const key = tab === "pending" ? "fresh" : tab;
   const today = nairobiToday();
   const access = await officeAccessWhere(user, "DELIVERY");
   const rows = await prisma.billOfLading.findMany({
@@ -159,11 +159,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
     const doPaid = Boolean(bl.doRecord?.paid);
     const facts = containerFacts(bl);
     const gateIn = facts.gate;
-    const issued = doIssuedComplete({
-      issued: bl.doRecord?.issued,
-      doExpiry: isoDate(bl.doRecord?.doExpiry),
-      guaranteeExpiry: isoDate(bl.doRecord?.guaranteeExpiry),
-    });
+    const issued = Boolean(bl.doRecord?.issued);
     const awaitingAccounts = bl.payments.some((row) => row.status === "PENDING");
     const awaitingPay = bl.payments.some((row) => row.status === "APPROVED" && (row.kind === "DO" ? !doPaid : row.paidAmount == null));
     const hasRejected = bl.payments.some((row) => row.status === "REJECTED");
@@ -188,6 +184,35 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
       reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
       summary: bl.cargoType === "LOOSE" ? "LOOSE CARGO" : `${bl.containers.length} container${bl.containers.length === 1 ? "" : "s"}`,
+      containers: bl.containers.map((container) => ({ size: container.size, number: container.number })),
+      issuedByName: bl.doRecord?.issuedByName || "",
+      issuedAt: bl.doRecord?.issuedAt ?? null,
+      paidByName: bl.doRecord?.paidByName || "",
+      paidAt: bl.doRecord?.paidAt ?? null,
+      lodgedByName: bl.doRecord?.lodgedByName || "",
+      lodgedAt: bl.doRecord?.lodgedAt ?? null,
+      telexBy: bl.doRecord?.telexConfirmedBy || "",
+      telexAt: bl.doRecord?.telexAt ?? null,
+      doExpiry: isoDate(bl.doRecord?.doExpiry),
+      guaranteeExpiry: isoDate(bl.doRecord?.guaranteeExpiry),
+      guaranteeNumber: bl.doRecord?.guaranteeNumber || "",
+      guaranteeDepot: bl.doRecord?.guaranteeDepot || "",
+      dateReceived: isoDate(bl.dateReceived),
+      eta: isoDate(bl.eta),
+      approvedAmount: payment?.approvedAmount == null ? null : num(payment.approvedAmount),
+      reviewedBy: names.get(payment?.reviewedById || "") || "",
+      reviewedAt: payment?.reviewedAt ?? null,
+      pops: bl.attachments.filter((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
+      shippingFiles: bl.attachments.filter((file) => file.slotKey === doInvoiceSlot() && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
+      guaranteeFiles: bl.attachments.filter((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
+      extras: bl.payments.filter((row) => row.kind === "EXTRA").map((row) => ({
+        id: row.id,
+        label: chargeLabel(row.kind, row.chargeType, row.description),
+        amount: num(row.amount),
+        currency: row.currency === "USD" ? "USD" : "KSH",
+        status: row.status,
+        files: bl.attachments.filter((file) => file.slotKey === doInvoiceSlot(row.id) && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
+      })),
       status: payment?.status ?? "DRAFT",
       amount: num(payment?.amount),
       currency: (payment?.currency === "USD" ? "USD" : "KSH") as MoneyCurrency,
@@ -206,11 +231,12 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
     };
   });
   const ordered = (list: typeof mapped) => sortEntryFirst(key === "fresh" ? sortByUrgency(list) : list);
-  if (key === "approval") return { today, rows: ordered(mapped.filter((row) => row.awaitingAccounts)) };
-  if (key === "approved") return { today, rows: ordered(mapped.filter((row) => row.awaitingPay)) };
-  if (key === "status") return { today, rows: ordered(mapped.filter((row) => row.doPaid)) };
-  if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected)) };
-  return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts)) };
+  if (key === "approval") return { today, rows: ordered(mapped.filter((row) => row.awaitingAccounts && !row.issued)) };
+  if (key === "approved") return { today, rows: ordered(mapped.filter((row) => row.awaitingPay && !row.issued)) };
+  if (key === "status") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "status")) };
+  if (key === "issued") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "issued")) };
+  if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected && !row.issued)) };
+  return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts && !row.issued)) };
 }
 
 export async function countUnseenDoEntryAlerts(user: Principal) {
@@ -271,6 +297,8 @@ export async function getDelivery(user: Principal, id: string) {
     eta: isoDate(bl.eta),
     dateReceived: isoDate(bl.dateReceived),
     summary: bl.cargoType === "LOOSE" ? `${num(bl.looseWeightKg)} KGS · ${num(bl.looseCbm)} CBM` : bl.containers.map((c) => `${c.size} ${c.number}`).join(", "),
+    shippingLine: bl.shippingLine?.name || "",
+    dischargeDate: facts.discharge,
     containers: bl.containers,
     payment,
     urgent: shippingUrgent(gateIn, today, approved),
