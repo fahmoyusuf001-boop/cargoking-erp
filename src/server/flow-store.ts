@@ -486,6 +486,7 @@ export async function recordDoPaid(actor: { id: string; name: string }, blId: st
   if (!(paidAmount > 0)) throw new OfficeError("Enter the amount paid");
   const pop = await currentSlot(bl.id, POP_SLOT);
   if (!pop) throw new OfficeError("Proof of payment is required");
+  // datetime-local is Nairobi wall time. clockTime stores the UTC instant. Do not use new Date(raw).
   const paidAt = clockTime(paidAtRaw);
   if (!paidAt) throw new OfficeError("Paid at is required");
   await prisma.doRecord.upsert({

@@ -66,6 +66,23 @@ export function clockTime(value: string): Date | null {
   return new Date(wall.getTime() - EAT_OFFSET_MS);
 }
 
+/**
+ * A datetime-local value used to be saved with new Date(value) on a UTC server,
+ * so the Nairobi digits were stored as UTC and later displayed three hours late.
+ * When those stored digits match the audit's Nairobi minute, return the instant
+ * with the three hours taken off. A value that is already a real UTC instant is left alone.
+ */
+export function correctMisstoredNairobiClock(stored: Date, provenAt: Date): Date | null {
+  if (Number.isNaN(stored.getTime()) || Number.isNaN(provenAt.getTime())) return null;
+  if (stored.getUTCSeconds() !== 0 || stored.getUTCMilliseconds() !== 0) return null;
+  if (Math.abs(stored.getTime() - provenAt.getTime()) <= 5 * 60 * 1000) return null;
+  const digits = stored.toISOString().slice(0, 16);
+  const proven = nairobiDateTimeLocal(provenAt);
+  const gap = Math.abs(new Date(`${digits}:00.000Z`).getTime() - new Date(`${proven}:00.000Z`).getTime());
+  if (gap > 5 * 60 * 1000) return null;
+  return new Date(stored.getTime() - EAT_OFFSET_MS);
+}
+
 /** Compact timestamp for history and lists: 2026-12-11 20:19 in Nairobi. */
 export function formatNairobiStamp(value: Date | string | null | undefined): string {
   if (!value) return "—";
