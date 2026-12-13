@@ -1,4 +1,4 @@
-import { addDays, formatDisplayDate, isoDate, nairobiToday } from "@/lib/dates";
+import { addDays, asDate, formatDisplayDate, isoDate, nairobiToday } from "@/lib/dates";
 
 /** Monday–Friday 08:00–17:00 Africa/Nairobi. Nairobi is UTC+3 all year. */
 export const OFFICE_OPEN_HOUR = 8;
@@ -138,8 +138,10 @@ export function workingMs(start: Date, end: Date): number {
 }
 
 /** Date-only values are stored at 12:00 UTC so the Nairobi calendar day does not shift. */
-export function isDateOnlyStamp(value: Date): boolean {
-  return value.toISOString().endsWith("T12:00:00.000Z");
+export function isDateOnlyStamp(value: Date | string | null | undefined): boolean {
+  const date = asDate(value);
+  if (!date) return false;
+  return date.toISOString().endsWith("T12:00:00.000Z");
 }
 
 export function ownerLabel(owners: string[], backup = ""): string {
@@ -673,9 +675,10 @@ export function deliveryClock(input: {
   actors?: Partial<Record<DoStepKey, string>>;
 }): DoClock {
   const actors = input.actors || {};
-  const put = (key: DoStepKey, at: Date | null | undefined, explicit = ""): StepStamp | undefined => {
-    if (!at || Number.isNaN(at.getTime())) return undefined;
-    return { at, by: explicit.trim() || actors[key] || "" };
+  const put = (key: DoStepKey, at: Date | string | null | undefined, explicit = ""): StepStamp | undefined => {
+    const date = asDate(at);
+    if (!date) return undefined;
+    return { at: date, by: explicit.trim() || actors[key] || "" };
   };
   return {
     id: input.id,

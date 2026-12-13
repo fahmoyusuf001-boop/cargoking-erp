@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, correctMisstoredNairobiClock, formatNairobiStamp, isoDate, monthRange, nairobiDateTimeLocal, nairobiToday } from "../src/lib/dates";
+import { asDate, clockTime, correctMisstoredNairobiClock, formatNairobiStamp, isoDate, monthRange, nairobiDateTimeLocal, nairobiToday } from "../src/lib/dates";
+import { isDateOnlyStamp } from "../src/lib/do-performance";
 
 describe("Nairobi time", () => {
   it("shows a UTC instant as the Nairobi clock", () => {
@@ -21,6 +22,16 @@ describe("Nairobi time", () => {
     expect(clockTime("2026-12-11T20:19")?.toISOString()).toBe("2026-12-11T17:19:00.000Z");
     expect(formatNairobiStamp(clockTime("2026-12-11T20:19"))).toBe("2026-12-11 20:19");
     expect(nairobiDateTimeLocal(new Date("2026-12-11T17:19:00.000Z"))).toBe("2026-12-11T20:19");
+  });
+
+  it("shows a dash for a bad or missing date instead of throwing", () => {
+    expect(formatNairobiStamp(null)).toBe("—");
+    expect(formatNairobiStamp("not-a-date")).toBe("—");
+    expect(formatNairobiStamp(new Date("nope"))).toBe("—");
+    expect(isDateOnlyStamp(new Date("nope"))).toBe(false);
+    expect(isDateOnlyStamp(null)).toBe(false);
+    expect(asDate("not-a-date")).toBeNull();
+    expect(nairobiToday(new Date("nope"))).toBe("");
   });
 
   it("repairs a Nairobi clock that was stored as UTC when the audit proves it", () => {

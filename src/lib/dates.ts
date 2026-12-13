@@ -105,8 +105,16 @@ export function formatNairobiDateTime(value: Date | string): string {
 }
 
 export function nairobiToday(now = new Date()): string {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) return "";
   const part = nairobiParts(now);
   return `${part.year}-${part.month}-${part.day}`;
+}
+
+/** A real instant, or null when the value is missing or not a date. */
+export function asDate(value: Date | string | null | undefined): Date | null {
+  if (value == null || value === "") return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export function etaMonthKey(iso: string | null | undefined): string | null {

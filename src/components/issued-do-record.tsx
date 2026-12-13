@@ -41,7 +41,13 @@ export type IssuedDoView = {
 };
 
 function when(at: Date | string | null | undefined, who?: string): string {
-  const stamp = at ? formatNairobiStamp(at) : "";
+  let stamp = "";
+  try {
+    stamp = at ? formatNairobiStamp(at) : "";
+  } catch {
+    stamp = "";
+  }
+  if (stamp === "—") stamp = "";
   if (who && stamp) return `${who} · ${stamp}`;
   return who || stamp || "—";
 }

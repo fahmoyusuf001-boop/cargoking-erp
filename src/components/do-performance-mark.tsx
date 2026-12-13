@@ -14,9 +14,14 @@ import {
 } from "@/lib/do-performance";
 
 function when(step: { at: Date | null; dateOnly: boolean; by: string }): string {
-  if (!step.at) return "No timestamp";
-  const stamp = step.dateOnly ? formatDisplayDate(isoDate(step.at)) : formatNairobiStamp(step.at);
-  return step.by ? `${step.by} · ${stamp}` : stamp;
+  if (!step.at || Number.isNaN(step.at.getTime())) return "No timestamp";
+  try {
+    const stamp = step.dateOnly ? formatDisplayDate(isoDate(step.at)) : formatNairobiStamp(step.at);
+    if (!stamp || stamp === "—") return "No timestamp";
+    return step.by ? `${step.by} · ${stamp}` : stamp;
+  } catch {
+    return "No timestamp";
+  }
 }
 
 export function DoPerformanceMark({ score }: { score: DoScore }) {

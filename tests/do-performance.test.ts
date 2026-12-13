@@ -129,6 +129,23 @@ describe("delivery order performance", () => {
     expect(byClient.map((file) => file.client).slice(0, 5).every((client) => client === "KAISH" || client === "SUMMER")).toBe(true);
   });
 
+  it("keeps a delivery order card when a date is missing or nonsense", () => {
+    const score = scoreDo(deliveryClock({
+      id: "bad-date",
+      blNumber: "142604414717",
+      client: "SUMMER",
+      consignee: "KILIMA LIVING",
+      issued: true,
+      paidAt: new Date("nope"),
+      issuedAt: undefined,
+      receivedAt: null,
+    }), DEFAULT_STEP_RULES);
+    expect(score.blNumber).toBe("142604414717");
+    expect(score.steps.find((step) => step.key === "doPaid")?.missing).toBe(true);
+    expect(score.steps.find((step) => step.key === "issued")?.missing).toBe(true);
+    expect(score.score).toBeNull();
+  });
+
   it("rejects a step with no owner", () => {
     const fields: Record<string, string> = {};
     for (const rule of DEFAULT_STEP_RULES) {
