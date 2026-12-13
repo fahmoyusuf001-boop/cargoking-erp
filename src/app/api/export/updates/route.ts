@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
   if (url.searchParams.get("format") === "pdf") {
     const buffer = await matrixPdf(title, matrix);
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Updates", title]), downloadRequested(req.url)) },
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Updates", title, nairobiToday()]), downloadRequested(req.url)) },
     });
   }
   const buffer = await matrixXlsx(title, matrix);

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_DUTY_PARAMS, type DutyInputLine, type DutyParams } from "@/lib/duty/engine";
 import { dutyEstimatePdf, dutyWorkbook } from "@/lib/duty/export";
 import { normalizeClientKey } from "@/lib/client-access";
+import { nairobiToday } from "@/lib/dates";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 
 export async function GET(req: Request) {
@@ -30,6 +31,6 @@ export async function GET(req: Request) {
     return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="duty-${job.blNumber || job.id}.xlsx"` } });
   }
   const body = await dutyEstimatePdf(`${job.consignee || "Duty estimate"} ${job.blNumber}`.trim(), params, lines);
-  const filename = pdfFileName(["Duty_estimate", job.blNumber || job.id]);
+  const filename = pdfFileName(["Duty_estimate", job.blNumber || job.id, nairobiToday()]);
   return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/pdf", "content-disposition": contentDisposition("application/pdf", filename, downloadRequested(req.url)) } });
 }

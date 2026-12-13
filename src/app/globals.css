@@ -209,7 +209,8 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .do-chart { width: 100%; height: auto; }
 .share-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: 0; z-index: 4; background: white; padding: 10px 0; }
 .share-bar .btn { min-height: 44px; padding: 0 16px; }
-.doc-frame { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.doc-scroll { width: 100%; max-width: 100%; min-width: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+.doc-frame { display: block; width: 100%; max-width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .menu-toggle, .nav-backdrop { display: none; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
 import { daysWaited, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
@@ -67,7 +67,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Updates_report", tab]), downloadRequested(req.url)),
+      "Content-Disposition": contentDisposition("application/pdf", pdfFileName([tab === "gate" ? "Discharged_Gate_In" : "Awaiting_Discharge", nairobiToday()]), downloadRequested(req.url)),
     },
   });
 }
