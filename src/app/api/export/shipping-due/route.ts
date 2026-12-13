@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
+import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 import { printShippingDue } from "@/server/shipping-due";
 
 export async function GET(req: Request) {
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="${number}.pdf"`,
+        "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Shipping_due", number]), downloadRequested(req.url)),
       },
     });
   } catch (error) {

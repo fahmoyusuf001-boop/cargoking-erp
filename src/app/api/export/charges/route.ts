@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { nairobiToday } from "@/lib/dates";
+import { contentDisposition, doPdfName, downloadRequested } from "@/lib/file-download";
 import { denyUnless } from "@/lib/permissions";
 import { chargeLinesForStatement, statementFileName } from "@/lib/office";
 import { letterheadChargesPdf, plainStatementXlsx } from "@/lib/office-export";
 import { getCurrentUser } from "@/lib/session";
 import { creditsForBls, getStatement } from "@/server/flow-store";
 
-function download(buffer: Buffer, contentType: string, filename: string) {
+function download(buffer: Buffer, contentType: string, filename: string, downloadFile: boolean) {
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": contentType,
-      "Content-Disposition": `${contentType === "application/pdf" ? "inline" : "attachment"}; filename="${filename.replace(/"/g, "")}"`,
+      "Content-Disposition": contentDisposition(contentType, filename, downloadFile),
     },
   });
 }
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
       date: day,
       lines,
     });
-    return download(buffer, "application/pdf", `Charges for BL ${row.blNumber}.pdf`);
+    return download(buffer, "application/pdf", doPdfName(row.blNumber, row.clientLabel), downloadRequested(req.url));
   }
   const buffer = await plainStatementXlsx({
     client: row.clientLabel,
@@ -46,5 +47,5 @@ export async function GET(req: Request) {
     generated: nairobiToday(),
     lines,
   });
-  return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(row.clientLabel, day, day));
+  return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(row.clientLabel, day, day), true);
 }

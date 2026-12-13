@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { statementPdf, statementWorkbook } from "@/lib/exporters";
+import { contentDisposition, downloadRequested, statementPdfName } from "@/lib/file-download";
+import { nairobiToday } from "@/lib/dates";
 import { denyUnless } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -26,8 +28,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   });
   if (format === "pdf") {
     const buffer = await statementPdf(model);
+    const client = model.clientName || statement.number;
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${statement.number}.pdf"` },
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": contentDisposition("application/pdf", statementPdfName(client, nairobiToday()), downloadRequested(req.url)),
+      },
     });
   }
   const buffer = await statementWorkbook(model);

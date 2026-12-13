@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
+import { contentDisposition, downloadRequested } from "@/lib/file-download";
 import { assertProfitAccess } from "@/server/profit-store";
 
 export async function GET(req: Request) {
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(charge.storedFile.bytes), {
     headers: {
       "Content-Type": charge.storedFile.mimeType || "application/octet-stream",
-      "Content-Disposition": `inline; filename="${charge.storedFile.fileName.replace(/"/g, "")}"`,
+      "Content-Disposition": contentDisposition(charge.storedFile.mimeType || "application/octet-stream", charge.storedFile.fileName, downloadRequested(req.url)),
     },
   });
 }

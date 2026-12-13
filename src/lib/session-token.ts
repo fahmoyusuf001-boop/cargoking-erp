@@ -48,6 +48,29 @@ export async function classifyToken(token: string): Promise<"ok" | "expired" | "
   }
 }
 
+export async function signShareToken(userId: string, src: string, name: string) {
+  const issued = Math.floor(Date.now() / 1000);
+  return new SignJWT({ uid: userId, src, name, kind: "share" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt(issued)
+    .setExpirationTime(issued + 15 * 60)
+    .sign(secret());
+}
+
+export async function readShareToken(token: string): Promise<{ uid: string; src: string; name: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    if (payload.kind !== "share") return null;
+    const uid = String(payload.uid || "");
+    const src = String(payload.src || "");
+    const name = String(payload.name || "document.pdf");
+    if (!uid || !src.startsWith("/api/")) return null;
+    return { uid, src, name };
+  } catch {
+    return null;
+  }
+}
+
 export async function readToken(token: string): Promise<{ uid: string; sv: number } | null> {
   try {
     const { payload } = await jwtVerify(token, secret());

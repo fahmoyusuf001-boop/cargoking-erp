@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { nairobiToday } from "@/lib/dates";
+import { contentDisposition, downloadRequested, statementPdfName } from "@/lib/file-download";
 import { denyUnless } from "@/lib/permissions";
 import { chargeLinesForStatement, statementFileName, statementPeriod } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { letterheadStatementPdf, plainStatementXlsx, statementTitle } from "@/lib/office-export";
 import { creditsForBls, listStatements } from "@/server/flow-store";
 
-function download(buffer: Buffer, contentType: string, filename: string) {
+function download(buffer: Buffer, contentType: string, filename: string, downloadFile: boolean) {
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": contentType,
-      "Content-Disposition": `${contentType === "application/pdf" ? "inline" : "attachment"}; filename="${filename.replace(/"/g, "")}"`,
+      "Content-Disposition": contentDisposition(contentType, filename, downloadFile),
     },
   });
 }
@@ -39,11 +40,11 @@ export async function GET(req: Request) {
   const periodLabel = period.from && period.to ? `${period.from} to ${period.to}` : month || "All dates";
   if (format === "pdf") {
     const buffer = await letterheadStatementPdf(title, rows, { client: clientName, period: periodLabel });
-    const pdfName = client || month ? "cargoking-statement.pdf" : "cargoking-accounting.pdf";
-    return download(buffer, "application/pdf", pdfName);
+    const pdfName = statementPdfName(clientName, period.to || nairobiToday());
+    return download(buffer, "application/pdf", pdfName, downloadRequested(req.url));
   }
   const credits = await creditsForBls(rows.map((row) => row.id));
   const lines = rows.flatMap((row) => chargeLinesForStatement({ ...row, goodsDescription: row.goodsDescription }, credits.filter((credit) => credit.blId === row.id)));
   const buffer = await plainStatementXlsx({ client: clientName, from: period.from, to: period.to, generated: nairobiToday(), lines });
-  return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(clientName, period.from, period.to));
+  return download(buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", statementFileName(clientName, period.from, period.to), true);
 }

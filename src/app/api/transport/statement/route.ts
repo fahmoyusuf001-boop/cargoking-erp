@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 import { tripStatementPdf } from "@/lib/transport-pdf";
 import { monthlyTrips } from "@/server/transport-store";
 
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="trip-statement-${safe}-${report.month}.pdf"`,
+      "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Trip_statement", safe, report.month]), downloadRequested(req.url)),
     },
   });
 }

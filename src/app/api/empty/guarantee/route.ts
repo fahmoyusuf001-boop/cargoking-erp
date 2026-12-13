@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
+import { contentDisposition, downloadRequested } from "@/lib/file-download";
 import { logGuaranteeDownload } from "@/server/transport-store";
 
 export async function GET(req: Request) {
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
     return new NextResponse(new Uint8Array(file.storedFile!.bytes), {
       headers: {
         "Content-Type": file.storedFile!.mimeType || "application/pdf",
-        "Content-Disposition": `inline; filename="${file.fileName.replace(/"/g, "")}"`,
+        "Content-Disposition": contentDisposition(file.storedFile!.mimeType || "application/pdf", file.fileName, downloadRequested(req.url)),
       },
     });
   } catch (error) {

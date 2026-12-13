@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
+import { contentDisposition, downloadRequested } from "@/lib/file-download";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(req: Request) {
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(file.storedFile.bytes), {
     headers: {
       "Content-Type": file.storedFile.mimeType || "application/octet-stream",
-      "Content-Disposition": `inline; filename="${file.fileName.replace(/"/g, "")}"`,
+      "Content-Disposition": contentDisposition(file.storedFile.mimeType || "application/octet-stream", file.fileName, downloadRequested(req.url)),
     },
   });
 }

@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
+import { safeViewSrc } from "@/lib/file-download";
 
-/** Open a file or PDF in a new tab. The ERP page stays where it is. */
-export function DocLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+/** Open a file or PDF in a new tab, with Download and Share on that page. */
+export function DocLink({ href, className, children, name }: { href: string; className?: string; children: ReactNode; name?: string }) {
+  const src = safeViewSrc(href);
+  const view = src ? `/view?${new URLSearchParams({ src, ...(name ? { name } : {}) }).toString()}` : href;
   return (
-    <a href={href} className={className} target="_blank" rel="noopener">
+    <a href={view} className={className} target="_blank" rel="noopener">
       {children}
     </a>
   );

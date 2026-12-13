@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 import { matrixPdf, matrixXlsx, updatesMatrix } from "@/lib/office-export";
 import { listUpdates } from "@/server/office-store";
 
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
   if (url.searchParams.get("format") === "pdf") {
     const buffer = await matrixPdf(title, matrix);
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="cargoking-${tab}.pdf"` },
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Updates", title]), downloadRequested(req.url)) },
     });
   }
   const buffer = await matrixXlsx(title, matrix);
