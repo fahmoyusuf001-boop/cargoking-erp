@@ -1,6 +1,7 @@
 import { execFileSync } from "child_process";
 import { writeFileSync } from "fs";
 import { describe, expect, it } from "vitest";
+import { smsText } from "../src/lib/sms";
 import { tripStatementPdf } from "../src/lib/transport-pdf";
 import { makePrincipal, officeLinks } from "../src/lib/permissions";
 import {
@@ -60,6 +61,9 @@ describe("transport and empty return", () => {
     expect(bill).toEqual({ days: 6, rate: 100, total: 600 });
     expect(detentionBill({ size: "20FT", loadingDate: "2026-12-01", today: "2026-12-14", dropped: true, freeDays: 7 })).toBeNull();
     expect(detentionBanner({ container: "MSKU1234567", client: "KAISH", size: "40FT", days: 6, rate: 100, total: 600 })).toContain("USD 100/day");
+    expect(smsText(detentionBanner({ container: "MSKU1234567", client: "KAISH", size: "40FT", days: 6, rate: 100, total: 600 }))).toBe(
+      "CARGOKING HQ ALERTS: ⚠️ MSKU1234567 (KAISH) is being charged USD 100/day as of today – 6 days overdue, USD 600 so far and growing. Return this container now.",
+    );
     expect(smsDue(null, "2026-12-14")).toBe(true);
     expect(smsDue("2026-12-13", "2026-12-14")).toBe(false);
     expect(smsDue("2026-12-12", "2026-12-14")).toBe(true);

@@ -4,7 +4,7 @@ import { isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel, containerReturned, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
 import { isAdmin, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { sendSms } from "@/lib/sms";
+import { sendSms, smsText } from "@/lib/sms";
 import {
   CONTAINER_DUPLICATE,
   CONTAINER_MISSING,
@@ -607,14 +607,14 @@ async function sendDetentionSms(rows: { containers: EmptyContainer[]; client: st
     const subjectKey = `detention:${item.container.id}`;
     const last = await prisma.smsOutbox.findFirst({ where: { subjectKey, status: { in: ["SENT", "LOGGED"] } }, orderBy: { createdAt: "desc" } });
     if (!smsDue(last ? isoDate(last.createdAt) : null, today)) continue;
-    const body = detentionBanner({
+    const body = smsText(detentionBanner({
       container: item.container.number,
       client: item.client,
       size: item.container.size,
       days: item.container.detention!.days,
       rate: item.container.detention!.rate,
       total: item.container.detention!.total,
-    });
+    }));
     for (const recipient of recipients) {
       const result = await sendSms({ to: recipient.phone, body });
       await prisma.smsOutbox.create({ data: { phone: recipient.phone, body, status: result.status, kind: "DETENTION", subjectKey, detail: result.detail } });
