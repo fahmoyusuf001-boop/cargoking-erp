@@ -132,6 +132,15 @@ function containerFacts(bl: { gateInDate: Date | null; containers: { dischargeDa
   };
 }
 
+function earliestInstant(dates: (Date | null | undefined)[]): Date | null {
+  let best: Date | null = null;
+  for (const date of dates) {
+    if (!date || Number.isNaN(date.getTime())) continue;
+    if (!best || date.getTime() < best.getTime()) best = date;
+  }
+  return best;
+}
+
 export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
   const key = tab === "pending" ? "fresh" : tab;
   const today = nairobiToday();
@@ -164,6 +173,8 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
     const awaitingPay = bl.payments.some((row) => row.status === "APPROVED" && (row.kind === "DO" ? !doPaid : row.paidAmount == null));
     const hasRejected = bl.payments.some((row) => row.status === "REJECTED");
     const pendingExtra = bl.payments.find((row) => row.status === "PENDING" && (row.additional || row.kind === "EXTRA"));
+    const popFiles = bl.attachments.filter((file) => file.slotKey === POP_SLOT && !file.missingNote);
+    const popFile = popFiles.reduce<(typeof popFiles)[number] | null>((best, file) => (!best || file.uploadedAt < best.uploadedAt ? file : best), null);
     return {
       id: bl.id,
       blNumber: bl.blNumber,
@@ -202,6 +213,14 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       approvedAmount: payment?.approvedAmount == null ? null : num(payment.approvedAmount),
       reviewedBy: names.get(payment?.reviewedById || "") || "",
       reviewedAt: payment?.reviewedAt ?? null,
+      receivedAt: bl.dateReceived,
+      etaAt: bl.eta,
+      dischargeAt: earliestInstant(bl.containers.map((container) => container.dischargeDate)),
+      gateAt: earliestInstant(bl.containers.map((container) => container.gatedInDate)) || bl.gateInDate,
+      popAt: popFile?.uploadedAt ?? null,
+      popBy: popFile ? names.get(popFile.uploadedById) || "" : "",
+      requestedAt: payment?.submittedAt ?? null,
+      requestedBy: names.get(payment?.submittedById || "") || "",
       pops: bl.attachments.filter((file) => file.slotKey === POP_SLOT && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
       shippingFiles: bl.attachments.filter((file) => file.slotKey === doInvoiceSlot() && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
       guaranteeFiles: bl.attachments.filter((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
@@ -329,6 +348,14 @@ export async function getDelivery(user: Principal, id: string) {
     hasGuarantee: files.some((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded),
     paymentBlock: secondNormalPaymentBlock({ openOrPaid: Boolean(bl.doRecord?.paid) || payment?.status === "PENDING" || payment?.status === "APPROVED" }),
     reviewedByName: payment?.reviewedById ? (await prisma.user.findUnique({ where: { id: payment.reviewedById }, select: { name: true } }))?.name || "" : "",
+    receivedAt: bl.dateReceived,
+    etaAt: bl.eta,
+    dischargeAt: earliestInstant(bl.containers.map((container) => container.dischargeDate)),
+    gateAt: earliestInstant(bl.containers.map((container) => container.gatedInDate)) || bl.gateInDate,
+    popAt: earliestInstant(bl.attachments.filter((file) => file.slotKey === POP_SLOT && !file.missingNote).map((file) => file.uploadedAt)),
+    popBy: names.get(bl.attachments.filter((file) => file.slotKey === POP_SLOT && !file.missingNote).sort((a, b) => a.uploadedAt.getTime() - b.uploadedAt.getTime())[0]?.uploadedById || "") || "",
+    requestedAt: payment?.submittedAt ?? null,
+    requestedBy: names.get(payment?.submittedById || "") || "",
   };
 }
 

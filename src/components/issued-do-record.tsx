@@ -1,5 +1,7 @@
+import { DoPerformanceMark } from "@/components/do-performance-mark";
 import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
+import type { DoScore } from "@/lib/do-performance";
 
 export type IssuedFile = { id: string; fileName: string };
 
@@ -44,13 +46,14 @@ function when(at: Date | string | null | undefined, who?: string): string {
   return who || stamp || "—";
 }
 
-export function IssuedDoRecord({ record }: { record: IssuedDoView }) {
+export function IssuedDoRecord({ record, mark }: { record: IssuedDoView; mark?: DoScore | null }) {
   const containers = record.containers.length
     ? record.containers.map((container) => `${container.size} ${container.number}`).join(", ")
     : "—";
   return (
-    <article className="section">
+    <article className="section" id={`do-card-${record.blNumber}`}>
       <h2>{record.blNumber}</h2>
+      {mark ? <DoPerformanceMark score={mark} /> : null}
       <div className="kvs">
         <span>Client</span><b>{record.client || "—"}</b>
         <span>Consignee</span><b>{record.consignee}</b>

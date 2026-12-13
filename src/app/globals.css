@@ -201,6 +201,13 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .kanban { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 10px; }
 .kanban .col { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 120px; }
 .warn { background: var(--amber-bg); color: var(--amber); padding: 8px 10px; border-radius: 8px; }
+.do-perf { margin: 8px 0 12px; }
+.do-steps { list-style: none; margin: 8px 0 0; padding: 0; }
+.do-steps li { padding: 6px 8px; border-top: 1px solid var(--line); font-size: 13px; }
+.do-steps li.slow { box-shadow: inset 3px 0 0 var(--amber); background: var(--amber-bg); }
+.do-chart { width: 100%; height: auto; }
+.share-bar { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; top: 0; z-index: 4; background: white; padding: 10px 0; }
+.share-bar .btn { min-height: 44px; }
 .menu-toggle, .nav-backdrop { display: none; }
 
 @media (prefers-reduced-motion: reduce) {

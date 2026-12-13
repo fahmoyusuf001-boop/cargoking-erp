@@ -3,15 +3,18 @@ import { redirect } from "next/navigation";
 import { ClearDoEntryAlert } from "@/components/clear-do-alert";
 import { ShippingLineEdit } from "@/components/shipping-line-edit";
 import { Tabs } from "@/components/tabs";
-import { seesDoEntryAlert, can } from "@/lib/permissions";
+import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { daysWaited, daysWaitedTone, matchesDoSearch } from "@/lib/office";
 import { statementClientTabs } from "@/lib/office";
+import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
+import { parsePeriod, parseSort, scoreListed, slowestTen } from "@/lib/do-performance";
 import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
+import { getDoPerformanceRules, loadDoPerformance, stepActorsByBl } from "@/server/do-performance";
 
-const TABS = [
+const FILE_TABS = [
   ["fresh", "Fresh Files"],
   ["approval", "Pending Approval"],
   ["approved", "Approved Payments"],
@@ -20,7 +23,9 @@ const TABS = [
   ["rejected", "Rejected"],
 ] as const;
 
-export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
+const TABS = [...FILE_TABS, ["performance", "D.O Performance"]] as const;
+
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
@@ -36,7 +41,15 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   ]);
   const editable = can(user, "DELIVERY", "edit");
   const lists = { fresh, approval, approved, status, issued, rejected };
-  const { rows } = lists[tab];
+  const fileTab = tab === "performance" ? null : tab;
+  const rows = fileTab ? lists[fileTab].rows : [];
+  const period = parsePeriod(query.from, query.to);
+  const sort = parseSort(query.sort);
+  const dir = query.dir === "asc" ? "asc" : "desc";
+  const performance = tab === "performance" ? await loadDoPerformance(user, { from: period.from, to: period.to, client: query.client || "all", label: period.label }) : null;
+  const clockRules = fileTab === "issued" || fileTab === "status" ? await getDoPerformanceRules() : null;
+  const actors = clockRules ? await stepActorsByBl(rows.map((row) => row.id)) : new Map();
+  const scoreOf = (row: (typeof rows)[number]) => clockRules ? scoreListed(row, clockRules, actors.get(row.id)) : null;
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
@@ -62,8 +75,23 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
         </div>
       </div>
-      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: lists[key].rows.length, active: tab === key }))} />
-      {tab === "issued" ? (
+      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : lists[key].rows.length, active: tab === key }))} />
+      {performance ? (
+        <DoPerformancePanel
+          summary={performance.summary}
+          rows={slowestTen(performance.files, sort, dir)}
+          rules={performance.rules}
+          clients={performance.clients}
+          client={query.client || "all"}
+          from={period.from}
+          to={period.to}
+          sort={sort}
+          dir={dir}
+          canEdit={isAdmin(user)}
+          basePath="/delivery"
+        />
+      ) : null}
+      {tab === "performance" ? null : tab === "issued" ? (
         <form className="row" method="get">
           <input type="hidden" name="tab" value="issued" />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
@@ -71,7 +99,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <button className="btn" type="submit">Search</button>
         </form>
       ) : null}
-      <Tabs tabs={[
+      {tab === "performance" ? null : <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
         ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
           href: clientHref(label),
@@ -79,12 +107,12 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
           active: client.toUpperCase() === label.toUpperCase(),
         })),
-      ]} />
-      {tab === "issued" ? (
+      ]} />}
+      {tab === "performance" ? null : tab === "issued" ? (
         <section className="section">
           <p className="muted">Issued delivery orders are kept here as a record. There is nothing left to do on them.</p>
           {shown.map((row) => (
-            <IssuedDoRecord key={row.id} record={{
+            <IssuedDoRecord key={row.id} mark={scoreOf(row)} record={{
               id: row.id,
               blNumber: row.blNumber,
               client: row.clientLabel,
@@ -153,7 +181,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 </td>
                 <td>{(() => {
                   if (!row.dischargeDate) return "—";
-                  const end = row.doPaid && row.doPaidAt ? row.doPaidAt : lists[tab].today;
+                  const end = row.doPaid && row.doPaidAt ? row.doPaidAt : (fileTab ? lists[fileTab].today : "");
                   const days = daysWaited(row.dischargeDate, end);
                   if (days == null) return "—";
                   const tone = daysWaitedTone(days);
@@ -164,6 +192,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   {row.status === "PENDING" ? <span className="pill amber">With Accounts</span> : null}
                   {row.status === "REJECTED" ? <span className="pill red">Rejected</span> : null}
                   {row.approved && !row.doPaid ? <span className="pill green">Approved</span> : null}
+                  {tab === "status" && scoreOf(row) ? <DoLiveMark score={scoreOf(row)!} /> : null}
                   {tab === "rejected" ? (
                     <div>
                       <div>{row.rejectReason || "—"}</div>

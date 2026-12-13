@@ -5,12 +5,15 @@ import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { DocLink, FileLink } from "@/components/file-link";
+import { DoPerformanceMark } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
+import { deliveryClock, scoreDo } from "@/lib/do-performance";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { getDoPerformanceRules, stepActorsByBl } from "@/server/do-performance";
 import { auditTrail, getDelivery } from "@/server/flow-store";
 
 export default async function DeliveryFilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; ok?: string; error?: string; extra?: string }> }) {
@@ -29,6 +32,33 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const showStatus = Boolean(row.doRecord?.paid);
   const issued = Boolean(row.doRecord?.issued);
   const kept = row.files.filter((file) => !file.superseded && !file.missingNote);
+  const [rules, actors] = await Promise.all([getDoPerformanceRules(), stepActorsByBl([row.id])]);
+  const performance = scoreDo(deliveryClock({
+    id: row.id,
+    blNumber: row.blNumber,
+    client: row.clientLabel,
+    consignee: row.consigneeName,
+    issued,
+    receivedAt: row.receivedAt,
+    etaAt: row.etaAt,
+    dischargeAt: row.dischargeAt,
+    gateAt: row.gateAt,
+    popAt: row.popAt,
+    popBy: row.popBy,
+    requestedAt: row.requestedAt,
+    requestedBy: row.requestedBy,
+    approvedAt: payment?.status === "APPROVED" ? payment.reviewedAt : null,
+    approvedBy: row.reviewedByName,
+    paidAt: row.doRecord?.paid ? row.doRecord.paidAt : null,
+    paidBy: row.doRecord?.paidByName || "",
+    lodgedAt: row.doRecord?.lodged ? row.doRecord.lodgedAt : null,
+    lodgedBy: row.doRecord?.lodgedByName || "",
+    telexAt: row.doRecord?.telexConfirmed ? row.doRecord.telexAt : null,
+    telexBy: row.doRecord?.telexConfirmedBy || "",
+    issuedAt: issued ? row.doRecord?.issuedAt : null,
+    issuedBy: row.doRecord?.issuedByName || "",
+    actors: actors.get(row.id),
+  }), rules);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -51,7 +81,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         </div>
       </div>
       {issued ? (
-        <IssuedDoRecord record={{
+        <IssuedDoRecord mark={performance} record={{
           id: row.id,
           blNumber: row.blNumber,
           client: row.clientLabel,
@@ -93,6 +123,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           })),
         }} />
       ) : (<>
+      {row.doRecord?.paid ? <section className="section"><DoPerformanceMark score={performance} /></section> : null}
       <section className="section">
         <div className="kvs">
           <span>Received</span><b>{formatDisplayDate(row.dateReceived)}</b>
