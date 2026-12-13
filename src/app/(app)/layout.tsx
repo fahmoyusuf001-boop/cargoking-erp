@@ -24,8 +24,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
     return link;
   });
-  const search = links.find((link) => link.href !== "/" && !link.href.startsWith("/admin"))?.href ?? "/";
-
   return (
     <div className="shell">
       <aside className="side" id="app-nav">
@@ -59,8 +57,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="top">
           <MobileMenu />
           <img className="header-mark" src="/brand/mark.png" alt="" />
-          <form className="search" action={search} method="get">
-            <input name="q" placeholder="Search BL or consignee" aria-label="Search" />
+          <form className="search" action="/search" method="get">
+            <input name="q" placeholder="Search BL or container" aria-label="Search" />
             <button className="btn" type="submit">
               Search
             </button>

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { makePrincipal, officeLinks } from "../src/lib/permissions";
+import {
+  CONTAINER_MISSING,
+  containerShapeOk,
+  detentionBanner,
+  detentionBill,
+  destinationSuggestions,
+  fuelCharge,
+  guaranteeTone,
+  normaliseContainer,
+  paymentDueDate,
+  smsDue,
+  transportGapMessage,
+  tripNet,
+} from "../src/lib/transport";
+
+describe("transport and empty return", () => {
+  it("puts Transport immediately before Empty Return", () => {
+    const labels = officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).map((link) => link.label);
+    expect(labels.indexOf("Transport")).toBe(labels.indexOf("Empty Return") - 1);
+    expect(officeLinks(makePrincipal(["TRANSPORT_CLERK"])).map((link) => link.href)).toContain("/transport");
+    expect(officeLinks(makePrincipal(["EMPTY"])).some((link) => link.href === "/transport")).toBe(false);
+  });
+
+  it("checks the container shape, the 14-day due date and own-truck pay", () => {
+    expect(normaliseContainer("msku 1234567")).toBe("MSKU1234567");
+    expect(containerShapeOk("MSKU1234567")).toBe(true);
+    expect(containerShapeOk("1234")).toBe(false);
+    expect(CONTAINER_MISSING).toBe("Container not recorded on the system, kindly follow up with Updates team.");
+    expect(paymentDueDate("2026-12-01")).toBe("2026-12-15");
+    expect(tripNet({ own: true, base: 50000, payableExtra: 8000, fuel: 1000 })).toBe(0);
+    expect(tripNet({ own: false, base: 50000, payableExtra: 8000, fuel: 1000 })).toBe(57000);
+    expect(fuelCharge(20, 150.5)).toBe(3010);
+  });
+
+  it("suggests the same client's destination charge first and flags a partial load", () => {
+    const ideas = destinationSuggestions(
+      [
+        { client: "OTHER", destination: "Nakuru", amount: 12000, container: "AAA" },
+        { client: "KAISH", destination: "Nakuru", amount: 9000, container: "BBB" },
+      ],
+      "nakuru",
+      "KAISH",
+    );
+    expect(ideas.prefill).toBe(9000);
+    expect(ideas.rows[0].client).toBe("KAISH");
+    expect(transportGapMessage({ consignee: "LANCEE", blNumber: "BL1", size: "40ft", total: 6, loaded: 5, days: 6 })).toBe("LANCEE, BL BL1, 6×40ft: 5 loaded, 1 not loaded for 6 days");
+    expect(transportGapMessage({ consignee: "LANCEE", blNumber: "BL1", size: "40ft", total: 6, loaded: 5, days: 2 })).toBeNull();
+  });
+
+  it("colours the guarantee and bills detention without a typed rate", () => {
+    expect(guaranteeTone(5)).toBe("green");
+    expect(guaranteeTone(4)).toBe("amber");
+    expect(guaranteeTone(0)).toBe("red");
+    const bill = detentionBill({ size: "40FT", loadingDate: "2026-12-01", today: "2026-12-14", dropped: false, freeDays: 7 });
+    expect(bill).toEqual({ days: 6, rate: 100, total: 600 });
+    expect(detentionBill({ size: "20FT", loadingDate: "2026-12-01", today: "2026-12-14", dropped: true, freeDays: 7 })).toBeNull();
+    expect(detentionBanner({ container: "MSKU1234567", client: "KAISH", size: "40FT", days: 6, rate: 100, total: 600 })).toContain("USD 100/day");
+    expect(smsDue(null, "2026-12-14")).toBe(true);
+    expect(smsDue("2026-12-13", "2026-12-14")).toBe(false);
+    expect(smsDue("2026-12-12", "2026-12-14")).toBe(true);
+  });
+});

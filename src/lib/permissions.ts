@@ -73,6 +73,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     grants: { TRANSPORT: "edit", PORT: "view", GUARANTEES: "edit", DOCUMENTS: "edit" },
   },
   {
+    key: "TRANSPORT_CLERK",
+    name: "Transport Clerk",
+    description: "Transport tabs: trucks, trips, monthly trips and alerts.",
+    grants: { TRANSPORT: "edit" },
+  },
+  {
     key: "GUARANTEES",
     name: "Guarantees",
     description: "Empty return, depot, expiry and guarantee letters. Amounts stay with Accounts.",
@@ -210,6 +216,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
+  if (can(user, "TRANSPORT", "view")) links.push({ href: "/transport", label: "Transport" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
@@ -217,6 +224,8 @@ export function officeLinks(user: Principal): OfficeLink[] {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
     links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
     links.push({ href: "/admin", label: "Users", exact: true });
+    links.push({ href: "/admin/depots", label: "Depots", exact: true });
+    links.push({ href: "/admin/sms", label: "SMS outbox", exact: true });
   }
   if (isSuperAdmin(user)) {
     links.push({ href: "/profit", label: "Profit & Loss", heading: "Private" });

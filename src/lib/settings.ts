@@ -27,6 +27,7 @@ export type AppSettings = {
   ownTrucksCfsOnly: boolean;
   detentionFreeDays: number;
   detentionDailyRateKes: number;
+  emptyDropDays: number;
   usdToKsh: number;
   usdRateOn?: string;
   reeferPlugUsd: number | null;
@@ -59,6 +60,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ownTrucksCfsOnly: true,
   detentionFreeDays: 7,
   detentionDailyRateKes: 0,
+  emptyDropDays: 7,
   usdToKsh: 135,
   reeferPlugUsd: null,
 };

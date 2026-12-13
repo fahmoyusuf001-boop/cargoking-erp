@@ -7,6 +7,7 @@ import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, deactivateRefusal, isAdminRole,
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
+import { tripStatementLines } from "@/server/transport-store";
 import { findUserByEmail } from "@/lib/users";
 import {
   afterRedo,
@@ -448,7 +449,7 @@ export async function recordDoPaid(actor: { id: string; name: string }, blId: st
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; paidAt?: string; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string },
+  input: { paid: boolean; paidAt?: string; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string },
 ) {
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
@@ -478,7 +479,9 @@ export async function saveDoStatus(
     issuedAt: issued.at,
     issuedByName: issued.name,
     doExpiry: input.issued ? day(input.doExpiry) : null,
-    guaranteeExpiry: input.issued ? day(input.guaranteeExpiry) : null,
+    guaranteeExpiry: input.issued ? day(input.guaranteeExpiry) : previous?.guaranteeExpiry ?? null,
+    guaranteeNumber: input.guaranteeNumber?.trim() || previous?.guaranteeNumber || null,
+    guaranteeDepot: input.guaranteeDepot?.trim() || previous?.guaranteeDepot || null,
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
   const changes: string[] = [];
@@ -637,6 +640,7 @@ export async function listStatements(user?: Principal) {
     include: { ...blInclude },
     orderBy: { gateInDate: "asc" },
   });
+  const tripLines = await tripStatementLines(rows.map((bl) => bl.id));
   const mapped = [];
   for (const bl of rows) {
     const payment = doPayment(bl);
@@ -650,7 +654,10 @@ export async function listStatements(user?: Principal) {
       draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
     }
     const attached = { portCfs: bl.attachments.some((file) => file.slotKey === "invoice:portCfs" && !file.superseded) };
-    const extras = bl.payments
+    const tripExtras = tripLines.get(bl.id) ?? [];
+    const extras = [
+      ...tripExtras,
+      ...bl.payments
       .filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0))
       .map((row) => ({
         label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
@@ -659,7 +666,8 @@ export async function listStatements(user?: Principal) {
         ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
         invoiceRef: row.kind === "PLUGGING" ? bl.attachments.find((file) => file.slotKey === "invoice:plugging" && !file.superseded)?.fileName : undefined,
         sideBySide: row.kind === "PLUGGING" ? sideBySide(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh) : undefined,
-      }));
+      })),
+    ];
     mapped.push({
       id: bl.id,
       blNumber: bl.blNumber,
@@ -707,14 +715,14 @@ export async function getStatement(id: string, actor: Principal) {
     locked: state.locked,
     canEdit: canModifyLockedMonth(isAdmin(actor), state.locked),
     blocked: locked,
-    extras: bl.payments.filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0)).map((row) => ({
+    extras: [...((await tripStatementLines([bl.id])).get(bl.id) ?? []), ...bl.payments.filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0)).map((row) => ({
       label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
       amount: num(row.amount),
       currency: row.currency,
       ksh: toKsh(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh),
       invoiceRef: row.kind === "PLUGGING" ? bl.attachments.find((file) => file.slotKey === "invoice:plugging" && !file.superseded)?.fileName : undefined,
       sideBySide: row.kind === "PLUGGING" ? sideBySide(num(row.amount), row.currency === "USD" ? "USD" : "KSH", settings.usdToKsh) : undefined,
-    })),
+    }))],
   };
 }
 
@@ -1422,6 +1430,12 @@ async function ensurePresetRole(roleKey: string) {
     });
   }
   return role;
+}
+
+export async function ensureOfficeRoles() {
+  for (const preset of ROLE_PRESETS) {
+    await ensurePresetRole(preset.key);
+  }
 }
 
 async function replaceClientAssignments(userId: string, updates: string[], delivery: string[], customs?: string[]) {

@@ -50,6 +50,7 @@ export async function loadProfit(actor: Principal, query: { client?: string; mon
     },
     orderBy: { blNumber: "asc" },
   });
+  const tripExtras = await prisma.trip.findMany({ where: { blId: { in: rows.map((bl) => bl.id) }, extraTransport: { gt: 0 } }, include: { container: true } });
   const clients = [...new Set(rows.map((bl) => clientLabel(bl.officeClient, bl.officeClientOther) || "—"))].sort();
   const bills: ProfitBill[] = [];
   for (const bl of rows) {
@@ -83,6 +84,10 @@ export async function loadProfit(actor: Principal, query: { client?: string; mon
         money(extra.paidAmount ?? extra.approvedAmount ?? extra.amount),
         rate,
       );
+      if (line) lines.push(line);
+    }
+    for (const extra of tripExtras.filter((trip) => trip.blId === bl.id)) {
+      const line = profitLine(`Extra transport to ${extra.destinationName} · ${extra.container?.number || "trip"}`, "KSH", Number(extra.extraTransport), 1);
       if (line) lines.push(line);
     }
     for (const charge of bl.charges) {

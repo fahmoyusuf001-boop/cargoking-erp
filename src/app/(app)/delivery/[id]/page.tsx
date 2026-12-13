@@ -158,6 +158,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
               issued={Boolean(row.doRecord?.issued)}
               doExpiry={row.doExpiry ?? ""}
               guaranteeExpiry={row.guaranteeExpiry ?? ""}
+              guaranteeNumber={row.doRecord?.guaranteeNumber ?? ""}
+              guaranteeDepot={row.doRecord?.guaranteeDepot ?? ""}
               hasGuarantee={row.hasGuarantee}
               stamps={{
                 lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),

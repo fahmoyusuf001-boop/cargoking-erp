@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Tabs } from "@/components/tabs";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { listEmpty } from "@/server/flow-store";
+import { emptyBoard } from "@/server/transport-store";
 
 export default async function EmptyPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "EMPTY", "view")) redirect("/");
   const query = await searchParams;
-  const tab = query.tab === "confirmed" ? "confirmed" : "open";
-  const [open, confirmed] = await Promise.all([listEmpty(user, "open"), listEmpty(user, "confirmed")]);
-  const { rows } = tab === "confirmed" ? confirmed : open;
+  const tab = query.tab === "confirmed" || query.tab === "release" || query.tab === "alerts" ? query.tab : "fresh";
+  const board = await emptyBoard(user);
+  const openAlerts = board.alerts.filter((alert) => alert.status === "OPEN").length;
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -20,40 +20,48 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
       <div className="page-head">
         <div>
           <p className="label">Empty Return</p>
-          <h1>{tab === "confirmed" ? "Confirmed returns" : "Open returns"}</h1>
-          <p>Containerised files arrive after the DO payment is approved. Loose cargo does not come here. A file moves to Confirmed only when every container is returned.</p>
+          <h1>{tab === "confirmed" ? "Empty return confirmed" : tab === "release" ? "Guarantee release" : tab === "alerts" ? "Alerts" : "Fresh loading"}</h1>
+          <p>A file appears here once its first trip is saved. Existing returns stay on the list. There are no payment columns on this module.</p>
         </div>
       </div>
       <Tabs tabs={[
-        { href: "/empty", label: "Open", count: open.rows.length, active: tab === "open" },
-        { href: "/empty?tab=confirmed", label: "Confirmed returns", count: confirmed.rows.length, active: tab === "confirmed" },
+        { href: "/empty", label: "Fresh loading", count: board.fresh.length, active: tab === "fresh" },
+        { href: "/empty?tab=confirmed", label: "Empty return confirmed", count: board.confirmed.length, active: tab === "confirmed" },
+        { href: "/empty?tab=release", label: "Guarantee release", count: board.release.length, active: tab === "release" },
+        { href: "/empty?tab=alerts", label: "Alerts", count: openAlerts, active: tab === "alerts" },
       ]} />
-      <section className="section">
-        {rows.map((row) => (
-          <article key={row.id} className="section">
-            <div className="page-head">
-              <h2><Link href={`/empty/${row.id}`}>{row.consigneeName} BL {row.blNumber}</Link></h2>
-              <span className={`pill ${row.clock.overdue ? "red" : row.clock.due ? "amber" : "ink"}`}>
-                {row.clock.overdue ? `${row.clock.detentionDays} detention days` : `${row.clock.daysLeft} days left`}
-              </span>
-            </div>
-            <p>Gate in {formatDisplayDate(row.gateInDate)} · DO expiry {formatDisplayDate(row.doExpiry) || "—"} ({row.doState}) · Guarantee {formatDisplayDate(row.guaranteeExpiry) || "—"} ({row.guaranteeState})</p>
-            <table>
-              <thead><tr><th>Container</th><th>Size</th><th>Return</th></tr></thead>
-              <tbody>
-                {row.containers.map((container) => (
-                  <tr key={container.id} className={container.returned ? undefined : "priority"}>
-                    <td>{container.number}</td>
-                    <td>{container.size}</td>
-                    <td>{container.returned ? "Confirmed" : container.missing.join(", ") || "Open"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </article>
-        ))}
-        {rows.length === 0 ? <p className="muted">Nothing in this list.</p> : null}
-      </section>
+      {tab === "alerts" ? (
+        <table>
+          <thead><tr><th>When</th><th>BL</th><th>Alert</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {board.alerts.map((alert) => (
+              <tr key={alert.id}>
+                <td>{formatNairobiStamp(alert.createdAt)}</td>
+                <td>{alert.bl ? <Link href={`/empty/${alert.bl.id}`}>{alert.bl.blNumber}</Link> : "—"}</td>
+                <td>{alert.kind === "DETENTION" ? <span className="flash bad">{alert.message}</span> : alert.message}</td>
+                <td><span className={`pill ${alert.status === "OPEN" ? "amber" : "green"}`}>{alert.status === "OPEN" ? "Open" : "Resolved"}</span></td>
+                <td>{alert.status === "OPEN" && can(user, "EMPTY", "edit") ? <form action="/api/empty/alert" method="post"><input type="hidden" name="id" value={alert.id} /><button className="btn secondary tiny" type="submit">Resolve</button></form> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <table>
+          <thead><tr><th></th><th>Client</th><th>BL</th><th>Shipping line</th><th>Returned</th><th>Guarantee expiry</th></tr></thead>
+          <tbody>
+            {(tab === "confirmed" ? board.confirmed : tab === "release" ? board.release : board.fresh).map((row) => (
+              <tr key={row.id}>
+                <td>{board.openAlerts.has(row.id) ? <span title="This file has an empty-return alert. check Alerts tab">⚠️</span> : null}</td>
+                <td>{row.client}</td>
+                <td><Link href={`/empty/${row.id}`}>{row.blNumber}</Link></td>
+                <td>{row.shippingLine}</td>
+                <td>{row.progress}</td>
+                <td>{row.guaranteeExpiry ? <span className={`pill ${row.tone}`}>{formatDisplayDate(row.guaranteeExpiry)}</span> : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   );
 }

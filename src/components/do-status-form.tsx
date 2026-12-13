@@ -12,6 +12,8 @@ export function DoStatusForm({
   issued,
   doExpiry,
   guaranteeExpiry,
+  guaranteeNumber = "",
+  guaranteeDepot = "",
   hasGuarantee,
   stamps,
   files,
@@ -23,6 +25,8 @@ export function DoStatusForm({
   issued: boolean;
   doExpiry: string;
   guaranteeExpiry: string;
+  guaranteeNumber?: string;
+  guaranteeDepot?: string;
   hasGuarantee: boolean;
   stamps: { lodged?: string; telex?: string; issued?: string };
   files: { id: string; fileName: string; version: number; superseded: boolean; slotKey: string; missingNote?: string | null }[];
@@ -59,6 +63,8 @@ export function DoStatusForm({
       {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
       <label><input type="checkbox" name="issued" defaultChecked={issued} onChange={(event) => setOpen(event.target.checked)} /> DO Issued</label>
       {stamps.issued ? <p className="muted">{stamps.issued}</p> : null}
+      <label className="field">Guarantee number<input name="guaranteeNumber" defaultValue={guaranteeNumber} /></label>
+      <label className="field">Guarantee depot<input name="guaranteeDepot" defaultValue={guaranteeDepot} /></label>
       {open ? (
         <>
           <label className="field">DO Expiry Date<input type="date" name="doExpiry" required defaultValue={doExpiry} /></label>

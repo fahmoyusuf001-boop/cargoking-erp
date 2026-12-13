@@ -1,0 +1,116 @@
+import { addDays, daysBetween } from "@/lib/dates";
+
+export const CONTAINER_MISSING = "Container not recorded on the system, kindly follow up with Updates team.";
+export const TRUCK_MISSING = "Truck doesn't exist, please register it";
+export const TRUCK_OPEN = "This truck is already on an open trip.";
+export const CONTAINER_DUPLICATE = "This container is already on a trip.";
+export const EXTRA_CONFIRM = "Confirm the extra transport charge.";
+export const PAYMENT_DAYS = 14;
+export const LOAD_GAP_DAYS = 3;
+export const DETENTION_20_USD = 50;
+export const DETENTION_40_USD = 100;
+export const DEFAULT_DROP_DAYS = 7;
+
+export const OWNER_COMPANIES = [
+  { key: "CARGOKING", label: "Cargoking Express Ltd" },
+  { key: "NEXUS", label: "Nexus" },
+  { key: "OTHER", label: "Other" },
+] as const;
+
+export type OwnerCompany = (typeof OWNER_COMPANIES)[number]["key"];
+
+export function normaliseContainer(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase();
+}
+
+export function containerShapeOk(value: string): boolean {
+  return /^[A-Z]{4}\d{7}$/.test(normaliseContainer(value));
+}
+
+export function paymentDueDate(loadingDate: string): string {
+  return addDays(loadingDate.slice(0, 10), PAYMENT_DAYS);
+}
+
+export function isNairobiDestination(value: string): boolean {
+  return value.trim().toUpperCase() === "NAIROBI";
+}
+
+export function ownerLabel(company: string | null | undefined, other?: string | null, fallback?: string | null): string {
+  const key = (company || "").toUpperCase();
+  if (key === "CARGOKING") return "Cargoking Express Ltd";
+  if (key === "NEXUS") return "Nexus";
+  if (key === "OTHER") return (other || fallback || "Other").trim() || "Other";
+  return (fallback || other || "Other").trim() || "Other";
+}
+
+export function ownTruck(company: string | null | undefined): boolean {
+  return (company || "").toUpperCase() === "CARGOKING";
+}
+
+export function moneyRound(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function fuelCharge(litres: number, price: number): number {
+  if (!(litres > 0) || !(price > 0)) return 0;
+  return moneyRound(litres * price);
+}
+
+/** Nothing is paid back for Cargoking Express Ltd trucks. Fuel is stored for the later Fuel Ops module. */
+export function tripNet(input: { own: boolean; base: number; payableExtra: number; fuel: number }): number {
+  if (input.own) return 0;
+  return moneyRound(input.base + input.payableExtra - input.fuel);
+}
+
+export type DestinationCharge = { client: string; destination: string; amount: number; container: string };
+
+export function destinationSuggestions(rows: DestinationCharge[], destination: string, client: string): { rows: DestinationCharge[]; prefill: number | null } {
+  const key = destination.trim().toUpperCase();
+  const matched = rows.filter((row) => row.destination.trim().toUpperCase() === key && row.amount > 0);
+  const same = matched.filter((row) => row.client === client);
+  const others = matched.filter((row) => row.client !== client);
+  const ordered = [...same, ...others];
+  return { rows: ordered, prefill: ordered[0]?.amount ?? null };
+}
+
+export function loadingProgress(loaded: number, total: number): string {
+  return `${loaded} of ${total} loaded`;
+}
+
+export function returnProgress(returned: number, total: number): string {
+  return `${returned} of ${total} returned`;
+}
+
+export function transportGapMessage(input: { consignee: string; blNumber: string; size: string; total: number; loaded: number; days: number }): string | null {
+  if (input.loaded <= 0 || input.loaded >= input.total || input.days < LOAD_GAP_DAYS) return null;
+  const waiting = input.total - input.loaded;
+  const size = input.size.trim() || "containers";
+  return `${input.consignee}, BL ${input.blNumber}, ${input.total}×${size}: ${input.loaded} loaded, ${waiting} not loaded for ${input.days} days`;
+}
+
+export function guaranteeTone(daysLeft: number): "green" | "amber" | "red" {
+  if (daysLeft >= 5) return "green";
+  if (daysLeft >= 1) return "amber";
+  return "red";
+}
+
+export function detentionDailyUsd(size: string): number {
+  return /20/.test(size) && !/40/.test(size) ? DETENTION_20_USD : DETENTION_40_USD;
+}
+
+export function detentionBill(input: { size: string; loadingDate: string; today: string; dropped: boolean; freeDays: number }): { days: number; rate: number; total: number } | null {
+  if (input.dropped || !input.loadingDate) return null;
+  const overdue = daysBetween(input.loadingDate, input.today) - input.freeDays;
+  if (overdue <= 0) return null;
+  const rate = detentionDailyUsd(input.size);
+  return { days: overdue, rate, total: overdue * rate };
+}
+
+export function detentionBanner(input: { container: string; client: string; size: string; days: number; rate: number; total: number }): string {
+  return `⚠️ ${input.container} (${input.client}) is being charged USD ${input.rate}/day as of today – ${input.days} days overdue, USD ${input.total} so far and growing. Return this container now.`;
+}
+
+export function smsDue(lastSent: string | null, today: string): boolean {
+  if (!lastSent) return true;
+  return daysBetween(lastSent, today) >= 2;
+}

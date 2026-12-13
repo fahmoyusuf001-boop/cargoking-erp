@@ -315,6 +315,8 @@ model BillOfLading {
   containers                 Container[]
   looseLines                 LooseCargoLine[]
   trips                      Trip[]
+  officeAlerts               OfficeAlert[]
+  guaranteeDownloads         GuaranteeDownload[]
   charges                    ChargeLine[]
   attachments                Attachment[]
   guarantees                 Guarantee[]
@@ -377,6 +379,18 @@ model Truck {
   insuranceExpiry  DateTime?
   inspectionExpiry DateTime?
   transporterName  String?
+  trailerPlate     String?
+  makeModel        String?
+  year             Int?
+  chassisNumber    String?
+  ownerCompany     String?
+  ownerOther       String?
+  ownerName        String?
+  ownerIdNo        String?
+  kraPin           String?
+  ownerPhone       String?
+  driverId         String?
+  driver           Driver?   @relation("TruckDriver", fields: [driverId], references: [id])
   demo             Boolean   @default(false)
   trips            Trip[]
 }
@@ -386,9 +400,12 @@ model Driver {
   name          String
   phone         String?
   licenceExpiry DateTime?
+  idNumber      String?
+  licenceNo     String?
   active        Boolean   @default(true)
   demo          Boolean   @default(false)
   trips         Trip[]
+  trucks        Truck[]   @relation("TruckDriver")
 }
 
 model Trip {
@@ -417,6 +434,20 @@ model Trip {
   podAttached         Boolean    @default(false)
   extraWaived         Boolean    @default(false)
   extraWaiveReason    String?
+  baseRate            Decimal?   @db.Decimal(18, 2)
+  extraTransport      Decimal    @default(0) @db.Decimal(18, 2)
+  transporterExtra    Decimal    @default(0) @db.Decimal(18, 2)
+  fuelPaid            Boolean    @default(false)
+  fuelLitres          Decimal?   @db.Decimal(18, 3)
+  fuelPrice           Decimal?   @db.Decimal(18, 2)
+  fuelReceipt         String?
+  fuelTotal           Decimal    @default(0) @db.Decimal(18, 2)
+  // Fuel Ops (next module) reconciles these litres, price and receipt against station issues.
+  fuelPending         Json?
+  paymentDue          DateTime?
+  extraConfirmed      Boolean    @default(false)
+  netOwed             Decimal    @default(0) @db.Decimal(18, 2)
+  open                Boolean    @default(false)
   charges             ChargeLine[]
 }
 
@@ -951,6 +982,10 @@ model DoRecord {
   lodgedByName     String?
   doExpiry         DateTime?
   guaranteeExpiry  DateTime?
+  guaranteeNumber  String?
+  guaranteeDepot   String?
+  guaranteeReleased Boolean     @default(false)
+  guaranteeReleasedAt DateTime?
 }
 
 model ContainerReturn {
@@ -962,6 +997,63 @@ model ContainerReturn {
   depot        String?
   dropConfirmed Boolean  @default(false)
   deadline      DateTime?
+  offloadedDate DateTime?
+  eirNumber     String?
+}
+
+model Depot {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  active Boolean @default(true)
+}
+
+model OfficeAlert {
+  id           String    @id @default(cuid())
+  module       String
+  kind         String
+  blId         String?
+  bl           BillOfLading? @relation(fields: [blId], references: [id], onDelete: Cascade)
+  containerId  String?
+  message      String
+  status       String    @default("OPEN")
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+
+  @@index([module, status])
+  @@index([blId])
+}
+
+model GuaranteeDownload {
+  id         String   @id @default(cuid())
+  blId       String
+  bl         BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  userId     String?
+  userName   String
+  truckPlate String?
+  at         DateTime @default(now())
+
+  @@index([blId, at])
+}
+
+model SmsRecipient {
+  id     String  @id @default(cuid())
+  name   String
+  phone  String  @unique
+  active Boolean @default(true)
+}
+
+model SmsOutbox {
+  id         String   @id @default(cuid())
+  phone      String
+  body       String
+  status     String
+  kind       String
+  subjectKey String
+  detail     String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([subjectKey, createdAt])
 }
 
 model ReminderSend {

@@ -20,6 +20,8 @@ export async function POST(req: Request) {
       issued: fields.issued === "on",
       doExpiry: fields.doExpiry || "",
       guaranteeExpiry: fields.guaranteeExpiry || "",
+      guaranteeNumber: fields.guaranteeNumber || "",
+      guaranteeDepot: fields.guaranteeDepot || "",
     });
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);

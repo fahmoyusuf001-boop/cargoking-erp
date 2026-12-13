@@ -10,8 +10,11 @@ import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
+import { UploadSlot } from "@/components/upload-slot";
+import { GUARANTEE_SLOT } from "@/lib/office";
+import { prisma } from "@/lib/prisma";
 
-export default async function EditUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function EditUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "CLEARING", "edit")) redirect("/");
   const { id } = await params;
@@ -21,6 +24,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   const editable = canEditUpdates(user);
   const history = await auditTrail(row.id, user);
   const deleteRequested = await blDeleteRequested(row.id);
+  const guarantee = await prisma.doRecord.findUnique({ where: { blId: row.id } });
   return (
     <>
       <div className="page-head">
@@ -43,6 +47,21 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
         </div>
         <Link className="btn secondary" href="/updates">Back to the list</Link>
       </div>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {editable ? (
+        <section className="section">
+          <h2>Guarantee</h2>
+          <form className="form-grid" action="/api/office/guarantee" method="post">
+            <input type="hidden" name="blId" value={row.id} />
+            <input type="hidden" name="back" value={`/updates/${row.id}`} />
+            <label className="field">Guarantee number<input name="guaranteeNumber" defaultValue={guarantee?.guaranteeNumber || ""} /></label>
+            <label className="field">Depot<input name="guaranteeDepot" defaultValue={guarantee?.guaranteeDepot || ""} /></label>
+            <label className="field">Expiry<input type="date" name="guaranteeExpiry" defaultValue={isoDate(guarantee?.guaranteeExpiry) || ""} /></label>
+            <button className="btn" type="submit">Save guarantee</button>
+          </form>
+          <UploadSlot blId={row.id} slot={GUARANTEE_SLOT} label="Guarantee copy" back={`/updates/${row.id}`} />
+        </section>
+      ) : null}
       {editable ? (
         <FileForm
           mode="edit"

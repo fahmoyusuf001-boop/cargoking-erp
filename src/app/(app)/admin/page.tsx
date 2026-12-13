@@ -5,14 +5,15 @@ import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
-import { listPeople } from "@/server/flow-store";
+import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
+  await ensureOfficeRoles();
   const query = await searchParams;
   const people = await listPeople();
-  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "CUSTOMS", "OTHER"].includes(role.key));
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}

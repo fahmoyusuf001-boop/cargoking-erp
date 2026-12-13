@@ -80,5 +80,6 @@ export function canUploadSlot(user: Principal | null | undefined, slotKey: strin
   const meta = slotMeta(slotKey);
   const ownsSlot = can(user, meta.module, "edit");
   const accounts = can(user, "ACCOUNTS", "edit");
-  return meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts);
+  const guarantee = (slotKey === "doguarantee" || slotKey.startsWith("doguarantee")) && (can(user, "DELIVERY", "edit") || can(user, "CLEARING", "edit"));
+  return meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts) || guarantee;
 }

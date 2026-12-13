@@ -1,0 +1,785 @@
+import { Prisma } from "@prisma/client";
+import { writeAudit } from "@/lib/audit";
+import { isoDate, nairobiToday } from "@/lib/dates";
+import { clientLabel, containerReturned, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
+import { isAdmin, type Principal } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import { sendSms } from "@/lib/sms";
+import {
+  CONTAINER_DUPLICATE,
+  CONTAINER_MISSING,
+  DEFAULT_DROP_DAYS,
+  EXTRA_CONFIRM,
+  TRUCK_MISSING,
+  TRUCK_OPEN,
+  containerShapeOk,
+  destinationSuggestions,
+  detentionBanner,
+  detentionBill,
+  fuelCharge,
+  guaranteeTone,
+  isNairobiDestination,
+  loadingProgress,
+  moneyRound,
+  normaliseContainer,
+  ownTruck,
+  ownerLabel,
+  paymentDueDate,
+  returnProgress,
+  smsDue,
+  transportGapMessage,
+  tripNet,
+  type DestinationCharge,
+} from "@/lib/transport";
+import { OfficeError } from "@/server/office-store";
+import { getSettings } from "@/server/queries";
+
+function day(value: string | null | undefined): Date | null {
+  const text = (value || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  return new Date(`${text}T12:00:00.000Z`);
+}
+
+function text(input: Record<string, string>, key: string): string {
+  return String(input[key] ?? "").trim();
+}
+
+function num(value: { toString(): string } | number | null | undefined): number {
+  if (value == null || value === "") return 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function assertTransport(user: Principal) {
+  if (!user.permissions.TRANSPORT.view) throw new OfficeError("You do not have access to this module", 403);
+}
+
+function assertEmpty(user: Principal) {
+  if (!user.permissions.EMPTY.view) throw new OfficeError("You do not have access to this module", 403);
+}
+
+export async function tripStatementLines(blIds: string[]) {
+  const grouped = new Map<string, { label: string; amount: number; currency: "KSH"; ksh: number; invoiceRef?: string; sideBySide?: string }[]>();
+  if (!blIds.length) return grouped;
+  const trips = await prisma.trip.findMany({
+    where: { blId: { in: blIds }, extraTransport: { gt: 0 } },
+    include: { container: true },
+  });
+  for (const trip of trips) {
+    const amount = num(trip.extraTransport);
+    const line = {
+      label: `Extra transport to ${trip.destinationName} · ${trip.container?.number || "trip"}`,
+      amount,
+      currency: "KSH" as const,
+      ksh: amount,
+      invoiceRef: undefined as string | undefined,
+      sideBySide: undefined as string | undefined,
+    };
+    grouped.set(trip.blId, [...(grouped.get(trip.blId) ?? []), line]);
+  }
+  return grouped;
+}
+
+export async function listTrucks(type?: string) {
+  const trucks = await prisma.truck.findMany({
+    where: type && type !== "ALL" ? { truckType: { equals: type, mode: "insensitive" } } : {},
+    include: { driver: true, trips: { where: { open: true }, select: { id: true } } },
+    orderBy: { registration: "asc" },
+  });
+  return trucks;
+}
+
+export async function registerTruck(actor: Principal, input: Record<string, string>) {
+  assertTransport(actor);
+  if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  const plate = text(input, "plate").replace(/\s+/g, "").toUpperCase();
+  if (!plate) throw new OfficeError("Plate is required");
+  const phone = text(input, "ownerPhone");
+  if (!phone) throw new OfficeError("Owner phone is required");
+  const company = text(input, "ownerCompany").toUpperCase();
+  if (!["CARGOKING", "NEXUS", "OTHER"].includes(company)) throw new OfficeError("Choose the owner company");
+  if (company === "OTHER" && !text(input, "ownerOther")) throw new OfficeError("Specify the owner company");
+  const type = text(input, "truckType") === "Skeleton" ? "Skeleton" : "Flatbed";
+  const driver = text(input, "driverName")
+    ? await prisma.driver.create({
+        data: {
+          name: text(input, "driverName"),
+          phone: text(input, "driverPhone") || null,
+          idNumber: text(input, "driverIdNo") || null,
+          licenceNo: text(input, "driverLicence") || null,
+        },
+      })
+    : null;
+  const truck = await prisma.truck.upsert({
+    where: { registration: plate },
+    create: {
+      registration: plate,
+      truckType: type,
+      ownFleet: company === "CARGOKING",
+      trailerPlate: text(input, "trailerPlate") || null,
+      makeModel: text(input, "makeModel") || null,
+      year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
+      chassisNumber: text(input, "chassisNumber") || null,
+      ownerCompany: company,
+      ownerOther: text(input, "ownerOther") || null,
+      ownerName: text(input, "ownerName") || null,
+      ownerIdNo: text(input, "ownerIdNo") || null,
+      kraPin: text(input, "kraPin") || null,
+      ownerPhone: phone,
+      transporterName: ownerLabel(company, text(input, "ownerOther"), text(input, "ownerName")),
+      driverId: driver?.id,
+    },
+    update: {
+      truckType: type,
+      ownFleet: company === "CARGOKING",
+      trailerPlate: text(input, "trailerPlate") || null,
+      makeModel: text(input, "makeModel") || null,
+      year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
+      chassisNumber: text(input, "chassisNumber") || null,
+      ownerCompany: company,
+      ownerOther: text(input, "ownerOther") || null,
+      ownerName: text(input, "ownerName") || null,
+      ownerIdNo: text(input, "ownerIdNo") || null,
+      kraPin: text(input, "kraPin") || null,
+      ownerPhone: phone,
+      transporterName: ownerLabel(company, text(input, "ownerOther"), text(input, "ownerName")),
+      driverId: driver?.id,
+    },
+  });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Registered truck ${plate}` });
+  return truck;
+}
+
+async function containerCatalog() {
+  const rows = await prisma.container.findMany({
+    include: {
+      bl: { include: { consignee: true, containers: true, trips: { select: { containerId: true } } } },
+    },
+  });
+  return rows.map((container) => {
+    const loaded = new Set(container.bl.trips.map((trip) => trip.containerId).filter(Boolean));
+    return {
+      id: container.id,
+      number: normaliseContainer(container.number),
+      raw: container.number,
+      size: container.size,
+      blId: container.blId,
+      blNumber: container.bl.blNumber,
+      consignee: container.bl.consignee.name,
+      client: clientLabel(container.bl.officeClient, container.bl.officeClientOther),
+      total: container.bl.containers.length,
+      loaded: container.bl.containers.filter((item) => loaded.has(item.id)).length,
+    };
+  });
+}
+
+export async function tripFormData() {
+  const [trucks, destinations, catalog] = await Promise.all([
+    prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true }, select: { id: true } } }, orderBy: { registration: "asc" } }),
+    prisma.trip.findMany({
+      where: { extraTransport: { gt: 0 } },
+      include: { bl: true, container: true },
+      orderBy: { loadingDate: "desc" },
+      take: 200,
+    }),
+    containerCatalog(),
+  ]);
+  const charges: DestinationCharge[] = destinations.map((trip) => ({
+    client: clientLabel(trip.bl.officeClient, trip.bl.officeClientOther),
+    destination: trip.destinationName,
+    amount: num(trip.extraTransport),
+    container: trip.container?.number || "",
+  }));
+  return {
+    trucks: trucks.map((truck) => ({
+      id: truck.id,
+      plate: truck.registration,
+      type: truck.truckType,
+      open: truck.trips.length > 0,
+      owner: ownerLabel(truck.ownerCompany, truck.ownerOther, truck.transporterName),
+      company: truck.ownerCompany || (truck.ownFleet ? "CARGOKING" : "OTHER"),
+      driverName: truck.driver?.name || "",
+      driverPhone: truck.driver?.phone || "",
+      driverIdNo: truck.driver?.idNumber || "",
+      driverLicence: truck.driver?.licenceNo || "",
+    })),
+    charges,
+    destinations: [...new Set(destinations.map((trip) => trip.destinationName))].sort(),
+    containers: catalog,
+  };
+}
+
+export async function recordTrip(actor: Principal, input: Record<string, string>) {
+  assertTransport(actor);
+  if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  const loading = (input.loadingDate || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(loading)) throw new OfficeError("Loading date is required");
+  const number = normaliseContainer(input.container || "");
+  if (!containerShapeOk(number)) throw new OfficeError(CONTAINER_MISSING);
+  const matches = (await containerCatalog()).filter((row) => row.number === number);
+  if (!matches.length) throw new OfficeError(CONTAINER_MISSING);
+  const taken = await prisma.trip.findMany({ where: { containerId: { in: matches.map((row) => row.id) } }, select: { containerId: true } });
+  const takenIds = new Set(taken.map((row) => row.containerId));
+  const container = matches.find((row) => !takenIds.has(row.id));
+  if (!container) throw new OfficeError(CONTAINER_DUPLICATE);
+  const plate = (input.truck || "").replace(/\s+/g, "").toUpperCase();
+  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true }, select: { id: true } } } });
+  if (!truck) throw new OfficeError(TRUCK_MISSING);
+  if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
+  const destination = text(input, "destination");
+  if (!destination) throw new OfficeError("Destination is required");
+  const base = num(input.baseRate);
+  if (!(base > 0)) throw new OfficeError("Base rate is required");
+  const nairobi = isNairobiDestination(destination);
+  const extra = nairobi ? 0 : num(input.extraTransport);
+  if (!nairobi && input.extraConfirmed !== "yes") throw new OfficeError(EXTRA_CONFIRM);
+  if (!nairobi && !(extra >= 0)) throw new OfficeError("Extra transport is required when the destination is not Nairobi");
+  const fuelPaid = input.fuelPaid === "yes";
+  const litres = fuelPaid ? num(input.fuelLitres) : 0;
+  const price = fuelPaid ? num(input.fuelPrice) : 0;
+  const receipt = fuelPaid ? text(input, "fuelReceipt") : "";
+  if (fuelPaid && (!(litres > 0) || !(price > 0) || !receipt)) throw new OfficeError("Litres, price per litre and the receipt number are required when fuel is paid");
+  const fuel = fuelCharge(litres, price);
+  const own = ownTruck(truck.ownerCompany) || truck.ownFleet;
+  const payable = own || nairobi ? 0 : num(input.transporterExtra || String(extra));
+  const driver = text(input, "driverName")
+    ? await prisma.driver.create({
+        data: {
+          name: text(input, "driverName"),
+          phone: text(input, "driverPhone") || null,
+          idNumber: text(input, "driverIdNo") || null,
+          licenceNo: text(input, "driverLicence") || null,
+        },
+      })
+    : null;
+  const trip = await prisma.trip.create({
+    data: {
+      blId: container.blId,
+      containerId: container.id,
+      truckId: truck.id,
+      driverId: driver?.id || truck.driverId,
+      destinationName: destination,
+      outsideNairobi: !nairobi,
+      status: "IN_TRANSIT",
+      loadingDate: day(loading),
+      baseRate: base,
+      extraTransport: extra,
+      transporterExtra: own ? 0 : payable,
+      fuelPaid,
+      fuelLitres: fuelPaid ? litres : null,
+      fuelPrice: fuelPaid ? price : null,
+      fuelReceipt: receipt || null,
+      fuelTotal: fuel,
+      paymentDue: day(paymentDueDate(loading)),
+      extraConfirmed: nairobi || input.extraConfirmed === "yes",
+      netOwed: tripNet({ own, base, payableExtra: own ? 0 : payable, fuel }),
+      open: true,
+    },
+  });
+  if (driver) await prisma.truck.update({ where: { id: truck.id }, data: { driverId: driver.id } });
+  await writeAudit({
+    userId: actor.id,
+    action: "CREATE",
+    entity: "Trip",
+    entityId: trip.id,
+    blId: container.blId,
+    module: "TRANSPORT",
+    summary: `Trip recorded for ${container.raw} on ${plate}`,
+  });
+  await syncTransportAlerts();
+  return trip;
+}
+
+export async function monthlyTrips(month: string, filters: { client?: string; truck?: string; owner?: string; destination?: string; bl?: string }) {
+  const key = /^\d{4}-\d{2}$/.test(month) ? month : nairobiToday().slice(0, 7);
+  const [year, mon] = key.split("-").map(Number);
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const from = new Date(`${key}-01T00:00:00.000Z`);
+  const to = new Date(`${key}-${String(last).padStart(2, "0")}T23:59:59.999Z`);
+  const trips = await prisma.trip.findMany({
+    where: { loadingDate: { gte: from, lte: to } },
+    include: { bl: { include: { consignee: true } }, container: true, truck: { include: { driver: true } }, driver: true },
+    orderBy: { loadingDate: "asc" },
+  });
+  const rows = trips.map((trip) => ({
+    id: trip.id,
+    date: isoDate(trip.loadingDate),
+    due: isoDate(trip.paymentDue),
+    container: trip.container?.number || "—",
+    blNumber: trip.bl.blNumber,
+    blId: trip.blId,
+    client: clientLabel(trip.bl.officeClient, trip.bl.officeClientOther),
+    consignee: trip.bl.consignee.name,
+    destination: trip.destinationName,
+    truck: trip.truck?.registration || "—",
+    owner: ownerLabel(trip.truck?.ownerCompany, trip.truck?.ownerOther, trip.truck?.transporterName),
+    ownerKey: trip.truck?.ownerCompany || (trip.truck?.ownFleet ? "CARGOKING" : "OTHER"),
+    base: num(trip.baseRate),
+    extra: num(trip.extraTransport),
+    payable: num(trip.transporterExtra),
+    fuel: num(trip.fuelTotal),
+    net: num(trip.netOwed),
+    open: trip.open,
+    fuelPending: trip.fuelPending as { litres?: number; price?: number; receipt?: string } | null,
+  }));
+  const filtered = rows.filter((row) => {
+    if (filters.client && row.client !== filters.client) return false;
+    if (filters.truck && row.truck !== filters.truck) return false;
+    if (filters.owner && row.owner !== filters.owner && row.ownerKey !== filters.owner) return false;
+    if (filters.destination && row.destination.toLowerCase() !== filters.destination.toLowerCase()) return false;
+    if (filters.bl && row.blNumber.toLowerCase() !== filters.bl.toLowerCase()) return false;
+    return true;
+  });
+  const groups = new Map<string, { owner: string; trips: number; containers: number; owed: number }>();
+  for (const row of rows) {
+    const current = groups.get(row.owner) || { owner: row.owner, trips: 0, containers: 0, owed: 0 };
+    current.trips += 1;
+    current.containers += row.container === "—" ? 0 : 1;
+    current.owed = moneyRound(current.owed + row.net);
+    groups.set(row.owner, current);
+  }
+  const alerts = await prisma.officeAlert.findMany({ where: { module: "TRANSPORT", status: "OPEN" } });
+  return { month: key, from: `${key}-01`, to: `${key}-${String(last).padStart(2, "0")}`, groups: [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner)), rows: filtered, all: rows, alertBl: new Set(alerts.map((alert) => alert.blId)) };
+}
+
+export async function closeTrip(actor: Principal, tripId: string) {
+  assertTransport(actor);
+  if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED" } });
+}
+
+export async function requestFuelChange(actor: Principal, tripId: string, input: Record<string, string>) {
+  assertTransport(actor);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId } });
+  if (!trip) throw new OfficeError("Trip not found", 404);
+  const litres = num(input.fuelLitres);
+  const price = num(input.fuelPrice);
+  const receipt = text(input, "fuelReceipt");
+  if (input.fuelPaid === "yes" && (!(litres > 0) || !(price > 0) || !receipt)) throw new OfficeError("Litres, price per litre and the receipt number are required when fuel is paid");
+  const pending = { litres, price, receipt, paid: input.fuelPaid === "yes", byId: actor.id };
+  if (isAdmin(actor)) {
+    const truck = trip.truckId ? await prisma.truck.findUnique({ where: { id: trip.truckId } }) : null;
+    await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.transporterExtra), ownTruck(truck?.ownerCompany) || Boolean(truck?.ownFleet));
+    return;
+  }
+  await prisma.trip.update({ where: { id: tripId }, data: { fuelPending: pending } });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: tripId, blId: trip.blId, module: "TRANSPORT", summary: "Fuel change waiting for a manager" });
+}
+
+async function applyFuel(tripId: string, pending: { litres: number; price: number; receipt: string; paid: boolean }, base: number, payable: number, own: boolean) {
+  const fuel = pending.paid ? fuelCharge(pending.litres, pending.price) : 0;
+  await prisma.trip.update({
+    where: { id: tripId },
+    data: {
+      fuelPaid: pending.paid,
+      fuelLitres: pending.paid ? pending.litres : null,
+      fuelPrice: pending.paid ? pending.price : null,
+      fuelReceipt: pending.receipt || null,
+      fuelTotal: fuel,
+      fuelPending: Prisma.DbNull,
+      netOwed: tripNet({ own, base, payableExtra: payable, fuel }),
+    },
+  });
+}
+
+export async function decideFuel(actor: Principal, tripId: string, approve: boolean) {
+  if (!isAdmin(actor)) throw new OfficeError("A manager has to approve a fuel change", 403);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { truck: true } });
+  if (!trip?.fuelPending) throw new OfficeError("There is no fuel change waiting");
+  if (!approve) {
+    await prisma.trip.update({ where: { id: tripId }, data: { fuelPending: Prisma.DbNull } });
+    return;
+  }
+  const pending = trip.fuelPending as { litres: number; price: number; receipt: string; paid: boolean };
+  await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.transporterExtra), ownTruck(trip.truck?.ownerCompany) || Boolean(trip.truck?.ownFleet));
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: tripId, blId: trip.blId, module: "TRANSPORT", summary: "Fuel change approved" });
+}
+
+export async function syncTransportAlerts() {
+  const bls = await prisma.billOfLading.findMany({
+    where: { trips: { some: { containerId: { not: null } } }, cargoType: "CONTAINERISED" },
+    include: { consignee: true, containers: true, trips: true },
+  });
+  const today = nairobiToday();
+  for (const bl of bls) {
+    const loadedIds = new Set(bl.trips.map((trip) => trip.containerId).filter(Boolean));
+    const dates = bl.trips.map((trip) => isoDate(trip.loadingDate)).filter(Boolean).sort() as string[];
+    const first = dates[0];
+    if (!first) continue;
+    const sizes = [...new Set(bl.containers.map((container) => container.size))];
+    const message = transportGapMessage({
+      consignee: bl.consignee.name,
+      blNumber: bl.blNumber,
+      size: sizes.length === 1 ? sizes[0] : "mixed",
+      total: bl.containers.length,
+      loaded: bl.containers.filter((container) => loadedIds.has(container.id)).length,
+      days: Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86400000)),
+    });
+    const existing = await prisma.officeAlert.findFirst({ where: { module: "TRANSPORT", kind: "PARTIAL_LOAD", blId: bl.id }, orderBy: { createdAt: "desc" } });
+    if (message && !existing) {
+      await prisma.officeAlert.create({ data: { module: "TRANSPORT", kind: "PARTIAL_LOAD", blId: bl.id, message, status: "OPEN" } });
+    } else if (message && existing?.status === "OPEN" && existing.message !== message) {
+      await prisma.officeAlert.update({ where: { id: existing.id }, data: { message } });
+    }
+  }
+}
+
+export async function transportAlerts() {
+  await syncTransportAlerts();
+  return prisma.officeAlert.findMany({ where: { module: "TRANSPORT" }, include: { bl: true }, orderBy: { createdAt: "desc" } });
+}
+
+export async function resolveAlert(actor: Principal, id: string, module: "TRANSPORT" | "EMPTY") {
+  if (module === "TRANSPORT") assertTransport(actor);
+  else assertEmpty(actor);
+  await prisma.officeAlert.update({ where: { id }, data: { status: "RESOLVED", resolvedAt: new Date(), resolvedById: actor.id } });
+}
+
+export async function saveGuaranteeDetails(actor: Principal, blId: string, input: { number?: string; depot?: string; expiry?: string }) {
+  const allowed = isAdmin(actor) || actor.permissions.DELIVERY.edit || actor.permissions.CLEARING.edit;
+  if (!allowed) throw new OfficeError("You do not have access to this module", 403);
+  const bl = await prisma.billOfLading.findUnique({ where: { id: blId }, include: { doRecord: true } });
+  if (!bl) throw new OfficeError("BL not found", 404);
+  const data = {
+    guaranteeNumber: input.number?.trim() || null,
+    guaranteeDepot: input.depot?.trim() || null,
+    guaranteeExpiry: input.expiry ? day(input.expiry) : bl.doRecord?.guaranteeExpiry ?? null,
+  };
+  await prisma.doRecord.upsert({ where: { blId }, create: { blId, ...data }, update: data });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "DoRecord", entityId: blId, blId, module: "DELIVERY", summary: "Guarantee details saved" });
+}
+
+type EmptyContainer = {
+  id: string;
+  number: string;
+  size: string;
+  returned: boolean;
+  offloaded: string | null;
+  dropped: string | null;
+  depot: string;
+  eirNumber: string;
+  hasEir: boolean;
+  truck: string;
+  driver: string;
+  loadingDate: string | null;
+  detention: ReturnType<typeof detentionBill>;
+};
+
+export async function emptyBoard(actor: Principal) {
+  assertEmpty(actor);
+  const settings = await getSettings();
+  const freeDays = settings.emptyDropDays > 0 ? settings.emptyDropDays : DEFAULT_DROP_DAYS;
+  const today = nairobiToday();
+  const bls = await prisma.billOfLading.findMany({
+    where: {
+      cargoType: "CONTAINERISED",
+      OR: [
+        { trips: { some: {} } },
+        { containers: { some: { emptyReturn: { isNot: null } } } },
+        { payments: { some: { kind: "DO", status: "APPROVED" } } },
+      ],
+    },
+    include: {
+      consignee: true,
+      shippingLine: true,
+      doRecord: true,
+      containers: { include: { emptyReturn: true, trips: { include: { truck: true, driver: true } } } },
+      attachments: true,
+      trips: true,
+    },
+    orderBy: { blNumber: "asc" },
+  });
+  const depots = await prisma.depot.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const rows = bls.filter((bl) => bl.containers.length > 0).map((bl) => {
+    const containers: EmptyContainer[] = bl.containers.map((container) => {
+      const trip = container.trips[0];
+      const hasEir = bl.attachments.some((file) => file.slotKey === eirSlot(container.id) && !file.superseded && !file.missingNote);
+      const returned = containerReturned({
+        dateReturned: isoDate(container.emptyReturn?.dateReturned),
+        confirmedBy: container.emptyReturn?.confirmedBy,
+        hasEir,
+        depot: container.emptyReturn?.depot,
+        dropConfirmed: Boolean(container.emptyReturn?.dropConfirmed),
+      });
+      const loadingDate = isoDate(trip?.loadingDate);
+      return {
+        id: container.id,
+        number: container.number,
+        size: container.size,
+        returned,
+        offloaded: isoDate(container.emptyReturn?.offloadedDate),
+        dropped: isoDate(container.emptyReturn?.dateReturned),
+        depot: container.emptyReturn?.depot || "",
+        eirNumber: container.emptyReturn?.eirNumber || "",
+        hasEir,
+        truck: trip?.truck?.registration || "",
+        driver: trip?.driver?.name || "",
+        loadingDate,
+        detention: detentionBill({ size: container.size, loadingDate: loadingDate || "", today, dropped: returned, freeDays }),
+      };
+    });
+    const returned = containers.filter((container) => container.returned).length;
+    const expiry = isoDate(bl.doRecord?.guaranteeExpiry);
+    const daysLeft = expiry ? Math.round((Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000) : null;
+    return {
+      id: bl.id,
+      blNumber: bl.blNumber,
+      client: clientLabel(bl.officeClient, bl.officeClientOther),
+      consignee: bl.consignee.name,
+      shippingLine: bl.shippingLine?.name || "—",
+      progress: returnProgress(returned, containers.length),
+      returned,
+      total: containers.length,
+      allDropped: containers.length > 0 && returned === containers.length,
+      released: Boolean(bl.doRecord?.guaranteeReleased),
+      releasedAt: isoDate(bl.doRecord?.guaranteeReleasedAt),
+      guaranteeNumber: bl.doRecord?.guaranteeNumber || "",
+      guaranteeDepot: bl.doRecord?.guaranteeDepot || "",
+      guaranteeExpiry: expiry,
+      tone: daysLeft == null ? "ink" : guaranteeTone(daysLeft),
+      daysLeft,
+      containers,
+      hasGuarantee: bl.attachments.some((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded && !file.missingNote),
+    };
+  });
+  await syncEmptyAlerts(rows, today, freeDays);
+  await sendDetentionSms(rows, today);
+  const alerts = await prisma.officeAlert.findMany({ where: { module: "EMPTY" }, include: { bl: true }, orderBy: { createdAt: "desc" } });
+  return {
+    fresh: rows.filter((row) => !row.allDropped),
+    confirmed: rows.filter((row) => row.allDropped),
+    release: rows.filter((row) => row.allDropped && !row.released),
+    alerts,
+    depots,
+    freeDays,
+    openAlerts: new Set(alerts.filter((alert) => alert.status === "OPEN").map((alert) => alert.blId)),
+  };
+}
+
+async function syncEmptyAlerts(rows: {
+  id: string;
+  consignee: string;
+  blNumber: string;
+  client: string;
+  guaranteeExpiry: string | null;
+  daysLeft: number | null;
+  containers: EmptyContainer[];
+}[], today: string, freeDays: number) {
+  void freeDays;
+  for (const row of rows) {
+    for (const container of row.containers) {
+      if (row.guaranteeExpiry && !container.hasEir) {
+        const days = row.daysLeft ?? 99;
+        if (days <= 3) {
+          const message = days < 0
+            ? `${row.consignee}, BL ${row.blNumber}: guarantee expired. Upload the EIR for ${container.number}.`
+            : days === 0
+              ? `${row.consignee}, BL ${row.blNumber}: guarantee expires today. Upload the EIR for ${container.number}.`
+              : `${row.consignee}, BL ${row.blNumber}: guarantee expires in ${days} days. Upload the EIR for ${container.number}.`;
+          const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "GUARANTEE", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
+          if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "GUARANTEE", blId: row.id, containerId: container.id, message, status: "OPEN" } });
+          else if (existing.status === "OPEN" && existing.message !== message) await prisma.officeAlert.update({ where: { id: existing.id }, data: { message } });
+        }
+      }
+      if (container.loadingDate && !container.returned) {
+        const since = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${container.loadingDate}T00:00:00Z`)) / 86400000);
+        if (since >= (row.daysLeft == null ? freeDays : freeDays) && since >= freeDays) {
+          const message = `${row.consignee}, BL ${row.blNumber}: ${container.number} was loaded and has not been dropped for ${since} days.`;
+          const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "NO_DROP", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
+          if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "NO_DROP", blId: row.id, containerId: container.id, message, status: "OPEN" } });
+        }
+      }
+      if (container.detention) {
+        const message = detentionBanner({ container: container.number, client: row.client, size: container.size, days: container.detention.days, rate: container.detention.rate, total: container.detention.total });
+        const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "DETENTION", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
+        if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "DETENTION", blId: row.id, containerId: container.id, message, status: "OPEN" } });
+        else if (existing.status === "OPEN" && existing.message !== message) await prisma.officeAlert.update({ where: { id: existing.id }, data: { message } });
+      }
+    }
+  }
+}
+
+async function sendDetentionSms(rows: { containers: EmptyContainer[]; client: string }[], today: string) {
+  const due = rows.flatMap((row) => row.containers.filter((container) => container.detention).map((container) => ({ container, client: row.client })));
+  if (!due.length) return;
+  const recipients = await prisma.smsRecipient.findMany({ where: { active: true } });
+  for (const item of due) {
+    const subjectKey = `detention:${item.container.id}`;
+    const last = await prisma.smsOutbox.findFirst({ where: { subjectKey, status: { in: ["SENT", "LOGGED"] } }, orderBy: { createdAt: "desc" } });
+    if (!smsDue(last ? isoDate(last.createdAt) : null, today)) continue;
+    const body = detentionBanner({
+      container: item.container.number,
+      client: item.client,
+      size: item.container.size,
+      days: item.container.detention!.days,
+      rate: item.container.detention!.rate,
+      total: item.container.detention!.total,
+    });
+    for (const recipient of recipients) {
+      const result = await sendSms({ to: recipient.phone, body });
+      await prisma.smsOutbox.create({ data: { phone: recipient.phone, body, status: result.status, kind: "DETENTION", subjectKey, detail: result.detail } });
+    }
+  }
+}
+
+export async function saveEmptyDrop(actor: Principal, input: Record<string, string>) {
+  assertEmpty(actor);
+  if (!actor.permissions.EMPTY.edit) throw new OfficeError("You do not have access to this module", 403);
+  const container = await prisma.container.findUnique({ where: { id: input.containerId }, include: { emptyReturn: true, bl: { include: { doRecord: true } } } });
+  if (!container) throw new OfficeError("Container not found", 404);
+  const offloaded = day(input.offloadedDate);
+  const dropped = (input.dateReturned || "").slice(0, 10);
+  const depot = text(input, "depot");
+  const eirNumber = text(input, "eirNumber");
+  if (dropped) {
+    if (!eirNumber) throw new OfficeError("The EIR number is required before a container can be marked dropped");
+    const photo = await prisma.attachment.findFirst({ where: { blId: container.blId, slotKey: eirSlot(container.id), superseded: false, missingNote: null } });
+    if (!photo) throw new OfficeError("The EIR photo is required before a container can be marked dropped");
+    if (!depot) throw new OfficeError("Depot is required");
+  }
+  await prisma.containerReturn.upsert({
+    where: { containerId: container.id },
+    create: {
+      containerId: container.id,
+      offloadedDate: offloaded,
+      dateReturned: dropped ? day(dropped) : null,
+      depot: depot || null,
+      eirNumber: eirNumber || null,
+      confirmedBy: dropped ? actor.name : null,
+      dropConfirmed: Boolean(dropped),
+      deadline: container.bl.doRecord?.guaranteeExpiry || null,
+    },
+    update: {
+      offloadedDate: offloaded,
+      dateReturned: dropped ? day(dropped) : null,
+      depot: depot || null,
+      eirNumber: eirNumber || null,
+      confirmedBy: dropped ? actor.name : container.emptyReturn?.confirmedBy,
+      dropConfirmed: Boolean(dropped),
+    },
+  });
+  if (dropped) await prisma.trip.updateMany({ where: { containerId: container.id, open: true }, data: { open: false, status: "DELIVERED" } });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Container", entityId: container.id, blId: container.blId, module: "EMPTY", summary: dropped ? `Empty dropped for ${container.number}` : `Empty details saved for ${container.number}` });
+}
+
+export async function releaseGuarantee(actor: Principal, blId: string, date: string) {
+  assertEmpty(actor);
+  if (!actor.permissions.EMPTY.edit) throw new OfficeError("You do not have access to this module", 403);
+  const when = day(date);
+  if (!when) throw new OfficeError("The release date is required");
+  await prisma.doRecord.upsert({
+    where: { blId },
+    create: { blId, guaranteeReleased: true, guaranteeReleasedAt: when },
+    update: { guaranteeReleased: true, guaranteeReleasedAt: when },
+  });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "DoRecord", entityId: blId, blId, module: "EMPTY", summary: "Guarantee released" });
+}
+
+export async function logGuaranteeDownload(actor: Principal, blId: string, truckPlate: string) {
+  assertEmpty(actor);
+  const plate = truckPlate.trim();
+  if (!plate) throw new OfficeError("Enter the truck that is collecting the guarantee");
+  const file = await prisma.attachment.findFirst({
+    where: { blId, slotKey: GUARANTEE_SLOT, superseded: false, missingNote: null },
+    include: { storedFile: true },
+    orderBy: { version: "desc" },
+  });
+  if (!file?.storedFile) throw new OfficeError("No guarantee copy is stored on this file", 404);
+  await prisma.guaranteeDownload.create({ data: { blId, userId: actor.id, userName: actor.name, truckPlate: plate } });
+  return file;
+}
+
+export async function emptyFile(actor: Principal, id: string) {
+  const board = await emptyBoard(actor);
+  const row = [...board.fresh, ...board.confirmed].find((item) => item.id === id);
+  if (!row) return null;
+  const downloads = await prisma.guaranteeDownload.findMany({ where: { blId: id }, orderBy: { at: "desc" } });
+  return { row, downloads, depots: board.depots, freeDays: board.freeDays };
+}
+
+export async function saveDepot(actor: Principal, name: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit depots", 403);
+  const clean = name.trim();
+  if (!clean) throw new OfficeError("Depot name is required");
+  await prisma.depot.upsert({ where: { name: clean }, create: { name: clean }, update: { active: true } });
+}
+
+export async function archiveDepot(actor: Principal, id: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit depots", 403);
+  await prisma.depot.update({ where: { id }, data: { active: false } });
+}
+
+export async function saveDropDays(actor: Principal, days: number) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change this setting", 403);
+  if (!Number.isFinite(days) || days < 1) throw new OfficeError("Enter the number of days");
+  const current = await getSettings();
+  await prisma.setting.upsert({
+    where: { key: "app" },
+    create: { key: "app", value: { ...current, emptyDropDays: days } },
+    update: { value: { ...current, emptyDropDays: days } },
+  });
+}
+
+export async function saveSmsRecipient(actor: Principal, name: string, phone: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit SMS recipients", 403);
+  const cleanPhone = phone.replace(/\s+/g, "");
+  if (!name.trim() || !cleanPhone) throw new OfficeError("Name and phone are required");
+  await prisma.smsRecipient.upsert({ where: { phone: cleanPhone }, create: { name: name.trim(), phone: cleanPhone }, update: { name: name.trim(), active: true } });
+}
+
+export async function archiveSmsRecipient(actor: Principal, id: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can edit SMS recipients", 403);
+  await prisma.smsRecipient.update({ where: { id }, data: { active: false } });
+}
+
+export async function smsAdminData() {
+  const [recipients, outbox] = await Promise.all([
+    prisma.smsRecipient.findMany({ orderBy: { name: "asc" } }),
+    prisma.smsOutbox.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
+  ]);
+  return { recipients, outbox };
+}
+
+export async function globalFind(query: string) {
+  const q = query.trim();
+  if (!q) return [];
+  const number = normaliseContainer(q);
+  const bls = await prisma.billOfLading.findMany({
+    where: {
+      OR: [
+        { blNumber: { contains: q, mode: "insensitive" } },
+        { containers: { some: { number: { contains: number, mode: "insensitive" } } } },
+      ],
+    },
+    include: {
+      consignee: true,
+      containers: { include: { emptyReturn: true, trips: { include: { truck: true, driver: true } } } },
+      attachments: true,
+      trips: { include: { truck: true, container: true } },
+      doRecord: true,
+    },
+    take: 30,
+  });
+  return bls.map((bl) => ({
+    id: bl.id,
+    blNumber: bl.blNumber,
+    consignee: bl.consignee.name,
+    client: clientLabel(bl.officeClient, bl.officeClientOther),
+    containers: bl.containers.map((container) => ({
+      id: container.id,
+      number: container.number,
+      size: container.size,
+      eir: bl.attachments.find((file) => file.slotKey === eirSlot(container.id) && !file.superseded && !file.missingNote)?.id || "",
+      truck: container.trips[0]?.truck?.registration || "",
+      loading: isoDate(container.trips[0]?.loadingDate),
+    })),
+    guarantee: bl.attachments.find((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded && !file.missingNote)?.id || "",
+    trips: bl.trips.map((trip) => ({ id: trip.id, container: trip.container?.number || "", truck: trip.truck?.registration || "", destination: trip.destinationName, date: isoDate(trip.loadingDate) })),
+  }));
+}
+
+export function progressText(loaded: number, total: number) {
+  return loadingProgress(loaded, total);
+}
+
+export { destinationSuggestions };

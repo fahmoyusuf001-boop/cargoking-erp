@@ -1,0 +1,85 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { addDays } from "@/lib/dates";
+import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, containerShapeOk, destinationSuggestions, isNairobiDestination, normaliseContainer, ownTruck, type DestinationCharge } from "@/lib/transport";
+
+type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
+type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
+
+export function TripForm({ trucks, containers, charges, destinations }: { trucks: Truck[]; containers: Box[]; charges: DestinationCharge[]; destinations: string[] }) {
+  const [plate, setPlate] = useState("");
+  const [container, setContainer] = useState("");
+  const [destination, setDestination] = useState("");
+  const [loading, setLoading] = useState("");
+  const [fuel, setFuel] = useState(false);
+  const [extra, setExtra] = useState("");
+  const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
+  const box = containers.find((item) => item.number === normaliseContainer(container));
+  const nairobi = !destination || isNairobiDestination(destination);
+  const ideas = useMemo(() => destinationSuggestions(charges, destination, box?.client || ""), [charges, destination, box?.client]);
+  const containerError = container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
+  const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
+  const due = loading ? addDays(loading, 14) : "";
+  const own = truck ? ownTruck(truck.company) : false;
+  return (
+    <form className="form-grid" action="/api/transport/trip" method="post">
+      <label className="field">Loading date
+        <input type="date" name="loadingDate" required value={loading} onChange={(event) => setLoading(event.target.value)} />
+      </label>
+      <p className="muted">Payment due {due || "—"} (loading date + 14 days)</p>
+      <label className="field">Container no.
+        <input name="container" required value={container} onChange={(event) => setContainer(event.target.value)} autoCapitalize="characters" />
+      </label>
+      {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
+      {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : null}
+      <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
+      <label className="field">Truck
+        <input name="truck" required list="trucks" value={plate} onChange={(event) => setPlate(event.target.value)} />
+      </label>
+      <datalist id="trucks">{trucks.map((item) => <option key={item.id} value={item.plate}>{item.type} · {item.owner}</option>)}</datalist>
+      {truckError ? <p className="field-error" role="alert">{truckError}</p> : null}
+      <p>Owner {truck?.owner || "—"}</p>
+      <label className="field">Driver name<input name="driverName" defaultValue={truck?.driverName || ""} key={truck?.id || "driver"} /></label>
+      <label className="field">Driver ID<input name="driverIdNo" defaultValue={truck?.driverIdNo || ""} key={`${truck?.id || "id"}-id`} /></label>
+      <label className="field">Licence no.<input name="driverLicence" defaultValue={truck?.driverLicence || ""} key={`${truck?.id || "id"}-lic`} /></label>
+      <label className="field">Driver phone<input name="driverPhone" defaultValue={truck?.driverPhone || ""} key={`${truck?.id || "id"}-phone`} /></label>
+      <label className="field">Destination
+        <input name="destination" required list="destinations" value={destination} onChange={(event) => { setDestination(event.target.value); setExtra(""); }} />
+      </label>
+      <datalist id="destinations">{destinations.map((item) => <option key={item} value={item} />)}</datalist>
+      {!nairobi ? (
+        <>
+          <div>
+            <p>Previous charges for {destination}</p>
+            {ideas.rows.length ? ideas.rows.slice(0, 6).map((row, index) => <p key={`${row.container}-${index}`}>{row.client} · {row.container} · KSh {row.amount.toLocaleString("en-KE")}</p>) : <p className="muted">No earlier charge for this destination.</p>}
+          </div>
+          <label className="field">Extra transport (KES)
+            <input name="extraTransport" inputMode="decimal" required value={extra || (ideas.prefill ?? "")} onChange={(event) => setExtra(event.target.value)} />
+          </label>
+          {own ? <p>Cargoking Express Ltd trucks are not paid back.</p> : (
+            <label className="field">Payable to transporter (KES)
+              <input name="transporterExtra" inputMode="decimal" defaultValue={extra || ideas.prefill || ""} key={`pay-${extra || ideas.prefill || ""}`} />
+            </label>
+          )}
+          <label><input type="checkbox" name="extraConfirmed" value="yes" required /> I confirm this extra transport charge</label>
+        </>
+      ) : null}
+      <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required /></label>
+      <label>Fuel paid on behalf
+        <select name="fuelPaid" value={fuel ? "yes" : "no"} onChange={(event) => setFuel(event.target.value === "yes")}>
+          <option value="no">No</option>
+          <option value="yes">Yes</option>
+        </select>
+      </label>
+      {fuel ? (
+        <>
+          <label className="field">Litres<input name="fuelLitres" inputMode="decimal" required /></label>
+          <label className="field">Price per litre<input name="fuelPrice" inputMode="decimal" required /></label>
+          <label className="field">Receipt / pump slip no.<input name="fuelReceipt" required /></label>
+        </>
+      ) : null}
+      <button className="btn" type="submit">Record trip</button>
+    </form>
+  );
+}

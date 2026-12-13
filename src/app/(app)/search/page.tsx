@@ -1,27 +1,55 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { FileRow } from "@/components/file-row";
 import { parseMonthQuery } from "@/lib/dates";
+import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { searchFiles } from "@/server/queries";
+import { globalFind } from "@/server/transport-store";
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const query = (await searchParams).q || "";
   const month = parseMonthQuery(query);
   if (month) redirect(`/month?m=${month}`);
   const user = (await getCurrentUser())!;
-  const rows = query.trim() ? await searchFiles(user, query) : [];
+  const rows = query.trim() ? await globalFind(query) : [];
+  const transport = can(user, "TRANSPORT", "view");
+  const empty = can(user, "EMPTY", "view");
   return (
     <>
       <div className="page-head">
         <div>
           <p className="label">Search</p>
-          <h1>{query || "Find a file"}</h1>
+          <h1>{query || "Find a container or BL"}</h1>
+          <p>Includes files that are already returned. Open the record to download the EIR, the guarantee copy or the trip.</p>
         </div>
       </div>
-      <section className="board">
-        {rows.map((row) => <FileRow key={row.summary.id} item={row} />)}
-        {query && rows.length === 0 ? <p>No BL, container, consignee or entry matched.</p> : null}
-      </section>
+      {rows.map((row) => (
+        <section className="section" key={row.id}>
+          <h2>{row.blNumber} · {row.consignee} · {row.client}</h2>
+          <p>
+            {transport ? <Link href={`/transport/month?bl=${encodeURIComponent(row.blNumber)}`}>Trip record</Link> : null}
+            {empty ? <> {transport ? "· " : null}<Link href={`/empty/${row.id}`}>Empty return</Link></> : null}
+            {row.guarantee ? <> · <Link href={empty ? `/empty/${row.id}` : `/api/search/file?id=${row.guarantee}`}>Guarantee copy</Link></> : null}
+          </p>
+          <table>
+            <thead><tr><th>Container</th><th>Size</th><th>Truck</th><th>Loaded</th><th>EIR</th></tr></thead>
+            <tbody>
+              {row.containers.map((container) => (
+                <tr key={container.id}>
+                  <td>{container.number}</td>
+                  <td>{container.size}</td>
+                  <td>{container.truck || "—"}</td>
+                  <td>{container.loading || "—"}</td>
+                  <td>{container.eir ? <a href={`/api/search/file?id=${container.eir}`}>EIR photo</a> : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {transport && row.trips.length ? (
+            <ul>{row.trips.map((trip) => <li key={trip.id}>{trip.date || "—"} · {trip.container || "—"} · {trip.truck || "—"} · {trip.destination}</li>)}</ul>
+          ) : null}
+        </section>
+      ))}
+      {query && rows.length === 0 ? <p>No BL or container matched.</p> : null}
     </>
   );
 }
