@@ -226,6 +226,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
     links.push({ href: "/admin", label: "Users", exact: true });
     links.push({ href: "/admin/depots", label: "Depots", exact: true });
     links.push({ href: "/admin/sms", label: "SMS outbox", exact: true });
+    links.push({ href: "/admin/alerts", label: "Alert emails", exact: true });
   }
   if (isSuperAdmin(user)) {
     links.push({ href: "/profit", label: "Profit & Loss", heading: "Private" });

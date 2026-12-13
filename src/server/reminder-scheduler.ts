@@ -3,6 +3,7 @@ import { REMINDER_INTERVAL_MS, REMINDER_LAST_RUN_KEY, REMINDER_LOCK_KEY, dueForS
 import { runReminders } from "@/server/reminders";
 import { checkOpenVessels } from "@/server/vessel-check";
 import { logDatabaseSize } from "@/server/stored-files";
+import { runDetentionMail } from "@/server/detention-mail";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -55,6 +56,12 @@ export function startReminderScheduler() {
   };
   const boot = setTimeout(tick, 15_000);
   const timer = setInterval(tick, REMINDER_INTERVAL_MS);
+  const detention = setInterval(() => {
+    runDetentionMail().catch((error) => {
+      console.warn("Detention alert failed.", error instanceof Error ? error.message : error);
+    });
+  }, 5 * 60 * 1000);
   boot.unref?.();
   timer.unref?.();
+  detention.unref?.();
 }

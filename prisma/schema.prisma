@@ -1056,6 +1056,19 @@ model SmsOutbox {
   @@index([subjectKey, createdAt])
 }
 
+model AlertEmailLog {
+  id             String   @id @default(cuid())
+  at             DateTime @default(now())
+  recipient      String
+  subject        String
+  containerCount Int
+  totalUsd       Int
+  result         String
+  detail         String   @default("")
+
+  @@index([at])
+}
+
 model ReminderSend {
   id         String   @id @default(cuid())
   kind       String
