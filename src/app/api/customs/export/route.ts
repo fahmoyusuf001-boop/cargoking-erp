@@ -29,5 +29,5 @@ export async function GET(req: Request) {
     return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="duty-${job.blNumber || job.id}.xlsx"` } });
   }
   const body = await dutyEstimatePdf(`${job.consignee || "Duty estimate"} ${job.blNumber}`.trim(), params, lines);
-  return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="duty-estimate-${job.blNumber || job.id}.pdf"` } });
+  return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="duty-estimate-${job.blNumber || job.id}.pdf"` } });
 }

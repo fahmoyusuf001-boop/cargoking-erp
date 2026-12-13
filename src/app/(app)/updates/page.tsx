@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { StationChange } from "@/components/station-change";
 import { BlToggle, ContainerPanel, UpdatesAccordion } from "@/components/updates-containers";
 import { Tabs } from "@/components/tabs";
@@ -175,9 +176,9 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         </div>
         <div className="row">
           {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}
-          <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=xlsx`}>Excel</a>
-          <a className="btn secondary" href={`/api/export/updates?tab=${tab}&format=pdf`}>PDF</a>
-          {tab === "discharge" || tab === "gate" ? <a className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}`}>Print PDF</a> : null}
+          <SheetLink className="btn secondary" href={`/api/export/updates?tab=${tab}&format=xlsx`}>Excel</SheetLink>
+          <DocLink className="btn secondary" href={`/api/export/updates?tab=${tab}&format=pdf`}>PDF</DocLink>
+          {tab === "discharge" || tab === "gate" ? <DocLink className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}`}>Print PDF</DocLink> : null}
         </div>
       </div>
       <div className="row">

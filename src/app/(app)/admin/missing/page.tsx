@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { SheetLink } from "@/components/file-link";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -22,7 +23,7 @@ export default async function MissingAttachmentsPage() {
           <h1>Missing attachments</h1>
           <p>{LOST_UPLOAD_MESSAGE}</p>
         </div>
-        {isSuperAdmin(user) ? <a className="btn" href="/api/admin/backup">Download full backup</a> : null}
+        {isSuperAdmin(user) ? <SheetLink className="btn" href="/api/admin/backup">Download full backup</SheetLink> : null}
       </div>
       <section className="section">
         <table>

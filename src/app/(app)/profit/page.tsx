@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { forbidden } from "next/navigation";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { nairobiToday } from "@/lib/dates";
@@ -53,8 +54,8 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
         <button className="btn" type="submit">Show</button>
       </form>
       <p>
-        <Link className="btn ghost" href={`/api/profit/export${exportQuery}&format=xlsx`}>Excel</Link>{" "}
-        <Link className="btn ghost" href={`/api/profit/export${exportQuery}&format=pdf`}>PDF</Link>
+        <SheetLink className="btn ghost" href={`/api/profit/export${exportQuery}&format=xlsx`}>Excel</SheetLink>{" "}
+        <DocLink className="btn ghost" href={`/api/profit/export${exportQuery}&format=pdf`}>PDF</DocLink>
       </p>
       <p className="muted">Period {report.period.label} (Nairobi). 1 USD = {report.rate} KSh, the rate stored for statements. Net profit counts only files with an amount charged. Not billed files stay out of the net.</p>
       {report.client === "ALL" ? (
@@ -124,7 +125,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
                     <input type="file" name="file" accept="application/pdf,image/*" />
                   </label>
                   <button className="btn" type="submit">Save amount charged</button>
-                  {row.hasInvoiceFile ? <Link href={`/api/profit/file?bl=${row.id}`}>View invoice file</Link> : null}
+                  {row.hasInvoiceFile ? <DocLink href={`/api/profit/file?bl=${row.id}`}>View invoice file</DocLink> : null}
                 </form>
               )}
             </details>

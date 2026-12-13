@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { SheetLink } from "@/components/file-link";
 import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
@@ -22,7 +23,7 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
             <label className="field">Workbook<input type="file" name="file" accept=".xlsx" required /></label>
             <button className="btn" type="submit">Import BLs</button>
           </form>
-          <p style={{ marginTop: 8 }}><a href="/api/export/template?kind=bl">Download a DEMO template</a></p>
+          <p style={{ marginTop: 8 }}><SheetLink href="/api/export/template?kind=bl">Download a DEMO template</SheetLink></p>
         </section>
       ) : null}
       {can(user, "ACCOUNTS", "edit") ? (

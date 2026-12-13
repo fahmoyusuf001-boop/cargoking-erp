@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
 import { eirSlot } from "@/lib/office";
@@ -38,7 +39,7 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
         <h2>Delivery order</h2>
         <p>Guarantee number {row.guaranteeNumber || "—"} · Depot {row.guaranteeDepot || "—"} · Expiry {formatDisplayDate(row.guaranteeExpiry) || "—"}</p>
         {row.hasGuarantee ? (
-          <form action="/api/empty/guarantee" method="get" className="row">
+          <form action="/api/empty/guarantee" method="get" className="row" target="_blank">
             <input type="hidden" name="bl" value={row.id} />
             <label className="field">Truck collecting the copy<input name="truck" required /></label>
             <button className="btn secondary" type="submit">Download / print guarantee</button>
@@ -78,7 +79,7 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
               </form>
               <UploadSlot blId={row.id} slot={eirSlot(container.id)} label="EIR photo" back={`/empty/${row.id}`} />
               {files.filter((file) => file.slotKey === eirSlot(container.id)).map((file) => (
-                <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}</div>
+                <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>}</div>
               ))}
             </>
           ) : (

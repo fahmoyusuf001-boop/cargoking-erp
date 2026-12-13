@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { GUARANTEE_SLOT } from "@/lib/office";
 
@@ -74,7 +75,7 @@ export function DoStatusForm({
         </>
       ) : null}
       {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
-        <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>} v{file.version}{file.superseded ? " replaced" : ""}</div>
+        <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>} v{file.version}{file.superseded ? " replaced" : ""}</div>
       ))}
       {error ? <p className="flash bad" role="alert">{error}</p> : null}
       <button className="btn" type="submit">Save DO status</button>

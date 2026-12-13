@@ -66,7 +66,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="updates-${tab}.pdf"`,
+      "Content-Disposition": `inline; filename="updates-${tab}.pdf"`,
     },
   });
 }

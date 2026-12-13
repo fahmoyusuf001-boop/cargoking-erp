@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FileForm } from "@/components/file-form";
 import { can, canEditUpdates } from "@/lib/permissions";
@@ -14,6 +15,7 @@ export default async function NewUpdatePage() {
           <p className="label">Updates</p>
           <h1>Record a file</h1>
         </div>
+        <Link className="btn secondary" href="/updates">Back</Link>
       </div>
       <FileForm mode="create" />
     </>

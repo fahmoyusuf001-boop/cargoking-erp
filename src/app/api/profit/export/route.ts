@@ -9,7 +9,7 @@ function download(buffer: Buffer, contentType: string, filename: string) {
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": contentType,
-      "Content-Disposition": `attachment; filename="${filename.replace(/"/g, "")}"`,
+      "Content-Disposition": `${contentType === "application/pdf" ? "inline" : "attachment"}; filename="${filename.replace(/"/g, "")}"`,
     },
   });
 }

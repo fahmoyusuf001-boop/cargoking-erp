@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FileRow } from "@/components/file-row";
+import { SheetLink } from "@/components/file-link";
 import { formatMonthLabel, nairobiToday, parseMonthQuery, shiftMonth } from "@/lib/dates";
 import { formatContainerQty, formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -42,7 +43,7 @@ export default async function MonthPage({ searchParams }: { searchParams: Promis
           <form action="/month" method="get">
             <input name="m" placeholder="Nov 2026" aria-label="Month" />
           </form>
-          <a className="btn" href={`/api/export/month?m=${month}`}>Excel</a>
+          <SheetLink className="btn" href={`/api/export/month?m=${month}`}>Excel</SheetLink>
         </div>
       </div>
       <div className="grid stats">

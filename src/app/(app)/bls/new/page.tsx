@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -9,6 +10,7 @@ export default async function NewBlPage() {
   const refs = await referenceData();
   return (
     <section className="section">
+      <p><Link className="btn secondary" href="/updates">Back</Link></p>
       <h1>Open a BL</h1>
       <p className="muted">The BL number is the file. It cannot be duplicated.</p>
       <form className="form-grid" action="/api/forms" method="post" style={{ marginTop: 12 }}>

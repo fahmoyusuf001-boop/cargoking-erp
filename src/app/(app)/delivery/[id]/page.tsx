@@ -4,7 +4,7 @@ import { DoStatusForm } from "@/components/do-status-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
-import { FileLink } from "@/components/file-link";
+import { DocLink, FileLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
@@ -83,7 +83,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
               {showRecord && payment ? (
                 <RecordPaymentForm blId={row.id} currency={payment.currency} approved={Number(payment.approvedAmount ?? payment.amount)} hasPop={Boolean(pop)} existingPop={pop ? { id: pop.id, fileName: pop.fileName } : null} paidAt={nairobiDateTimeLocal()} />
               ) : null}
-              {pop && !showRecord ? <p className="flash good">Proof of payment attached: {pop.fileName} <a href={`/api/attachments/${pop.id}`}>View</a></p> : null}
+              {pop && !showRecord ? <p className="flash good">Proof of payment attached: {pop.fileName} <DocLink href={`/api/attachments/${pop.id}`}>View</DocLink></p> : null}
             </>
           );
         })()}

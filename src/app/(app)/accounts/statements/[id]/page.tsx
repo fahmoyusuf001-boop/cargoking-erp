@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { StatementSheet } from "@/components/statement-sheet";
 import { can, canOverrideReady } from "@/lib/permissions";
 import { checkStatement, statementDiff, type StatementLine, type StatementModel } from "@/lib/statement";
@@ -58,8 +59,9 @@ export default async function StatementPage({ params, searchParams }: { params: 
           <h1>{statement.number}</h1>
         </div>
         <div className="row">
-          <a className="btn secondary" href={`/api/export/statement/${statement.id}`}>Excel</a>
-          <a className="btn secondary" href={`/api/export/statement/${statement.id}?format=pdf`}>PDF</a>
+          <Link className="btn secondary" href="/accounts/statements">Back</Link>
+          <SheetLink className="btn secondary" href={`/api/export/statement/${statement.id}`}>Excel</SheetLink>
+          <DocLink className="btn secondary" href={`/api/export/statement/${statement.id}?format=pdf`}>PDF</DocLink>
           <Link className="btn secondary" href="/accounts/statements">All statements</Link>
         </div>
       </div>

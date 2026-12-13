@@ -160,8 +160,8 @@ export function CustomsDesk({ jobs, admin }: { jobs: Job[]; admin: boolean }) {
             ) : <p className="muted">Enter the freight to calculate.</p>}
             <div className="row">
               <button className="btn" type="button" disabled={freightValue == null} onClick={() => save("DUTY")}>Save</button>
-              <button className="btn secondary" type="button" disabled={!jobId} onClick={() => { window.location.href = `/api/customs/export?id=${jobId}&format=pdf`; }}>Duty estimate PDF</button>
-              <button className="btn secondary" type="button" disabled={!jobId} onClick={() => { window.location.href = `/api/customs/export?id=${jobId}&format=xlsx`; }}>Excel</button>
+              <button className="btn secondary" type="button" disabled={!jobId} onClick={() => { window.open(`/api/customs/export?id=${jobId}&format=pdf`, "_blank", "noopener"); }}>Duty estimate PDF</button>
+              <button className="btn secondary" type="button" disabled={!jobId} onClick={() => { window.open(`/api/customs/export?id=${jobId}&format=xlsx`, "_blank", "noopener"); }}>Excel</button>
             </div>
           </section>
           {check ? (

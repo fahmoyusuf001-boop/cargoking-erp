@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
 import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs } from "@/lib/office";
@@ -47,7 +48,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                   <td>{row.clientLabel}</td>
                   <td>{row.additional ? <span className="pill amber">ADDITIONAL</span> : null} {row.doPayment ? "DO payment" : row.label}{row.duplicate ? <div className="pill red">Possible double payment</div> : null}</td>
                   <td>{row.currency} {row.amount.toLocaleString("en-KE")} · KSH {row.ksh.toLocaleString("en-KE")}</td>
-                  <td>{row.fileId ? <a href={`/api/attachments/${row.fileId}`}>{row.fileName}</a> : "Missing"}</td>
+                  <td>{row.fileId ? <DocLink href={`/api/attachments/${row.fileId}`}>{row.fileName}</DocLink> : "Missing"}</td>
                   <td>
                     {can(user, "ACCOUNTS", "edit") ? (
                       row.duplicate && !admin ? (
@@ -118,8 +119,8 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                 <div className="page-head">
                   <h2>Gate in {month} {locked ? <span className="pill ink">Locked</span> : null}</h2>
                   <div className="row">
-                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=xlsx`}>Excel</a>
-                    <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=pdf`}>PDF</a>
+                    <SheetLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=xlsx`}>Excel</SheetLink>
+                    <DocLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(selected)}&format=pdf`}>PDF</DocLink>
                     {admin && !locked ? (
                       <form action="/api/accounting/month" method="post">
                         <input type="hidden" name="monthKey" value={month} />
@@ -132,8 +133,8 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                   <div key={client}>
                     <h3>{client}</h3>
                     <div className="row">
-                      <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=xlsx`}>Excel this client</a>
-                      <a className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</a>
+                      <SheetLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=xlsx`}>Excel this client</SheetLink>
+                      <DocLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</DocLink>
                     </div>
                     <table>
                       <thead><tr><th>Gate in</th><th>BL</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
@@ -155,8 +156,8 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                               </td>
                               <td>{row.complete ? <span className="pill green">Complete</span> : <span className="pill red">CFS missing</span>}</td>
                               <td className="row">
-                                <a className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</a>
-                                <a className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</a>
+                                <SheetLink className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</SheetLink>
+                                <DocLink className="btn secondary tiny" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</DocLink>
                               </td>
                             </tr>
                           );

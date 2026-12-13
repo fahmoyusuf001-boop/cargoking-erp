@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AccountingForm } from "@/components/accounting-form";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate } from "@/lib/dates";
 import { PLUGGING_SLOT, doInvoiceSlot, toKsh } from "@/lib/office";
@@ -35,8 +36,9 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           <h1>{row.blNumber}</h1>
         </div>
         <div className="row">
-          <a className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</a>
-          <a className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</a>
+          <Link className="btn secondary" href="/accounting?tab=statements">Back</Link>
+          <SheetLink className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=xlsx`}>Excel</SheetLink>
+          <DocLink className="btn secondary" href={`/api/export/charges?bl=${row.id}&format=pdf`}>PDF</DocLink>
           <Link className="btn secondary" href={`/files/${row.id}/audit`}>Audit</Link>
           <Link className="btn secondary" href="/accounting?tab=statements">Statements</Link>
         </div>

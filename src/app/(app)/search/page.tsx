@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { DocLink } from "@/components/file-link";
 import { parseMonthQuery } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -28,7 +29,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <p>
             {transport ? <Link href={`/transport/month?bl=${encodeURIComponent(row.blNumber)}`}>Trip record</Link> : null}
             {empty ? <> {transport ? "· " : null}<Link href={`/empty/${row.id}`}>Empty return</Link></> : null}
-            {row.guarantee ? <> · <Link href={empty ? `/empty/${row.id}` : `/api/search/file?id=${row.guarantee}`}>Guarantee copy</Link></> : null}
+            {row.guarantee ? <> · {empty ? <Link href={`/empty/${row.id}`}>Guarantee copy</Link> : <DocLink href={`/api/search/file?id=${row.guarantee}`}>Guarantee copy</DocLink>}</> : null}
           </p>
           <table>
             <thead><tr><th>Container</th><th>Size</th><th>Truck</th><th>Loaded</th><th>EIR</th></tr></thead>
@@ -39,7 +40,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                   <td>{container.size}</td>
                   <td>{container.truck || "—"}</td>
                   <td>{container.loading || "—"}</td>
-                  <td>{container.eir ? <a href={`/api/search/file?id=${container.eir}`}>EIR photo</a> : "—"}</td>
+                  <td>{container.eir ? <DocLink href={`/api/search/file?id=${container.eir}`}>EIR photo</DocLink> : "—"}</td>
                 </tr>
               ))}
             </tbody>

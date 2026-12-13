@@ -1,6 +1,7 @@
 "use client";
 
 import { forwardRef, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { DocLink } from "@/components/file-link";
 import { confirmedUpload } from "@/lib/slots";
 
 export type StoredUpload = { id: string; fileName: string };
@@ -134,7 +135,7 @@ export const UploadSlot = forwardRef(function UploadSlot(
       {pending ? <p className="muted" role="status">Uploading...</p> : null}
       {stored ? (
         <p className="flash good" role="status">
-          {heading}: {stored.fileName} <a href={`/api/attachments/${stored.id}`}>View</a>
+          {heading}: {stored.fileName} <DocLink href={`/api/attachments/${stored.id}`}>View</DocLink>
         </p>
       ) : null}
       {error ? <p className="flash bad" role="alert">{error}</p> : null}

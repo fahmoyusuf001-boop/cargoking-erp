@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   if (url.searchParams.get("format") === "pdf") {
     const buffer = await matrixPdf(title, matrix);
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="cargoking-${tab}.pdf"` },
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="cargoking-${tab}.pdf"` },
     });
   }
   const buffer = await matrixXlsx(title, matrix);

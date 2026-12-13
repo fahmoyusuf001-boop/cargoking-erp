@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (format === "pdf") {
     const buffer = await statementPdf(model);
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${statement.number}.pdf"` },
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${statement.number}.pdf"` },
     });
   }
   const buffer = await statementWorkbook(model);

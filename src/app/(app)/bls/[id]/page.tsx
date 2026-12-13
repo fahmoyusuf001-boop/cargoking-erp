@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContainerSwitch } from "@/components/container-switch";
+import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { EntryNumberField } from "@/components/entry-number-field";
 import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/dates";
@@ -50,6 +51,7 @@ export default async function BlPage({
     <>
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      <p><Link className="btn secondary" href="/updates">Back</Link></p>
       <section className="section">
         <div className="cover">
           <div>
@@ -589,7 +591,7 @@ function SlotList({ files }: { files: { id: string; fileName: string; version: n
     <div className="slot">
       {files.map((file) => (
         <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-          {file.missingNote ? <span className="warn">{file.missingNote}</span> : <a href={`/api/attachments/${file.id}`}>{file.fileName}</a>}
+          {file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>}
           <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}</span>
         </div>
       ))}

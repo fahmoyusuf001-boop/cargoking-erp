@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SheetLink } from "@/components/file-link";
 import { redirect } from "next/navigation";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -45,7 +46,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
             <label className="field">Workbook<input type="file" name="file" accept=".xlsx" required /></label>
             <button className="btn" type="submit">Import</button>
           </form>
-          <p className="muted" style={{ marginTop: 8 }}><a href="/api/export/template?kind=statement">Download a blank template</a></p>
+          <p className="muted" style={{ marginTop: 8 }}><SheetLink href="/api/export/template?kind=statement">Download a blank template</SheetLink></p>
         </section>
       ) : null}
     </>

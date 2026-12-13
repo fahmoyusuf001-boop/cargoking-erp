@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
+import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
 import { dueTotals } from "@/lib/shipping-due";
@@ -33,7 +34,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
           <p>{processedView ? "Paid with proof of payment. Cleared from the other payment lists. The charge is kept." : on ? `Approved on ${formatDisplayDate(on)}` : "Approved by Accounts and still waiting to be paid. This list prints as Shipping charges due."} Rate 1 USD = {rate} KSh ({rateOn}).</p>
         </div>
         <div className="row">
-          {processedView ? null : <a className="btn" href={printHref}>Print PDF</a>}
+          {processedView ? null : <DocLink className="btn" href={printHref}>Print PDF</DocLink>}
           <Link className="btn secondary" href="/accounting">Back</Link>
         </div>
       </div>
@@ -62,7 +63,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
                 <td>{line.entryNumber ? <>{line.entryNumber}{line.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(line.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>{line.shippingLine}</td>
                 <td>{line.containersLabel}</td>
-                <td>{line.charge}{line.flag ? <small style={{ display: "block" }}>{line.flag}</small> : null}{paidView && line.popId ? <small style={{ display: "block" }}><a href={`/api/attachments/${line.popId}`}>{line.popName || "Proof of payment"}</a> · {line.paidBy} · {line.paidAt}</small> : null}</td>
+                <td>{line.charge}{line.flag ? <small style={{ display: "block" }}>{line.flag}</small> : null}{paidView && line.popId ? <small style={{ display: "block" }}><DocLink href={`/api/attachments/${line.popId}`}>{line.popName || "Proof of payment"}</DocLink> · {line.paidBy} · {line.paidAt}</small> : null}</td>
                 <td>{line.approvedBy}</td>
                 <td>{formatNairobiStamp(line.approvedAt)}</td>
                 <td className="num">{line.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
@@ -100,7 +101,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
                   <td>{row.currency} {row.requested.toLocaleString("en-KE")}</td>
                   <td>{row.currency} {row.approved.toLocaleString("en-KE")}</td>
                   <td>{row.currency} {row.paid.toLocaleString("en-KE")}</td>
-                  <td><a href={`/api/attachments/${row.popId}`}>{row.popName}</a></td>
+                  <td><DocLink href={`/api/attachments/${row.popId}`}>{row.popName}</DocLink></td>
                   <td>{row.paidAt ? formatNairobiDateTime(row.paidAt) : "—"}</td>
                   <td>{row.paidBy || "—"}</td>
                 </tr>

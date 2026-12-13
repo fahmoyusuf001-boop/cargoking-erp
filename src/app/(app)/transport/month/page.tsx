@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
 import { nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
@@ -39,8 +40,8 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
         <button className="btn" type="submit">Show</button>
       </form>
       <p>
-        <Link className="btn ghost" href={`/api/transport/export?${exportQuery}`}>Excel</Link>
-        {query.owner ? <> <a className="btn secondary" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(query.owner)}`}>Print PDF</a></> : null}
+        <SheetLink className="btn ghost" href={`/api/transport/export?${exportQuery}`}>Excel</SheetLink>
+        {query.owner ? <> <DocLink className="btn secondary" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(query.owner)}`}>Print PDF</DocLink></> : null}
       </p>
       {!query.owner ? (
         <table>
@@ -52,7 +53,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
                 <td>{group.trips}</td>
                 <td>{group.containers}</td>
                 <td>{ksh(group.owed)}</td>
-                <td><a className="btn secondary tiny" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(group.owner)}`}>Print PDF</a></td>
+                <td><DocLink className="btn secondary tiny" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(group.owner)}`}>Print PDF</DocLink></td>
               </tr>
             ))}
           </tbody>
