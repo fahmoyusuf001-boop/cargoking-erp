@@ -25,7 +25,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { loginAction } from "../src/app/login/actions";
 import { signupAction } from "../src/app/signup/actions";
-import { PENDING_LOGIN_MESSAGE, companyEmailIssue, normalizeEmail } from "../src/lib/email-policy";
+import { PENDING_LOGIN_MESSAGE, REJECTED_LOGIN_MESSAGE, companyEmailIssue, isWaitingSignup, normalizeEmail } from "../src/lib/email-policy";
 import { makePrincipal, officeLinks } from "../src/lib/permissions";
 import { signupAccount } from "../src/server/flow-store";
 
@@ -135,6 +135,26 @@ describe("company email", () => {
     const result = await loginAction({ error: "", email: "" }, pending);
     expect(result).toEqual({ error: PENDING_LOGIN_MESSAGE, email: "staff@cargokingexp.co.ke" });
     expect(result.error).toMatch(/waiting for admin approval/i);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("drops a rejected signup off the waiting list and blocks sign-in", async () => {
+    expect(isWaitingSignup({ active: false, signupRejectReason: "" })).toBe(true);
+    expect(isWaitingSignup({ active: false, signupRejectReason: "Not on this team" })).toBe(false);
+    expect(isWaitingSignup({ active: true, signupRejectReason: "" })).toBe(false);
+    const hash = await bcrypt.hash("secret-pass", 4);
+    vi.mocked(prisma.user.findFirst).mockResolvedValue({
+      id: "rejected",
+      email: "firstname.secondname@cargokingexp.co.ke",
+      active: false,
+      signupRejectReason: "Not on this team",
+      passwordHash: hash,
+    } as never);
+    const form = new FormData();
+    form.set("email", "firstname.secondname@cargokingexp.co.ke");
+    form.set("password", "secret-pass");
+    const result = await loginAction({ error: "", email: "" }, form);
+    expect(result).toEqual({ error: REJECTED_LOGIN_MESSAGE, email: "firstname.secondname@cargokingexp.co.ke" });
     expect(redirect).not.toHaveBeenCalled();
   });
 

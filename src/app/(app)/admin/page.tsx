@@ -3,6 +3,7 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { isOwnerEmail } from "@/lib/account-guards";
 import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
+import { isWaitingSignup } from "@/lib/email-policy";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
@@ -38,22 +39,22 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
                   {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
                 </td>
-                <td>{person.active ? <span className="pill green">Active</span> : <span className="pill amber">Waiting</span>}</td>
+                <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
                   {isOwnerEmail(person.email) ? null : (
                     <>
-                      {!person.active ? (
+                      {isWaitingSignup(person) ? (
                         <div className="row">
                           <form action="/api/admin/users" method="post">
                             <input type="hidden" name="action" value="approve" />
                             <input type="hidden" name="userId" value={person.id} />
                             <button className="btn" type="submit">Approve</button>
                           </form>
-                          <form action="/api/admin/users" method="post">
+                          <ConfirmForm action="/api/admin/users" subject={person.email}>
                             <input type="hidden" name="action" value="reject" />
                             <input type="hidden" name="userId" value={person.id} />
                             <button className="btn secondary" type="submit">Reject</button>
-                          </form>
+                          </ConfirmForm>
                         </div>
                       ) : null}
                       <div className="row">

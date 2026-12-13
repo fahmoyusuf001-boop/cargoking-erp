@@ -10,5 +10,5 @@ export async function findUserByEmail(email: string) {
 }
 
 export async function countPendingAccounts(): Promise<number> {
-  return prisma.user.count({ where: { active: false } });
+  return prisma.user.count({ where: { active: false, signupRejectReason: null, deletedAt: null } });
 }

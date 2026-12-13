@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { writeAudit } from "@/lib/audit";
-import { PENDING_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
+import { PENDING_LOGIN_MESSAGE, REJECTED_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
 import { sessionCookie, signSession } from "@/lib/session";
 import { findUserByEmail } from "@/lib/users";
 
@@ -16,6 +16,9 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const user = await findUserByEmail(email);
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     return { error: "Email or password is wrong", email };
+  }
+  if ((user.signupRejectReason || "").trim()) {
+    return { error: REJECTED_LOGIN_MESSAGE, email };
   }
   if (!user.active) {
     return { error: PENDING_LOGIN_MESSAGE, email };

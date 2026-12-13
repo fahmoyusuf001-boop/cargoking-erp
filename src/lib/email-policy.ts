@@ -22,3 +22,9 @@ export function companyEmailIssue(email: string): string | null {
 }
 
 export const PENDING_LOGIN_MESSAGE = "Your account is waiting for admin approval.";
+export const REJECTED_LOGIN_MESSAGE = "This account was rejected and cannot sign in.";
+
+/** A signup is still waiting only while it is inactive and has not been rejected. */
+export function isWaitingSignup(user: { active: boolean; signupRejectReason?: string | null }): boolean {
+  return !user.active && !(user.signupRejectReason || "").trim();
+}

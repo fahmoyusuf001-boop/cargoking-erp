@@ -3,6 +3,7 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { isOwnerEmail } from "@/lib/account-guards";
 import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
+import { isWaitingSignup } from "@/lib/email-policy";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
@@ -11,7 +12,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
   const query = await searchParams;
-  const waiting = (await listPeople()).filter((person) => !person.active);
+  const waiting = (await listPeople()).filter((person) => isWaitingSignup(person));
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (

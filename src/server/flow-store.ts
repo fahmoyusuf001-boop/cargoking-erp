@@ -1066,6 +1066,7 @@ export async function listPeople() {
     name: user.name,
     email: user.email,
     active: user.active,
+    signupRejectReason: user.signupRejectReason || "",
     roles: user.roles.map((row) => row.role.key),
     updatesEditor: user.updatesEditor,
     requestedRoleOther: user.requestedRoleOther,
