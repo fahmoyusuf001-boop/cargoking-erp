@@ -6,6 +6,8 @@ import {
   asAssignments,
   canSeeClient,
   clientAccessKey,
+  deliveryClientLimit,
+  deliveryLimitAllows,
   deniedClientKeys,
   normalizeClientKey,
   unrestrictedClientAccess,
@@ -26,12 +28,28 @@ function modulesFor(user: Principal, scope: AccessScope): ClientModule[] | "all"
   return [scope];
 }
 
+function onlyTheseClients(keys: string[]): Prisma.BillOfLadingWhereInput {
+  const standard = keys.filter((key) => key !== "OTHER" && !key.startsWith("OTHER:"));
+  const others = keys.filter((key) => key.startsWith("OTHER:")).map((key) => key.slice("OTHER:".length).trim()).filter(Boolean);
+  const plainOther = keys.includes("OTHER");
+  const ors: Prisma.BillOfLadingWhereInput[] = [];
+  if (standard.length) ors.push({ officeClient: { in: standard } });
+  for (const name of others) ors.push({ officeClient: "OTHER", officeClientOther: { equals: name, mode: "insensitive" } });
+  if (plainOther) ors.push({ officeClient: "OTHER", OR: [{ officeClientOther: null }, { officeClientOther: "" }] });
+  if (!ors.length) return { id: { in: [] } };
+  return { OR: ors };
+}
+
 export async function officeAccessWhere(user: Principal, scope: AccessScope = "any"): Promise<Prisma.BillOfLadingWhereInput> {
   const modules = modulesFor(user, scope);
   if (modules === "all") return {};
-  if (modules === "none") return { id: { in: [] } };
   const rows = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
-  const denied = deniedClientKeys(user.id, modules, asAssignments(rows));
+  const assignments = asAssignments(rows);
+  const limit = deliveryClientLimit(user, scope, assignments);
+  if (limit === "all") return {};
+  if (Array.isArray(limit)) return onlyTheseClients(limit);
+  if (modules === "none") return { id: { in: [] } };
+  const denied = deniedClientKeys(user.id, modules, assignments);
   if (!denied.length) return {};
   const standard = denied.filter((key) => known.has(key as (typeof STATEMENT_CLIENTS)[number]));
   const others = denied.filter((key) => key.startsWith("OTHER:")).map((key) => key.slice("OTHER:".length).trim());
@@ -47,14 +65,18 @@ export async function officeAccessWhere(user: Principal, scope: AccessScope = "a
 export async function fileIsVisible(user: Principal, officeClient: string | null | undefined, other: string | null | undefined, scope: AccessScope = "any"): Promise<boolean> {
   const modules = modulesFor(user, scope);
   if (modules === "all") return true;
-  if (modules === "none") return false;
   const rows = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
+  const assignments = asAssignments(rows);
+  const limit = deliveryClientLimit(user, scope, assignments);
+  if (limit === "all") return true;
+  if (Array.isArray(limit)) return deliveryLimitAllows(limit, officeClient, other);
+  if (modules === "none") return false;
   return canSeeClient({
     unrestricted: false,
     modules,
     userId: user.id,
     clientKey: clientAccessKey(officeClient, other),
-    assignments: asAssignments(rows),
+    assignments,
   });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertRecipients, canSeeClient, deniedClientKeys, type Assignment } from "../src/lib/client-access";
+import { alertRecipients, canSeeClient, deliveryClientLimit, deniedClientKeys, type Assignment } from "../src/lib/client-access";
 
 const assignments: Assignment[] = [
   { userId: "amina", module: "UPDATES", clientKey: "KAISH" },
@@ -27,6 +27,25 @@ describe("client visibility", () => {
     expect(canSeeClient({ unrestricted: false, modules: ["UPDATES", "DELIVERY"], userId: "jamal", clientKey: "KAISH", assignments })).toBe(true);
     expect(deniedClientKeys("jamal", ["UPDATES"], assignments)).toEqual(["KAISH"]);
     expect(deniedClientKeys("jamal", ["UPDATES", "DELIVERY"], assignments)).toEqual([]);
+  });
+});
+
+describe("delivery desk", () => {
+  const heldBySomeoneElse: Assignment[] = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"].map((clientKey) => ({
+    userId: "reene",
+    module: "DELIVERY" as const,
+    clientKey,
+  }));
+
+  it("shows every delivery file to the DO role even when client boxes are ticked", () => {
+    const anzal: Assignment = { userId: "anzal", module: "DELIVERY", clientKey: "ROBERT" };
+    const rows = [...heldBySomeoneElse, anzal];
+    expect(deliveryClientLimit({ id: "zayyana", roleKeys: ["DELIVERY"] }, "DELIVERY", rows)).toBe("all");
+    expect(deliveryClientLimit({ id: "zayyana", roleKeys: ["DELIVERY"] }, "any", rows)).toBe("all");
+    expect(deliveryClientLimit({ id: "anzal", roleKeys: ["DELIVERY"] }, "DELIVERY", rows)).toBe("all");
+    expect(deliveryClientLimit({ id: "both", roleKeys: ["DELIVERY", "UPDATES"] }, "DELIVERY", rows)).toBe("all");
+    expect(deliveryClientLimit({ id: "updates", roleKeys: ["UPDATES"] }, "UPDATES", rows)).toBe("legacy");
+    expect(deliveryClientLimit({ id: "updates", roleKeys: ["UPDATES"] }, "DELIVERY", rows)).toBe("legacy");
   });
 });
 

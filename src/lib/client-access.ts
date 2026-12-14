@@ -38,6 +38,27 @@ export function asAssignments(rows: { userId: string; module: string; clientKey:
   }));
 }
 
+export type DeliveryClientLimit = "all" | "legacy" | string[];
+
+/**
+ * The Delivery Order role sees every client. Client checkboxes do not hide the desk.
+ * Updates keeps its own client filter.
+ */
+export function deliveryClientLimit(
+  user: { id?: string; roleKeys?: string[]; permissions?: { DELIVERY?: { view?: boolean } } } | null | undefined,
+  scope: "any" | ClientModule,
+  _assignments: Assignment[],
+): DeliveryClientLimit {
+  const keys = user?.roleKeys || [];
+  const worksDo = keys.includes("DELIVERY") || Boolean(user?.permissions?.DELIVERY?.view);
+  if (!worksDo || scope === "UPDATES") return "legacy";
+  return "all";
+}
+
+export function deliveryLimitAllows(limit: string[], officeClient: string | null | undefined, other?: string | null): boolean {
+  return limit.includes(clientAccessKey(officeClient, other));
+}
+
 /** True when this module lets the user see the client. No specific handler means the whole module can see it. */
 export function moduleSeesClient(module: ClientModule, clientKey: string, userId: string, assignments: Assignment[]): boolean {
   const key = normalizeClientKey(clientKey);
