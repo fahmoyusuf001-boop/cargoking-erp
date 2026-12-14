@@ -1049,6 +1049,39 @@ model OfficeAlert {
   @@index([blId])
 }
 
+model PreviousValue {
+  rowId              String    @id
+  kind               String
+  recordDate         DateTime?
+  clientGroup        String    @default("")
+  reference          String    @default("")
+  description        String    @default("")
+  searchText         String    @default("")
+  hsCode             String    @default("")
+  importDutyPct      Float?
+  excisePct          Float?
+  vatPct             Float?
+  qty                Float?
+  grossKg            Float?
+  netKg              Float?
+  fobUsd             Float?
+  fobPerKgUsd        Float?
+  customsValueUsd    Float?
+  lineTaxesKes       Float?
+  templatePayableKes Float?
+  containers         String    @default("")
+  sourceLabel        String    @default("")
+  valuesFlag         String    @default("")
+  correctedHs        String    @default("")
+  correctedDutyPct   Float?
+  note               String    @default("")
+  consignee          String    @default("")
+  supplier           String    @default("")
+  idfNo              String    @default("")
+
+  @@index([kind, recordDate])
+}
+
 model GuaranteeDownload {
   id         String   @id @default(cuid())
   blId       String

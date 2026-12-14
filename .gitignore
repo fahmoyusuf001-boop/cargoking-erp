@@ -3,7 +3,8 @@ node_modules
 .env
 .env.local
 storage
-data
+data/*
+!data/previous_values/
 vendor/python
 __pycache__/
 *.pyc

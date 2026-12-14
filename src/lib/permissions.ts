@@ -210,6 +210,19 @@ export function canUseCustoms(user: { email?: string | null; roleKeys?: string[]
   return Boolean(user.roleKeys?.includes("CUSTOMS"));
 }
 
+/** Customs Desk, admins, Accounts and the DO desk can look up past values. Only an admin can import. */
+export function canSeePreviousValues(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (canUseCustoms(user)) return true;
+  const keys = user.roleKeys || [];
+  return keys.includes("ACCOUNTANT") || keys.includes("DELIVERY") || keys.includes("OWNER") || keys.includes("SUPER_ADMIN");
+}
+
+export function canImportPreviousValues(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user as Principal);
+}
+
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {
@@ -220,6 +233,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
+  if (canSeePreviousValues(user)) links.push({ href: "/customs/previous-values", label: "Previous Values", heading: canUseCustoms(user) ? undefined : "Customs Desk" });
   if (isAdmin(user)) {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
     links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
