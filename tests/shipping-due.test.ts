@@ -1,13 +1,21 @@
+import { execFileSync } from "child_process";
+import { mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { describe, expect, it } from "vitest";
 import { shippingDuePdf } from "../src/lib/shipping-due-pdf";
 import {
   amountChangeResetsApproval,
   containerCell,
+  dueClientSummary,
+  dueShippingLineSummary,
   dueTotals,
   nextScdNumber,
   shippingClearedLines,
   shippingDueLines,
+  shippingLineLabel,
   type DueChargeInput,
+  type DueLine,
 } from "../src/lib/shipping-due";
 import { canSeeShippingDue } from "../src/server/shipping-due";
 import { makePrincipal } from "../src/lib/permissions";
@@ -82,6 +90,47 @@ describe("shipping charges due", () => {
     expect(canSeeShippingDue(makePrincipal(["DELIVERY"]))).toBe(false);
   });
 
+  it("summarises SCD-2026-0013 by client and groups shipping lines", () => {
+    const row = (id: string, client: string, usd: number, shippingLine: string): DueLine => ({
+      ...base({ id, blId: id, blNumber: id, client, shippingLine, amount: usd }),
+      containersLabel: "1 x 40FT: X",
+      usd,
+      ksh: Math.round(usd * 135 * 100) / 100,
+      flag: "",
+    });
+    const lines = [
+      ...Array.from({ length: 20 }, (_, index) => row(`k${index}`, "KAISH", 1000, index % 2 ? "maersk" : "MEARSK")),
+      row("k20", "KAISH", 1430.2, "eve"),
+      row("s1", "SUMMER", 447.1, "EVE"),
+      row("s2", "SUMMER", 447.1, "EVERGREEN"),
+      row("o1", "ORIENT", 337.7, "pil"),
+      row("o2", "ORIENT", 337.7, ""),
+    ];
+    expect(dueClientSummary(lines)).toEqual([
+      { label: "KAISH", files: 21, usd: 21430.2, ksh: 2893077 },
+      { label: "SUMMER", files: 2, usd: 894.2, ksh: 120717 },
+      { label: "ORIENT", files: 2, usd: 675.4, ksh: 91179 },
+    ]);
+    const clients = dueClientSummary(lines);
+    const clientTotals = dueTotals(lines);
+    expect(clients.reduce((sum, item) => sum + item.files, 0)).toBe(25);
+    expect(clients.reduce((sum, item) => sum + item.usd, 0)).toBeCloseTo(clientTotals.usd, 2);
+    expect(clients.reduce((sum, item) => sum + item.ksh, 0)).toBeCloseTo(clientTotals.ksh, 2);
+    expect(clientTotals).toEqual({ usd: 22999.8, ksh: 3104973 });
+    expect(shippingLineLabel("maersk")).toBe("MAERSK");
+    expect(shippingLineLabel("MEARSK")).toBe("MAERSK");
+    expect(shippingLineLabel("eve")).toBe("EVERGREEN");
+    expect(shippingLineLabel("pil")).toBe("PIL");
+    expect(shippingLineLabel("")).toBe("—");
+    expect(shippingLineLabel("—")).toBe("—");
+    const byLine = dueShippingLineSummary(lines);
+    expect(byLine.find((item) => item.label === "MAERSK")?.files).toBe(20);
+    expect(byLine.find((item) => item.label === "EVERGREEN")?.files).toBe(3);
+    expect(byLine.find((item) => item.label === "PIL")?.files).toBe(1);
+    expect(byLine.find((item) => item.label === "—")?.files).toBe(1);
+    expect(byLine[0].usd).toBeGreaterThanOrEqual(byLine[1].usd);
+  });
+
   it("prints a plain PDF without letterhead", async () => {
     const lines = shippingDueLines([base()], null, 135);
     const pdf = await shippingDuePdf({
@@ -97,5 +146,31 @@ describe("shipping charges due", () => {
     const text = pdf.toString("latin1");
     expect(text.startsWith("%PDF")).toBe(true);
     expect(text).not.toMatch(/Power Beyond Cargo|letterhead/i);
+  });
+
+  it("prints the summary on the same page when the list is short", async () => {
+    const lines = shippingDueLines([base({ shippingLine: "maersk" }), base({ id: "p2", blId: "bl2", blNumber: "BL2", client: "SUMMER", shippingLine: "MEARSK", amount: 40 })], null, 135);
+    const totals = dueTotals(lines);
+    const pdf = await shippingDuePdf({
+      number: "SCD-2026-0013",
+      printedAt: "14 Dec 2026, 11:53",
+      printedBy: "AYG",
+      fxRate: 135,
+      fxRateOn: "2026-12-14",
+      lines,
+      totalUsd: totals.usd,
+      totalKsh: totals.ksh,
+    });
+    const dir = mkdtempSync(join(tmpdir(), "scd-"));
+    const file = join(dir, "scd.pdf");
+    writeFileSync(file, pdf);
+    const printed = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
+    const pages = printed.split("\f").filter((page) => page.trim());
+    expect(pages).toHaveLength(1);
+    const summary = printed.slice(printed.indexOf("Summary"));
+    expect(summary).toMatch(/By client/);
+    expect(summary).toMatch(/By shipping line/);
+    expect(summary).toMatch(/MAERSK\s+2/);
+    expect(summary).not.toMatch(/MEARSK|maersk/);
   });
 });

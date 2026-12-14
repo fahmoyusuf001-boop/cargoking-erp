@@ -80,6 +80,49 @@ export function dueTotals(lines: DueLine[]): { usd: number; ksh: number } {
   };
 }
 
+const SHIPPING_LINE_NAMES: Record<string, string> = {
+  MAERSK: "MAERSK",
+  MEARSK: "MAERSK",
+  EVE: "EVERGREEN",
+  EVERGREEN: "EVERGREEN",
+};
+
+/** Group a shipping line. Known spellings share one name. Anything else is upper case. A blank line is unknown. */
+export function shippingLineLabel(name: string | null | undefined): string {
+  const raw = (name || "").trim();
+  if (!raw || raw === "—" || raw === "-") return "—";
+  const key = raw.replace(/\s+/g, " ").toUpperCase();
+  return SHIPPING_LINE_NAMES[key] || key;
+}
+
+export type DueGroup = { label: string; files: number; usd: number; ksh: number };
+
+function groupDue(lines: DueLine[], labelOf: (line: DueLine) => string): DueGroup[] {
+  const buckets = new Map<string, { files: number; usd: number; ksh: number }>();
+  for (const line of lines) {
+    const label = labelOf(line);
+    const bucket = buckets.get(label) ?? { files: 0, usd: 0, ksh: 0 };
+    bucket.files += 1;
+    bucket.usd += line.usd;
+    bucket.ksh += line.ksh;
+    buckets.set(label, bucket);
+  }
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return [...buckets.entries()]
+    .map(([label, bucket]) => ({ label, files: bucket.files, usd: round(bucket.usd), ksh: round(bucket.ksh) }))
+    .sort((a, b) => b.usd - a.usd || a.label.localeCompare(b.label));
+}
+
+/** One row per client, highest USD first. The rows add up to the printout total. */
+export function dueClientSummary(lines: DueLine[]): DueGroup[] {
+  return groupDue(lines, (line) => (line.client || "").trim() || "—");
+}
+
+/** One row per shipping line. Case and the known spellings are grouped. */
+export function dueShippingLineSummary(lines: DueLine[]): DueGroup[] {
+  return groupDue(lines, (line) => shippingLineLabel(line.shippingLine));
+}
+
 export function nextScdNumber(year: number, numbers: string[]): string {
   const prefix = `SCD-${year}-`;
   let max = 0;
