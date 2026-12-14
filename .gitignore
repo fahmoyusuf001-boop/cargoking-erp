@@ -5,6 +5,7 @@ node_modules
 storage
 data/*
 !data/previous_values/
+vendor/**/data/
 vendor/python
 __pycache__/
 *.pyc
