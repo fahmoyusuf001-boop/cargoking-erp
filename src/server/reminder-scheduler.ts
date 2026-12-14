@@ -4,6 +4,7 @@ import { runReminders } from "@/server/reminders";
 import { checkOpenVessels } from "@/server/vessel-check";
 import { logDatabaseSize } from "@/server/stored-files";
 import { runDetentionMail } from "@/server/detention-mail";
+import { ensureTelexReminders } from "@/server/telex-reminder";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -59,6 +60,9 @@ export function startReminderScheduler() {
   const detention = setInterval(() => {
     runDetentionMail().catch((error) => {
       console.warn("Detention alert failed.", error instanceof Error ? error.message : error);
+    });
+    ensureTelexReminders().catch((error) => {
+      console.warn("Telex reminder failed.", error instanceof Error ? error.message : error);
     });
   }, 5 * 60 * 1000);
   boot.unref?.();

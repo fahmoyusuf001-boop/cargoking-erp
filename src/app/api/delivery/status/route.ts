@@ -11,13 +11,16 @@ export async function POST(req: Request) {
   const fields = await readFields(req);
   const back = fields.issued === "on" ? "/delivery?tab=issued" : `/delivery/${fields.blId}?tab=status`;
   try {
+    const telex = fields.telexAnswer === "yes" || fields.telexAnswer === "no" ? fields.telexAnswer : "";
     await saveDoStatus(user!, fields.blId, {
       paid: fields.paid === "on",
       paidAt: fields.paidAt || "",
       lodged: fields.lodged === "on",
-      telexConfirmed: fields.telexConfirmed === "on",
+      telex,
       telexConfirmedBy: fields.telexConfirmedBy || "",
-      issued: fields.issued === "on",
+      telexAskedWho: fields.telexAskedWho || "",
+      telexFollowUpId: fields.telexFollowUpId || "",
+      issued: telex === "yes" && fields.issued === "on",
       doExpiry: fields.doExpiry || "",
       guaranteeExpiry: fields.guaranteeExpiry || "",
       guaranteeNumber: fields.guaranteeNumber || "",

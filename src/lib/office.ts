@@ -2,7 +2,7 @@
  * Office flow: Updates → Delivery Order → Empty Return (containerised only) → Statements.
  * Add a column by extending the lists below — the forms, lists and exports read them.
  */
-import { daysBetween, nairobiToday } from "./dates";
+import { daysBetween, isoDate, nairobiDateTimeLocal, nairobiToday } from "./dates";
 
 export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "OTHER"] as const;
 export const STATEMENT_CLIENTS = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"] as const;
@@ -749,6 +749,27 @@ export function afterRedo(status: string): "DRAFT" | null {
   return status === "REJECTED" ? "DRAFT" : null;
 }
 
+export type TelexAnswer = "yes" | "no" | "";
+
+/** Stored null is unanswered. True is Yes. False is an explicit No. */
+export function telexAnswerOf(value: boolean | null | undefined): TelexAnswer {
+  if (value === true) return "yes";
+  if (value === false) return "no";
+  return "";
+}
+
+/** Daily telex reminder starts at 09:00 Nairobi and can still be raised later that day. */
+export function telexReminderOpen(now: Date): boolean {
+  const hour = Number(nairobiDateTimeLocal(now).slice(11, 13));
+  return Number.isFinite(hour) && hour >= 9;
+}
+
+export function telexDaysPending(markedNoAt: Date | string | null | undefined, today: string): number {
+  const day = isoDate(markedNoAt instanceof Date ? markedNoAt : markedNoAt || null);
+  if (!day) return 0;
+  return Math.max(0, daysBetween(day, today));
+}
+
 export function doStatusIssues(input: {
   paid?: boolean;
   paidAt?: string | null;
@@ -757,16 +778,23 @@ export function doStatusIssues(input: {
   doExpiry?: string | null;
   guaranteeExpiry?: string | null;
   hasGuarantee: boolean;
-  telexConfirmed: boolean;
+  telex?: TelexAnswer | null;
   telexConfirmedBy?: string | null;
+  telexAskedWho?: string | null;
+  telexFollowUpId?: string | null;
 }): string[] {
   const issues: string[] = [];
+  const telex = input.telex === "yes" || input.telex === "no" ? input.telex : "";
   if (input.paid) {
     if (!input.paidAt?.trim()) issues.push("Paid at is required");
     if (!input.hasPop) issues.push("Proof of payment is required");
   }
-  if (input.telexConfirmed && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required when telex release is ticked");
-  if (input.issued) {
+  if (!telex) issues.push("Choose Yes or No for telex release");
+  if (telex === "yes" && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required");
+  if (telex === "no" && !input.telexAskedWho?.trim()) issues.push("Asked who? is required");
+  if (telex === "no" && !input.telexFollowUpId?.trim()) issues.push("Who is following up is required");
+  if (input.issued && telex === "no") issues.push("DO Issued cannot be saved while telex is No");
+  if (input.issued && telex === "yes") {
     if (!input.doExpiry) issues.push("DO Expiry Date is required");
     if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");
     if (!input.hasGuarantee) issues.push("Guarantee document is required");

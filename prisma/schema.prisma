@@ -136,6 +136,8 @@ model User {
   allocated    BillOfLading[] @relation("Allocated")
   auditLogs    AuditLog[]
   passwordResets PasswordResetToken[]
+  telexFollowUps DoRecord[] @relation("TelexFollowUp")
+  officeAlerts   OfficeAlert[]
 }
 
 model PasswordResetToken {
@@ -987,9 +989,13 @@ model DoRecord {
   bl               BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
   paid             Boolean      @default(false)
   lodged           Boolean      @default(false)
-  telexConfirmed   Boolean      @default(false)
+  telexConfirmed   Boolean?
   telexConfirmedBy String?
   telexAt          DateTime?
+  telexAskedWho    String?
+  telexFollowUpId  String?
+  telexFollowUp    User?        @relation("TelexFollowUp", fields: [telexFollowUpId], references: [id], onDelete: SetNull)
+  telexNoAt        DateTime?
   issued           Boolean      @default(false)
   issuedAt         DateTime?
   issuedByName     String?
@@ -1032,6 +1038,8 @@ model OfficeAlert {
   bl           BillOfLading? @relation(fields: [blId], references: [id], onDelete: Cascade)
   containerId  String?
   message      String
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   status       String    @default("OPEN")
   createdAt    DateTime  @default(now())
   resolvedAt   DateTime?

@@ -8,6 +8,9 @@ import {
   containerReturned,
   dashboardAlerts,
   doStatusIssues,
+  telexAnswerOf,
+  telexDaysPending,
+  telexReminderOpen,
   emptyClock,
   expiryState,
   inFirstWeek,
@@ -100,12 +103,21 @@ describe("delivery payments", () => {
   });
 
   it("hides expiry dates until DO Issued, then requires both dates", () => {
-    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
-    expect(doStatusIssues({ issued: true, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telexConfirmed: false }).length).toBe(3);
-    expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: true, telexConfirmedBy: "" })[0]).toMatch(/Confirmed by/);
-    expect(doStatusIssues({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telexConfirmed: false })).toEqual([]);
-    expect(doStatusIssues({ paid: true, hasPop: false, paidAt: "", hasGuarantee: false, telexConfirmed: false }).join(" ")).toMatch(/Proof of payment/);
-    expect(doStatusIssues({ paid: true, hasPop: true, paidAt: "2026-12-10T20:20", hasGuarantee: false, telexConfirmed: false })).toEqual([]);
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" })).toEqual([]);
+    expect(doStatusIssues({ issued: true, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" }).length).toBe(3);
+    expect(doStatusIssues({ doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telex: "yes", telexConfirmedBy: "" })[0]).toMatch(/Confirmed by/);
+    expect(doStatusIssues({ issued: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telex: "no", telexAskedWho: "Line desk", telexFollowUpId: "user-1" }).join(" ")).toMatch(/while telex is No/);
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "" })[0]).toMatch(/Yes or No/);
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "no" }).join(" ")).toMatch(/Asked who/);
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "no", telexAskedWho: "Agent" }).join(" ")).toMatch(/following up/);
+    expect(doStatusIssues({ paid: true, hasPop: false, paidAt: "", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" }).join(" ")).toMatch(/Proof of payment/);
+    expect(doStatusIssues({ paid: true, hasPop: true, paidAt: "2026-12-10T20:20", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" })).toEqual([]);
+    expect(telexAnswerOf(true)).toBe("yes");
+    expect(telexAnswerOf(false)).toBe("no");
+    expect(telexAnswerOf(null)).toBe("");
+    expect(telexDaysPending(new Date("2026-12-12T12:00:00.000Z"), "2026-12-14")).toBe(2);
+    expect(telexReminderOpen(new Date("2026-12-14T05:59:00.000Z"))).toBe(false);
+    expect(telexReminderOpen(new Date("2026-12-14T06:00:00.000Z"))).toBe(true);
   });
 });
 

@@ -3,13 +3,17 @@
 import { useRef, useState } from "react";
 import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
-import { GUARANTEE_SLOT } from "@/lib/office";
+import { GUARANTEE_SLOT, doStatusIssues, type TelexAnswer } from "@/lib/office";
 
 export function DoStatusForm({
   blId,
   lodged,
   telex,
   telexBy,
+  askedWho = "",
+  followUpId = "",
+  currentUserId,
+  people,
   issued,
   doExpiry,
   guaranteeExpiry,
@@ -18,11 +22,16 @@ export function DoStatusForm({
   hasGuarantee,
   stamps,
   files,
+  readOnly = false,
 }: {
   blId: string;
   lodged: boolean;
-  telex: boolean;
+  telex: TelexAnswer;
   telexBy: string;
+  askedWho?: string;
+  followUpId?: string;
+  currentUserId: string;
+  people: { id: string; name: string }[];
   issued: boolean;
   doExpiry: string;
   guaranteeExpiry: string;
@@ -31,11 +40,28 @@ export function DoStatusForm({
   hasGuarantee: boolean;
   stamps: { lodged?: string; telex?: string; issued?: string };
   files: { id: string; fileName: string; version: number; superseded: boolean; slotKey: string; missingNote?: string | null }[];
+  readOnly?: boolean;
 }) {
-  const [open, setOpen] = useState(issued);
+  const [answer, setAnswer] = useState<TelexAnswer>(telex);
+  const [open, setOpen] = useState(issued && telex !== "no");
   const [ask, setAsk] = useState(false);
   const [error, setError] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
+  const followDefault = followUpId || currentUserId;
+  if (readOnly) {
+    return (
+      <div className="grid">
+        <p>DO Lodged: {lodged ? "Yes" : "No"}</p>
+        {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
+        <p>Telex released: {telex === "yes" ? "Yes" : telex === "no" ? "No" : "Not answered"}</p>
+        {telex === "yes" ? <p>Confirmed by {telexBy || "—"}</p> : null}
+        {telex === "no" ? <p>Asked who? {askedWho || "—"}</p> : null}
+        {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
+        <p>DO Issued: {issued ? "Yes" : "No"}</p>
+        <p>Guarantee number {guaranteeNumber || "—"} · Depot {guaranteeDepot || "—"}</p>
+      </div>
+    );
+  }
   return (
     <form
       ref={formRef}
@@ -47,9 +73,20 @@ export function DoStatusForm({
         if (formRef.current?.dataset.ok === "1") return;
         event.preventDefault();
         const data = new FormData(formRef.current || undefined);
-        const issuedNow = data.get("issued") === "on";
-        if (issuedNow && (!String(data.get("doExpiry") || "") || !String(data.get("guaranteeExpiry") || ""))) {
-          setError("DO Expiry Date and Guarantee Expiry Date are required");
+        const telexNow = String(data.get("telexAnswer") || "") as TelexAnswer;
+        const issuedNow = answer !== "no" && data.get("issued") === "on";
+        const issues = doStatusIssues({
+          telex: telexNow === "yes" || telexNow === "no" ? telexNow : "",
+          telexConfirmedBy: String(data.get("telexConfirmedBy") || ""),
+          telexAskedWho: String(data.get("telexAskedWho") || ""),
+          telexFollowUpId: String(data.get("telexFollowUpId") || ""),
+          issued: issuedNow,
+          doExpiry: String(data.get("doExpiry") || ""),
+          guaranteeExpiry: String(data.get("guaranteeExpiry") || ""),
+          hasGuarantee,
+        });
+        if (issues.length) {
+          setError(issues[0]);
           return;
         }
         setError("");
@@ -59,14 +96,30 @@ export function DoStatusForm({
       <input type="hidden" name="blId" value={blId} />
       <label><input type="checkbox" name="lodged" defaultChecked={lodged} /> DO Lodged</label>
       {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
-      <label><input type="checkbox" name="telexConfirmed" defaultChecked={telex} /> Telex Released</label>
-      <label className="field">Confirmed by<input name="telexConfirmedBy" defaultValue={telexBy} /></label>
+      <fieldset className="choice">
+        <legend>Telex released</legend>
+        <label><input type="radio" name="telexAnswer" value="yes" checked={answer === "yes"} onChange={() => setAnswer("yes")} /> Yes</label>
+        <label><input type="radio" name="telexAnswer" value="no" checked={answer === "no"} onChange={() => { setAnswer("no"); setOpen(false); }} /> No</label>
+      </fieldset>
+      {answer === "yes" ? <label className="field">Confirmed by<input name="telexConfirmedBy" defaultValue={telexBy} required /></label> : null}
+      {answer === "no" ? (
+        <>
+          <label className="field">Asked who?<input name="telexAskedWho" defaultValue={askedWho} required /></label>
+          <label className="field">Who is following up
+            <select name="telexFollowUpId" defaultValue={followDefault} required>
+              <option value="">Choose a person</option>
+              {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+            </select>
+          </label>
+        </>
+      ) : null}
       {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
-      <label><input type="checkbox" name="issued" defaultChecked={issued} onChange={(event) => setOpen(event.target.checked)} /> DO Issued</label>
+      <label><input type="checkbox" name="issued" checked={open} disabled={answer === "no"} onChange={(event) => setOpen(event.target.checked)} /> DO Issued</label>
+      {answer === "no" ? <p className="muted">DO Issued stays off until telex is Yes.</p> : null}
       {stamps.issued ? <p className="muted">{stamps.issued}</p> : null}
       <label className="field">Guarantee number<input name="guaranteeNumber" defaultValue={guaranteeNumber} /></label>
       <label className="field">Guarantee depot<input name="guaranteeDepot" defaultValue={guaranteeDepot} /></label>
-      {open ? (
+      {open && answer !== "no" ? (
         <>
           <label className="field">DO Expiry Date<input type="date" name="doExpiry" required defaultValue={doExpiry} /></label>
           <label className="field">Guarantee Expiry Date<input type="date" name="guaranteeExpiry" required defaultValue={guaranteeExpiry} /></label>

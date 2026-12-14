@@ -11,7 +11,8 @@ import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
 import { parsePeriod, parseSort, scoreListed, slowestTen } from "@/lib/do-performance";
-import { countUnseenDoEntryAlerts, listDelivery } from "@/server/flow-store";
+import { countUnseenDoEntryAlerts, listDelivery, listTelexPending } from "@/server/flow-store";
+import { ensureTelexReminders } from "@/server/telex-reminder";
 import { getDoPerformanceRules, loadDoPerformance, stepActorsByBl } from "@/server/do-performance";
 
 const FILE_TABS = [
@@ -19,6 +20,7 @@ const FILE_TABS = [
   ["approval", "Pending Approval"],
   ["approved", "Approved Payments"],
   ["status", "D.O Status"],
+  ["telex", "Telex pending"],
   ["issued", "D.O Issued"],
   ["rejected", "Rejected"],
 ] as const;
@@ -41,7 +43,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   ]);
   const editable = can(user, "DELIVERY", "edit");
   const lists = { fresh, approval, approved, status, issued, rejected };
-  const fileTab = tab === "performance" ? null : tab;
+  const fileTab = tab === "performance" || tab === "telex" ? null : tab;
   const rows = fileTab ? lists[fileTab].rows : [];
   const period = parsePeriod(query.from, query.to);
   const sort = parseSort(query.sort);
@@ -51,6 +53,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const actors = clockRules ? await stepActorsByBl(rows.map((row) => row.id)) : new Map();
   const scoreOf = (row: (typeof rows)[number]) => clockRules ? scoreListed(row, clockRules, actors.get(row.id)) : null;
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
+  const telex = await listTelexPending(user);
+  await ensureTelexReminders(new Date()).catch(() => undefined);
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
   const client = (query.client || "all").trim();
@@ -75,7 +79,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
         </div>
       </div>
-      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : lists[key].rows.length, active: tab === key }))} />
+      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : key === "telex" ? telex.length : lists[key].rows.length, active: tab === key }))} />
       {performance ? (
         <DoPerformancePanel
           summary={performance.summary}
@@ -91,7 +95,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           basePath="/delivery"
         />
       ) : null}
-      {tab === "performance" ? null : tab === "issued" ? (
+      {tab === "performance" || tab === "telex" ? null : tab === "issued" ? (
         <form className="row" method="get">
           <input type="hidden" name="tab" value="issued" />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
@@ -99,7 +103,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <button className="btn" type="submit">Search</button>
         </form>
       ) : null}
-      {tab === "performance" ? null : <Tabs tabs={[
+      {tab === "performance" || tab === "telex" ? null : <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
         ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
           href: clientHref(label),
@@ -108,7 +112,29 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           active: client.toUpperCase() === label.toUpperCase(),
         })),
       ]} />}
-      {tab === "performance" ? null : tab === "issued" ? (
+      {tab === "telex" ? (
+        <section className="section">
+          <p className="muted">These files are marked telex No. The reminder stops when telex is Yes.</p>
+          <table>
+            <thead><tr><th>BL</th><th>Client</th><th>Consignee</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
+            <tbody>
+              {telex.map((row) => (
+                <tr key={row.id}>
+                  <td><Link href={`/delivery/${row.id}?tab=status`}>{row.blNumber}</Link></td>
+                  <td>{row.client}</td>
+                  <td>{row.consignee}</td>
+                  <td>{row.shippingLine}</td>
+                  <td>{row.askedWho}</td>
+                  <td>{row.followUp}</td>
+                  <td>{row.days}</td>
+                  <td>{row.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {telex.length === 0 ? <p className="muted">No telex is waiting.</p> : null}
+        </section>
+      ) : tab === "performance" ? null : tab === "issued" ? (
         <section className="section">
           <p className="muted">Issued delivery orders are kept here as a record. There is nothing left to do on them.</p>
           {shown.map((row) => (

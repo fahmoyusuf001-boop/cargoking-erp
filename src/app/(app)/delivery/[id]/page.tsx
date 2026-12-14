@@ -11,7 +11,9 @@ import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
 import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { deliveryClock, scoreDo } from "@/lib/do-performance";
+import { telexAnswerOf } from "@/lib/office";
 import { can } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { getDoPerformanceRules, stepActorsByBl } from "@/server/do-performance";
 import { auditTrail, getDelivery } from "@/server/flow-store";
@@ -30,6 +32,8 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const showPayForm = editable && (!payment || payment.status === "DRAFT" || payment.status === "REJECTED");
   const showRecord = editable && payment?.status === "APPROVED" && !row.doRecord?.paid;
   const showStatus = Boolean(row.doRecord?.paid);
+  const people = showStatus ? await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
+  const telex = telexAnswerOf(row.doRecord?.telexConfirmed);
   const issued = Boolean(row.doRecord?.issued);
   const kept = row.files.filter((file) => !file.superseded && !file.missingNote);
   const [rules, actors] = await Promise.all([getDoPerformanceRules(), stepActorsByBl([row.id])]);
@@ -226,26 +230,29 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             </>
           ) : null}
           <p>Entry number {row.entryNumber || "—"}</p>
-          {editable ? (
-            <DoStatusForm
-              blId={row.id}
-              lodged={Boolean(row.doRecord?.lodged)}
-              telex={Boolean(row.doRecord?.telexConfirmed)}
-              telexBy={row.doRecord?.telexConfirmedBy ?? ""}
-              issued={Boolean(row.doRecord?.issued)}
-              doExpiry={row.doExpiry ?? ""}
-              guaranteeExpiry={row.guaranteeExpiry ?? ""}
-              guaranteeNumber={row.doRecord?.guaranteeNumber ?? ""}
-              guaranteeDepot={row.doRecord?.guaranteeDepot ?? ""}
-              hasGuarantee={row.hasGuarantee}
-              stamps={{
-                lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),
-                telex: stamp(row.doRecord?.telexConfirmedBy, row.doRecord?.telexAt),
-                issued: stamp(row.doRecord?.issuedByName, row.doRecord?.issuedAt),
-              }}
-              files={row.files}
-            />
-          ) : null}
+          <DoStatusForm
+            blId={row.id}
+            lodged={Boolean(row.doRecord?.lodged)}
+            telex={telex}
+            telexBy={row.doRecord?.telexConfirmedBy ?? ""}
+            askedWho={row.doRecord?.telexAskedWho ?? ""}
+            followUpId={row.doRecord?.telexFollowUpId ?? ""}
+            currentUserId={user.id}
+            people={people}
+            issued={Boolean(row.doRecord?.issued)}
+            doExpiry={row.doExpiry ?? ""}
+            guaranteeExpiry={row.guaranteeExpiry ?? ""}
+            guaranteeNumber={row.doRecord?.guaranteeNumber ?? ""}
+            guaranteeDepot={row.doRecord?.guaranteeDepot ?? ""}
+            hasGuarantee={row.hasGuarantee}
+            readOnly={!editable}
+            stamps={{
+              lodged: stamp(row.doRecord?.lodgedByName, row.doRecord?.lodgedAt),
+              telex: stamp(telex === "yes" ? row.doRecord?.telexConfirmedBy : row.doRecord?.telexAskedWho, telex === "yes" ? row.doRecord?.telexAt : row.doRecord?.telexNoAt),
+              issued: stamp(row.doRecord?.issuedByName, row.doRecord?.issuedAt),
+            }}
+            files={row.files}
+          />
           <HistoryPanel rows={history} />
         </section>
       ) : null}

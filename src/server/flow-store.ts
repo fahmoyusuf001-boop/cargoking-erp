@@ -20,6 +20,7 @@ import {
   dashboardAlerts,
   doInvoiceSlot,
   doStatusIssues,
+  telexDaysPending,
   earliestDate,
   shippingLineFromBl,
   emptyClock,
@@ -256,6 +257,38 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
   if (key === "issued") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "issued")) };
   if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected && !row.issued)) };
   return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts && !row.issued)) };
+}
+
+export async function listTelexPending(user: Principal) {
+  const today = nairobiToday();
+  const access = await officeAccessWhere(user, "DELIVERY");
+  const rows = await prisma.doRecord.findMany({
+    where: { telexConfirmed: false, bl: access },
+    include: { bl: { include: { consignee: true, shippingLine: true } }, telexFollowUp: { select: { name: true } } },
+    orderBy: { telexNoAt: "asc" },
+  });
+  const ids = rows.map((row) => row.blId);
+  const notes = ids.length
+    ? await prisma.auditLog.findMany({ where: { blId: { in: ids }, summary: { startsWith: "Telex:" } }, orderBy: { at: "desc" }, select: { blId: true, summary: true } })
+    : [];
+  const last = new Map<string, string>();
+  for (const note of notes) if (note.blId && !last.has(note.blId)) last.set(note.blId, note.summary);
+  return rows.map((row) => ({
+    id: row.blId,
+    blNumber: row.bl.blNumber,
+    client: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
+    consignee: row.bl.consignee.name,
+    shippingLine: row.bl.shippingLine?.name || "—",
+    askedWho: row.telexAskedWho || "—",
+    followUp: row.telexFollowUp?.name || "—",
+    days: telexDaysPending(row.telexNoAt, today),
+    note: last.get(row.blId) || "—",
+  }));
+}
+
+export async function countTelexPending(user: Principal) {
+  const access = await officeAccessWhere(user, "DELIVERY");
+  return prisma.doRecord.count({ where: { telexConfirmed: false, bl: access } });
 }
 
 export async function countUnseenDoEntryAlerts(user: Principal) {
@@ -505,7 +538,7 @@ export async function recordDoPaid(actor: { id: string; name: string }, blId: st
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; paidAt?: string; lodged: boolean; telexConfirmed: boolean; telexConfirmedBy: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string },
+  input: { paid: boolean; paidAt?: string; lodged: boolean; telex: "yes" | "no" | ""; telexConfirmedBy: string; telexAskedWho?: string; telexFollowUpId?: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string },
 ) {
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
@@ -514,6 +547,8 @@ export async function saveDoStatus(
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
   const issues = doStatusIssues({ ...input, paid: false, hasGuarantee, hasPop: true, paidAt: "" });
   if (issues.length) throw new OfficeError(issues[0]);
+  const followUp = input.telex === "no" ? await prisma.user.findFirst({ where: { id: input.telexFollowUpId || "", active: true, deletedAt: null }, select: { id: true, name: true } }) : null;
+  if (input.telex === "no" && !followUp) throw new OfficeError("Who is following up is required");
   const previous = bl.doRecord;
   const now = new Date();
   const keep = (on: boolean, was: boolean, at: Date | null | undefined, name: string | null | undefined) => {
@@ -522,28 +557,45 @@ export async function saveDoStatus(
     return { at: at ?? now, name: name || actor.name };
   };
   const lodged = keep(input.lodged, Boolean(previous?.lodged), previous?.lodgedAt, previous?.lodgedByName);
-  const telexOn = input.telexConfirmed;
-  const issued = keep(input.issued, Boolean(previous?.issued), previous?.issuedAt, previous?.issuedByName);
+  const yes = input.telex === "yes";
+  const no = input.telex === "no";
+  const issued = keep(input.issued && yes, Boolean(previous?.issued), previous?.issuedAt, previous?.issuedByName);
+  const confirmedBy = yes ? input.telexConfirmedBy.trim() : "";
+  const asked = no ? (input.telexAskedWho || "").trim() : "";
   const data = {
     lodged: input.lodged,
     lodgedAt: lodged.at,
     lodgedByName: lodged.name,
-    telexConfirmed: telexOn,
-    telexConfirmedBy: telexOn ? input.telexConfirmedBy.trim() : null,
-    telexAt: telexOn ? previous?.telexAt ?? now : null,
-    issued: input.issued,
+    telexConfirmed: yes ? true : false,
+    telexConfirmedBy: yes ? confirmedBy : null,
+    telexAt: yes ? (previous?.telexConfirmed === true ? previous?.telexAt ?? now : now) : null,
+    telexAskedWho: no ? asked : null,
+    telexFollowUpId: no ? followUp?.id ?? null : null,
+    telexNoAt: no ? (previous?.telexConfirmed === false ? previous?.telexNoAt ?? now : now) : null,
+    issued: Boolean(input.issued && yes),
     issuedAt: issued.at,
     issuedByName: issued.name,
-    doExpiry: input.issued ? day(input.doExpiry) : null,
-    guaranteeExpiry: input.issued ? day(input.guaranteeExpiry) : previous?.guaranteeExpiry ?? null,
+    doExpiry: input.issued && yes ? day(input.doExpiry) : null,
+    guaranteeExpiry: input.issued && yes ? day(input.guaranteeExpiry) : previous?.guaranteeExpiry ?? null,
     guaranteeNumber: input.guaranteeNumber?.trim() || previous?.guaranteeNumber || null,
     guaranteeDepot: input.guaranteeDepot?.trim() || previous?.guaranteeDepot || null,
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
+  if (yes) {
+    await prisma.officeAlert.updateMany({ where: { blId: bl.id, kind: "TELEX_PENDING", status: "OPEN" }, data: { status: "RESOLVED", resolvedAt: now, resolvedById: actor.id } });
+  }
+  const telexLine = yes
+    ? `Telex: YES confirmed by ${confirmedBy}`
+    : `Telex: NO, asked ${asked}, follow-up ${followUp?.name || "—"} by ${actor.name}`;
+  const previousLine = previous?.telexConfirmed === true
+    ? `Telex: YES confirmed by ${previous.telexConfirmedBy || ""}`
+    : previous?.telexConfirmed === false
+      ? `Telex: NO, asked ${previous.telexAskedWho || ""}, follow-up ${previous.telexFollowUpId || ""} by`
+      : "";
   const changes: string[] = [];
   if (Boolean(previous?.lodged) !== input.lodged) changes.push(`DO Lodged ${input.lodged ? "ticked" : "cleared"}`);
-  if (Boolean(previous?.telexConfirmed) !== telexOn) changes.push(`Telex Released ${telexOn ? "ticked" : "cleared"}`);
-  if (Boolean(previous?.issued) !== input.issued) changes.push(`DO Issued ${input.issued ? "ticked" : "cleared"}`);
+  if (!previousLine || previous?.telexConfirmed !== data.telexConfirmed || (previous.telexConfirmedBy || "") !== (data.telexConfirmedBy || "") || (previous.telexAskedWho || "") !== (data.telexAskedWho || "") || (previous.telexFollowUpId || "") !== (data.telexFollowUpId || "")) changes.push(telexLine);
+  if (Boolean(previous?.issued) !== data.issued) changes.push(`DO Issued ${data.issued ? "ticked" : "cleared"}`);
   await audit(actor.id, bl.id, "UPDATE", changes.length ? changes.join("; ") : `DO status saved by ${actor.name}`, false, {
     before: previous,
     after: data,
@@ -986,7 +1038,7 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
       select: { id: true, blNumber: true, payments: { where: { kind: "PLUGGING" }, select: { amount: true } } },
     }),
   ]);
-  return dashboardAlerts(user.roleKeys, {
+  const items = dashboardAlerts(user.roleKeys, {
     today,
     urgentPayments: delivery.rows.filter((row) => row.urgent).map((row) => ({ id: row.id, blNumber: row.blNumber })),
     rejected: rejected.rows.map((row) => ({ id: row.id, blNumber: row.blNumber })),
@@ -1010,6 +1062,11 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
       .filter((row) => isoDate(row.eta)! <= today)
       .map((row) => ({ id: row.id, blNumber: row.blNumber })),
   });
+  const telexNotes = await prisma.officeAlert.findMany({ where: { userId: user.id, kind: "TELEX_PENDING", status: "OPEN" }, take: 20, orderBy: { createdAt: "desc" } });
+  for (const note of telexNotes) {
+    items.push({ tone: "amber", title: "Telex pending", detail: note.message, href: note.blId ? `/delivery/${note.blId}?tab=status` : "/delivery?tab=telex" });
+  }
+  return items;
 }
 
 export async function expiryAlerts() {

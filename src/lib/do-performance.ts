@@ -714,7 +714,7 @@ export function inferActors(audits: { summary: string; userName: string }[]): Pa
     const paid = row.summary.match(/DO Paid by ([^.]+)/i);
     if (paid && !out.doPaid) out.doPaid = paid[1].trim();
     if (row.summary.startsWith("DO Lodged") && !out.lodged) out.lodged = name;
-    if (row.summary.startsWith("Telex Released") && !out.telex) out.telex = name;
+    if ((row.summary.startsWith("Telex Released") || row.summary.startsWith("Telex: YES")) && !out.telex) out.telex = name;
     if (row.summary.startsWith("DO Issued") && !out.issued) out.issued = name;
   }
   return out;
