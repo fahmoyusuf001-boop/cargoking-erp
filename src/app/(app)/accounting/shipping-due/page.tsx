@@ -4,92 +4,75 @@ import { AccountsNav } from "@/components/accounts-nav";
 import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
-import { dueTotals } from "@/lib/shipping-due";
 import { getCurrentUser } from "@/lib/session";
-import { isAdmin } from "@/lib/permissions";
-import { isSuperAdmin } from "@/lib/account-guards";
-import { canSeeShippingDue, listProcessedPayments, listShippingDue } from "@/server/shipping-due";
+import { ShippingDueSelect } from "@/components/shipping-due-select";
+import { canSeeShippingDue, canPrintShippingDue, listProcessedPayments, listShippingDue } from "@/server/shipping-due";
 
 export default async function ShippingDuePage({ searchParams }: { searchParams: Promise<{ on?: string; view?: string; ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
-  if (!canSeeShippingDue(user)) redirect("/");
+  if (!canPrintShippingDue(user)) redirect("/");
   const query = await searchParams;
   const on = /^\d{4}-\d{2}-\d{2}$/.test(query.on || "") ? query.on! : null;
   const paidView = query.view === "paid";
   const processedView = query.view === "processed" || paidView;
+  if (processedView && !canSeeShippingDue(user)) redirect("/accounting/shipping-due");
   const { lines, cleared, rate, rateOn } = await listShippingDue(on);
   const processed = processedView ? await listProcessedPayments() : [];
-  const admin = isAdmin(user) || isSuperAdmin(user);
   const printHref = on ? `/api/export/shipping-due?on=${on}` : "/api/export/shipping-due";
-  const shown = [...(paidView ? cleared : lines)].sort((a, b) => Number(entryNeedsDo(b)) - Number(entryNeedsDo(a)));
-  const totals = dueTotals(shown);
+  const shown = [...lines].sort((a, b) => Number(entryNeedsDo(b)) - Number(entryNeedsDo(a)));
+  const note = `${on ? `Approved on ${formatDisplayDate(on)}. ` : "Approved by Accounts and still waiting to be paid. This list prints as Shipping charges due. "}Rate 1 USD = ${rate} KSh (${rateOn}).`;
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      {processedView ? (
       <div className="page-head">
         <div>
           <p className="label">Accounts</p>
-          <h1>{processedView ? "Processed Payments" : "Approved for Payment"}</h1>
-          <p>{processedView ? "Paid with proof of payment. Cleared from the other payment lists. The charge is kept." : on ? `Approved on ${formatDisplayDate(on)}` : "Approved by Accounts and still waiting to be paid. This list prints as Shipping charges due."} Rate 1 USD = {rate} KSh ({rateOn}).</p>
+          <h1>Processed Payments</h1>
+          <p>Paid with proof of payment. Cleared from the other payment lists. The charge is kept.</p>
         </div>
         <div className="row">
-          {processedView ? null : <DocLink className="btn" href={printHref}>Print PDF</DocLink>}
           <Link className="btn secondary" href="/accounting">Back</Link>
         </div>
       </div>
-      <AccountsNav active={processedView ? "processed" : "approved"} counts={{ approved: lines.length, processed: processed.length || cleared.length }} />
-      {processedView ? null : <form action="/accounting/shipping-due" method="get" className="row">
-        <label className="field">Approved on
-          <input type="date" name="on" defaultValue={on || ""} />
-        </label>
-        <button className="btn secondary" type="submit">Filter</button>
-        {on ? <Link href="/accounting/shipping-due">Clear</Link> : null}
-      </form>}
-      <section className="section">
-        {processedView ? null : <table>
-          <thead>
-            <tr>
-              <th>#</th><th>Consignee</th><th>Client</th><th>BL No.</th><th>Entry Registered</th><th>Shipping line</th><th>Containers</th><th>Charge</th><th>Approved by</th><th>Approved at</th><th>USD</th><th>KSh</th>{paidView && admin ? <th></th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((line, index) => (
-              <tr key={line.id} className={entryNeedsDo(line) ? "entry-alert" : line.flag ? "priority" : undefined}>
-                <td>{index + 1}</td>
-                <td>{line.consignee}</td>
-                <td>{line.client}</td>
-                <td>{line.blNumber}</td>
-                <td>{line.entryNumber ? <>{line.entryNumber}{line.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(line.entryRegisteredAt)}</small> : null}</> : "—"}</td>
-                <td>{line.shippingLine}</td>
-                <td>{line.containersLabel}</td>
-                <td>{line.charge}{line.flag ? <small style={{ display: "block" }}>{line.flag}</small> : null}{paidView && line.popId ? <small style={{ display: "block" }}><DocLink href={`/api/attachments/${line.popId}`}>{line.popName || "Proof of payment"}</DocLink> · {line.paidBy} · {line.paidAt}</small> : null}</td>
-                <td>{line.approvedBy}</td>
-                <td>{formatNairobiStamp(line.approvedAt)}</td>
-                <td className="num">{line.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td className="num">{line.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                {paidView && admin ? (
-                  <td>
-                    <form action="/api/accounting/undo-do-paid" method="post" className="grid">
-                      <input type="hidden" name="blId" value={line.blId} />
-                      <input name="reason" required placeholder="Reason" />
-                      <button className="btn secondary tiny" type="submit">Undo</button>
-                    </form>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th colSpan={10}>Total</th>
-              <th className="num">{totals.usd.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</th>
-              <th className="num">{totals.ksh.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</th>
-            </tr>
-          </tfoot>
-        </table>}
-        {shown.length === 0 && !processedView ? <p className="muted">Nothing is waiting to be paid.</p> : null}
-        {processedView ? (
+      ) : null}
+      {processedView ? null : (
+        <ShippingDueSelect
+          rows={shown.map((line) => ({
+            id: line.id,
+            consignee: line.consignee,
+            client: line.client,
+            blNumber: line.blNumber,
+            entry: line.entryNumber ? `${line.entryNumber}${line.entryRegisteredAt ? ` ${formatNairobiDateTime(line.entryRegisteredAt)}` : ""}` : "—",
+            shippingLine: line.shippingLine,
+            containersLabel: line.containersLabel,
+            charge: line.charge,
+            flag: line.flag,
+            approvedBy: line.approvedBy,
+            approvedAt: formatNairobiStamp(line.approvedAt),
+            usd: line.usd,
+            ksh: line.ksh,
+            entryAlert: entryNeedsDo(line),
+          }))}
+          printHref={printHref}
+          on={on}
+          note={note}
+          backHref={canSeeShippingDue(user) ? "/accounting" : "/"}
+        >
+          {canSeeShippingDue(user) ? <AccountsNav active="approved" counts={{ approved: lines.length, processed: processed.length || cleared.length }} /> : null}
+          <form action="/accounting/shipping-due" method="get" className="row">
+            <label className="field">Approved on
+              <input type="date" name="on" defaultValue={on || ""} />
+            </label>
+            <button className="btn secondary" type="submit">Filter</button>
+            {on ? <Link href="/accounting/shipping-due">Clear</Link> : null}
+          </form>
+        </ShippingDueSelect>
+      )}
+      {processedView ? (
+        <section className="section">
+          {canSeeShippingDue(user) ? <AccountsNav active="processed" counts={{ approved: lines.length, processed: processed.length }} /> : null}
           <table>
             <thead><tr><th>BL</th><th>Client</th><th>Charge</th><th>Requested</th><th>Approved</th><th>Paid</th><th>Proof</th><th>Paid at</th><th>By</th></tr></thead>
             <tbody>
@@ -108,9 +91,9 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
               ))}
             </tbody>
           </table>
-        ) : null}
-        {processedView && processed.length === 0 ? <p className="muted">Nothing has been paid with proof of payment.</p> : null}
-      </section>
+          {processed.length === 0 ? <p className="muted">Nothing has been paid with proof of payment.</p> : null}
+        </section>
+      ) : null}
     </>
   );
 }

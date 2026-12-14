@@ -1,15 +1,20 @@
 import { prisma } from "@/lib/prisma";
-import { formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
 import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { dueTotals, nextScdNumber, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
+import { dueTotals, nextScdNumber, pickDueLines, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
 import { shippingDuePdf } from "@/lib/shipping-due-pdf";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
 
 export function canSeeShippingDue(user: Principal | null | undefined): boolean {
   return can(user, "ACCOUNTS", "view") || isAdmin(user) || isSuperAdmin(user);
+}
+
+/** Accounts, the Delivery Order desk, and admins can tick rows and print. */
+export function canPrintShippingDue(user: Principal | null | undefined): boolean {
+  return canSeeShippingDue(user) || can(user, "DELIVERY", "view");
 }
 
 function money(value: { toString(): string } | number | null | undefined): number {
@@ -101,9 +106,11 @@ export async function listProcessedPayments() {
   });
 }
 
-export async function printShippingDue(actor: Principal, onDate: string | null): Promise<{ pdf: Buffer; number: string }> {
-  if (!canSeeShippingDue(actor)) throw new OfficeError("You cannot print this report", 403);
-  const { lines, rate, rateOn } = await listShippingDue(onDate);
+export async function printShippingDue(actor: Principal, onDate: string | null, selectedIds?: string[] | null): Promise<{ pdf: Buffer; number: string }> {
+  if (!canPrintShippingDue(actor)) throw new OfficeError("You cannot print this report", 403);
+  const { lines: waiting, rate, rateOn } = await listShippingDue(onDate);
+  const lines = selectedIds ? pickDueLines(waiting, selectedIds) : waiting;
+  if (selectedIds && lines.length === 0) throw new OfficeError("Select at least one charge that is still waiting to be paid", 400);
   const totals = dueTotals(lines);
   const year = Number(nairobiToday().slice(0, 4));
   const existing = await prisma.shippingDuePrintout.findMany({ where: { number: { startsWith: `SCD-${year}-` } }, select: { number: true } });
@@ -139,6 +146,7 @@ export async function printShippingDue(actor: Principal, onDate: string | null):
     lines,
     totalUsd: totals.usd,
     totalKsh: totals.ksh,
+    subtitle: selectedIds ? `Selected for payment - ${formatDisplayDate(nairobiToday())}` : undefined,
   });
   return { pdf, number };
 }

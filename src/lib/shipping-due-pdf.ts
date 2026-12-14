@@ -11,12 +11,17 @@ export function shippingDuePdf(input: {
   lines: DueLine[];
   totalUsd: number;
   totalKsh: number;
+  subtitle?: string;
 }): Promise<Buffer> {
   const doc = new PDFDocument({ margin: 28, size: "A4", layout: "landscape" });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
   doc.fontSize(16).text("Shipping Charges Due", { align: "left" });
+  if (input.subtitle) {
+    doc.moveDown(0.15);
+    doc.fontSize(11).fillColor("#102033").text(input.subtitle);
+  }
   doc.moveDown(0.3);
   doc.fontSize(9).fillColor("#333333").text(`Printout ${input.number}    Printed ${input.printedAt}    Printed by ${input.printedBy}`);
   doc.text(`Exchange rate 1 USD = ${input.fxRate} KSh, rate date ${input.fxRateOn}`);

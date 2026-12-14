@@ -72,7 +72,18 @@ export function shippingClearedLines(charges: DueChargeInput[], rate: number): D
   return charges.filter(cleared).map((charge) => ({ ...charge, containersLabel: containerCell(charge.containers), ...dueMoney(charge.amount, charge.currency, rate), flag: "" }));
 }
 
-export function dueTotals(lines: DueLine[]): { usd: number; ksh: number } {
+/** Keep the ticked rows, in the order they were ticked on the list. Ids that are not on the list are ignored. */
+export function pickDueLines(lines: DueLine[], ids: string[]): DueLine[] {
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return lines.filter((line) => order.has(line.id)).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+}
+
+export function selectionLabel(count: number, usd: number, ksh: number): string {
+  const money = (value: number) => value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${count} selected - USD ${money(usd)} / KSh ${money(ksh)}`;
+}
+
+export function dueTotals(lines: { usd: number; ksh: number }[]): { usd: number; ksh: number } {
   const round = (value: number) => Math.round(value * 100) / 100;
   return {
     usd: round(lines.reduce((sum, line) => sum + line.usd, 0)),

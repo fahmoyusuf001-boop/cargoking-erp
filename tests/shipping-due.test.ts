@@ -11,13 +11,15 @@ import {
   dueShippingLineSummary,
   dueTotals,
   nextScdNumber,
+  pickDueLines,
+  selectionLabel,
   shippingClearedLines,
   shippingDueLines,
   shippingLineLabel,
   type DueChargeInput,
   type DueLine,
 } from "../src/lib/shipping-due";
-import { canSeeShippingDue } from "../src/server/shipping-due";
+import { canPrintShippingDue, canSeeShippingDue } from "../src/server/shipping-due";
 import { makePrincipal } from "../src/lib/permissions";
 
 const base = (over: Partial<DueChargeInput> = {}): DueChargeInput => ({
@@ -88,6 +90,46 @@ describe("shipping charges due", () => {
     expect(canSeeShippingDue(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
     expect(canSeeShippingDue(makePrincipal(["UPDATES"]))).toBe(false);
     expect(canSeeShippingDue(makePrincipal(["DELIVERY"]))).toBe(false);
+    expect(canPrintShippingDue(makePrincipal(["DELIVERY"]))).toBe(true);
+    expect(canPrintShippingDue(makePrincipal(["ACCOUNTANT"]))).toBe(true);
+    expect(canPrintShippingDue(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canPrintShippingDue(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canPrintShippingDue(makePrincipal(["UPDATES"]))).toBe(false);
+  });
+
+  it("prints a selected subset with its own total", async () => {
+    const lines = shippingDueLines([
+      base({ id: "a", amount: 100, client: "KAISH" }),
+      base({ id: "b", blId: "bl2", blNumber: "BL2", amount: 50, client: "SUMMER", shippingLine: "maersk" }),
+      base({ id: "c", blId: "bl3", blNumber: "BL3", amount: 25.5, client: "ORIENT", shippingLine: "MEARSK" }),
+      base({ id: "d", blId: "bl4", blNumber: "BL4", amount: 999, client: "SMART" }),
+    ], null, 135);
+    const picked = pickDueLines(lines, ["c", "a", "missing", "b"]);
+    expect(picked.map((line) => line.blNumber)).toEqual(["BL3", "BL1", "BL2"]);
+    const totals = dueTotals(picked);
+    expect(totals).toEqual({ usd: 175.5, ksh: 23692.5 });
+    expect(dueClientSummary(picked).reduce((sum, row) => sum + row.usd, 0)).toBe(175.5);
+    expect(selectionLabel(picked.length, totals.usd, totals.ksh)).toMatch(/^3 selected - USD 175\.50 \/ KSh 23,692\.50$/);
+    const pdf = await shippingDuePdf({
+      number: "SCD-2026-0017",
+      printedAt: "14 Dec 2026, 14:40",
+      printedBy: "Najma",
+      fxRate: 135,
+      fxRateOn: "2026-12-14",
+      lines: picked,
+      totalUsd: totals.usd,
+      totalKsh: totals.ksh,
+      subtitle: "Selected for payment - 14/12/2026",
+    });
+    const dir = mkdtempSync(join(tmpdir(), "scd-sel-"));
+    const file = join(dir, "selected.pdf");
+    writeFileSync(file, pdf);
+    const printed = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
+    expect(printed).toMatch(/Selected for payment - 14\/12\/2026/);
+    expect(printed).toMatch(/175\.50/);
+    expect(printed).toMatch(/23,692\.50/);
+    expect(printed).not.toMatch(/BL4|999\.00/);
+    expect(printed).toMatch(/MAERSK\s+2/);
   });
 
   it("summarises SCD-2026-0013 by client and groups shipping lines", () => {
