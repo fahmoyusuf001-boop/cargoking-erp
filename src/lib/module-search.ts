@@ -1,7 +1,8 @@
 import { asDate, formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
+import { depositBanner } from "@/lib/deposits";
 import { showsOnDelivery, updatesStage, type UpdatesListTab } from "@/lib/office";
 
-export type SearchModule = "delivery" | "updates" | "transport" | "empty" | "accounts" | "customs" | "global";
+export type SearchModule = "delivery" | "updates" | "transport" | "empty" | "accounts" | "customs" | "deposits" | "global";
 
 export type DoSearchTab = "fresh" | "approval" | "approved" | "status" | "telex" | "issued" | "rejected";
 
@@ -12,6 +13,7 @@ export type SearchNotice = {
   hrefLabel?: string;
   pinId?: string;
   tab?: string;
+  depositView?: "pending" | "refunded";
 };
 
 export type ShipmentFacts = {
@@ -42,6 +44,9 @@ export type ShipmentFacts = {
   hasTrip: boolean;
   inEmpty: boolean;
   updatesTab: UpdatesListTab;
+  depositState?: "none" | "pending" | "refunded";
+  depositSince?: string | null;
+  depositRefundedOn?: string | null;
 };
 
 export function compactCode(value: string): string {
@@ -153,6 +158,15 @@ export function moduleNotice(module: SearchModule, file: ShipmentFacts | null, c
   if (module === "empty") {
     if (file.inEmpty) return { tone: "found", text: `${file.blNumber} is in Empty Return.`, pinId: file.id, href: `/empty/${file.id}`, hrefLabel: "Open empty return" };
     return { tone: "missing", text: pipelineText(file), href: deliveryHref || updatesHref, hrefLabel: deliveryHref ? "Open in Delivery Order" : updatesHref ? "Open in Updates" : undefined };
+  }
+
+  if (module === "deposits") {
+    const state = file.depositState || "none";
+    if (state === "pending" || state === "refunded") {
+      return { tone: "found", text: depositBanner(state, file.depositSince, file.depositRefundedOn), pinId: file.id, tab: "deposits", depositView: state === "refunded" ? "refunded" : "pending" };
+    }
+    const href = delivery && canOpen.delivery ? deliveryHref : updatesHref;
+    return { tone: "missing", text: pipelineText(file), href, hrefLabel: href ? "Open the file" : undefined };
   }
 
   if (module === "accounts") {

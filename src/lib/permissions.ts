@@ -24,6 +24,7 @@ export type Principal = {
   roleKeys: string[];
   permissions: Record<ModuleKey, ModulePermission>;
   updatesEditor?: boolean;
+  grants?: string[];
 };
 
 export type RolePreset = {
@@ -170,6 +171,7 @@ export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {
     roleKeys,
     permissions: permissionsFor(roleKeys),
     updatesEditor: extras.updatesEditor ?? false,
+    grants: extras.grants ?? [],
   };
 }
 
@@ -221,6 +223,22 @@ export function canSeePreviousValues(user: { email?: string | null; roleKeys?: s
 export function canImportPreviousValues(user: { email?: string | null; roleKeys?: string[] } | null | undefined): boolean {
   if (!user) return false;
   return isSuperAdmin(user) || isAdmin(user as Principal);
+}
+
+/** Delivery Order and Accounts can see container deposits. Admins can too. */
+export function canSeeDeposits(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  const keys = user.roleKeys || [];
+  if (keys.includes("DELIVERY") || keys.includes("ACCOUNTANT")) return true;
+  return can(user as Principal, "DELIVERY", "view") || can(user as Principal, "ACCOUNTS", "view");
+}
+
+/** Super Admin grants this on a role. Admins can always mark a refund. */
+export function canRefundDeposits(user: { email?: string | null; roleKeys?: string[]; grants?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return (user.grants || []).includes("deposit_refunds");
 }
 
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };

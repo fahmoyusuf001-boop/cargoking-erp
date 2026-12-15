@@ -8,12 +8,14 @@ import { DocLink, FileLink } from "@/components/file-link";
 import { DoPerformanceMark } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
 import { UploadSlot } from "@/components/upload-slot";
-import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal } from "@/lib/dates";
+import { DepositFields } from "@/components/deposit-fields";
+import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { depositAnswerOf } from "@/lib/deposits";
+import { prisma } from "@/lib/prisma";
 import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { deliveryClock, scoreDo } from "@/lib/do-performance";
 import { telexAnswerOf } from "@/lib/office";
 import { can } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { getDoPerformanceRules, stepActorsByBl } from "@/server/do-performance";
 import { auditTrail, getDelivery } from "@/server/flow-store";
@@ -34,6 +36,21 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const showStatus = Boolean(row.doRecord?.paid);
   const people = showStatus ? await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
   const telex = telexAnswerOf(row.doRecord?.telexConfirmed);
+  const deposit = showStatus ? await prisma.containerDeposit.findUnique({ where: { blId: row.id } }) : null;
+  const depositProof = row.files.find((file) => file.slotKey === "depositproof" && !file.superseded && !file.missingNote) || null;
+  const depositProps = {
+    blId: row.id,
+    answer: depositAnswerOf(row.doRecord?.containerDepositNeeded),
+    shippingLine: deposit?.shippingLine || row.shippingLine,
+    amount: deposit ? String(Number(deposit.amount)) : "",
+    currency: deposit?.currency || "USD",
+    approvedBy: deposit?.approvedBy || "",
+    paidOn: deposit ? isoDate(deposit.paidOn) || "" : "",
+    today: nairobiToday(),
+    hasProof: Boolean(depositProof),
+    proof: depositProof ? { id: depositProof.id, fileName: depositProof.fileName } : null,
+    readOnly: !editable,
+  };
   const issued = Boolean(row.doRecord?.issued);
   const kept = row.files.filter((file) => !file.superseded && !file.missingNote);
   const [rules, actors] = await Promise.all([getDoPerformanceRules(), stepActorsByBl([row.id])]);
@@ -85,6 +102,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         </div>
       </div>
       {issued ? (
+        <>
         <IssuedDoRecord mark={performance} record={{
           id: row.id,
           blNumber: row.blNumber,
@@ -126,6 +144,18 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             files: kept.filter((file) => file.slotKey === doInvoiceSlot(extra.id)),
           })),
         }} />
+        <section className="section">
+          <h2>Container deposit</h2>
+          <p>Saving this does not move the delivery order.</p>
+          <form action="/api/delivery/deposit" method="post" className="grid">
+            <input type="hidden" name="action" value="answer" />
+            <input type="hidden" name="blId" value={row.id} />
+            <input type="hidden" name="returnTo" value={`/delivery/${row.id}`} />
+            <DepositFields {...depositProps} />
+            {editable ? <button className="btn" type="submit">Save container deposit</button> : null}
+          </form>
+        </section>
+        </>
       ) : (<>
       {row.doRecord?.paid ? <section className="section"><DoPerformanceMark score={performance} /></section> : null}
       <section className="section">
@@ -252,6 +282,14 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
               issued: stamp(row.doRecord?.issuedByName, row.doRecord?.issuedAt),
             }}
             files={row.files}
+            depositAnswer={depositProps.answer}
+            depositShippingLine={depositProps.shippingLine}
+            depositAmount={depositProps.amount}
+            depositCurrency={depositProps.currency}
+            depositApprovedBy={depositProps.approvedBy}
+            depositPaidOn={depositProps.paidOn}
+            today={depositProps.today}
+            hasDepositProof={depositProps.hasProof}
           />
           <HistoryPanel rows={history} />
         </section>

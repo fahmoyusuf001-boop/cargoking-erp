@@ -32,6 +32,7 @@ export async function findShipment(user: Principal, query: string): Promise<Ship
       doRecord: true,
       payments: { where: { kind: "DO" }, orderBy: { submittedAt: "desc" } },
       trips: { select: { id: true }, take: 1 },
+      containerDeposit: { select: { refunded: true, paidOn: true, refundedOn: true } },
     },
   });
   if (!rows.length) return null;
@@ -72,6 +73,9 @@ export async function findShipment(user: Principal, query: string): Promise<Ship
     rejectedAt: rejected?.reviewedAt ?? null,
     hasTrip: row.trips.length > 0,
     inEmpty: row.cargoType === "CONTAINERISED" && Boolean(approved || paid),
+    depositState: row.containerDeposit ? (row.containerDeposit.refunded ? "refunded" : "pending") : "none",
+    depositSince: isoDate(row.containerDeposit?.paidOn),
+    depositRefundedOn: isoDate(row.containerDeposit?.refundedOn),
     updatesTab: updatesFacts({
       entryNumber: row.officeEntryNumber,
       eta: isoDate(row.eta),

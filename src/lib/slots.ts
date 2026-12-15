@@ -1,4 +1,4 @@
-import { can, type ModuleKey, type Principal } from "./permissions";
+import { can, canRefundDeposits, type ModuleKey, type Principal } from "./permissions";
 
 export type SlotMeta = {
   module: ModuleKey;
@@ -37,6 +37,8 @@ export const SLOT_META: Record<string, SlotMeta> = {
   doguarantee: { module: "DELIVERY", financial: false, label: "Guarantee document" },
   returneir: { module: "EMPTY", financial: false, label: "Interchange (EIR)" },
   do: { module: "DELIVERY", financial: true, label: "Proof of payment" },
+  depositproof: { module: "DELIVERY", financial: true, label: "Container deposit proof" },
+  depositrefund: { module: "DELIVERY", financial: true, label: "Container deposit refund proof" },
 };
 
 export function slotMeta(slotKey: string): SlotMeta {
@@ -81,5 +83,6 @@ export function canUploadSlot(user: Principal | null | undefined, slotKey: strin
   const ownsSlot = can(user, meta.module, "edit");
   const accounts = can(user, "ACCOUNTS", "edit");
   const guarantee = (slotKey === "doguarantee" || slotKey.startsWith("doguarantee")) && (can(user, "DELIVERY", "edit") || can(user, "CLEARING", "edit"));
-  return meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts) || guarantee;
+  const deposit = (slotKey === "depositproof" || slotKey === "depositrefund") && (can(user, "DELIVERY", "edit") || accounts || canRefundDeposits(user));
+  return meta.module === "ACCOUNTS" && meta.financial ? accounts : ownsSlot || (meta.financial && accounts) || guarantee || deposit;
 }

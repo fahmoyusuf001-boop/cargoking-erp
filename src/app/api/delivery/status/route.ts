@@ -25,6 +25,12 @@ export async function POST(req: Request) {
       guaranteeExpiry: fields.guaranteeExpiry || "",
       guaranteeNumber: fields.guaranteeNumber || "",
       guaranteeDepot: fields.guaranteeDepot || "",
+      depositAnswer: fields.depositAnswer === "yes" || fields.depositAnswer === "no" ? fields.depositAnswer : "",
+      depositShippingLine: fields.depositShippingLine || "",
+      depositAmount: fields.depositAmount || "",
+      depositCurrency: fields.depositCurrency || "",
+      depositApprovedBy: fields.depositApprovedBy || "",
+      depositPaidOn: fields.depositPaidOn || "",
     });
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);

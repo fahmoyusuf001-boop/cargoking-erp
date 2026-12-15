@@ -8,16 +8,20 @@ import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs
 import { can, isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
+import { ContainerDeposits } from "@/components/container-deposits";
 import { SearchBanner } from "@/components/search-banner";
 import { listApprovals, listStatements } from "@/server/flow-store";
+import { countDeposits } from "@/server/deposits";
 import { searchInModule } from "@/server/module-search";
 
-export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string; q?: string; find?: string }> }) {
+export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string; q?: string; find?: string; deposit?: string; line?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
-  const notice = query.find ? await searchInModule(user, "accounts", query.find) : null;
-  const tab = notice?.tab === "approval" || notice?.tab === "statements" ? notice.tab : query.tab === "statements" ? "statements" : "approval";
+  const deposits = query.tab === "deposits";
+  const notice = query.find ? await searchInModule(user, deposits ? "deposits" : "accounts", query.find) : null;
+  const tab = deposits ? "deposits" : notice?.tab === "approval" || notice?.tab === "statements" ? notice.tab : query.tab === "statements" ? "statements" : "approval";
+  const depositCounts = await countDeposits(user);
   const [approvals, statements] = await Promise.all([listApprovals(), listStatements(user)]);
   const admin = isAdmin(user) || isSuperAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
@@ -34,13 +38,14 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
       <div className="page-head">
         <div>
           <p className="label">Accounting</p>
-          <h1>{tab === "approval" ? "Pending Approvals" : "Statements"}</h1>
+          <h1>{tab === "deposits" ? "Container deposits paid" : tab === "approval" ? "Pending Approvals" : "Statements"}</h1>
         </div>
         <div className="row">
-          <AccountsNav active={tab === "statements" ? "statements" : "approval"} counts={{ approval: approvals.length, statements: statements.rows.length }} />
+          <AccountsNav active={tab === "deposits" ? "deposits" : tab === "statements" ? "statements" : "approval"} counts={{ approval: approvals.length, statements: statements.rows.length, deposits: depositCounts.pending }} />
           <Link className="btn secondary" href="/accounting/shipping-due">Print shipping charges due</Link>
         </div>
       </div>
+      {tab === "deposits" ? <ContainerDeposits user={user} base="/accounting" query={query} notice={notice} /> : null}
       {tab === "approval" ? (
         <section className="section">
           <table>

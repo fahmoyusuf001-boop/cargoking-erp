@@ -99,7 +99,7 @@ async function main() {
   const openPay = await prisma.paymentRequest.findFirst({ where: { blId: open.id, kind: "DO" } });
   await decidePayment(accounts.id, openPay!.id, "approve", "");
   await attach(open.id, GUARANTEE_SLOT, "DEMO-guarantee.pdf", "DELIVERY", false, delivery.id);
-  await saveDoStatus(delivery.id, open.id, { paid: true, lodged: false, telex: "yes", telexConfirmedBy: "Hassan Ali", doExpiry: addDays(today, 1), guaranteeExpiry: addDays(today, -1) });
+  await saveDoStatus(delivery.id, open.id, { paid: true, lodged: false, telex: "yes", telexConfirmedBy: "Hassan Ali", doExpiry: addDays(today, 1), guaranteeExpiry: addDays(today, -1), depositAnswer: "no" });
   const extraId = await createExtra(delivery.id, open.id, "DETENTION", "", 15000, "KSH");
   await attach(open.id, doInvoiceSlot(extraId), "DEMO-detention.pdf", "DELIVERY", true, delivery.id);
   await submitExtra(delivery.id, extraId);

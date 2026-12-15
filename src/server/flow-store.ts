@@ -65,6 +65,8 @@ import {
   type MoneyCurrency,
 } from "@/lib/office";
 import { amountChangeResetsApproval } from "@/lib/shipping-due";
+import { depositStatusIssues } from "@/lib/deposits";
+import { applyContainerDeposit } from "@/server/deposits";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
 
@@ -538,7 +540,7 @@ export async function recordDoPaid(actor: { id: string; name: string }, blId: st
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; paidAt?: string; lodged: boolean; telex: "yes" | "no" | ""; telexConfirmedBy: string; telexAskedWho?: string; telexFollowUpId?: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string },
+  input: { paid: boolean; paidAt?: string; lodged: boolean; telex: "yes" | "no" | ""; telexConfirmedBy: string; telexAskedWho?: string; telexFollowUpId?: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string; depositAnswer?: "yes" | "no" | ""; depositShippingLine?: string; depositAmount?: string; depositCurrency?: string; depositApprovedBy?: string; depositPaidOn?: string },
 ) {
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
@@ -547,6 +549,19 @@ export async function saveDoStatus(
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
   const issues = doStatusIssues({ ...input, paid: false, hasGuarantee, hasPop: true, paidAt: "" });
   if (issues.length) throw new OfficeError(issues[0]);
+  if (input.depositAnswer !== undefined) {
+    const proof = input.depositAnswer === "yes" ? await currentSlot(bl.id, "depositproof") : null;
+    const depositIssues = depositStatusIssues({
+      answer: input.depositAnswer === "yes" || input.depositAnswer === "no" ? input.depositAnswer : "",
+      shippingLine: input.depositShippingLine,
+      amount: input.depositAmount,
+      currency: input.depositCurrency,
+      approvedBy: input.depositApprovedBy,
+      paidOn: input.depositPaidOn,
+      hasProof: Boolean(proof && !proof.missingNote),
+    });
+    if (depositIssues.length) throw new OfficeError(depositIssues[0]);
+  }
   const followUp = input.telex === "no" ? await prisma.user.findFirst({ where: { id: input.telexFollowUpId || "", active: true, deletedAt: null }, select: { id: true, name: true } }) : null;
   if (input.telex === "no" && !followUp) throw new OfficeError("Who is following up is required");
   const previous = bl.doRecord;
@@ -581,6 +596,16 @@ export async function saveDoStatus(
     guaranteeDepot: input.guaranteeDepot?.trim() || previous?.guaranteeDepot || null,
   };
   await prisma.doRecord.upsert({ where: { blId: bl.id }, create: { blId: bl.id, ...data }, update: data });
+  if (input.depositAnswer !== undefined) {
+    await applyContainerDeposit(actor, bl.id, {
+      answer: input.depositAnswer === "yes" || input.depositAnswer === "no" ? input.depositAnswer : "",
+      shippingLine: input.depositShippingLine,
+      amount: input.depositAmount,
+      currency: input.depositCurrency,
+      approvedBy: input.depositApprovedBy,
+      paidOn: input.depositPaidOn,
+    });
+  }
   if (yes) {
     await prisma.officeAlert.updateMany({ where: { blId: bl.id, kind: "TELEX_PENDING", status: "OPEN" }, data: { status: "RESOLVED", resolvedAt: now, resolvedById: actor.id } });
   }

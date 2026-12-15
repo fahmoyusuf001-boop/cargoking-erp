@@ -1,9 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { DepositFields, depositFormIssues } from "@/components/deposit-fields";
 import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { GUARANTEE_SLOT, doStatusIssues, type TelexAnswer } from "@/lib/office";
+import type { DepositAnswer } from "@/lib/deposits";
 
 export function DoStatusForm({
   blId,
@@ -23,6 +25,14 @@ export function DoStatusForm({
   stamps,
   files,
   readOnly = false,
+  depositAnswer = "",
+  depositShippingLine = "",
+  depositAmount = "",
+  depositCurrency = "USD",
+  depositApprovedBy = "",
+  depositPaidOn = "",
+  today = "",
+  hasDepositProof = false,
 }: {
   blId: string;
   lodged: boolean;
@@ -41,11 +51,20 @@ export function DoStatusForm({
   stamps: { lodged?: string; telex?: string; issued?: string };
   files: { id: string; fileName: string; version: number; superseded: boolean; slotKey: string; missingNote?: string | null }[];
   readOnly?: boolean;
+  depositAnswer?: DepositAnswer;
+  depositShippingLine?: string;
+  depositAmount?: string;
+  depositCurrency?: string;
+  depositApprovedBy?: string;
+  depositPaidOn?: string;
+  today?: string;
+  hasDepositProof?: boolean;
 }) {
   const [answer, setAnswer] = useState<TelexAnswer>(telex);
   const [open, setOpen] = useState(issued && telex !== "no");
   const [ask, setAsk] = useState(false);
   const [error, setError] = useState("");
+  const [depositProof, setDepositProof] = useState(hasDepositProof);
   const formRef = useRef<HTMLFormElement>(null);
   const followDefault = followUpId || currentUserId;
   if (readOnly) {
@@ -59,6 +78,7 @@ export function DoStatusForm({
         {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
         <p>DO Issued: {issued ? "Yes" : "No"}</p>
         <p>Guarantee number {guaranteeNumber || "—"} · Depot {guaranteeDepot || "—"}</p>
+        <p>Container deposit needed: {depositAnswer === "yes" ? "Yes" : depositAnswer === "no" ? "No" : "Not answered"}</p>
       </div>
     );
   }
@@ -85,8 +105,9 @@ export function DoStatusForm({
           guaranteeExpiry: String(data.get("guaranteeExpiry") || ""),
           hasGuarantee,
         });
-        if (issues.length) {
-          setError(issues[0]);
+        const depositIssues = depositFormIssues(data, depositProof);
+        if (issues.length || depositIssues.length) {
+          setError(issues[0] || depositIssues[0]);
           return;
         }
         setError("");
@@ -130,6 +151,19 @@ export function DoStatusForm({
       {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
         <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>} v{file.version}{file.superseded ? " replaced" : ""}</div>
       ))}
+      <DepositFields
+        blId={blId}
+        answer={depositAnswer}
+        shippingLine={depositShippingLine}
+        amount={depositAmount}
+        currency={depositCurrency}
+        approvedBy={depositApprovedBy}
+        paidOn={depositPaidOn}
+        today={today}
+        hasProof={hasDepositProof}
+        proof={files.find((file) => file.slotKey === "depositproof" && !file.superseded && !file.missingNote) || null}
+        onProof={setDepositProof}
+      />
       {error ? <p className="flash bad" role="alert">{error}</p> : null}
       <button className="btn" type="submit">Save DO status</button>
       {ask ? (

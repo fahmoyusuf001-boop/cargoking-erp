@@ -6,6 +6,7 @@ import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
 import { isWaitingSignup } from "@/lib/email-policy";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
+import { listDepositGrantRoles } from "@/server/deposits";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -15,6 +16,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   if (superAdmin) await ensureOfficeRoles();
   const query = await searchParams;
   const people = await listPeople();
+  const depositRoles = superAdmin ? await listDepositGrantRoles() : [];
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   return (
     <>
@@ -27,6 +29,22 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
         </div>
       </div>
+      {superAdmin ? (
+        <section className="section">
+          <h2>Deposit refunds</h2>
+          <p>Grant deposit_refunds on a role so those people can mark a container deposit refunded and edit the deposit. Delivery Order and Accounts can already view the list.</p>
+          <div className="row">
+            {depositRoles.map((role) => (
+              <form key={role.key} action="/api/admin/users" method="post">
+                <input type="hidden" name="action" value="deposit-refunds" />
+                <input type="hidden" name="role" value={role.key} />
+                <input type="hidden" name="enabled" value={role.on ? "0" : "1"} />
+                <button className="btn secondary" type="submit">{role.name}: {role.on ? "Remove deposit refunds" : "Grant deposit refunds"}</button>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <section className="section">
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>

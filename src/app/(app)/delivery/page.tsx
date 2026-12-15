@@ -11,7 +11,9 @@ import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
 import { parsePeriod, parseSort, scoreListed, slowestTen } from "@/lib/do-performance";
+import { ContainerDeposits } from "@/components/container-deposits";
 import { SearchBanner } from "@/components/search-banner";
+import { countDeposits } from "@/server/deposits";
 import { countUnseenDoEntryAlerts, listDelivery, listTelexPending } from "@/server/flow-store";
 import { searchInModule } from "@/server/module-search";
 import { ensureTelexReminders } from "@/server/telex-reminder";
@@ -27,9 +29,9 @@ const FILE_TABS = [
   ["rejected", "Rejected"],
 ] as const;
 
-const TABS = [...FILE_TABS, ["performance", "D.O Performance"]] as const;
+const TABS = [...FILE_TABS, ["deposits", "Container deposits paid"], ["performance", "D.O Performance"]] as const;
 
-export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; find?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string }> }) {
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; find?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string; deposit?: string; line?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
@@ -45,7 +47,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   ]);
   const editable = can(user, "DELIVERY", "edit");
   const lists = { fresh, approval, approved, status, issued, rejected };
-  const fileTab = tab === "performance" || tab === "telex" ? null : tab;
+  const fileTab = tab === "performance" || tab === "telex" || tab === "deposits" ? null : tab;
   const rows = fileTab ? lists[fileTab].rows : [];
   const period = parsePeriod(query.from, query.to);
   const sort = parseSort(query.sort);
@@ -57,9 +59,10 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const telex = await listTelexPending(user);
   await ensureTelexReminders(new Date()).catch(() => undefined);
+  const depositCounts = await countDeposits(user);
   const find = (query.find || "").trim();
-  const notice = find ? await searchInModule(user, "delivery", find) : null;
-  if (notice?.tab && notice.tab !== tab) redirect(`/delivery?tab=${notice.tab}&find=${encodeURIComponent(find)}`);
+  const notice = find ? await searchInModule(user, tab === "deposits" ? "deposits" : "delivery", find) : null;
+  if (tab !== "deposits" && notice?.tab && notice.tab !== tab && notice.tab !== "deposits") redirect(`/delivery?tab=${notice.tab}&find=${encodeURIComponent(find)}`);
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
   const client = (query.client || "all").trim();
@@ -88,7 +91,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
         </div>
       </div>
-      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : key === "telex" ? telex.length : lists[key].rows.length, active: tab === key }))} />
+      <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : key === "telex" ? telex.length : key === "deposits" ? depositCounts.pending : lists[key].rows.length, active: tab === key }))} />
       {performance ? (
         <DoPerformancePanel
           summary={performance.summary}
@@ -104,7 +107,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           basePath="/delivery"
         />
       ) : null}
-      {tab === "performance" || tab === "telex" ? null : tab === "issued" ? (
+      {tab === "performance" || tab === "telex" || tab === "deposits" ? null : tab === "issued" ? (
         <form className="row" method="get">
           <input type="hidden" name="tab" value="issued" />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
@@ -112,7 +115,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <button className="btn" type="submit">Search</button>
         </form>
       ) : null}
-      {tab === "performance" || tab === "telex" ? null : <Tabs tabs={[
+      {tab === "performance" || tab === "telex" || tab === "deposits" ? null : <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
         ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
           href: clientHref(label),
@@ -121,7 +124,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           active: client.toUpperCase() === label.toUpperCase(),
         })),
       ]} />}
-      {tab === "telex" ? (
+      {tab === "deposits" ? <ContainerDeposits user={user} base="/delivery" query={query} notice={notice} /> : tab === "telex" ? (
         <section className="section">
           <p className="muted">These files are marked telex No. The reminder stops when telex is Yes.</p>
           <table>

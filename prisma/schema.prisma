@@ -138,6 +138,8 @@ model User {
   passwordResets PasswordResetToken[]
   telexFollowUps DoRecord[] @relation("TelexFollowUp")
   officeAlerts   OfficeAlert[]
+  depositsEntered ContainerDeposit[] @relation("DepositEntered")
+  depositsRefunded ContainerDeposit[] @relation("DepositRefunded")
 }
 
 model PasswordResetToken {
@@ -179,6 +181,16 @@ model Role {
   system      Boolean          @default(true)
   permissions RolePermission[]
   users       UserRole[]
+  grants      RoleGrant[]
+}
+
+model RoleGrant {
+  id     String @id @default(cuid())
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  key    String
+
+  @@unique([roleId, key])
 }
 
 model RolePermission {
@@ -311,6 +323,7 @@ model BillOfLading {
   accounting                 AccountingSheet?
   payments                   PaymentRequest[]
   doRecord                   DoRecord?
+  containerDeposit           ContainerDeposit?
   profitCharge               ProfitCharge?
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
@@ -558,6 +571,8 @@ model StoredFile {
   uploadedAt   DateTime     @default(now())
   attachments  Attachment[]
   profitCharges ProfitCharge[]
+  depositProofs ContainerDeposit[] @relation("DepositProof")
+  depositRefunds ContainerDeposit[] @relation("DepositRefundProof")
 }
 
 model Attachment {
@@ -1009,6 +1024,38 @@ model DoRecord {
   guaranteeDepot   String?
   guaranteeReleased Boolean     @default(false)
   guaranteeReleasedAt DateTime?
+  containerDepositNeeded Boolean?
+}
+
+model ContainerDeposit {
+  id             String    @id @default(cuid())
+  blId           String    @unique
+  bl             BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  shippingLine   String
+  amount         Decimal   @db.Decimal(18, 2)
+  currency       String
+  approvedBy     String
+  paidOn         DateTime
+  proofFileId    String?
+  proofFile      StoredFile? @relation("DepositProof", fields: [proofFileId], references: [id], onDelete: SetNull)
+  enteredById    String
+  enteredBy      User      @relation("DepositEntered", fields: [enteredById], references: [id])
+  enteredAt      DateTime  @default(now())
+  refunded       Boolean   @default(false)
+  collectedBy    String?
+  refundedOn     DateTime?
+  amountReceived Decimal?  @db.Decimal(18, 2)
+  shortReason    String?
+  overNote       String?
+  refundProofId  String?
+  refundProof    StoredFile? @relation("DepositRefundProof", fields: [refundProofId], references: [id], onDelete: SetNull)
+  refundedById   String?
+  refundedBy     User?     @relation("DepositRefunded", fields: [refundedById], references: [id], onDelete: SetNull)
+  refundedAt     DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@index([refunded, paidOn])
+  @@index([shippingLine])
 }
 
 model ContainerReturn {
