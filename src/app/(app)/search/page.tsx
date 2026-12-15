@@ -2,16 +2,19 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DocLink } from "@/components/file-link";
 import { parseMonthQuery } from "@/lib/dates";
-import { can } from "@/lib/permissions";
+import { can, isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { globalFind } from "@/server/transport-store";
 
-export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const query = (await searchParams).q || "";
+export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string; find?: string }> }) {
+  const params = await searchParams;
+  const query = params.find || params.q || "";
   const month = parseMonthQuery(query);
   if (month) redirect(`/month?m=${month}`);
   const user = (await getCurrentUser())!;
-  const rows = query.trim() ? await globalFind(query) : [];
+  const admin = isAdmin(user) || isSuperAdmin(user);
+  const rows = query.trim() && admin ? await globalFind(query) : [];
   const transport = can(user, "TRANSPORT", "view");
   const empty = can(user, "EMPTY", "view");
   return (
@@ -20,7 +23,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         <div>
           <p className="label">Search</p>
           <h1>{query || "Find a container or BL"}</h1>
-          <p>Includes files that are already returned. Open the record to download the EIR, the guarantee copy or the trip.</p>
+          <p>{admin ? "Trip records and empty returns for admins. Other modules search inside their own lists." : "This page is the admin trip and empty-return search. Use the search bar inside your module."}</p>
         </div>
       </div>
       {rows.map((row) => (

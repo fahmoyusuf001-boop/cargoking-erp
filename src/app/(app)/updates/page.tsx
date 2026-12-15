@@ -9,7 +9,9 @@ import { isSuperAdmin } from "@/lib/account-guards";
 import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
+import { SearchBanner } from "@/components/search-banner";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
+import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
 import { containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
@@ -49,13 +51,15 @@ function stationGroups(rows: UpdateRow[]) {
   return [...fixed, ...rest];
 }
 
-export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string }> }) {
+export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string; find?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "CLEARING", "edit")) {
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
   }
   const query = await searchParams;
-  const tab = query.tab ? readTab(query.tab) : "gate";
+  const find = (query.find || "").trim();
+  const notice = find ? await searchInModule(user, "updates", find) : null;
+  const tab = notice?.tab ? readTab(notice.tab) : query.tab ? readTab(query.tab) : "gate";
   const [all, vessel, discharge, gate, registered] = await Promise.all([
     listUpdates(user, "all"),
     listUpdates(user, "vessel"),
@@ -69,8 +73,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const settings = await getSettings();
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const pin = notice?.pinId;
+  const pinned = pin ? [...visible].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : visible;
   const client = (query.client || "all").trim();
-  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const listed = client.toLowerCase() === "all" ? pinned : pinned.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const shown = pin ? [...listed].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : listed;
   const clientHref = (next: string) => {
     const params = new URLSearchParams();
     params.set("tab", tab);
@@ -93,7 +100,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const columns = (bulk ? 1 : 0) + 12 + (showDays ? 1 : 0);
   const dataRow = (row: UpdateRow) => (
     <Fragment key={row.id}>
-    <tr className={row.priority ? "priority" : undefined}>
+    <tr className={[row.priority ? "priority" : "", row.id === pin ? "pin" : ""].filter(Boolean).join(" ") || undefined}>
       {bulk ? <td><input className="bulk-file" type="checkbox" name="blId" value={row.id} aria-label={`Select ${row.blNumber}`} /></td> : null}
       <td>{formatDisplayDate(row.dateReceived)}</td>
       <td>{row.consigneeName}</td>
@@ -168,6 +175,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     <UpdatesAccordion>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       <div className="page-head">
         <div>
           <p className="label">Updates · {today}</p>

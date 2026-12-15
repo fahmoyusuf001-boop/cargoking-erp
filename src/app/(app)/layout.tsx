@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
+import { ModuleSearch } from "@/components/module-search";
+import { can, isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
@@ -57,12 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="top">
           <MobileMenu />
           <img className="header-mark" src="/brand/mark.png" alt="" />
-          <form className="search" action="/search" method="get">
-            <input name="q" placeholder="Search BL or container" aria-label="Search" />
-            <button className="btn" type="submit">
-              Search
-            </button>
-          </form>
+          <ModuleSearch home={isAdmin(user) || isSuperAdmin(user) ? "/search" : can(user, "DELIVERY", "view") ? "/delivery" : can(user, "CLEARING", "edit") ? "/updates" : can(user, "ACCOUNTS", "view") ? "/accounting" : can(user, "EMPTY", "view") ? "/empty" : can(user, "TRANSPORT", "view") ? "/transport" : "/"} />
         </header>
         <div className="content">{children}</div>
       </div>

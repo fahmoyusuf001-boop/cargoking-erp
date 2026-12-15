@@ -5,14 +5,17 @@ import { canImportPreviousValues, canSeePreviousValues } from "@/lib/permissions
 import { formatDisplayDate } from "@/lib/dates";
 import { matchesPreviousQuery, parsePreviousSort, sortPrevious, summarisePrevious, type PreviousRow, type PreviousSort } from "@/lib/previous-values";
 import { getCurrentUser } from "@/lib/session";
+import { SearchBanner } from "@/components/search-banner";
 import { loadPrevious } from "@/server/previous-values";
+import { searchInModule } from "@/server/module-search";
 
 const money = (value: number | null, digits = 2) => (value == null ? "—" : value.toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 
-export default async function PreviousValuesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; sort?: string; dir?: string; ok?: string; error?: string }> }) {
+export default async function PreviousValuesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; sort?: string; dir?: string; ok?: string; error?: string; find?: string }> }) {
   const user = await getCurrentUser();
   if (!user || !canSeePreviousValues(user)) redirect("/");
   const query = await searchParams;
+  const notice = query.find ? await searchInModule(user, "customs", query.find) : null;
   const idf = query.tab === "idf";
   const q = (query.q || "").trim();
   const sort = parsePreviousSort(query.sort);
@@ -44,6 +47,7 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       <div className="page-head">
         <div>
           <p className="label">Customs Desk</p>

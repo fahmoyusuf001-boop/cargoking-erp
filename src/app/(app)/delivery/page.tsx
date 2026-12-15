@@ -11,7 +11,9 @@ import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
 import { parsePeriod, parseSort, scoreListed, slowestTen } from "@/lib/do-performance";
+import { SearchBanner } from "@/components/search-banner";
 import { countUnseenDoEntryAlerts, listDelivery, listTelexPending } from "@/server/flow-store";
+import { searchInModule } from "@/server/module-search";
 import { ensureTelexReminders } from "@/server/telex-reminder";
 import { getDoPerformanceRules, loadDoPerformance, stepActorsByBl } from "@/server/do-performance";
 
@@ -27,7 +29,7 @@ const FILE_TABS = [
 
 const TABS = [...FILE_TABS, ["performance", "D.O Performance"]] as const;
 
-export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string }> }) {
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; find?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
@@ -55,10 +57,16 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
   const telex = await listTelexPending(user);
   await ensureTelexReminders(new Date()).catch(() => undefined);
+  const find = (query.find || "").trim();
+  const notice = find ? await searchInModule(user, "delivery", find) : null;
+  if (notice?.tab && notice.tab !== tab) redirect(`/delivery?tab=${notice.tab}&find=${encodeURIComponent(find)}`);
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
   const client = (query.client || "all").trim();
-  const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const filtered = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const pin = notice?.pinId;
+  const shown = pin ? [...filtered].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : filtered;
+  const telexRows = pin ? [...telex].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : telex;
   const clientHref = (next: string) => {
     const params = new URLSearchParams();
     params.set("tab", tab);
@@ -70,6 +78,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       {entryAlerts > 0 ? <p className="warn">{entryAlerts} file{entryAlerts === 1 ? "" : "s"} entry registered - D.O pending</p> : null}
       <ClearDoEntryAlert show={entryAlerts > 0} />
       <div className="page-head">
@@ -118,8 +127,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <table>
             <thead><tr><th>BL</th><th>Client</th><th>Consignee</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
             <tbody>
-              {telex.map((row) => (
-                <tr key={row.id}>
+              {telexRows.map((row) => (
+                <tr key={row.id} className={row.id === pin ? "pin" : undefined}>
                   <td><Link href={`/delivery/${row.id}?tab=status`}>{row.blNumber}</Link></td>
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
@@ -138,7 +147,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <section className="section">
           <p className="muted">Issued delivery orders are kept here as a record. There is nothing left to do on them.</p>
           {shown.map((row) => (
-            <IssuedDoRecord key={row.id} mark={scoreOf(row)} record={{
+            <div key={row.id} className={row.id === pin ? "card pin" : undefined}>
+            <IssuedDoRecord mark={scoreOf(row)} record={{
               id: row.id,
               blNumber: row.blNumber,
               client: row.clientLabel,
@@ -172,6 +182,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
               guaranteeFiles: row.guaranteeFiles,
               extras: row.extras,
             }} />
+            </div>
           ))}
           {shown.length === 0 ? <p className="muted">No issued delivery orders.</p> : null}
         </section>
@@ -183,7 +194,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           </thead>
           <tbody>
             {shown.map((row) => (
-              <tr key={row.id} className={row.entryAlert ? "entry-alert" : row.urgent ? "priority" : undefined}>
+              <tr key={row.id} className={[row.entryAlert ? "entry-alert" : row.urgent ? "priority" : "", row.id === pin ? "pin" : ""].filter(Boolean).join(" ") || undefined}>
                 <td>{formatDisplayDate(row.gateInDate)}</td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
                 <td>{row.clientLabel}</td>

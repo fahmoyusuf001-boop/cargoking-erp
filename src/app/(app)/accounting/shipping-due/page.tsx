@@ -5,13 +5,16 @@ import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
+import { SearchBanner } from "@/components/search-banner";
 import { ShippingDueSelect } from "@/components/shipping-due-select";
+import { searchInModule } from "@/server/module-search";
 import { canSeeShippingDue, canPrintShippingDue, listProcessedPayments, listShippingDue } from "@/server/shipping-due";
 
-export default async function ShippingDuePage({ searchParams }: { searchParams: Promise<{ on?: string; view?: string; ok?: string; error?: string }> }) {
+export default async function ShippingDuePage({ searchParams }: { searchParams: Promise<{ on?: string; view?: string; ok?: string; error?: string; find?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!canPrintShippingDue(user)) redirect("/");
   const query = await searchParams;
+  const notice = query.find ? await searchInModule(user, "accounts", query.find) : null;
   const on = /^\d{4}-\d{2}-\d{2}$/.test(query.on || "") ? query.on! : null;
   const paidView = query.view === "paid";
   const processedView = query.view === "processed" || paidView;
@@ -25,6 +28,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       {processedView ? (
       <div className="page-head">
         <div>

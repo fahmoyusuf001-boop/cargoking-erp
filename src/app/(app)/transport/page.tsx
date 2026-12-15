@@ -4,18 +4,22 @@ import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
 import { OWNER_COMPANIES } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
+import { SearchBanner } from "@/components/search-banner";
 import { listTrucks, transportAlerts } from "@/server/transport-store";
+import { searchInModule } from "@/server/module-search";
 
-export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string }> }) {
+export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
+  const notice = query.find ? await searchInModule(user, "transport", query.find) : null;
   const [trucks, alerts] = await Promise.all([listTrucks(query.type), transportAlerts()]);
   const openAlerts = alerts.filter((alert) => alert.status === "OPEN").length;
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       <div className="page-head"><div><p className="label">Transport</p><h1>Register new truck</h1></div></div>
       <Tabs tabs={[
         { href: "/transport", label: "Register new truck", active: true },

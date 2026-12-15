@@ -8,13 +8,16 @@ import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs
 import { can, isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
+import { SearchBanner } from "@/components/search-banner";
 import { listApprovals, listStatements } from "@/server/flow-store";
+import { searchInModule } from "@/server/module-search";
 
-export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string; q?: string }> }) {
+export default async function AccountingPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; month?: string; client?: string; q?: string; find?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
-  const tab = query.tab === "statements" ? "statements" : "approval";
+  const notice = query.find ? await searchInModule(user, "accounts", query.find) : null;
+  const tab = notice?.tab === "approval" || notice?.tab === "statements" ? notice.tab : query.tab === "statements" ? "statements" : "approval";
   const [approvals, statements] = await Promise.all([listApprovals(), listStatements(user)]);
   const admin = isAdmin(user) || isSuperAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
@@ -27,6 +30,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
       <div className="page-head">
         <div>
           <p className="label">Accounting</p>
