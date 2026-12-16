@@ -16,7 +16,9 @@ import {
   paymentDueDate,
   smsDue,
   transportGapMessage,
+  fullPaymentIssue,
   netOwed,
+  paymentProofIssues,
   tripNet,
   groupTruckOwners,
   ownerKey,
@@ -62,6 +64,15 @@ describe("transport and empty return", () => {
     expect(canPayTransport(makePrincipal(["ACCOUNTANT"]))).toBe(false);
     expect(canPayTransport(makePrincipal(["ACCOUNTANT"], { grants: ["transport.pay"] }))).toBe(true);
     expect(canPayTransport(makePrincipal(["TRANSPORT_CLERK"]))).toBe(false);
+    expect(fullPaymentIssue(102020, 102020)).toBeNull();
+    expect(fullPaymentIssue(1000, 102020)).toMatch(/paid in full/);
+    expect(paymentProofIssues({ mode: "CASH", hasProof: false })).toEqual(["Withdrawal proof is required for cash"]);
+    expect(paymentProofIssues({ mode: "CASH", hasProof: true })).toEqual([]);
+    expect(paymentProofIssues({ mode: "CHEQUE", chequeNumber: "  " })).toEqual(["Cheque number is required"]);
+    expect(paymentProofIssues({ mode: "CHEQUE", chequeNumber: "004521" })).toEqual([]);
+    expect(paymentProofIssues({ mode: "ONLINE" })).toEqual(["Paste the confirmation message or upload a screenshot"]);
+    expect(paymentProofIssues({ mode: "ONLINE", confirmation: "Paid via M-Pesa" })).toEqual([]);
+    expect(paymentProofIssues({ mode: "ONLINE", hasProof: true })).toEqual([]);
     expect(fuelCharge(20, 150.5)).toBe(3010);
   });
 
