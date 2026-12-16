@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { awaitingDo, confirmLoadingIssues, containerSummary, daysSinceDo, fieldClientName, followUpIssues, loadedByChoice, loadingEligible, loadingLate, queueBucket, trucksFromFields, undoLoadingIssue } from "@/lib/field-loading";
+import { confirmLoadingIssues, containerSummary, daysSinceDo, fieldClientName, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { shippingLineFromBl } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -14,9 +14,26 @@ const registeredWhere = {
   AND: [{ officeEntryNumber: { not: null } }, { NOT: { officeEntryNumber: "" } }],
 };
 
+const boardWhere = {
+  OR: [
+    { gateInDate: { not: null } },
+    { dischargeDate: { not: null } },
+    { containers: { some: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } } },
+  ],
+};
+
+/** Issued the same way as Delivery Order → D.O Issued, plus every registered entry. No created-after cutoff. */
+const queueWhere = {
+  OR: [
+    registeredWhere,
+    { AND: [{ doRecord: { is: { issued: true } } }, boardWhere] },
+  ],
+};
+
 const issuedWhere = {
   ...registeredWhere,
   doRecord: { is: { issued: true } },
+  ...boardWhere,
 };
 
 export type FieldFollowUp = {
@@ -35,6 +52,8 @@ export type FieldQueueRow = {
   entryNumber: string;
   entryRegisteredOn: string | null;
   daysSinceEntry: number | null;
+  waitingSince: string | null;
+  missing: "do" | "entry" | null;
   shippingLine: string;
   followUps: FieldFollowUp[];
   doDate: string | null;
@@ -52,7 +71,7 @@ const include = {
   client: { select: { name: true } },
   consignee: { select: { name: true } },
   shippingLine: { select: { name: true } },
-  containers: { select: { number: true }, orderBy: { number: "asc" as const } },
+  containers: { select: { number: true, gatedInDate: true, dischargeDate: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
   fieldLoading: { include: { confirmedBy: { select: { name: true } } } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
@@ -66,17 +85,30 @@ function toRow(bl: {
   officeEntryNumber: string | null;
   entryStatus: string | null;
   entryRegisteredAt: Date | null;
+  gateInDate: Date | null;
+  dischargeDate: Date | null;
   client: { name: string };
   consignee: { name: string };
   shippingLine: { name: string } | null;
-  containers: { number: string }[];
+  containers: { number: string; gatedInDate: Date | null; dischargeDate: Date | null }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
   fieldLoading: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; confirmedAt: Date; confirmedBy: { name: string } } | null;
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
+  const facts = {
+    entryStatus: bl.entryStatus,
+    officeEntryNumber: bl.officeEntryNumber,
+    issued: bl.doRecord?.issued,
+    issuedAt: bl.doRecord?.issuedAt,
+    entryRegisteredAt: bl.entryRegisteredAt,
+    gateInDate: bl.gateInDate,
+    dischargeDate: bl.dischargeDate,
+    containers: bl.containers,
+  };
   const days = daysSinceDo(bl.doRecord?.issuedAt, today);
   const sinceEntry = daysSinceDo(bl.entryRegisteredAt, today);
+  const since = waitingSince(facts);
   return {
     id: bl.id,
     blNumber: bl.blNumber,
@@ -86,11 +118,13 @@ function toRow(bl: {
     entryNumber: (bl.officeEntryNumber || "").trim(),
     entryRegisteredOn: isoDate(bl.entryRegisteredAt),
     daysSinceEntry: sinceEntry,
+    waitingSince: since,
+    missing: missingPiece(facts),
     shippingLine: bl.shippingLine?.name || shippingLineFromBl(bl.blNumber) || "",
     followUps: bl.doFollowUps,
     doDate: isoDate(bl.doRecord?.issuedAt),
     daysWaiting: days,
-    late: loadingLate(days),
+    late: loadingLate(queueBucket({ ...facts, loaded: Boolean(bl.fieldLoading) }) === "awaiting" ? (since ? daysSinceDo(since, today) : null) : days),
     loadedOn: bl.fieldLoading ? isoDate(bl.fieldLoading.loadedOn) : null,
     loadedByName: bl.fieldLoading?.loadedByName || "",
     trucks: bl.fieldLoading?.trucks || "",
@@ -131,7 +165,7 @@ export const countPendingFieldLoading = cache(async (): Promise<number> => {
 
 export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRow[]; pending: FieldQueueRow[]; delivered: FieldQueueRow[] }> => {
   const today = nairobiToday();
-  const rows = await prisma.billOfLading.findMany({ where: registeredWhere, include });
+  const rows = await prisma.billOfLading.findMany({ where: queueWhere, include });
   const awaiting: FieldQueueRow[] = [];
   const pending: FieldQueueRow[] = [];
   const delivered: FieldQueueRow[] = [];
@@ -140,6 +174,9 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
       entryStatus: row.entryStatus,
       officeEntryNumber: row.officeEntryNumber,
       issued: row.doRecord?.issued,
+      gateInDate: row.gateInDate,
+      dischargeDate: row.dischargeDate,
+      containers: row.containers,
       loaded: Boolean(row.fieldLoading),
     });
     if (bucket === "out") continue;
@@ -148,7 +185,7 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
     else if (bucket === "pending") pending.push(mapped);
     else delivered.push(mapped);
   }
-  awaiting.sort((a, b) => (a.entryRegisteredOn || "9999").localeCompare(b.entryRegisteredOn || "9999"));
+  awaiting.sort((a, b) => (a.waitingSince || "9999").localeCompare(b.waitingSince || "9999"));
   pending.sort((a, b) => (a.doDate || "9999").localeCompare(b.doDate || "9999"));
   delivered.sort((a, b) => (b.confirmedAt?.getTime() || 0) - (a.confirmedAt?.getTime() || 0));
   await ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber })));
@@ -168,14 +205,32 @@ function noon(iso: string): Date {
 }
 
 export async function logDoFollowUp(actor: Principal, fields: Record<string, string>) {
-  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Logging a follow-up is for the field team, Transport, Admin or Super Admin.", 403);
+  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Logging a follow-up needs Delivery Order access, or Admin or Super Admin.", 403);
   const bl = await prisma.billOfLading.findUnique({
     where: { id: fields.blId || "" },
-    select: { id: true, blNumber: true, entryStatus: true, officeEntryNumber: true, doRecord: { select: { issued: true } } },
+    select: {
+      id: true,
+      blNumber: true,
+      entryStatus: true,
+      officeEntryNumber: true,
+      entryRegisteredAt: true,
+      gateInDate: true,
+      dischargeDate: true,
+      doRecord: { select: { issued: true, issuedAt: true } },
+      containers: { select: { gatedInDate: true, dischargeDate: true } },
+    },
   });
   if (!bl) throw new OfficeError("BL not found", 404);
-  if (!awaitingDo({ entryStatus: bl.entryStatus, officeEntryNumber: bl.officeEntryNumber, issued: bl.doRecord?.issued })) {
-    throw new OfficeError("This file is not waiting for a D.O.");
+  if (queueBucket({
+    entryStatus: bl.entryStatus,
+    officeEntryNumber: bl.officeEntryNumber,
+    issued: bl.doRecord?.issued,
+    gateInDate: bl.gateInDate,
+    dischargeDate: bl.dischargeDate,
+    containers: bl.containers,
+    loaded: false,
+  }) !== "awaiting") {
+    throw new OfficeError("This file is not waiting for a D.O. or an entry.");
   }
   const chasedBy = (fields.chasedByName || actor.name).trim();
   const issues = followUpIssues({ chasedAt: fields.chasedAt, chasedBy, note: fields.note });
@@ -205,14 +260,22 @@ export async function logDoFollowUp(actor: Principal, fields: Record<string, str
 }
 
 export async function confirmFieldLoading(actor: Principal, fields: Record<string, string>) {
-  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Confirming a load is for the field team, Transport, Admin or Super Admin.", 403);
+  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Confirming a load needs Delivery Order access, or Admin or Super Admin.", 403);
   const bl = await prisma.billOfLading.findUnique({
     where: { id: fields.blId || "" },
-    include: { doRecord: true, fieldLoading: true, containers: { select: { number: true } } },
+    include: { doRecord: true, fieldLoading: true, containers: { select: { number: true, gatedInDate: true, dischargeDate: true } } },
   });
   if (!bl) throw new OfficeError("BL not found", 404);
   if (bl.fieldLoading) throw new OfficeError("This BL is already marked loaded");
-  if (!loadingEligible({ entryStatus: bl.entryStatus, officeEntryNumber: bl.officeEntryNumber, issued: bl.doRecord?.issued, loaded: false })) {
+  if (!loadingEligible({
+    entryStatus: bl.entryStatus,
+    officeEntryNumber: bl.officeEntryNumber,
+    issued: bl.doRecord?.issued,
+    loaded: false,
+    gateInDate: bl.gateInDate,
+    dischargeDate: bl.dischargeDate,
+    containers: bl.containers,
+  })) {
     throw new OfficeError("This BL is not ready for loading. It needs a registered entry and an issued D.O.");
   }
   const staff = await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true } });

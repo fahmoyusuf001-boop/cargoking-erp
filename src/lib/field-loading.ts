@@ -6,9 +6,28 @@ export function entryRegistered(row: { entryStatus?: string | null; officeEntryN
   return row.entryStatus === "REGISTERED" && Boolean((row.officeEntryNumber || "").trim());
 }
 
-/** Delivery Order stores D.O. Issued on the D.O. record. */
+/** Delivery Order stores D.O. Issued on the D.O. record. The D.O Issued tab only lists files that are also discharged or gated in. */
 export function doIssued(record: { issued?: boolean | null } | null | undefined): boolean {
   return Boolean(record?.issued);
+}
+
+export function onDeliveryBoard(row: {
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
+}): boolean {
+  if (row.gateInDate || row.dischargeDate) return true;
+  return Boolean(row.containers?.some((container) => container.gatedInDate || container.dischargeDate));
+}
+
+/** Same files as Delivery Order → D.O Issued: the issued tick, on a discharged or gated-in file. */
+export function doIssuedOnDeliveryTab(row: {
+  issued?: boolean | null;
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
+}): boolean {
+  return doIssued(row) && onDeliveryBoard(row);
 }
 
 export function loadingEligible(row: {
@@ -16,27 +35,72 @@ export function loadingEligible(row: {
   officeEntryNumber?: string | null;
   issued?: boolean | null;
   loaded?: boolean;
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
 }): boolean {
-  return entryRegistered(row) && Boolean(row.issued) && !row.loaded;
+  return entryRegistered(row) && doIssuedOnDeliveryTab(row) && !row.loaded;
 }
 
-/** Registered entry, D.O. not issued. Age of the file does not matter. */
-export function awaitingDo(row: { entryStatus?: string | null; officeEntryNumber?: string | null; issued?: boolean | null }): boolean {
-  return entryRegistered(row) && !doIssued({ issued: row.issued });
+export type MissingPiece = "do" | "entry";
+
+/** Exactly one of the two is done. `do` means the D.O. is still missing. `entry` means the entry is still missing. */
+export function missingPiece(row: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  issued?: boolean | null;
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
+}): MissingPiece | null {
+  const entry = entryRegistered(row);
+  const issued = doIssuedOnDeliveryTab(row);
+  if (entry && !issued) return "do";
+  if (issued && !entry) return "entry";
+  return null;
 }
 
 export type QueueBucket = "awaiting" | "pending" | "delivered" | "out";
 
-/** Same rule for a file registered years ago and one registered today. There is no start date. */
+/** No start date. Pending needs both. Awaiting is exactly one of entry or D.O. */
 export function queueBucket(row: {
   entryStatus?: string | null;
   officeEntryNumber?: string | null;
   issued?: boolean | null;
   loaded?: boolean;
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
 }): QueueBucket {
-  if (!entryRegistered(row)) return "out";
-  if (!doIssued({ issued: row.issued })) return "awaiting";
-  return row.loaded ? "delivered" : "pending";
+  const entry = entryRegistered(row);
+  const issued = doIssuedOnDeliveryTab(row);
+  if (entry && issued) return row.loaded ? "delivered" : "pending";
+  if (entry || issued) return "awaiting";
+  return "out";
+}
+
+/** Days wait from the earlier of the entry date and the D.O. date, counting only the one that has happened. */
+export function waitingSince(row: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  issued?: boolean | null;
+  entryRegisteredAt?: Date | string | null;
+  issuedAt?: Date | string | null;
+  gateInDate?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  containers?: { gatedInDate?: Date | string | null; dischargeDate?: Date | string | null }[] | null;
+}): string | null {
+  const dates: string[] = [];
+  if (entryRegistered(row)) {
+    const entry = isoDate(row.entryRegisteredAt ?? null);
+    if (entry) dates.push(entry);
+  }
+  if (doIssuedOnDeliveryTab(row)) {
+    const issued = isoDate(row.issuedAt ?? null);
+    if (issued) dates.push(issued);
+  }
+  dates.sort();
+  return dates[0] || null;
 }
 
 export function daysSinceDo(issuedAt: Date | string | null | undefined, today = nairobiToday()): number | null {
@@ -107,6 +171,14 @@ export function trucksFromFields(fields: Record<string, string>): string {
   const extra = (fields.trucks || "").trim();
   if (extra) lines.push(extra);
   return lines.join("; ");
+}
+
+export type FieldPanel = { open: boolean; generation: number };
+
+/** Cancel, and a second click on the opener, both close the form and drop what was typed. */
+export function nextFieldPanel(state: FieldPanel, action: "toggle" | "cancel"): FieldPanel {
+  if (action === "cancel" || state.open) return { open: false, generation: state.generation + 1 };
+  return { open: true, generation: state.generation };
 }
 
 export function containerSummary(numbers: string[]): string {

@@ -13,7 +13,8 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { awaitingDo, confirmLoadingIssues, containerSummary, daysSinceDo, doIssued, entryRegistered, followUpIssues, loadedByChoice, loadingEligible, loadingLate, queueBucket, trucksFromFields, undoLoadingIssue } from "@/lib/field-loading";
+import { confirmLoadingIssues, containerSummary, daysSinceDo, doIssued, doIssuedOnDeliveryTab, entryRegistered, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
 import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
 
@@ -22,34 +23,40 @@ const ready = {
   blNumber: "BL100",
   entryStatus: "REGISTERED",
   officeEntryNumber: "26NBO100",
+  dischargeDate: new Date("2026-12-01T12:00:00.000Z"),
   doRecord: { issued: true, issuedAt: new Date("2026-12-10T12:00:00.000Z") },
   fieldLoading: null,
-  containers: [{ number: "TEMU1" }],
+  containers: [{ number: "TEMU1", dischargeDate: new Date("2026-12-01T12:00:00.000Z"), gatedInDate: null }],
 };
 
 describe("field loading eligibility", () => {
-  it("needs a registered entry number and an issued D.O., and stops once loaded", () => {
+  it("needs a registered entry and a D.O. on the Delivery Order issued list, and stops once loaded", () => {
+    const onTab = { issued: true, dischargeDate: "2026-12-01" };
     expect(entryRegistered({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100" })).toBe(true);
     expect(entryRegistered({ entryStatus: "REGISTERED", officeEntryNumber: "  " })).toBe(false);
-    expect(entryRegistered({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "26NBO100" })).toBe(false);
-    expect(doIssued({ issued: true })).toBe(true);
+    expect(doRecordTab({ doPaid: true, issued: true })).toBe("issued");
+    expect(doIssuedOnDeliveryTab(onTab)).toBe(true);
+    expect(doIssuedOnDeliveryTab({ issued: true })).toBe(false);
     expect(doIssued({ issued: false })).toBe(false);
-    expect(doIssued(null)).toBe(false);
-    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", issued: true, loaded: false })).toBe(true);
-    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", issued: true, loaded: true })).toBe(false);
-    expect(loadingEligible({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "", issued: true })).toBe(false);
-    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", issued: false })).toBe(false);
+    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", loaded: false, ...onTab })).toBe(true);
+    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", loaded: true, ...onTab })).toBe(false);
+    expect(loadingEligible({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "", loaded: false, ...onTab })).toBe(false);
+    expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", issued: false, dischargeDate: "2026-12-01", loaded: false })).toBe(false);
   });
 
-  it("keeps every registered file, including an old one, with no start date", () => {
-    const old = { entryStatus: "REGISTERED", officeEntryNumber: "20NBO1" };
-    expect(awaitingDo({ ...old, issued: false })).toBe(true);
-    expect(awaitingDo({ ...old, issued: null })).toBe(true);
-    expect(awaitingDo({ ...old, issued: true })).toBe(false);
-    expect(queueBucket({ ...old, issued: false, loaded: false })).toBe("awaiting");
-    expect(queueBucket({ ...old, issued: true, loaded: false })).toBe("pending");
-    expect(queueBucket({ ...old, issued: true, loaded: true })).toBe("delivered");
-    expect(queueBucket({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "20NBO1", issued: true, loaded: false })).toBe("out");
+  it("puts a file with only one of entry or D.O. on Awaiting, including old files", () => {
+    const board = { dischargeDate: "2020-06-01" };
+    const entryOnly = { entryStatus: "REGISTERED", officeEntryNumber: "20NBO1", issued: false, loaded: false };
+    const doOnly = { entryStatus: "NOT_REGISTERED", officeEntryNumber: "", issued: true, loaded: false, ...board };
+    expect(queueBucket(entryOnly)).toBe("awaiting");
+    expect(missingPiece(entryOnly)).toBe("do");
+    expect(queueBucket(doOnly)).toBe("awaiting");
+    expect(missingPiece(doOnly)).toBe("entry");
+    expect(queueBucket({ entryStatus: "REGISTERED", officeEntryNumber: "20NBO1", issued: true, loaded: false, ...board })).toBe("pending");
+    expect(queueBucket({ entryStatus: "REGISTERED", officeEntryNumber: "20NBO1", issued: true, loaded: true, ...board })).toBe("delivered");
+    expect(queueBucket({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "", issued: true, loaded: false })).toBe("out");
+    expect(waitingSince({ ...doOnly, issuedAt: "2020-06-04", entryRegisteredAt: null })).toBe("2020-06-04");
+    expect(waitingSince({ ...entryOnly, entryRegisteredAt: "2020-01-02", issuedAt: "2020-06-04" })).toBe("2020-01-02");
   });
 
   it("counts days since the D.O. and highlights only after two days", () => {
@@ -75,24 +82,30 @@ describe("field loading eligibility", () => {
     expect(followUpIssues({ chasedAt: "2026-12-16T18:00", chasedBy: "Amina", note: "Called the line", now: new Date("2026-12-16T16:00:00.000Z") })).toEqual([]);
     expect(followUpIssues({ chasedAt: "2026-12-16T20:00", chasedBy: "Amina", note: "Called the line", now: new Date("2026-12-16T12:00:00.000Z") })).toContain("Follow-up time cannot be in the future");
     expect(followUpIssues({ chasedAt: "", chasedBy: "", note: "no" })).toEqual(expect.arrayContaining(["Follow-up date and time are required", "Who chased is required", "A short note is required"]));
+    let panel = { open: false, generation: 0 };
+    panel = nextFieldPanel(panel, "toggle");
+    expect(panel).toEqual({ open: true, generation: 0 });
+    panel = nextFieldPanel(panel, "cancel");
+    expect(panel).toEqual({ open: false, generation: 1 });
+    panel = nextFieldPanel(panel, "toggle");
+    panel = nextFieldPanel(panel, "toggle");
+    expect(panel.open).toBe(false);
+    expect(panel.generation).toBe(2);
   });
 });
 
 describe("field loading permissions", () => {
-  it("lets field and transport confirm, and only an admin undo", () => {
-    expect(canConfirmFieldLoading(makePrincipal(["FIELD"]))).toBe(true);
-    expect(canConfirmFieldLoading(makePrincipal(["TRANSPORT"]))).toBe(true);
-    expect(canConfirmFieldLoading(makePrincipal(["TRANSPORT_CLERK"]))).toBe(true);
+  it("lets every signed-in user look, Delivery Order access edit, and only an admin undo", () => {
+    expect(canSeeFieldLoading(makePrincipal(["OTHER"]))).toBe(true);
+    expect(canSeeFieldLoading(makePrincipal(["READ_ONLY"]))).toBe(true);
+    expect(canSeeFieldLoading(null)).toBe(false);
+    expect(canConfirmFieldLoading(makePrincipal(["DELIVERY"]))).toBe(true);
     expect(canConfirmFieldLoading(makePrincipal(["OWNER"]))).toBe(true);
     expect(canConfirmFieldLoading(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
-    expect(canConfirmFieldLoading(makePrincipal(["DELIVERY"]))).toBe(false);
+    expect(canConfirmFieldLoading(makePrincipal(["FIELD"]))).toBe(false);
+    expect(canConfirmFieldLoading(makePrincipal(["TRANSPORT"]))).toBe(false);
     expect(canConfirmFieldLoading(makePrincipal(["ACCOUNTANT"]))).toBe(false);
-    expect(canConfirmFieldLoading(makePrincipal(["READ_ONLY"]))).toBe(false);
-    expect(canSeeFieldLoading(makePrincipal(["DELIVERY"]))).toBe(true);
-    expect(canSeeFieldLoading(makePrincipal(["ACCOUNTANT"]))).toBe(true);
-    expect(canSeeFieldLoading(makePrincipal(["OTHER"]))).toBe(false);
-    expect(canUndoFieldLoading(makePrincipal(["FIELD"]))).toBe(false);
-    expect(canUndoFieldLoading(makePrincipal(["TRANSPORT"]))).toBe(false);
+    expect(canUndoFieldLoading(makePrincipal(["DELIVERY"]))).toBe(false);
     expect(canUndoFieldLoading(makePrincipal(["OWNER"]))).toBe(true);
     expect(canUndoFieldLoading(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
   });
@@ -117,16 +130,16 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "u1", name: "Amina" }] as never);
     vi.mocked(prisma.fieldLoading.create).mockResolvedValue({ id: "load1" } as never);
     vi.mocked(prisma.officeAlert.updateMany).mockResolvedValue({ count: 1 } as never);
-    const actor = makePrincipal(["FIELD"], { id: "field-1", name: "Field Person" });
+    const actor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
     await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", truck_0: "KBA1", container_0: "TEMU1" });
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ blId: "bl1", loadedByName: "Amina", loadedById: "u1", trucks: "TEMU1 KBA1", confirmedById: "field-1" }),
+      data: expect.objectContaining({ blId: "bl1", loadedByName: "Amina", loadedById: "u1", trucks: "TEMU1 KBA1", confirmedById: "do-1" }),
     });
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "CREATE", blId: "bl1" }));
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2999-01-01", loadedById: "u1" })).rejects.toThrow(/future/);
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({ ...ready, fieldLoading: { id: "load1" } } as never);
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1" })).rejects.toThrow(/already marked loaded/);
-    await expect(confirmFieldLoading(makePrincipal(["DELIVERY"]), { blId: "bl1", loadedOn: "2020-01-02", loadedByName: "Amina" })).rejects.toThrow(/field team/);
+    await expect(confirmFieldLoading(makePrincipal(["TRANSPORT"]), { blId: "bl1", loadedOn: "2020-01-02", loadedByName: "Amina" })).rejects.toThrow(/Delivery Order/);
   });
 
   it("lets an admin undo with a reason and writes that reason to the audit", async () => {
@@ -164,19 +177,20 @@ describe("confirm and undo", () => {
       doRecord: { issued: false },
     } as never);
     vi.mocked(prisma.fieldDoFollowUp.create).mockResolvedValue({ id: "fu1" } as never);
-    const actor = makePrincipal(["FIELD"], { id: "field-1", name: "Field Person" });
-    await logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", chasedByName: "Field Person", note: "Asked shipping for the D.O." });
+    const actor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
+    await logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", chasedByName: "DO Person", note: "Asked shipping for the D.O." });
     expect(prisma.fieldDoFollowUp.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ blId: "bl1", chasedByName: "Field Person", chasedById: "field-1", note: "Asked shipping for the D.O.", recordedById: "field-1" }),
+      data: expect.objectContaining({ blId: "bl1", chasedByName: "DO Person", chasedById: "do-1", note: "Asked shipping for the D.O.", recordedById: "do-1" }),
     });
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({
       id: "bl1",
       blNumber: "BL100",
       entryStatus: "REGISTERED",
       officeEntryNumber: "26NBO100",
+      dischargeDate: new Date("2026-12-01T12:00:00.000Z"),
       doRecord: { issued: true },
     } as never);
     await expect(logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Too late now" })).rejects.toThrow(/not waiting/);
-    await expect(logDoFollowUp(makePrincipal(["DELIVERY"]), { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Hello there" })).rejects.toThrow(/field team/);
+    await expect(logDoFollowUp(makePrincipal(["TRANSPORT"]), { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Hello there" })).rejects.toThrow(/Delivery Order/);
   });
 });

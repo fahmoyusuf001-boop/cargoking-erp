@@ -28,7 +28,7 @@ describe("customs desk access", () => {
     expect(officeLinks(customs).find((link) => link.href === "/customs")?.heading).toBe("Customs Desk");
     expect(canUseCustoms(admin)).toBe(true);
     expect(canUseCustoms(superAdmin)).toBe(true);
-    expect(officeLinks(updates).map((link) => link.label)).toEqual(["Dashboard", "Updates"]);
+    expect(officeLinks(updates).map((link) => link.label)).toEqual(["Dashboard", "Updates", "Field Loading"]);
   });
 });
 
