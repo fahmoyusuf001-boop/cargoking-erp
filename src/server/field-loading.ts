@@ -3,8 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { confirmLoadingIssues, containerSummary, daysSinceDo, fieldClientName, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
-import { shippingLineFromBl } from "@/lib/office";
+import { confirmLoadingIssues, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -47,6 +46,7 @@ export type FieldQueueRow = {
   id: string;
   blNumber: string;
   client: string;
+  consignee: string;
   containers: string[];
   containerText: string;
   entryNumber: string;
@@ -111,8 +111,9 @@ function toRow(bl: {
   const since = waitingSince(facts);
   return {
     id: bl.id,
-    blNumber: bl.blNumber,
-    client: fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name, consigneeName: bl.consignee.name }),
+    blNumber: displayBlNumber(bl.blNumber),
+    client: fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name }),
+    consignee: fieldConsigneeName(bl.consignee.name),
     containers: numbers,
     containerText: containerSummary(numbers),
     entryNumber: (bl.officeEntryNumber || "").trim(),
@@ -120,7 +121,7 @@ function toRow(bl: {
     daysSinceEntry: sinceEntry,
     waitingSince: since,
     missing: missingPiece(facts),
-    shippingLine: bl.shippingLine?.name || shippingLineFromBl(bl.blNumber) || "",
+    shippingLine: fieldShippingLine(bl.shippingLine?.name),
     followUps: bl.doFollowUps,
     doDate: isoDate(bl.doRecord?.issuedAt),
     daysWaiting: days,

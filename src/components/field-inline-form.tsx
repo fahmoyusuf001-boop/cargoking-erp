@@ -8,11 +8,13 @@ export function FieldInlineForm({
   saveLabel,
   action,
   hidden,
+  context,
   children,
 }: {
   label: string;
   saveLabel: string;
   action: string;
+  context?: string;
   hidden: { name: string; value: string }[];
   children: React.ReactNode;
 }) {
@@ -26,6 +28,7 @@ export function FieldInlineForm({
       {panel.open ? (
         <form key={panel.generation} className="form-grid" action={action} method="post" style={{ marginTop: 8, minWidth: 280 }}>
           {hidden.map((field) => <input key={field.name} type="hidden" name={field.name} value={field.value} />)}
+          {context ? <p className="muted">{context}</p> : null}
           {children}
           <div className="row">
             <button className="btn" type="submit">{saveLabel}</button>

@@ -13,7 +13,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { confirmLoadingIssues, containerSummary, daysSinceDo, doIssued, doIssuedOnDeliveryTab, entryRegistered, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { confirmLoadingIssues, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldShippingLine, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
 import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
@@ -91,6 +91,14 @@ describe("field loading eligibility", () => {
     panel = nextFieldPanel(panel, "toggle");
     expect(panel.open).toBe(false);
     expect(panel.generation).toBe(2);
+    expect(displayBlNumber(",142654191886")).toBe("142654191886");
+    expect(displayBlNumber("  147601987092, ")).toBe("147601987092");
+    expect(fieldConsigneeName("  Northline  ")).toBe("Northline");
+    expect(fieldConsigneeName("  ")).toBe("—");
+    expect(fieldShippingLine("eve")).toBe("EVERGREEN");
+    expect(fieldShippingLine("Evergreen")).toBe("EVERGREEN");
+    expect(fieldShippingLine("")).toBe("—");
+    expect(fieldShippingLine(null)).toBe("—");
   });
 });
 

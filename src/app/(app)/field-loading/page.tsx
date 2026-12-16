@@ -13,7 +13,7 @@ import { fieldStaff, listFieldLoading, type FieldQueueRow } from "@/server/field
 function matches(row: FieldQueueRow, q: string, client: string): boolean {
   if (client && row.client !== client) return false;
   if (!q) return true;
-  const hay = [row.blNumber, row.client, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
+  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
 }
 
@@ -73,7 +73,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
       <form className="search-line" action="/field-loading" method="get">
         {tab !== "awaiting" ? <input type="hidden" name="tab" value={tab} /> : null}
         <label className="field" style={{ flex: 1 }}>Search
-          <input name="q" defaultValue={q} placeholder="BL, container, entry number" />
+          <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number" />
         </label>
         <label className="field">Client
           <select name="client" defaultValue={client}>
@@ -100,6 +100,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
               <tr>
                 <th>BL</th>
                 <th>Client</th>
+                <th>Consignee</th>
                 <th>Containers</th>
                 <th>Entry no</th>
                 <th>Missing</th>
@@ -117,6 +118,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <tr key={row.id} className={loadingLate(row.waitingSince ? daysSinceDo(row.waitingSince, today) : null) ? "priority" : undefined}>
                     <td>{row.blNumber}</td>
                     <td>{row.client}</td>
+                    <td>{row.consignee}</td>
                     <td>{row.containerText}</td>
                     <td>{row.entryNumber || "—"}</td>
                     <td>{row.missing === "entry" ? <span className="pill red">Entry</span> : <span className="pill amber">D.O.</span>}</td>
@@ -143,7 +145,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                     </td>
                     <td>
                       {canConfirm ? (
-                        <FieldInlineForm label="Log follow-up" saveLabel="Save follow-up" action="/api/field-loading" hidden={[{ name: "action", value: "follow-up" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
+                        <FieldInlineForm label="Log follow-up" saveLabel="Save follow-up" action="/api/field-loading" context={`${row.blNumber} · ${row.consignee}`} hidden={[{ name: "action", value: "follow-up" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
                           <label className="field">When
                             <input type="datetime-local" name="chasedAt" required defaultValue={chasedAtDefault} />
                           </label>
@@ -167,6 +169,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
               <tr>
                 <th>BL no</th>
                 <th>Client</th>
+                <th>Consignee</th>
                 <th>Containers</th>
                 <th>Loading date</th>
                 <th>Loaded by</th>
@@ -182,6 +185,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <tr key={row.id}>
                   <td>{row.blNumber}</td>
                   <td>{row.client}</td>
+                  <td>{row.consignee}</td>
                   <td>{row.containerText}</td>
                   <td>{formatDisplayDate(row.loadedOn)}</td>
                   <td>{row.loadedByName || "—"}</td>
@@ -191,7 +195,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.confirmedAt ? formatNairobiDateTime(row.confirmedAt) : "—"}</td>
                   {canUndo ? (
                     <td>
-                      <ConfirmForm action="/api/field-loading" subject={row.blNumber}>
+                      <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
                         <input type="hidden" name="action" value="undo" />
                         <input type="hidden" name="blId" value={row.id} />
                         <input type="hidden" name="back" value={back} />
@@ -209,6 +213,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
               <tr>
                 <th>BL no</th>
                 <th>Client</th>
+                <th>Consignee</th>
                 <th>Containers</th>
                 <th>Entry no</th>
                 <th>D.O. date</th>
@@ -221,13 +226,14 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <tr key={row.id} className={row.late ? "entry-alert" : undefined}>
                   <td>{row.blNumber}</td>
                   <td>{row.client}</td>
+                  <td>{row.consignee}</td>
                   <td>{row.containerText}</td>
                   <td>{row.entryNumber || "—"}</td>
                   <td>{formatDisplayDate(row.doDate)}</td>
                   <td>{row.daysWaiting == null ? "—" : row.daysWaiting}</td>
                   <td>
                     {canConfirm ? (
-                      <FieldInlineForm label="Confirm loaded" saveLabel="Save" action="/api/field-loading" hidden={[{ name: "action", value: "confirm" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
+                      <FieldInlineForm label="Confirm loaded" saveLabel="Save" action="/api/field-loading" context={`${row.blNumber} · ${row.consignee}`} hidden={[{ name: "action", value: "confirm" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
                         <label className="field">Loading date
                           <input type="date" name="loadedOn" required defaultValue={today} max={today} />
                         </label>

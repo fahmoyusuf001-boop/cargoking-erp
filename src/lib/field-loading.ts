@@ -1,5 +1,6 @@
 import { clockTime, daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel } from "@/lib/office";
+import { shippingLineLabel } from "@/lib/shipping-due";
 
 /** Updates stores a registered customs entry as this status plus an entry number. */
 export function entryRegistered(row: { entryStatus?: string | null; officeEntryNumber?: string | null }): boolean {
@@ -112,6 +113,23 @@ export function daysSinceDo(issuedAt: Date | string | null | undefined, today = 
 /** Waiting longer than two days since the D.O. was issued. */
 export function loadingLate(days: number | null): boolean {
   return days != null && days > 2;
+}
+
+/** The consignee name stored on the file. Same record Delivery Order and Updates show. */
+export function fieldConsigneeName(name: string | null | undefined): string {
+  const cleaned = (name || "").trim();
+  return cleaned || "—";
+}
+
+/** Drop a leading or trailing comma or space. The stored BL number is left as it is. */
+export function displayBlNumber(value: string | null | undefined): string {
+  const cleaned = (value || "").replace(/^[\s,;:.|/\\_-]+|[\s,;:.|/\\_-]+$/g, "");
+  return cleaned || "—";
+}
+
+/** The saved shipping line. Known short codes use their line name. A blank line stays unknown. The BL number is not used. */
+export function fieldShippingLine(name: string | null | undefined): string {
+  return shippingLineLabel(name);
 }
 
 export function fieldClientName(row: { officeClient?: string | null; officeClientOther?: string | null; clientName?: string | null; consigneeName?: string | null }): string {
