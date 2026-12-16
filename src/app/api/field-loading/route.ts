@@ -20,12 +20,16 @@ export async function POST(req: Request) {
   try {
     if (action === "undo") await undoFieldLoading(user, fields);
     else if (action === "follow-up") await logDoFollowUp(user, fields);
-    else await confirmFieldLoading(user, fields);
+    else {
+      const saved = await confirmFieldLoading(user, fields);
+      const done = saved.complete ? "Marked loaded" : "Container recorded. This BL stays in Pending Loading until every container is confirmed.";
+      return respond(req, 200, done, backTo(fields, saved.complete ? "/field-loading?tab=delivered" : "/field-loading?tab=pending"));
+    }
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, backTo(fields, fallback));
     throw error;
   }
-  const done = action === "undo" ? "Loading confirmation undone" : action === "follow-up" ? "Follow-up logged" : "Marked loaded";
-  const next = action === "confirm" ? "/field-loading?tab=delivered" : action === "undo" ? "/field-loading?tab=delivered" : "/field-loading";
+  const done = action === "undo" ? "Loading confirmation undone" : "Follow-up logged";
+  const next = action === "undo" ? "/field-loading?tab=delivered" : "/field-loading";
   return respond(req, 200, done, backTo(fields, next));
 }

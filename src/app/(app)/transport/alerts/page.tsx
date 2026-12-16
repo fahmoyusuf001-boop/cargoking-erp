@@ -9,11 +9,10 @@ export default async function TransportAlertsPage() {
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const alerts = await transportAlerts();
-  const open = alerts.filter((alert) => alert.status === "OPEN");
   return (
     <>
       <div className="page-head"><div><p className="label">Transport</p><h1>Alerts</h1><p>No pop-ups. A container still not loaded 3 days after the first one on the BL is flagged here.</p></div></div>
-      <TransportTabs active="alerts" alerts={open.length} />
+      <TransportTabs active="alerts" />
       <table>
         <thead><tr><th>When</th><th>BL</th><th>Alert</th><th>Status</th><th></th></tr></thead>
         <tbody>

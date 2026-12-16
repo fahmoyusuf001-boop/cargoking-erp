@@ -269,6 +269,19 @@ export function canConfirmFieldLoading(user: { email?: string | null; roleKeys?:
   return can(user as Principal, "DELIVERY", "view");
 }
 
+/** Transport clerks and admins can mark a field load as recorded. Viewers of Transport can look. */
+export function canSeeTransportFieldCheck(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return can(user as Principal, "TRANSPORT", "view");
+}
+
+export function canRecordTransportFieldCheck(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return can(user as Principal, "TRANSPORT", "edit");
+}
+
 /** Only Admin and Super Admin can send a confirmed load back to the queue. */
 export function canUndoFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
   if (!user) return false;

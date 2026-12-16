@@ -199,6 +199,83 @@ export function nextFieldPanel(state: FieldPanel, action: "toggle" | "cancel"): 
   return { open: true, generation: state.generation };
 }
 
+/** Containers ticked on the form. Only numbers already stored on the BL are accepted. */
+export function pickedContainers(fields: Record<string, string>): string[] {
+  const indexes = Object.keys(fields).filter((key) => /^container_\d+$/.test(key)).map((key) => key.slice("container_".length));
+  return indexes.filter((index) => fields[`load_${index}`] === "yes").map((index) => (fields[`container_${index}`] || "").trim()).filter(Boolean);
+}
+
+export function containerSelectionIssue(recorded: string[], picked: string[]): string | null {
+  if (!recorded.length) return null;
+  if (!picked.length) return "Tick at least one container from this BL";
+  const known = new Set(recorded.map((number) => number.replace(/\s+/g, "").toUpperCase()));
+  const unknown = picked.filter((number) => !known.has(number.replace(/\s+/g, "").toUpperCase()));
+  if (unknown.length) return "Containers must be the ones already on this BL";
+  return null;
+}
+
+export function alreadyLoadedIssue(picked: string[], loaded: string[]): string | null {
+  const done = new Set(loaded.map((number) => number.replace(/\s+/g, "").toUpperCase()));
+  const again = picked.filter((number) => done.has(number.replace(/\s+/g, "").toUpperCase()));
+  if (again.length) return `Already loaded: ${again.join(", ")}`;
+  return null;
+}
+
+export function unregisteredTruckIssue(plate: string, truckId: string | null, owner: string, phone: string): string | null {
+  if (!plate.trim() || truckId) return null;
+  if (!owner.trim()) return "Truck owner name is required for a truck that is not on the fleet list";
+  if (!phone.trim()) return "Owner phone is required for a truck that is not on the fleet list";
+  return null;
+}
+
+/** A BL with no container records is one load. Otherwise every recorded container must be confirmed. A legacy confirmation with no container lines counts as the whole BL. */
+export function loadCovered(recorded: string[], loadings: { legacy: boolean; containers: string[] }[]): boolean {
+  if (!loadings.length) return false;
+  if (!recorded.length) return true;
+  if (loadings.some((loading) => loading.legacy)) return true;
+  const done = new Set(loadings.flatMap((loading) => loading.containers).map((number) => number.replace(/\s+/g, "").toUpperCase()));
+  return recorded.every((number) => done.has(number.replace(/\s+/g, "").toUpperCase()));
+}
+
+export function plateKey(value: string | null | undefined): string {
+  return (value || "").replace(/\s+/g, "").toUpperCase();
+}
+
+/** A typed plate keeps the fleet truck id only when it matches a saved truck. */
+export function matchListedTruck(plate: string, trucks: { id: string; plate: string }[]): string | null {
+  const key = plateKey(plate);
+  if (!key) return null;
+  return trucks.find((truck) => plateKey(truck.plate) === key)?.id || null;
+}
+
+export type FieldTripSide = { container: string; plate: string; loadingDate: string };
+
+/** Compare a field load with trips on the same BL. Null means they agree, or the field line has nothing to compare. */
+export function fieldTripMismatch(field: FieldTripSide, trips: FieldTripSide[]): string | null {
+  const box = (field.container || "").replace(/\s+/g, "").toUpperCase();
+  const sameBox = box ? trips.filter((trip) => (trip.container || "").replace(/\s+/g, "").toUpperCase() === box) : [];
+  if (!sameBox.length) {
+    if (!trips.length) return `No transport trip for container ${field.container || "—"}.`;
+    const other = trips[0];
+    return `Field: container ${field.container || "—"} vs Transport: container ${other.container || "—"}.`;
+  }
+  const target = (field.loadingDate || "").slice(0, 10);
+  const trip = [...sameBox].sort((left, right) => Number((right.loadingDate || "").slice(0, 10) === target) - Number((left.loadingDate || "").slice(0, 10) === target))[0];
+  const fieldBits: string[] = [];
+  const tripBits: string[] = [];
+  if (plateKey(field.plate) && plateKey(trip.plate) && plateKey(field.plate) !== plateKey(trip.plate)) {
+    fieldBits.push(`truck ${field.plate}`);
+    tripBits.push(`truck ${trip.plate}`);
+  }
+  const tripDay = (trip.loadingDate || "").slice(0, 10);
+  if (target && tripDay && target !== tripDay) {
+    fieldBits.push(`date ${target}`);
+    tripBits.push(`date ${tripDay}`);
+  }
+  if (!fieldBits.length) return null;
+  return `Field: ${fieldBits.join(", ")} vs Transport: ${tripBits.join(", ")}.`;
+}
+
 export function fieldRowMatches(row: {
   blNumber: string;
   client: string;

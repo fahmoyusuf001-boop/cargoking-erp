@@ -157,6 +157,8 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
     },
   });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Registered truck ${plate}` });
+  const { clearRegisteredTruckAlerts } = await import("@/server/field-check");
+  await clearRegisteredTruckAlerts();
   return truck;
 }
 
@@ -305,7 +307,9 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
     summary: `Trip recorded for ${container.raw} on ${plate}`,
   });
   await syncTransportAlerts();
-  return trip;
+  const { warningForTrip } = await import("@/server/field-check");
+  const warning = await warningForTrip({ blId: container.blId, container: container.raw || number, plate, loadingDate: loading });
+  return { trip, warning };
 }
 
 export async function listTripRates() {

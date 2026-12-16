@@ -2,12 +2,13 @@ import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
+import { TruckPick } from "@/components/truck-pick";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { daysSinceDo, fieldRowMatches, loadingLate } from "@/lib/field-loading";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { fieldStaff, listFieldLoading } from "@/server/field-loading";
+import { fieldStaff, fieldTruckChoices, listFieldLoading } from "@/server/field-loading";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,10 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const q = (query.q || "").trim();
   const client = (query.client || "").trim();
   const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
-  const [{ awaiting, pending, delivered }, staff] = await Promise.all([
+  const [{ awaiting, pending, delivered }, staff, trucks] = await Promise.all([
     listFieldLoading(),
     canConfirmFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
+    canConfirmFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
   ]);
   const source = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const clients = [...new Set(source.map((row) => row.client))].filter((name) => name && name !== "—").sort();
@@ -174,6 +176,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Loading date</th>
                 <th>Loaded by</th>
                 <th>Trucks</th>
+                <th>Transport company</th>
                 <th>Notes</th>
                 <th>Confirmed by</th>
                 <th>Confirmed at</th>
@@ -190,6 +193,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{formatDisplayDate(row.loadedOn)}</td>
                   <td>{row.loadedByName || "—"}</td>
                   <td>{row.trucks || "—"}</td>
+                  <td>{row.transportCompany || "—"}</td>
                   <td>{row.notes || "—"}</td>
                   <td>{row.confirmedByName || "—"}</td>
                   <td>{row.confirmedAt ? formatNairobiDateTime(row.confirmedAt) : "—"}</td>
@@ -246,26 +250,37 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                         <label className="field">Or type a name if they are not a user
                           <input name="loadedByName" placeholder="Name" />
                         </label>
-                        {row.containers.length ? row.containers.map((number, index) => (
-                          <label key={number} className="field">Truck for {number}
-                            <input name={`truck_${index}`} placeholder="Truck number" />
+                        {row.containers.length ? <p className="muted">Tick the containers from this BL that are being loaded now. You cannot add a container that is not on the file.</p> : <p className="muted">This BL has no containers on record. Confirming loads the whole file.</p>}
+                        {row.containers.map((number, index) => (
+                          <div key={number}>
+                            <label><input type="checkbox" name={`load_${index}`} value="yes" /> Load {number}</label>
                             <input type="hidden" name={`container_${index}`} value={number} />
-                          </label>
-                        )) : (
-                          <label className="field">Truck numbers
-                            <input name="trucks" placeholder="Optional" />
-                          </label>
-                        )}
-                        {row.containers.length ? (
-                          <label className="field">Other trucks
-                            <input name="trucks" placeholder="Optional" />
-                          </label>
+                            <p className="field">Truck for {number}</p>
+                            <TruckPick index={index} trucks={trucks} />
+                          </div>
+                        ))}
+                        {!row.containers.length ? (
+                          <>
+                            <p className="field">Truck</p>
+                            <TruckPick index={0} trucks={trucks} />
+                          </>
                         ) : null}
+                        <label className="field">Transport company
+                          <input name="transportCompany" placeholder="Optional" />
+                        </label>
                         <label className="field">Notes
                           <input name="notes" placeholder="Optional" />
                         </label>
                       </FieldInlineForm>
                     ) : <span className="muted">View only</span>}
+                    {canUndo && row.loadedByName ? (
+                      <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
+                        <input type="hidden" name="action" value="undo" />
+                        <input type="hidden" name="blId" value={row.id} />
+                        <input type="hidden" name="back" value={back} />
+                        <button className="btn secondary tiny" type="submit" value="Undo loading">Undo partial</button>
+                      </ConfirmForm>
+                    ) : null}
                   </td>
                 </tr>
               ))}

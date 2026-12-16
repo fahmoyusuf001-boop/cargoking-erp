@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { addDays } from "@/lib/dates";
 import Link from "next/link";
 import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, destinationSuggestions, isNairobiDestination, normaliseContainer, ownTruck, rateOverridden, type DestinationCharge } from "@/lib/transport";
@@ -14,6 +14,7 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
   const [destination, setDestination] = useState("");
   const [base, setBase] = useState("");
   const [loading, setLoading] = useState("");
+  const [fieldWarn, setFieldWarn] = useState("");
   const [fuel, setFuel] = useState(false);
   const [extra, setExtra] = useState("");
   const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
@@ -23,6 +24,20 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
   const containerError = container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
   const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
   const due = loading ? addDays(loading, 14) : "";
+  useEffect(() => {
+    if (!container.trim() || !plate.trim() || !loading) {
+      setFieldWarn("");
+      return;
+    }
+    const handle = setTimeout(() => {
+      const params = new URLSearchParams({ container, truck: plate, date: loading });
+      fetch(`/api/transport/field-mismatch?${params.toString()}`)
+        .then((response) => response.json())
+        .then((body: { warning?: string }) => setFieldWarn(body.warning || ""))
+        .catch(() => setFieldWarn(""));
+    }, 400);
+    return () => clearTimeout(handle);
+  }, [container, plate, loading]);
   const own = truck ? ownTruck(truck.company) : false;
   const listed = rates.find((rate) => cityKey(rate.name) === cityKey(destination));
   const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
@@ -43,6 +58,7 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
       </label>
       <datalist id="trucks">{trucks.map((item) => <option key={item.id} value={item.plate}>{item.type} · {item.owner}</option>)}</datalist>
       {truckError ? <p className="field-error" role="alert">{truckError}</p> : null}
+      {fieldWarn ? <p className="warn" role="status">{fieldWarn} Saving is not blocked.</p> : null}
       <p>Owner {truck?.owner || "—"}</p>
       <label className="field">Driver name<input name="driverName" defaultValue={truck?.driverName || ""} key={truck?.id || "driver"} /></label>
       <label className="field">Driver ID<input name="driverIdNo" defaultValue={truck?.driverIdNo || ""} key={`${truck?.id || "id"}-id`} /></label>

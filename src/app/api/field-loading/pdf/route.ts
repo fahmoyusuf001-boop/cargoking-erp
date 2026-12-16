@@ -56,11 +56,11 @@ export async function GET(req: Request) {
       printedAt: stamp,
       headers: tab === "pending"
         ? ["BL", "Client", "Consignee", "Containers", "Entry no", "D.O. date", "Days waited"]
-        : ["BL", "Client", "Consignee", "Containers", "Loading date", "Loaded by", "Trucks", "Confirmed by"],
-      weights: tab === "pending" ? [1.3, 1.15, 1.45, 2.2, 1.15, 1.05, 0.8] : [1.25, 1.1, 1.35, 2, 1.05, 1.2, 1.55, 1.2],
+        : ["BL", "Client", "Consignee", "Containers", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
+      weights: tab === "pending" ? [1.3, 1.15, 1.45, 2.2, 1.15, 1.05, 0.8] : [1.2, 1, 1.25, 1.8, 1, 1.1, 1.3, 1.2, 1.1],
       rows: shown.map((row): FieldPdfRow => tab === "pending"
         ? { cells: [row.blNumber, row.client, row.consignee, row.containerText, row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
-        : { cells: [row.blNumber, row.client, row.consignee, row.containerText, formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.confirmedByName || "—"] }),
+        : { cells: [row.blNumber, row.client, row.consignee, row.containerText, formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
     });
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

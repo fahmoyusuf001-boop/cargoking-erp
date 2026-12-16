@@ -3,17 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     billOfLading: { findUnique: vi.fn(), findMany: vi.fn() },
-    fieldLoading: { create: vi.fn(), delete: vi.fn(), findUnique: vi.fn() },
+    fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     fieldDoFollowUp: { create: vi.fn() },
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
+    truck: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { awaitingPdfSections, confirmLoadingIssues, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, fieldTripMismatch, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
@@ -27,7 +28,7 @@ const ready = {
   officeEntryNumber: "26NBO100",
   dischargeDate: new Date("2026-12-01T12:00:00.000Z"),
   doRecord: { issued: true, issuedAt: new Date("2026-12-10T12:00:00.000Z") },
-  fieldLoading: null,
+  fieldLoadings: [] as { lines: { containerNumber: string }[] }[],
   containers: [{ number: "TEMU1", dischargeDate: new Date("2026-12-01T12:00:00.000Z"), gatedInDate: null }],
 };
 
@@ -123,6 +124,27 @@ describe("field loading eligibility", () => {
     expect(sections[1].title).toBe("D.O. READY – NO ENTRY");
     expect(sections[1].rows.map((row) => row.bl)).toEqual(["late", "new"]);
     expect(fieldRowMatches({ blNumber: "BL1", client: "KAISH", consignee: "Northline", entryNumber: "", containerText: "", shippingLine: "", loadedByName: "", trucks: "", confirmedByName: "", notes: "", followUps: [] }, "north", "")).toBe(true);
+    expect(containerSelectionIssue(["TEMU1", "TEMU2"], ["TEMU9"])).toMatch(/already on this BL/);
+    expect(containerSelectionIssue(["TEMU1"], [])).toMatch(/Tick at least one/);
+    expect(containerSelectionIssue(["TEMU1"], ["TEMU1"])).toBeNull();
+    expect(alreadyLoadedIssue(["TEMU1"], ["TEMU1"])).toMatch(/Already loaded/);
+    expect(loadCovered(["TEMU1", "TEMU2"], [{ legacy: false, containers: ["TEMU1"] }])).toBe(false);
+    expect(loadCovered(["TEMU1", "TEMU2"], [{ legacy: false, containers: ["TEMU1"] }, { legacy: false, containers: ["TEMU2"] }])).toBe(true);
+    expect(loadCovered(["TEMU1"], [{ legacy: true, containers: [] }])).toBe(true);
+    expect(unregisteredTruckIssue("KBA9", null, "", "0700")).toMatch(/owner name/);
+    expect(unregisteredTruckIssue("KBA9", null, "Ali", "")).toMatch(/phone/);
+    expect(unregisteredTruckIssue("KBA9", "truck-1", "", "")).toBeNull();
+    expect(matchListedTruck("kba 1", [{ id: "t1", plate: "KBA1" }])).toBe("t1");
+    expect(matchListedTruck("KXX1", [{ id: "t1", plate: "KBA1" }])).toBeNull();
+    expect(fieldTripMismatch({ container: "TEMU1", plate: "KBA1", loadingDate: "2026-12-16" }, [])).toMatch(/No transport trip/);
+    expect(fieldTripMismatch(
+      { container: "TEMU1", plate: "KBA1", loadingDate: "2026-12-16" },
+      [{ container: "TEMU1", plate: "KBA2", loadingDate: "2026-12-15" }],
+    )).toBe("Field: truck KBA1, date 2026-12-16 vs Transport: truck KBA2, date 2026-12-15.");
+    expect(fieldTripMismatch(
+      { container: "TEMU1", plate: "KBA1", loadingDate: "2026-12-16" },
+      [{ container: "TEMU1", plate: "KBA 1", loadingDate: "2026-12-16" }],
+    )).toBeNull();
   });
 
   it("prints a plain landscape list without a letterhead", async () => {
@@ -166,8 +188,11 @@ describe("confirm and undo", () => {
   beforeEach(() => {
     vi.mocked(prisma.billOfLading.findUnique).mockReset();
     vi.mocked(prisma.user.findMany).mockReset();
+    vi.mocked(prisma.truck.findMany).mockReset();
+    vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t1", registration: "KBA1" }] as never);
     vi.mocked(prisma.fieldLoading.create).mockReset();
-    vi.mocked(prisma.fieldLoading.delete).mockReset();
+    vi.mocked(prisma.fieldLoading.deleteMany).mockReset();
+    vi.mocked(prisma.fieldLoading.findMany).mockReset();
     vi.mocked(prisma.fieldLoading.findUnique).mockReset();
     vi.mocked(prisma.officeAlert.updateMany).mockReset();
     vi.mocked(prisma.officeAlert.findFirst).mockReset();
@@ -182,19 +207,19 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.fieldLoading.create).mockResolvedValue({ id: "load1" } as never);
     vi.mocked(prisma.officeAlert.updateMany).mockResolvedValue({ count: 1 } as never);
     const actor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
-    await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", truck_0: "KBA1", container_0: "TEMU1" });
+    await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truck_0: "KBA1", truckId_0: "t1", container_0: "TEMU1" });
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ blId: "bl1", loadedByName: "Amina", loadedById: "u1", trucks: "TEMU1 KBA1", confirmedById: "do-1" }),
     });
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "CREATE", blId: "bl1" }));
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2999-01-01", loadedById: "u1" })).rejects.toThrow(/future/);
-    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({ ...ready, fieldLoading: { id: "load1" } } as never);
+    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({ ...ready, fieldLoadings: [{ lines: [{ containerNumber: "TEMU1" }] }] } as never);
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1" })).rejects.toThrow(/already marked loaded/);
     await expect(confirmFieldLoading(makePrincipal(["TRANSPORT"]), { blId: "bl1", loadedOn: "2020-01-02", loadedByName: "Amina" })).rejects.toThrow(/Delivery Order/);
   });
 
   it("lets an admin undo with a reason and writes that reason to the audit", async () => {
-    vi.mocked(prisma.fieldLoading.findUnique).mockResolvedValue({
+    vi.mocked(prisma.fieldLoading.findMany).mockResolvedValue([{
       id: "load1",
       blId: "bl1",
       loadedOn: new Date("2026-12-16T12:00:00.000Z"),
@@ -204,14 +229,14 @@ describe("confirm and undo", () => {
       confirmedAt: new Date("2026-12-16T10:00:00.000Z"),
       confirmedBy: { name: "Field Person" },
       bl: { id: "bl1", blNumber: "BL100" },
-    } as never);
-    vi.mocked(prisma.fieldLoading.delete).mockResolvedValue({} as never);
+    }] as never);
+    vi.mocked(prisma.fieldLoading.deleteMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.officeAlert.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.officeAlert.create).mockResolvedValue({} as never);
     await expect(undoFieldLoading(makePrincipal(["TRANSPORT"], { id: "t1" }), { blId: "bl1", reason: "Wrong truck was recorded" })).rejects.toThrow(/Admin or Super Admin/);
-    expect(prisma.fieldLoading.delete).not.toHaveBeenCalled();
+    expect(prisma.fieldLoading.deleteMany).not.toHaveBeenCalled();
     await undoFieldLoading(makePrincipal(["OWNER"], { id: "admin-1" }), { blId: "bl1", reason: "Wrong truck was recorded" });
-    expect(prisma.fieldLoading.delete).toHaveBeenCalledWith({ where: { id: "load1" } });
+    expect(prisma.fieldLoading.deleteMany).toHaveBeenCalledWith({ where: { blId: "bl1" } });
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: "DELETE",
       summary: expect.stringContaining("Wrong truck was recorded"),

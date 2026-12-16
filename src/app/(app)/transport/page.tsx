@@ -5,16 +5,15 @@ import { can } from "@/lib/permissions";
 import { OWNER_COMPANIES, groupTruckOwners, ownerKey, truckMatchesQuery } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
-import { listTrucks, transportAlerts } from "@/server/transport-store";
+import { listTrucks } from "@/server/transport-store";
 import { searchInModule } from "@/server/module-search";
 
-export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string; q?: string; owner?: string }> }) {
+export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string; q?: string; owner?: string; plate?: string; ownerName?: string; phone?: string; company?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
   const notice = query.find ? await searchInModule(user, "transport", query.find) : null;
-  const [trucks, alerts] = await Promise.all([listTrucks(query.type), transportAlerts()]);
-  const openAlerts = alerts.filter((alert) => alert.status === "OPEN").length;
+  const trucks = await listTrucks(query.type);
   const q = (query.q || "").trim();
   const matched = q ? trucks.filter((truck) => truckMatchesQuery(truck, q)) : trucks;
   const groups = groupTruckOwners(matched);
@@ -34,7 +33,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />
       <div className="page-head"><div><p className="label">Transport</p><h1>Register new truck</h1></div></div>
-      <TransportTabs active="register" alerts={openAlerts} />
+      <TransportTabs active="register" />
       <form method="get" className="row">
         {selected ? <input type="hidden" name="owner" value={selected.key} /> : null}
         <label className="field">Search plate or owner<input name="q" defaultValue={q} /></label>
@@ -100,7 +99,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         <section className="section">
           <h2>New truck</h2>
           <form className="form-grid" action="/api/transport/truck" method="post">
-            <label className="field">Plate<input name="plate" required /></label>
+            <label className="field">Plate<input name="plate" required defaultValue={query.plate || ""} /></label>
             <label className="field">Trailer plate<input name="trailerPlate" /></label>
             <label className="field">Make / model<input name="makeModel" /></label>
             <label className="field">Year<input name="year" inputMode="numeric" /></label>
@@ -111,11 +110,11 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
             <label className="field">Owner company
               <select name="ownerCompany">{OWNER_COMPANIES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
             </label>
-            <label className="field">Specify company<input name="ownerOther" /></label>
-            <label className="field">Owner name<input name="ownerName" /></label>
+            <label className="field">Specify company<input name="ownerOther" defaultValue={query.company || ""} /></label>
+            <label className="field">Owner name<input name="ownerName" defaultValue={query.ownerName || ""} /></label>
             <label className="field">ID or company reg no.<input name="ownerIdNo" /></label>
             <label className="field">KRA PIN<input name="kraPin" /></label>
-            <label className="field">Owner phone<input name="ownerPhone" required /></label>
+            <label className="field">Owner phone<input name="ownerPhone" required defaultValue={query.phone || ""} /></label>
             <label className="field">Driver name<input name="driverName" /></label>
             <label className="field">Driver ID<input name="driverIdNo" /></label>
             <label className="field">Licence no.<input name="driverLicence" /></label>

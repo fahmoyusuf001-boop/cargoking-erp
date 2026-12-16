@@ -6,7 +6,7 @@ import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
 import { can, canPayTransport } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { monthlyTrips, transportAlerts } from "@/server/transport-store";
+import { monthlyTrips } from "@/server/transport-store";
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -17,10 +17,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
   const month = query.month || nairobiToday().slice(0, 7);
-  const [report, alerts] = await Promise.all([
-    monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" }),
-    transportAlerts(),
-  ]);
+  const report = await monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" });
   const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
   const exportQuery = new URLSearchParams({ ...kept, owner: query.owner || "" });
   const ownerHref = (owner: string) => {
@@ -32,9 +29,10 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.warn ? <p className="warn">{query.warn}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head"><div><p className="label">Transport</p><h1>Monthly trips</h1><p>{report.from.split("-").reverse().join("/")}–{report.to.split("-").reverse().join("/")}</p></div></div>
-      <TransportTabs active="month" alerts={alerts.filter((alert) => alert.status === "OPEN").length} />
+      <TransportTabs active="month" />
       <form className="form-grid" method="get">
         <label className="field">Month<input type="month" name="month" defaultValue={month} /></label>
         <label className="field">Client<input name="client" defaultValue={query.client || ""} /></label>

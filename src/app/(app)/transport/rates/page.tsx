@@ -3,7 +3,7 @@ import { TransportTabs } from "@/components/transport-tabs";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { can, canEditTripRates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { listTripRates, transportAlerts } from "@/server/transport-store";
+import { listTripRates } from "@/server/transport-store";
 
 function ksh(value: number | null) {
   if (value == null || value === 0) return "—";
@@ -14,14 +14,14 @@ export default async function CurrentRatesPage({ searchParams }: { searchParams:
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
-  const [rates, alerts] = await Promise.all([listTripRates(), transportAlerts()]);
+  const rates = await listTripRates();
   const editor = canEditTripRates(user);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head"><div><p className="label">Transport</p><h1>Current Rates</h1><p>The amount payable per trip. A change applies to new trips only.</p></div></div>
-      <TransportTabs active="rates" alerts={alerts.filter((alert) => alert.status === "OPEN").length} />
+      <TransportTabs active="rates" />
       {editor ? (
         <form className="row" action="/api/transport/rates" method="post">
           <input type="hidden" name="action" value="add" />

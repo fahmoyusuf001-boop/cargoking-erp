@@ -8,11 +8,14 @@ export async function POST(req: Request) {
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const form = await req.formData();
   const fields = Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  let warning: string | null = null;
   try {
-    await recordTrip(user, fields);
+    const saved = await recordTrip(user, fields);
+    warning = saved.warning;
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, "/transport/trip");
     throw error;
   }
-  return respond(req, 200, "Trip recorded", "/transport/month");
+  const next = warning ? `/transport/month?warn=${encodeURIComponent(warning)}` : "/transport/month";
+  return respond(req, 200, "Trip recorded", next);
 }

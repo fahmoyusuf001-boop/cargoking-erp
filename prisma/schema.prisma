@@ -148,6 +148,7 @@ model User {
   fieldLoadingsBy       FieldLoading[] @relation("FieldLoadedBy")
   doFollowUpsChased     FieldDoFollowUp[] @relation("FieldDoChasedBy")
   doFollowUpsRecorded   FieldDoFollowUp[] @relation("FieldDoRecordedBy")
+  fieldLoadsRecorded    FieldLoadCapture[] @relation("FieldLoadRecorded")
 }
 
 model UserPermission {
@@ -389,7 +390,7 @@ model BillOfLading {
   supplierBills              SupplierBill[]
   deleteRequests             DeleteRequest[]
   vesselChecks               VesselCheck[]
-  fieldLoading               FieldLoading?
+  fieldLoadings              FieldLoading[]
   doFollowUps                FieldDoFollowUp[]
 }
 
@@ -453,6 +454,7 @@ model Truck {
   driver           Driver?   @relation("TruckDriver", fields: [driverId], references: [id])
   demo             Boolean   @default(false)
   trips            Trip[]
+  fieldLoads       FieldLoadingTruck[]
 }
 
 model Driver {
@@ -1110,20 +1112,51 @@ model DoRecord {
 
 model FieldLoading {
   id            String       @id @default(cuid())
-  blId          String       @unique
+  blId          String
   bl            BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
   loadedOn      DateTime
   loadedByName  String
   loadedById    String?
   loadedBy      User?        @relation("FieldLoadedBy", fields: [loadedById], references: [id], onDelete: SetNull)
   trucks        String       @default("")
-  notes         String       @default("")
-  confirmedById String
-  confirmedBy   User         @relation("FieldConfirmedBy", fields: [confirmedById], references: [id])
-  confirmedAt   DateTime     @default(now())
+  notes             String       @default("")
+  transportCompany  String       @default("")
+  confirmedById     String
+  confirmedBy       User         @relation("FieldConfirmedBy", fields: [confirmedById], references: [id])
+  confirmedAt       DateTime     @default(now())
+  lines             FieldLoadingTruck[]
+  captures          FieldLoadCapture[]
 
+  @@index([blId])
   @@index([loadedOn])
   @@index([confirmedAt])
+}
+
+model FieldLoadingTruck {
+  id              String       @id @default(cuid())
+  fieldLoadingId  String
+  fieldLoading    FieldLoading @relation(fields: [fieldLoadingId], references: [id], onDelete: Cascade)
+  containerNumber String       @default("")
+  truckId         String?
+  truck           Truck?       @relation(fields: [truckId], references: [id], onDelete: SetNull)
+  plate           String       @default("")
+  ownerName       String       @default("")
+  ownerPhone      String       @default("")
+
+  @@index([fieldLoadingId])
+}
+
+model FieldLoadCapture {
+  id              String       @id @default(cuid())
+  fieldLoadingId  String
+  fieldLoading    FieldLoading @relation(fields: [fieldLoadingId], references: [id], onDelete: Cascade)
+  containerNumber String       @default("")
+  recordedById    String
+  recordedBy      User         @relation("FieldLoadRecorded", fields: [recordedById], references: [id])
+  recordedAt      DateTime     @default(now())
+
+  @@unique([fieldLoadingId, containerNumber])
+  @@index([fieldLoadingId])
 }
 
 model FieldDoFollowUp {
