@@ -17,9 +17,28 @@ import {
   smsDue,
   transportGapMessage,
   tripNet,
+  groupTruckOwners,
+  ownerKey,
+  truckMatchesQuery,
 } from "../src/lib/transport";
 
 describe("transport and empty return", () => {
+  it("groups owner companies without splitting on case or spaces", () => {
+    expect(ownerKey(" Salim ")).toBe(ownerKey("SALIM"));
+    const groups = groupTruckOwners([
+      { registration: "KAA1", truckType: "Flatbed", transporterName: "SALIM" },
+      { registration: "KAA2", truckType: "Skeleton", transporterName: "Salim " },
+      { registration: "KBB1", truckType: "Flatbed", transporterName: "Cargoking Express Ltd" },
+      { registration: "KBB2", truckType: "Flatbed", transporterName: "Cargoking Express Ltd" },
+    ]);
+    expect(groups.map((group) => [group.label, group.trucks.length, group.flatbed, group.skeleton])).toEqual([
+      ["Cargoking Express Ltd", 2, 2, 0],
+      ["Salim", 2, 1, 1],
+    ]);
+    expect(truckMatchesQuery({ registration: "KBH3175", transporterName: "Cargoking Express Ltd" }, "kbh")).toBe(true);
+    expect(truckMatchesQuery({ registration: "KBH3175", transporterName: "Cargoking Express Ltd" }, "salim")).toBe(false);
+  });
+
   it("puts Transport immediately before Empty Return", () => {
     const labels = officeLinks(makePrincipal(["OWNER"], { email: "admin@cargokingexp.co.ke" })).map((link) => link.label);
     expect(labels.indexOf("Transport")).toBe(labels.indexOf("Empty Return") - 1);

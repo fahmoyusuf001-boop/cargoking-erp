@@ -2,19 +2,32 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Tabs } from "@/components/tabs";
 import { can } from "@/lib/permissions";
-import { OWNER_COMPANIES } from "@/lib/transport";
+import { OWNER_COMPANIES, groupTruckOwners, ownerKey, truckMatchesQuery } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
 import { listTrucks, transportAlerts } from "@/server/transport-store";
 import { searchInModule } from "@/server/module-search";
 
-export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string }> }) {
+export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string; q?: string; owner?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
   const notice = query.find ? await searchInModule(user, "transport", query.find) : null;
   const [trucks, alerts] = await Promise.all([listTrucks(query.type), transportAlerts()]);
   const openAlerts = alerts.filter((alert) => alert.status === "OPEN").length;
+  const q = (query.q || "").trim();
+  const matched = q ? trucks.filter((truck) => truckMatchesQuery(truck, q)) : trucks;
+  const groups = groupTruckOwners(matched);
+  const asked = query.owner ? ownerKey(query.owner) : "";
+  const selected = asked ? groups.find((group) => group.key === asked) || { key: asked, label: query.owner!.trim(), trucks: [], flatbed: 0, skeleton: 0 } : null;
+  const listHref = (owner?: string) => {
+    const params = new URLSearchParams();
+    if (query.type && query.type !== "ALL") params.set("type", query.type);
+    if (q) params.set("q", q);
+    if (owner) params.set("owner", owner);
+    const text = params.toString();
+    return text ? `/transport?${text}` : "/transport";
+  };
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -28,6 +41,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         { href: "/transport/alerts", label: "Alerts", count: openAlerts, active: false },
       ]} />
       <form method="get" className="row">
+        {selected ? <input type="hidden" name="owner" value={selected.key} /> : null}
+        <label className="field">Search plate or owner<input name="q" defaultValue={q} /></label>
         <label>Type
           <select name="type" defaultValue={query.type || "ALL"}>
             <option value="ALL">All</option>
@@ -37,23 +52,55 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         </label>
         <button className="btn secondary" type="submit">Filter</button>
       </form>
-      <section className="section">
-        <table>
-          <thead><tr><th>Plate</th><th>Trailer</th><th>Type</th><th>Owner</th><th>Phone</th><th>Driver</th></tr></thead>
-          <tbody>
-            {trucks.map((truck) => (
-              <tr key={truck.id}>
-                <td>{truck.registration}</td>
-                <td>{truck.trailerPlate || "—"}</td>
-                <td>{truck.truckType}</td>
-                <td>{truck.transporterName || truck.ownerCompany || "—"}</td>
-                <td>{truck.ownerPhone || "—"}</td>
-                <td>{truck.driver?.name || "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      {selected ? (
+        <section className="section">
+          <div className="page-head">
+            <h2>{selected.label}</h2>
+            <Link className="btn secondary" href={listHref()}>All owners</Link>
+          </div>
+          <p className="muted">{selected.trucks.length} truck{selected.trucks.length === 1 ? "" : "s"} · {selected.flatbed} flatbed · {selected.skeleton} skeleton</p>
+          <table>
+            <thead><tr><th>Plate</th><th>Trailer</th><th>Type</th><th>Phone</th><th>Driver</th></tr></thead>
+            <tbody>
+              {selected.trucks.map((truck) => (
+                <tr key={truck.id}>
+                  <td>{truck.registration}</td>
+                  <td>{truck.trailerPlate || "—"}</td>
+                  <td>{truck.truckType}</td>
+                  <td>{truck.ownerPhone || "—"}</td>
+                  <td>{truck.driver?.name || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {selected.trucks.length === 0 ? <p className="muted">No trucks for this owner.</p> : null}
+        </section>
+      ) : (
+        <section className="section">
+          <table>
+            <thead><tr><th>Owner</th><th>Trucks</th><th>Flatbed</th><th>Skeleton</th></tr></thead>
+            <tbody>
+              {groups.map((group) => (
+                <tr key={group.key}>
+                  <td><Link href={listHref(group.key)}>{group.label}</Link></td>
+                  <td>{group.trucks.length}</td>
+                  <td>{group.flatbed}</td>
+                  <td>{group.skeleton}</td>
+                </tr>
+              ))}
+              {groups.length ? (
+                <tr>
+                  <td>Total</td>
+                  <td>{groups.reduce((sum, group) => sum + group.trucks.length, 0)}</td>
+                  <td>{groups.reduce((sum, group) => sum + group.flatbed, 0)}</td>
+                  <td>{groups.reduce((sum, group) => sum + group.skeleton, 0)}</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+          {groups.length === 0 ? <p className="muted">No trucks match.</p> : null}
+        </section>
+      )}
       {can(user, "TRANSPORT", "edit") ? (
         <section className="section">
           <h2>New truck</h2>

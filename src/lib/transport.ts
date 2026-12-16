@@ -47,6 +47,41 @@ export function ownTruck(company: string | null | undefined): boolean {
   return (company || "").toUpperCase() === "CARGOKING";
 }
 
+/** Trimmed, collapsed, case-insensitive owner name so "SALIM" and "Salim " stay one company. */
+export function ownerKey(name: string | null | undefined): string {
+  return (name || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function truckOwnerName(truck: { transporterName?: string | null; ownerCompany?: string | null; ownerOther?: string | null; ownerName?: string | null }): string {
+  const named = (truck.transporterName || "").trim().replace(/\s+/g, " ");
+  if (named) return named;
+  return ownerLabel(truck.ownerCompany, truck.ownerOther, truck.ownerName);
+}
+
+export function truckMatchesQuery(truck: { registration?: string | null; transporterName?: string | null; ownerCompany?: string | null; ownerOther?: string | null; ownerName?: string | null }, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return (truck.registration || "").toLowerCase().includes(needle) || truckOwnerName(truck).toLowerCase().includes(needle);
+}
+
+export type TruckOwnerGroup<T> = { key: string; label: string; trucks: T[]; flatbed: number; skeleton: number };
+
+export function groupTruckOwners<T extends { truckType?: string | null; transporterName?: string | null; ownerCompany?: string | null; ownerOther?: string | null; ownerName?: string | null }>(trucks: T[]): TruckOwnerGroup<T>[] {
+  const groups = new Map<string, TruckOwnerGroup<T>>();
+  for (const truck of trucks) {
+    const label = truckOwnerName(truck);
+    const key = ownerKey(label) || "other";
+    const group = groups.get(key) || { key, label, trucks: [], flatbed: 0, skeleton: 0 };
+    if (group.label === group.label.toUpperCase() && label !== label.toUpperCase()) group.label = label;
+    const type = (truck.truckType || "").trim().toLowerCase();
+    if (type === "flatbed") group.flatbed += 1;
+    else if (type === "skeleton") group.skeleton += 1;
+    group.trucks.push(truck);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.trucks.length - a.trucks.length || a.label.localeCompare(b.label));
+}
+
 export function moneyRound(value: number): number {
   return Math.round(value * 100) / 100;
 }
