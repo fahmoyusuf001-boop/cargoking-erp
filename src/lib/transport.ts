@@ -91,10 +91,35 @@ export function fuelCharge(litres: number, price: number): number {
   return moneyRound(litres * price);
 }
 
-/** Net owed = base + extra − fuel − already paid. Never negative. Fuel is the only deduction already stored on a trip; there is no separate advances ledger. */
+/** Net owed = base + extra − fuel − already paid. Never negative. A new payment is always this full figure; `paid` only covers a settlement already on the trip. */
 export function netOwed(input: { base: number; extra: number; fuel: number; paid?: number }): number {
   const raw = (Number(input.base) || 0) + (Number(input.extra) || 0) - (Number(input.fuel) || 0) - (Number(input.paid) || 0);
   return Math.max(0, moneyRound(raw));
+}
+
+export const PAYMENT_MODES = ["CASH", "CHEQUE", "ONLINE"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+export function paymentModeLabel(mode: string): string {
+  if (mode === "CASH") return "Cash";
+  if (mode === "CHEQUE") return "Cheque";
+  if (mode === "ONLINE") return "Online";
+  return mode;
+}
+
+/** A payment is the full net owed. Any other figure is rejected. */
+export function fullPaymentIssue(claimed: number, expected: number): string | null {
+  if (!Number.isFinite(claimed) || moneyRound(claimed) !== moneyRound(expected)) return "A trip is paid in full. The amount cannot be changed.";
+  return null;
+}
+
+export function paymentProofIssues(input: { mode: string; chequeNumber?: string | null; confirmation?: string | null; hasProof?: boolean }): string[] {
+  const mode = (input.mode || "").toUpperCase();
+  if (mode !== "CASH" && mode !== "CHEQUE" && mode !== "ONLINE") return ["Choose Cash, Cheque or Online"];
+  if (mode === "CASH" && !input.hasProof) return ["Withdrawal proof is required for cash"];
+  if (mode === "CHEQUE" && !(input.chequeNumber || "").trim()) return ["Cheque number is required"];
+  if (mode === "ONLINE" && !(input.confirmation || "").trim() && !input.hasProof) return ["Paste the confirmation message or upload a screenshot"];
+  return [];
 }
 
 export function tripNet(input: { own?: boolean; base: number; payableExtra: number; fuel: number; paid?: number }): number {

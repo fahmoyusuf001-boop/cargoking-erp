@@ -141,6 +141,7 @@ model User {
   depositsEntered ContainerDeposit[] @relation("DepositEntered")
   depositsRefunded ContainerDeposit[] @relation("DepositRefunded")
   tripPayments TripPayment[] @relation("TripPaidBy")
+  tripPaymentBatches TripPaymentBatch[] @relation("TripBatchPaidBy")
 }
 
 model PasswordResetToken {
@@ -468,10 +469,27 @@ model Trip {
   payments            TripPayment[]
 }
 
+model TripPaymentBatch {
+  id           String   @id @default(cuid())
+  paidOn       DateTime
+  mode         String
+  chequeNumber String   @default("")
+  reference    String   @default("")
+  total        Decimal  @db.Decimal(18, 2)
+  proofFileId  String?
+  proofFile    StoredFile? @relation("TripPaymentProof", fields: [proofFileId], references: [id], onDelete: SetNull)
+  paidById     String
+  paidBy       User     @relation("TripBatchPaidBy", fields: [paidById], references: [id])
+  createdAt    DateTime @default(now())
+  payments     TripPayment[]
+}
+
 model TripPayment {
   id        String   @id @default(cuid())
   tripId    String
   trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  batchId   String?
+  batch     TripPaymentBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
   amount    Decimal  @db.Decimal(18, 2)
   paidOn    DateTime
   method    String
@@ -481,6 +499,7 @@ model TripPayment {
   createdAt DateTime @default(now())
 
   @@index([tripId])
+  @@index([batchId])
 }
 
 model ChargeLine {
@@ -590,6 +609,7 @@ model StoredFile {
   profitCharges ProfitCharge[]
   depositProofs ContainerDeposit[] @relation("DepositProof")
   depositRefunds ContainerDeposit[] @relation("DepositRefundProof")
+  tripPaymentProofs TripPaymentBatch[] @relation("TripPaymentProof")
 }
 
 model Attachment {

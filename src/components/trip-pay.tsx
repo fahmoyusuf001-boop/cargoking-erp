@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { paymentProofIssues } from "@/lib/transport";
 
 export type PayableTrip = {
   id: string;
@@ -29,11 +30,16 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
   const payable = rows.filter((row) => !row.paid && row.net > 0);
   const [picked, setPicked] = useState<string[]>([]);
   const [ask, setAsk] = useState(false);
+  const [mode, setMode] = useState("");
+  const [chequeNumber, setChequeNumber] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [hasFile, setHasFile] = useState(false);
   const selected = useMemo(() => payable.filter((row) => picked.includes(row.id)), [payable, picked]);
   const total = selected.reduce((sum, row) => sum + row.net, 0);
   const allOn = payable.length > 0 && payable.every((row) => picked.includes(row.id));
   const toggle = (id: string) => setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
+  const proofReady = paymentProofIssues({ mode, chequeNumber, confirmation, hasProof: hasFile }).length === 0;
   return (
     <>
       {canPay && selected.length ? (
@@ -103,16 +109,35 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
       </div>
       {ask ? (
         <div className="modal-back" role="presentation">
-          <form className="modal" action="/api/transport/pay" method="post" role="dialog" aria-modal="true">
+          <form className="modal" action="/api/transport/pay" method="post" encType="multipart/form-data" role="dialog" aria-modal="true">
             <input type="hidden" name="tripIds" value={selected.map((row) => row.id).join(",")} />
+            <input type="hidden" name="amount" value={String(total)} />
             <input type="hidden" name="back" value={back} />
             <p>{selected.length} trip{selected.length === 1 ? "" : "s"} · {ksh(total)}</p>
+            <p>Each trip is paid in full. The amount cannot be changed.</p>
             <label className="field">Date<input type="date" name="paidOn" required defaultValue={today} /></label>
-            <label className="field">Payment method / reference<input name="method" required placeholder="Bank, M-Pesa, cheque…" /></label>
-            <label className="field">Note<textarea name="note" /></label>
+            <fieldset className="choice">
+              <legend>Mode of payment</legend>
+              <label><input type="radio" name="mode" value="CASH" checked={mode === "CASH"} onChange={() => { setMode("CASH"); setHasFile(false); }} /> Cash</label>
+              <label><input type="radio" name="mode" value="CHEQUE" checked={mode === "CHEQUE"} onChange={() => { setMode("CHEQUE"); setHasFile(false); }} /> Cheque</label>
+              <label><input type="radio" name="mode" value="ONLINE" checked={mode === "ONLINE"} onChange={() => { setMode("ONLINE"); setHasFile(false); }} /> Online</label>
+            </fieldset>
+            {mode === "CASH" ? <label className="field">Withdrawal proof (required)<input name="proof" type="file" accept="application/pdf,image/*" required onChange={(event) => setHasFile(Boolean(event.target.files?.[0]))} /></label> : null}
+            {mode === "CHEQUE" ? (
+              <>
+                <label className="field">Cheque number<input name="chequeNumber" required value={chequeNumber} onChange={(event) => setChequeNumber(event.target.value)} /></label>
+                <label className="field">Cheque scan (optional)<input name="proof" type="file" accept="application/pdf,image/*" onChange={(event) => setHasFile(Boolean(event.target.files?.[0]))} /></label>
+              </>
+            ) : null}
+            {mode === "ONLINE" ? (
+              <>
+                <label className="field">Confirmation message<textarea name="confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder="Paste the bank or M-Pesa message" /></label>
+                <label className="field">Screenshot (or paste the message above)<input name="proof" type="file" accept="application/pdf,image/*" onChange={(event) => setHasFile(Boolean(event.target.files?.[0]))} /></label>
+              </>
+            ) : null}
             <div className="row">
               <button className="btn secondary" type="button" onClick={() => setAsk(false)}>Cancel</button>
-              <button className="btn" type="submit">Confirm payment</button>
+              <button className="btn" type="submit" disabled={!proofReady}>Confirm payment</button>
             </div>
           </form>
         </div>

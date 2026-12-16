@@ -19,6 +19,7 @@ import {
   detentionBanner,
   detentionBill,
   fuelCharge,
+  fullPaymentIssue,
   guaranteeTone,
   isNairobiDestination,
   loadingProgress,
@@ -29,6 +30,7 @@ import {
   ownerKey,
   ownerLabel,
   paymentDueDate,
+  paymentProofIssues,
   truckOwnerName,
   returnProgress,
   smsDue,
@@ -36,6 +38,7 @@ import {
   type DestinationCharge,
 } from "@/lib/transport";
 import { OfficeError } from "@/server/office-store";
+import { saveUpload } from "@/server/stored-files";
 import { getSettings } from "@/server/queries";
 
 function day(value: string | null | undefined): Date | null {
@@ -302,7 +305,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
   const to = new Date(`${key}-${String(last).padStart(2, "0")}T23:59:59.999Z`);
   const trips = await prisma.trip.findMany({
     where: { loadingDate: { gte: from, lte: to } },
-    include: { bl: { include: { consignee: true } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } } } } },
+    include: { bl: { include: { consignee: true } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } }, batch: true } } },
     orderBy: { loadingDate: "asc" },
   });
   const rows = trips.map((trip) => {
@@ -311,6 +314,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
     const fuel = num(trip.fuelTotal);
     const paidAmount = moneyRound(trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0));
     const latest = [...trip.payments].sort((a, b) => b.paidOn.getTime() - a.paidOn.getTime())[0];
+    const batch = latest?.batch;
+    const mode = batch?.mode || "";
+    const reference = mode === "CHEQUE" ? batch?.chequeNumber || "" : mode === "ONLINE" ? batch?.reference || "" : mode === "CASH" ? "" : latest?.method || "";
     const net = netOwed({ base, extra, fuel, paid: paidAmount });
     const plate = trip.truck?.registration || "";
     const trailer = trip.truck?.trailerPlate || "";
@@ -336,7 +342,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       fuel,
       paidAmount,
       paidOn: isoDate(latest?.paidOn),
-      reference: latest?.method || "",
+      mode,
+      reference,
+      proofBatchId: batch?.proofFileId ? batch.id : "",
       paidBy: latest?.paidBy.name || "",
       paid: paidAmount > 0 && net === 0,
       net,
@@ -370,14 +378,15 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
   return { month: key, from: `${key}-01`, to: `${key}-${String(last).padStart(2, "0")}`, groups: [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner)), rows: filtered, all: rows, alertBl: new Set(alerts.map((alert) => alert.blId)) };
 }
 
-export async function payTrips(actor: Principal, ids: string[], input: { paidOn?: string; method?: string; note?: string }) {
+export async function payTrips(actor: Principal, ids: string[], input: { paidOn?: string; mode?: string; amount?: string; chequeNumber?: string; confirmation?: string; upload?: { bytes: Buffer; mimeType: string; fileName: string } | null }) {
   if (!canPayTransport(actor)) throw new OfficeError("You cannot record transport payments", 403);
   const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
   if (!unique.length) throw new OfficeError("Select a trip");
-  const method = (input.method || "").trim();
-  if (!method) throw new OfficeError("Payment method or reference is required");
   const paidOn = day(input.paidOn);
   if (!paidOn) throw new OfficeError("Payment date is required");
+  const proofIssues = paymentProofIssues({ mode: input.mode || "", chequeNumber: input.chequeNumber, confirmation: input.confirmation, hasProof: Boolean(input.upload) });
+  if (proofIssues.length) throw new OfficeError(proofIssues[0]);
+  const mode = (input.mode || "").toUpperCase();
   const trips = await prisma.trip.findMany({
     where: { id: { in: unique } },
     include: { payments: true, container: true, truck: true },
@@ -389,10 +398,32 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
     return { trip, amount };
   });
   if (lines.some((line) => !(line.amount > 0))) throw new OfficeError("A selected trip is already paid");
-  const note = (input.note || "").trim();
-  await prisma.$transaction(lines.map((line) => prisma.tripPayment.create({
-    data: { tripId: line.trip.id, amount: line.amount, paidOn, method, note, paidById: actor.id },
-  })));
+  const total = moneyRound(lines.reduce((sum, line) => sum + line.amount, 0));
+  const amountIssue = fullPaymentIssue(Number(input.amount), total);
+  if (amountIssue) throw new OfficeError(amountIssue);
+  const chequeNumber = mode === "CHEQUE" ? (input.chequeNumber || "").trim() : "";
+  const reference = mode === "ONLINE" ? (input.confirmation || "").trim() : chequeNumber;
+  let proofFileId: string | null = null;
+  if (input.upload) {
+    try {
+      const stored = await saveUpload({ bytes: input.upload.bytes, mimeType: input.upload.mimeType, fileName: input.upload.fileName, uploadedById: actor.id });
+      proofFileId = stored.id;
+    } catch (error) {
+      throw new OfficeError(error instanceof Error ? error.message : "Could not store the proof");
+    }
+  }
+  const batch = await prisma.tripPaymentBatch.create({
+    data: {
+      paidOn,
+      mode,
+      chequeNumber,
+      reference,
+      total,
+      proofFileId,
+      paidById: actor.id,
+      payments: { create: lines.map((line) => ({ tripId: line.trip.id, amount: line.amount, paidOn, method: mode, note: reference, paidById: actor.id })) },
+    },
+  });
   for (const line of lines) {
     await prisma.trip.update({ where: { id: line.trip.id }, data: { netOwed: 0 } });
     await writeAudit({
@@ -403,9 +434,9 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
       blId: line.trip.blId,
       module: "TRANSPORT",
       moneyRecord: true,
-      summary: `Transport payment recorded by ${actor.name}. ${line.trip.truck?.registration || "No truck"} ${line.trip.container?.number || ""}. KSh ${line.amount.toLocaleString("en-KE")}. ${method}.`,
+      summary: `Transport payment recorded by ${actor.name}. ${line.trip.truck?.registration || "No truck"} ${line.trip.container?.number || ""}. KSh ${line.amount.toLocaleString("en-KE")} of batch ${total.toLocaleString("en-KE")}. ${mode}${chequeNumber ? ` ${chequeNumber}` : ""}.`,
       before: { netOwed: line.amount, paid: false },
-      after: { netOwed: 0, paid: true, amount: line.amount, method, paidOn: input.paidOn, note, paidBy: actor.name },
+      after: { netOwed: 0, paid: true, amount: line.amount, batchId: batch.id, mode, total, paidOn: input.paidOn, paidBy: actor.name },
     });
   }
 }

@@ -3,6 +3,7 @@ import { DocLink, SheetLink } from "@/components/file-link";
 import { TransportTabs } from "@/components/transport-tabs";
 import { formatDisplayDate, nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
+import { paymentModeLabel } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips, transportAlerts } from "@/server/transport-store";
 
@@ -42,7 +43,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
       <div className="table-scroll">
         <table>
           <thead>
-            <tr><th>Loaded</th><th>Truck</th><th>Container</th><th>BL</th><th>Client</th><th>Owner</th><th>Destination</th><th>Amount paid</th><th>Paid date</th><th>Reference</th><th>Paid by</th></tr>
+            <tr><th>Loaded</th><th>Truck</th><th>Container</th><th>BL</th><th>Client</th><th>Owner</th><th>Destination</th><th>Amount paid</th><th>Paid date</th><th>Mode</th><th>Reference</th><th>Proof</th><th>Paid by</th></tr>
           </thead>
           <tbody>
             {report.rows.map((row) => (
@@ -56,13 +57,15 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
                 <td>{row.destination}</td>
                 <td>{ksh(row.paidAmount)}</td>
                 <td>{formatDisplayDate(row.paidOn)}</td>
+                <td>{row.mode ? paymentModeLabel(row.mode) : "—"}</td>
                 <td>{row.reference || "—"}</td>
+                <td>{row.proofBatchId ? <DocLink href={`/api/transport/payment-proof/${row.proofBatchId}`}>View</DocLink> : "—"}</td>
                 <td>{row.paidBy || "—"}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr><td colSpan={7}>Total</td><td>{ksh(total)}</td><td colSpan={3}></td></tr>
+            <tr><td colSpan={7}>Total</td><td>{ksh(total)}</td><td colSpan={5}></td></tr>
           </tfoot>
         </table>
       </div>

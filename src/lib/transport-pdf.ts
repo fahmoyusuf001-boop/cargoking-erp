@@ -103,6 +103,7 @@ export type PaidTripRow = {
   destination: string;
   paidAmount: number;
   paidOn: string | null;
+  mode: string;
   reference: string;
   paidBy: string;
 };
@@ -117,17 +118,18 @@ export function paidTripsPdf(input: { from: string; to: string; rows: PaidTripRo
   doc.font("Helvetica").fontSize(10).fillColor("#333333").text(`${formatDisplayDate(input.from)} to ${formatDisplayDate(input.to)} (Nairobi)`);
   doc.moveDown(0.4);
   const columns: { title: string; width: number; value: (row: PaidTripRow) => string }[] = [
-    { title: "Loaded", width: 58, value: (row) => formatDisplayDate(row.date) },
-    { title: "Truck", width: 78, value: (row) => row.truck },
-    { title: "Container", width: 78, value: (row) => row.container },
-    { title: "BL", width: 70, value: (row) => row.blNumber },
-    { title: "Client", width: 62, value: (row) => row.client },
-    { title: "Owner", width: 90, value: (row) => row.owner },
-    { title: "Destination", width: 70, value: (row) => row.destination },
-    { title: "Amount paid", width: 70, value: (row) => money(row.paidAmount) },
-    { title: "Paid date", width: 58, value: (row) => formatDisplayDate(row.paidOn) },
-    { title: "Reference", width: 70, value: (row) => row.reference },
-    { title: "Paid by", width: 62, value: (row) => row.paidBy },
+    { title: "Loaded", width: 52, value: (row) => formatDisplayDate(row.date) },
+    { title: "Truck", width: 70, value: (row) => row.truck },
+    { title: "Container", width: 70, value: (row) => row.container },
+    { title: "BL", width: 64, value: (row) => row.blNumber },
+    { title: "Client", width: 52, value: (row) => row.client },
+    { title: "Owner", width: 70, value: (row) => row.owner },
+    { title: "Destination", width: 60, value: (row) => row.destination },
+    { title: "Amount paid", width: 58, value: (row) => money(row.paidAmount) },
+    { title: "Paid date", width: 52, value: (row) => formatDisplayDate(row.paidOn) },
+    { title: "Mode", width: 48, value: (row) => row.mode },
+    { title: "Reference", width: 64, value: (row) => row.reference },
+    { title: "Paid by", width: 52, value: (row) => row.paidBy },
   ];
   const drawHeader = () => {
     doc.font("Helvetica-Bold").fontSize(8).fillColor("#102040");

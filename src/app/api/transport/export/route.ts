@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { workbookToBuffer } from "@/lib/exporters";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { paymentModeLabel } from "@/lib/transport";
 import { monthlyTrips } from "@/server/transport-store";
 
 export async function GET(req: Request) {
@@ -23,8 +24,8 @@ export async function GET(req: Request) {
   const sheet = book.addWorksheet(paid ? "Paid trips" : "Trips");
   if (paid) {
     sheet.addRow([`Paid trips ${report.from} to ${report.to}`]);
-    sheet.addRow(["Loaded", "Truck", "Container", "BL", "Client", "Owner", "Destination", "Amount paid", "Paid date", "Reference", "Paid by"]);
-    for (const row of report.rows) sheet.addRow([row.date, row.truckLabel, row.container, row.blNumber, row.client, row.owner, row.destination, row.paidAmount, row.paidOn, row.reference, row.paidBy]);
+    sheet.addRow(["Loaded", "Truck", "Container", "BL", "Client", "Owner", "Destination", "Amount paid", "Paid date", "Mode", "Reference", "Paid by"]);
+    for (const row of report.rows) sheet.addRow([row.date, row.truckLabel, row.container, row.blNumber, row.client, row.owner, row.destination, row.paidAmount, row.paidOn, row.mode ? paymentModeLabel(row.mode) : "", row.reference, row.paidBy]);
     sheet.addRow(["Total", "", "", "", "", "", "", report.rows.reduce((sum, row) => sum + row.paidAmount, 0)]);
   } else {
     sheet.addRow([`Monthly trips ${report.from} to ${report.to}`]);

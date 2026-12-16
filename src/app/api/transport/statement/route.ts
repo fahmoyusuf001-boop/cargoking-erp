@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
+import { paymentModeLabel } from "@/lib/transport";
 import { paidTripsPdf, tripStatementPdf } from "@/lib/transport-pdf";
 import { monthlyTrips } from "@/server/transport-store";
 
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
     status,
   });
   const pdf = status === "paid"
-    ? await paidTripsPdf({ from: report.from, to: report.to, rows: report.rows.map((row) => ({ date: row.date, truck: row.truckLabel, container: row.container, blNumber: row.blNumber, client: row.client, owner: row.owner, destination: row.destination, paidAmount: row.paidAmount, paidOn: row.paidOn, reference: row.reference, paidBy: row.paidBy })) })
+    ? await paidTripsPdf({ from: report.from, to: report.to, rows: report.rows.map((row) => ({ date: row.date, truck: row.truckLabel, container: row.container, blNumber: row.blNumber, client: row.client, owner: row.owner, destination: row.destination, paidAmount: row.paidAmount, paidOn: row.paidOn, mode: paymentModeLabel(row.mode), reference: row.reference, paidBy: row.paidBy })) })
     : await tripStatementPdf({
       owner,
       from: report.from,
