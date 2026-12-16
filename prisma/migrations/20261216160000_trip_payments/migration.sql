@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS "TripPayment" (
+  "id" TEXT NOT NULL,
+  "tripId" TEXT NOT NULL,
+  "amount" DECIMAL(18,2) NOT NULL,
+  "paidOn" TIMESTAMP(3) NOT NULL,
+  "method" TEXT NOT NULL,
+  "note" TEXT NOT NULL DEFAULT '',
+  "paidById" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "TripPayment_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "TripPayment_tripId_idx" ON "TripPayment"("tripId");
+DO $$ BEGIN
+  ALTER TABLE "TripPayment" ADD CONSTRAINT "TripPayment_tripId_fkey" FOREIGN KEY ("tripId") REFERENCES "Trip"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "TripPayment" ADD CONSTRAINT "TripPayment_paidById_fkey" FOREIGN KEY ("paidById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;

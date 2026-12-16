@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DocLink, SheetLink } from "@/components/file-link";
-import { Tabs } from "@/components/tabs";
+import { TripPayTable } from "@/components/trip-pay";
+import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can } from "@/lib/permissions";
+import { can, canPayTransport } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips, transportAlerts } from "@/server/transport-store";
 
@@ -17,19 +18,23 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const month = query.month || nairobiToday().slice(0, 7);
   const [report, alerts] = await Promise.all([
-    monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl }),
+    monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" }),
     transportAlerts(),
   ]);
-  const exportQuery = new URLSearchParams({ month, client: query.client || "", truck: query.truck || "", owner: query.owner || "", destination: query.destination || "", bl: query.bl || "" });
+  const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
+  const exportQuery = new URLSearchParams({ ...kept, owner: query.owner || "" });
+  const ownerHref = (owner: string) => {
+    const params = new URLSearchParams(kept);
+    params.set("owner", owner);
+    return `/transport/month?${params.toString()}`;
+  };
+  const back = query.owner ? ownerHref(query.owner) : `/transport/month?${new URLSearchParams(kept).toString()}`;
   return (
     <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head"><div><p className="label">Transport</p><h1>Monthly trips</h1><p>{report.from.split("-").reverse().join("/")}–{report.to.split("-").reverse().join("/")}</p></div></div>
-      <Tabs tabs={[
-        { href: "/transport", label: "Register new truck", active: false },
-        { href: "/transport/trip", label: "Record trip", active: false },
-        { href: "/transport/month", label: "Monthly trips", active: true },
-        { href: "/transport/alerts", label: "Alerts", count: alerts.filter((alert) => alert.status === "OPEN").length, active: false },
-      ]} />
+      <TransportTabs active="month" alerts={alerts.filter((alert) => alert.status === "OPEN").length} />
       <form className="form-grid" method="get">
         <label className="field">Month<input type="month" name="month" defaultValue={month} /></label>
         <label className="field">Client<input name="client" defaultValue={query.client || ""} /></label>
@@ -48,44 +53,47 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           <thead><tr><th>Transporter</th><th>Trips</th><th>Containers</th><th>Amount owed</th><th>PDF</th></tr></thead>
           <tbody>
             {report.groups.map((group) => (
-              <tr key={group.owner}>
-                <td><Link href={`/transport/month?month=${month}&owner=${encodeURIComponent(group.owner)}`}>{group.owner}</Link></td>
+              <tr key={group.key}>
+                <td><Link href={ownerHref(group.owner)}>{group.owner}</Link></td>
                 <td>{group.trips}</td>
                 <td>{group.containers}</td>
                 <td>{ksh(group.owed)}</td>
-                <td><DocLink className="btn secondary tiny" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(group.owner)}`}>Print PDF</DocLink></td>
+                <td><DocLink className="btn secondary tiny" href={`/api/transport/statement?${new URLSearchParams({ ...kept, owner: group.owner }).toString()}`}>Print PDF</DocLink></td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <table>
-          <thead><tr><th></th><th>Loaded</th><th>Container</th><th>BL</th><th>Client</th><th>Destination</th><th>Base</th><th>Extra</th><th>Fuel</th><th>Net owed</th><th>Due</th><th></th></tr></thead>
-          <tbody>
-            {report.rows.map((row) => (
-              <tr key={row.id}>
-                <td>{report.alertBl.has(row.blId) ? <span title={`${row.consignee}, BL ${row.blNumber} still has a container not loaded. check Alerts tab`}>⚠️</span> : null}</td>
-                <td>{row.date}</td>
-                <td>{row.container}</td>
-                <td>{row.blNumber}</td>
-                <td>{row.client}</td>
-                <td>{row.destination}</td>
-                <td>{ksh(row.base)}</td>
-                <td>{ksh(row.extra)}</td>
-                <td>{ksh(row.fuel)}{row.fuelPending ? " · waiting for a manager" : ""}</td>
-                <td>{ksh(row.net)}</td>
-                <td>{row.due}</td>
-                <td>
-                  {row.open && can(user, "TRANSPORT", "edit") ? (
-                    <form action="/api/transport/close" method="post"><input type="hidden" name="tripId" value={row.id} /><input type="hidden" name="back" value={`/transport/month?month=${month}&owner=${encodeURIComponent(query.owner || "")}`} /><button className="btn secondary tiny" type="submit">Close trip</button></form>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+        <p><Link href={`/transport/month?${new URLSearchParams(kept).toString()}`}>All owners</Link></p>
+        <TripPayTable
+          canPay={canPayTransport(user)}
+          canClose={can(user, "TRANSPORT", "edit")}
+          back={back}
+          today={nairobiToday()}
+          rows={report.rows.map((row) => ({
+            id: row.id,
+            date: row.date || "—",
+            container: row.container,
+            blNumber: row.blNumber,
+            client: row.client,
+            destination: row.destination,
+            truckLabel: row.truckLabel,
+            base: row.base,
+            extra: row.extra,
+            fuel: row.fuel,
+            fuelPending: Boolean(row.fuelPending),
+            net: row.net,
+            due: row.due || "—",
+            paid: row.paid,
+            open: row.open,
+            alert: report.alertBl.has(row.blId),
+          }))}
+        />
+        </>
       )}
-      {!report.groups.length ? <p className="muted">No trips loaded in this month.</p> : null}
+      {query.owner && !report.rows.length ? <p className="muted">No trips for this owner.</p> : null}
+      {!query.owner && !report.groups.length ? <p className="muted">No trips loaded in this month.</p> : null}
     </>
   );
 }

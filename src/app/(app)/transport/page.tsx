@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Tabs } from "@/components/tabs";
+import { TransportTabs } from "@/components/transport-tabs";
 import { can } from "@/lib/permissions";
 import { OWNER_COMPANIES, groupTruckOwners, ownerKey, truckMatchesQuery } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
@@ -34,12 +34,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />
       <div className="page-head"><div><p className="label">Transport</p><h1>Register new truck</h1></div></div>
-      <Tabs tabs={[
-        { href: "/transport", label: "Register new truck", active: true },
-        { href: "/transport/trip", label: "Record trip", active: false },
-        { href: "/transport/month", label: "Monthly trips", active: false },
-        { href: "/transport/alerts", label: "Alerts", count: openAlerts, active: false },
-      ]} />
+      <TransportTabs active="register" alerts={openAlerts} />
       <form method="get" className="row">
         {selected ? <input type="hidden" name="owner" value={selected.key} /> : null}
         <label className="field">Search plate or owner<input name="q" defaultValue={q} /></label>

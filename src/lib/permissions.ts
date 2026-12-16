@@ -241,6 +241,15 @@ export function canRefundDeposits(user: { email?: string | null; roleKeys?: stri
   return (user.grants || []).includes("deposit_refunds");
 }
 
+export const TRANSPORT_PAY = "transport.pay";
+
+/** Super Admin can record a transporter payment. Everyone else needs the transport.pay grant on their role. */
+export function canPayTransport(user: { email?: string | null; roleKeys?: string[]; grants?: string[] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  return (user.grants || []).includes(TRANSPORT_PAY);
+}
+
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {

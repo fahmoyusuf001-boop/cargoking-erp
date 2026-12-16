@@ -95,6 +95,7 @@ tbody tr:hover td { background: #f7fbfe; }
 tbody tr.priority td, tbody tr.priority:hover td { background: var(--red-bg); }
 tbody tr.entry-alert td, tbody tr.entry-alert:hover td { background: var(--amber-bg); }
 tbody tr.pin td, tbody tr.pin:hover td, .card.pin { background: #fff6d8; box-shadow: inset 4px 0 0 #c4840a; }
+.pay-bar { position: sticky; top: 0; z-index: 4; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; padding: 12px 16px; background: #102040; color: #fff; border-radius: 12px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .tick { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }

@@ -3,7 +3,7 @@ import { writeFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import { smsText } from "../src/lib/sms";
 import { tripStatementPdf } from "../src/lib/transport-pdf";
-import { makePrincipal, officeLinks } from "../src/lib/permissions";
+import { canPayTransport, makePrincipal, officeLinks } from "../src/lib/permissions";
 import {
   CONTAINER_MISSING,
   containerShapeOk,
@@ -16,6 +16,7 @@ import {
   paymentDueDate,
   smsDue,
   transportGapMessage,
+  netOwed,
   tripNet,
   groupTruckOwners,
   ownerKey,
@@ -52,8 +53,15 @@ describe("transport and empty return", () => {
     expect(containerShapeOk("1234")).toBe(false);
     expect(CONTAINER_MISSING).toBe("Container not recorded on the system, kindly follow up with Updates team.");
     expect(paymentDueDate("2026-12-01")).toBe("2026-12-15");
-    expect(tripNet({ own: true, base: 50000, payableExtra: 8000, fuel: 1000 })).toBe(0);
-    expect(tripNet({ own: false, base: 50000, payableExtra: 8000, fuel: 1000 })).toBe(57000);
+    expect(netOwed({ base: 145000, extra: 0, fuel: 42980, paid: 0 })).toBe(102020);
+    expect(netOwed({ base: 145000, extra: 0, fuel: 42980, paid: 102020 })).toBe(0);
+    expect(netOwed({ base: 100, extra: 0, fuel: 150, paid: 0 })).toBe(0);
+    expect(tripNet({ own: true, base: 145000, payableExtra: 0, fuel: 42980 })).toBe(102020);
+    expect(tripNet({ own: false, base: 50000, payableExtra: 8000, fuel: 1000, paid: 2000 })).toBe(55000);
+    expect(canPayTransport(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canPayTransport(makePrincipal(["ACCOUNTANT"]))).toBe(false);
+    expect(canPayTransport(makePrincipal(["ACCOUNTANT"], { grants: ["transport.pay"] }))).toBe(true);
+    expect(canPayTransport(makePrincipal(["TRANSPORT_CLERK"]))).toBe(false);
     expect(fuelCharge(20, 150.5)).toBe(3010);
   });
 
@@ -93,7 +101,7 @@ describe("transport and empty return", () => {
       owner: "Nexus",
       from: "2026-12-01",
       to: "2026-12-31",
-      rows: [{ date: "2026-12-01", container: "DMOU7000001", blNumber: "DEMOBL-OPEN", client: "KAISH", destination: "Nairobi", base: 45000, extra: 0, fuel: 0, net: 45000, due: "2026-12-15" }],
+      rows: [{ date: "2026-12-01", truck: "KAA1 · ZF1", container: "DMOU7000001", blNumber: "DEMOBL-OPEN", client: "KAISH", destination: "Nairobi", base: 45000, extra: 0, fuel: 0, net: 45000, due: "2026-12-15" }],
     });
     writeFileSync("/tmp/trip-statement.pdf", pdf);
     const text = execFileSync("pdftotext", ["-layout", "/tmp/trip-statement.pdf", "-"], { encoding: "utf8" });
@@ -102,6 +110,7 @@ describe("transport and empty return", () => {
     expect(text).toContain("Owner: Nexus");
     expect(text).toContain("01/12/2026 to 31/12/2026");
     expect(text).toContain("DMOU7000001");
+    expect(text).toContain("KAA1");
     expect(text).toContain("15/12/2026");
     expect(text).toContain("net owed KSh 45,000.00");
     expect(text).toContain("loving memory");

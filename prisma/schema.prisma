@@ -140,6 +140,7 @@ model User {
   officeAlerts   OfficeAlert[]
   depositsEntered ContainerDeposit[] @relation("DepositEntered")
   depositsRefunded ContainerDeposit[] @relation("DepositRefunded")
+  tripPayments TripPayment[] @relation("TripPaidBy")
 }
 
 model PasswordResetToken {
@@ -464,6 +465,22 @@ model Trip {
   netOwed             Decimal    @default(0) @db.Decimal(18, 2)
   open                Boolean    @default(false)
   charges             ChargeLine[]
+  payments            TripPayment[]
+}
+
+model TripPayment {
+  id        String   @id @default(cuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(18, 2)
+  paidOn    DateTime
+  method    String
+  note      String   @default("")
+  paidById  String
+  paidBy    User     @relation("TripPaidBy", fields: [paidById], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([tripId])
 }
 
 model ChargeLine {

@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { setDepositRefundGrant } from "@/server/deposits";
+import { setTransportPayGrant } from "@/server/transport-store";
 import { addUserRole, approveAccount, changeAccountEmail, deactivateAccount, reassignClients, rejectAccount, removeUserRole, setClientAssignments, setUpdatesEditor } from "@/server/flow-store";
 
 export async function POST(req: Request) {
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
     else if (fields.action === "reassign") await reassignClients(user, fields.userId, fields.toUserId);
     else if (fields.action === "updates-editor") await setUpdatesEditor(user, fields.userId, fields.enabled === "1");
     else if (fields.action === "deposit-refunds") await setDepositRefundGrant(user, fields.role, fields.enabled === "1");
+    else if (fields.action === "transport-pay") await setTransportPayGrant(user, fields.role, fields.enabled === "1");
     else return respond(req, 400, "Unknown action", back);
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
@@ -51,6 +53,7 @@ export async function POST(req: Request) {
     reassign: "Clients reassigned",
     "updates-editor": "Updates editor updated",
     "deposit-refunds": "Deposit refunds permission updated",
+    "transport-pay": "Transport payment permission updated",
   };
   return respond(req, 200, messages[fields.action] || "Saved", back);
 }

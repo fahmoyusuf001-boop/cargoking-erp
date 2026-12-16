@@ -91,10 +91,14 @@ export function fuelCharge(litres: number, price: number): number {
   return moneyRound(litres * price);
 }
 
-/** Nothing is paid back for Cargoking Express Ltd trucks. Fuel is stored for the later Fuel Ops module. */
-export function tripNet(input: { own: boolean; base: number; payableExtra: number; fuel: number }): number {
-  if (input.own) return 0;
-  return moneyRound(input.base + input.payableExtra - input.fuel);
+/** Net owed = base + extra − fuel − already paid. Never negative. Fuel is the only deduction already stored on a trip; there is no separate advances ledger. */
+export function netOwed(input: { base: number; extra: number; fuel: number; paid?: number }): number {
+  const raw = (Number(input.base) || 0) + (Number(input.extra) || 0) - (Number(input.fuel) || 0) - (Number(input.paid) || 0);
+  return Math.max(0, moneyRound(raw));
+}
+
+export function tripNet(input: { own?: boolean; base: number; payableExtra: number; fuel: number; paid?: number }): number {
+  return netOwed({ base: input.base, extra: input.payableExtra, fuel: input.fuel, paid: input.paid });
 }
 
 export type DestinationCharge = { client: string; destination: string; amount: number; container: string };

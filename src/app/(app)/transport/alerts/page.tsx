@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Tabs } from "@/components/tabs";
+import { TransportTabs } from "@/components/transport-tabs";
 import { formatNairobiStamp } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -13,12 +13,7 @@ export default async function TransportAlertsPage() {
   return (
     <>
       <div className="page-head"><div><p className="label">Transport</p><h1>Alerts</h1><p>No pop-ups. A container still not loaded 3 days after the first one on the BL is flagged here.</p></div></div>
-      <Tabs tabs={[
-        { href: "/transport", label: "Register new truck", active: false },
-        { href: "/transport/trip", label: "Record trip", active: false },
-        { href: "/transport/month", label: "Monthly trips", active: false },
-        { href: "/transport/alerts", label: "Alerts", count: open.length, active: true },
-      ]} />
+      <TransportTabs active="alerts" alerts={open.length} />
       <table>
         <thead><tr><th>When</th><th>BL</th><th>Alert</th><th>Status</th><th></th></tr></thead>
         <tbody>

@@ -7,6 +7,7 @@ import { isWaitingSignup } from "@/lib/email-policy";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listDepositGrantRoles } from "@/server/deposits";
+import { listTransportPayRoles } from "@/server/transport-store";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -17,6 +18,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const query = await searchParams;
   const people = await listPeople();
   const depositRoles = superAdmin ? await listDepositGrantRoles() : [];
+  const payRoles = superAdmin ? await listTransportPayRoles() : [];
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   return (
     <>
@@ -40,6 +42,22 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <input type="hidden" name="role" value={role.key} />
                 <input type="hidden" name="enabled" value={role.on ? "0" : "1"} />
                 <button className="btn secondary" type="submit">{role.name}: {role.on ? "Remove deposit refunds" : "Grant deposit refunds"}</button>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {superAdmin ? (
+        <section className="section">
+          <h2>Transport payments</h2>
+          <p>Grant transport.pay on a role so those people can record a payment on Monthly trips. Super Admin can always record one. This only writes the payment; it does not move money.</p>
+          <div className="row">
+            {payRoles.map((role) => (
+              <form key={role.key} action="/api/admin/users" method="post">
+                <input type="hidden" name="action" value="transport-pay" />
+                <input type="hidden" name="role" value={role.key} />
+                <input type="hidden" name="enabled" value={role.on ? "0" : "1"} />
+                <button className="btn secondary" type="submit">{role.name}: {role.on ? "Remove transport.pay" : "Grant transport.pay"}</button>
               </form>
             ))}
           </div>
