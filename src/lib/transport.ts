@@ -32,7 +32,28 @@ export function paymentDueDate(loadingDate: string): string {
 }
 
 export function isNairobiDestination(value: string): boolean {
-  return value.trim().toUpperCase() === "NAIROBI";
+  return cityKey(value) === "nairobi";
+}
+
+/** "nairobi " and "Nairobi" are the same city. */
+export function cityKey(name: string | null | undefined): string {
+  return (name || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function displayCity(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
+/** A published rate was replaced on this trip. A blank list rate is not an override. */
+export function rateOverridden(listed: number | null | undefined, entered: number): boolean {
+  if (listed == null || !(listed > 0)) return false;
+  return moneyRound(listed) !== moneyRound(entered);
+}
+
+export function seedRateAmount(key: string): number | null {
+  if (key === "nairobi") return 145000;
+  if (key === "eldoret") return 280000;
+  return null;
 }
 
 export function ownerLabel(company: string | null | undefined, other?: string | null, fallback?: string | null): string {

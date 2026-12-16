@@ -3,7 +3,7 @@ import { writeAudit } from "@/lib/audit";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel, containerReturned, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { TRANSPORT_PAY, canPayTransport, isAdmin, type Principal } from "@/lib/permissions";
+import { TRANSPORT_PAY, canEditTripRates, canPayTransport, isAdmin, type Principal } from "@/lib/permissions";
 import { requestRecordDeletion } from "@/server/record-delete";
 import { prisma } from "@/lib/prisma";
 import { sendSms, smsText } from "@/lib/sms";
@@ -14,8 +14,10 @@ import {
   EXTRA_CONFIRM,
   TRUCK_MISSING,
   TRUCK_OPEN,
+  cityKey,
   containerShapeOk,
   destinationSuggestions,
+  displayCity,
   detentionBanner,
   detentionBill,
   fuelCharge,
@@ -31,6 +33,7 @@ import {
   ownerLabel,
   paymentDueDate,
   paymentProofIssues,
+  rateOverridden,
   truckOwnerName,
   returnProgress,
   smsDue,
@@ -212,6 +215,10 @@ export async function tripFormData() {
     })),
     charges,
     destinations: [...new Set(destinations.map((trip) => trip.destinationName))].sort(),
+    rates: (await prisma.tripRate.findMany({ where: { active: true }, orderBy: { name: "asc" } })).map((rate) => ({
+      name: rate.name,
+      amount: rate.amount == null ? null : num(rate.amount),
+    })),
     containers: catalog,
   };
 }
@@ -233,10 +240,13 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true }, select: { id: true } } } });
   if (!truck) throw new OfficeError(TRUCK_MISSING);
   if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
-  const destination = text(input, "destination");
+  const destination = displayCity(text(input, "destination"));
   if (!destination) throw new OfficeError("Destination is required");
   const base = num(input.baseRate);
   if (!(base > 0)) throw new OfficeError("Base rate is required");
+  const listed = await prisma.tripRate.findFirst({ where: { nameKey: cityKey(destination), active: true } });
+  const listedAmount = listed?.amount == null ? null : num(listed.amount);
+  const overridden = rateOverridden(listedAmount, base);
   const nairobi = isNairobiDestination(destination);
   const extra = nairobi ? 0 : num(input.extraTransport);
   if (!nairobi && input.extraConfirmed !== "yes") throw new OfficeError(EXTRA_CONFIRM);
@@ -270,6 +280,7 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
       status: "IN_TRANSIT",
       loadingDate: day(loading),
       baseRate: base,
+      baseRateOverridden: overridden,
       extraTransport: extra,
       transporterExtra: own ? 0 : payable,
       fuelPaid,
@@ -295,6 +306,56 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   });
   await syncTransportAlerts();
   return trip;
+}
+
+export async function listTripRates() {
+  const rows = await prisma.tripRate.findMany({
+    include: { changes: { include: { by: { select: { name: true } } }, orderBy: { effectiveFrom: "desc" }, take: 8 } },
+    orderBy: [{ active: "desc" }, { name: "asc" }],
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    active: row.active,
+    amount: row.amount == null ? null : num(row.amount),
+    changes: row.changes.map((change) => ({
+      amount: change.amount == null ? null : num(change.amount),
+      active: change.active,
+      at: change.effectiveFrom.toISOString(),
+      by: change.by?.name || (change.note === "Seeded" ? "Seeded" : "—"),
+    })),
+  }));
+}
+
+export async function saveTripRate(actor: Principal, input: { id?: string; name?: string; amount?: string; active?: string }) {
+  if (!canEditTripRates(actor)) throw new OfficeError("You cannot change trip rates", 403);
+  const existing = input.id ? await prisma.tripRate.findUnique({ where: { id: input.id } }) : null;
+  if (input.id && !existing) throw new OfficeError("That destination was not found", 404);
+  const turningOff = input.active === "no";
+  const name = displayCity(input.name || existing?.name || "");
+  const key = cityKey(name);
+  if (!key) throw new OfficeError("City name is required");
+  const rawAmount = (input.amount || "").trim();
+  const amount = rawAmount === "" ? existing?.amount == null ? null : num(existing.amount) : num(rawAmount);
+  if (!turningOff && (amount == null || !(amount > 0))) throw new OfficeError("Rate must be greater than 0");
+  const clash = await prisma.tripRate.findUnique({ where: { nameKey: key } });
+  if (clash && clash.id !== existing?.id) throw new OfficeError("That city is already on the list");
+  const active = turningOff ? false : true;
+  const saved = existing
+    ? await prisma.tripRate.update({ where: { id: existing.id }, data: { name, nameKey: key, amount: turningOff ? existing.amount : amount, active } })
+    : await prisma.tripRate.create({ data: { name, nameKey: key, amount, active: true } });
+  await prisma.tripRateChange.create({
+    data: { rateId: saved.id, amount: saved.amount, active: saved.active, byId: actor.id, note: existing ? (turningOff ? "Deactivated" : "Updated") : "Added" },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: existing ? "UPDATE" : "CREATE",
+    entity: "TripRate",
+    entityId: saved.id,
+    module: "TRANSPORT",
+    summary: `${existing ? (turningOff ? "Deactivated" : "Updated") : "Added"} destination ${saved.name}${saved.amount == null ? "" : ` at KSh ${num(saved.amount).toLocaleString("en-KE")}`}`,
+  });
+  return saved;
 }
 
 export async function monthlyTrips(month: string, filters: { client?: string; truck?: string; owner?: string; destination?: string; bl?: string; status?: string }) {
@@ -337,6 +398,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       owner,
       ownerKey: ownerKey(owner) || trip.truck?.ownerCompany || (trip.truck?.ownFleet ? "cargoking" : "other"),
       base,
+      overridden: trip.baseRateOverridden,
       extra,
       payable: num(trip.transporterExtra),
       fuel,

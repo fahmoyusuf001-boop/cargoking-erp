@@ -143,6 +143,7 @@ model User {
   tripPayments TripPayment[] @relation("TripPaidBy")
   tripPaymentBatches TripPaymentBatch[] @relation("TripBatchPaidBy")
   userPermissions UserPermission[]
+  tripRateChanges TripRateChange[]
 }
 
 model UserPermission {
@@ -257,6 +258,32 @@ model Destination {
   name           String  @unique
   outsideNairobi Boolean
   active         Boolean @default(true)
+}
+
+model TripRate {
+  id        String   @id @default(cuid())
+  name      String
+  nameKey   String   @unique
+  active    Boolean  @default(true)
+  amount    Decimal? @db.Decimal(18, 2)
+  createdAt DateTime @default(now())
+  changes   TripRateChange[]
+
+  @@index([active, name])
+}
+
+model TripRateChange {
+  id            String   @id @default(cuid())
+  rateId        String
+  rate          TripRate @relation(fields: [rateId], references: [id], onDelete: Cascade)
+  amount        Decimal? @db.Decimal(18, 2)
+  active        Boolean
+  effectiveFrom DateTime @default(now())
+  byId          String?
+  by            User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
+  note          String   @default("")
+
+  @@index([rateId, effectiveFrom])
 }
 
 model ShippingLine {
@@ -462,6 +489,7 @@ model Trip {
   extraWaived         Boolean    @default(false)
   extraWaiveReason    String?
   baseRate            Decimal?   @db.Decimal(18, 2)
+  baseRateOverridden  Boolean    @default(false)
   extraTransport      Decimal    @default(0) @db.Decimal(18, 2)
   transporterExtra    Decimal    @default(0) @db.Decimal(18, 2)
   fuelPaid            Boolean    @default(false)

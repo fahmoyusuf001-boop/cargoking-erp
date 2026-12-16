@@ -250,6 +250,13 @@ export function canPayTransport(user: { email?: string | null; roleKeys?: string
   return (user.grants || []).includes(TRANSPORT_PAY);
 }
 
+/** Current Rates can be changed by Admin, Super Admin, or anyone who can record a transport payment. */
+export function canEditTripRates(user: { email?: string | null; roleKeys?: string[]; grants?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return canPayTransport(user);
+}
+
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {

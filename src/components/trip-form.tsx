@@ -2,15 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { addDays } from "@/lib/dates";
-import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, containerShapeOk, destinationSuggestions, isNairobiDestination, normaliseContainer, ownTruck, type DestinationCharge } from "@/lib/transport";
+import Link from "next/link";
+import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, destinationSuggestions, isNairobiDestination, normaliseContainer, ownTruck, rateOverridden, type DestinationCharge } from "@/lib/transport";
 
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
 
-export function TripForm({ trucks, containers, charges, destinations }: { trucks: Truck[]; containers: Box[]; charges: DestinationCharge[]; destinations: string[] }) {
+export function TripForm({ trucks, containers, charges, rates, canAddRate }: { trucks: Truck[]; containers: Box[]; charges: DestinationCharge[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean }) {
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState("");
   const [destination, setDestination] = useState("");
+  const [base, setBase] = useState("");
   const [loading, setLoading] = useState("");
   const [fuel, setFuel] = useState(false);
   const [extra, setExtra] = useState("");
@@ -22,6 +24,8 @@ export function TripForm({ trucks, containers, charges, destinations }: { trucks
   const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
   const due = loading ? addDays(loading, 14) : "";
   const own = truck ? ownTruck(truck.company) : false;
+  const listed = rates.find((rate) => cityKey(rate.name) === cityKey(destination));
+  const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
   return (
     <form className="form-grid" action="/api/transport/trip" method="post">
       <label className="field">Loading date
@@ -45,9 +49,16 @@ export function TripForm({ trucks, containers, charges, destinations }: { trucks
       <label className="field">Licence no.<input name="driverLicence" defaultValue={truck?.driverLicence || ""} key={`${truck?.id || "id"}-lic`} /></label>
       <label className="field">Driver phone<input name="driverPhone" defaultValue={truck?.driverPhone || ""} key={`${truck?.id || "id"}-phone`} /></label>
       <label className="field">Destination
-        <input name="destination" required list="destinations" value={destination} onChange={(event) => { setDestination(event.target.value); setExtra(""); }} />
+        <input name="destination" required list="destinations" value={destination} onChange={(event) => {
+          const value = event.target.value;
+          setDestination(value);
+          setExtra("");
+          const rate = rates.find((item) => cityKey(item.name) === cityKey(value));
+          if (rate?.amount && rate.amount > 0) setBase(String(rate.amount));
+        }} />
       </label>
-      <datalist id="destinations">{destinations.map((item) => <option key={item} value={item} />)}</datalist>
+      <datalist id="destinations">{rates.map((item) => <option key={item.name} value={item.name} />)}</datalist>
+      {canAddRate ? <p><Link href="/transport/rates">Add a destination</Link></p> : null}
       {!nairobi ? (
         <>
           <div>
@@ -65,7 +76,8 @@ export function TripForm({ trucks, containers, charges, destinations }: { trucks
           <label><input type="checkbox" name="extraConfirmed" value="yes" required /> I confirm this extra transport charge</label>
         </>
       ) : null}
-      <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required /></label>
+      <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required value={base} onChange={(event) => setBase(event.target.value)} /></label>
+      {listed?.amount && listed.amount > 0 ? <p className="muted">{overridden ? `Overridden. Current rate is KSh ${listed.amount.toLocaleString("en-KE")}` : "Using the current rate"}</p> : null}
       <label>Fuel paid on behalf
         <select name="fuelPaid" value={fuel ? "yes" : "no"} onChange={(event) => setFuel(event.target.value === "yes")}>
           <option value="no">No</option>

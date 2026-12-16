@@ -12,6 +12,7 @@ export type PayableTrip = {
   destination: string;
   truckLabel: string;
   base: number;
+  overridden?: boolean;
   extra: number;
   fuel: number;
   fuelPending: boolean;
@@ -81,7 +82,7 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
                 <td>{row.blNumber}</td>
                 <td>{row.client}</td>
                 <td>{row.destination}</td>
-                <td>{ksh(row.base)}</td>
+                <td>{ksh(row.base)}{row.overridden ? <small style={{ display: "block" }}>Overridden</small> : null}</td>
                 <td>{ksh(row.extra)}</td>
                 <td>{ksh(row.fuel)}{row.fuelPending ? " · waiting for a manager" : ""}</td>
                 <td>{ksh(row.net)}</td>

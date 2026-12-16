@@ -80,6 +80,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             destination: row.destination,
             truckLabel: row.truckLabel,
             base: row.base,
+            overridden: row.overridden,
             extra: row.extra,
             fuel: row.fuel,
             fuelPending: Boolean(row.fuelPending),
