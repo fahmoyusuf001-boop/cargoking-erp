@@ -5,9 +5,10 @@ import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { ModuleSearch } from "@/components/module-search";
-import { can, isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
+import { can, canSeeFieldLoading, isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
+import { countPendingFieldLoading } from "@/server/field-loading";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
 import { countPendingAccounts } from "@/lib/users";
 
@@ -27,10 +28,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
   const deleteRequests = isSuperAdmin(user) ? await countPendingDeleteRequests() : 0;
   const doAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
+  const fieldWaiting = canSeeFieldLoading(user) ? await countPendingFieldLoading() : 0;
   const links = officeLinks(user).map((link) => {
     if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
     if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
+    if (link.href === "/field-loading") return { ...link, count: fieldWaiting };
     return link;
   });
   return (

@@ -257,6 +257,30 @@ export function canEditTripRates(user: { email?: string | null; roleKeys?: strin
   return canPayTransport(user);
 }
 
+const FIELD_CONFIRM_ROLES = ["FIELD", "TRANSPORT", "TRANSPORT_CLERK"];
+
+/** Delivery, Transport, the field team, and anyone who can already see those desks. */
+export function canSeeFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  const keys = user.roleKeys || [];
+  if (keys.includes("DELIVERY") || keys.some((key) => FIELD_CONFIRM_ROLES.includes(key))) return true;
+  return can(user as Principal, "TRANSPORT", "view") || can(user as Principal, "DELIVERY", "view");
+}
+
+/** Field, Transport, Admin and Super Admin can mark a file loaded. Everyone else who can open the page only looks. */
+export function canConfirmFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  return (user.roleKeys || []).some((key) => FIELD_CONFIRM_ROLES.includes(key));
+}
+
+/** Only Admin and Super Admin can send a confirmed load back to the queue. */
+export function canUndoFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user as Principal);
+}
+
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {
@@ -265,6 +289,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
   if (can(user, "TRANSPORT", "view")) links.push({ href: "/transport", label: "Transport" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
+  if (canSeeFieldLoading(user)) links.push({ href: "/field-loading", label: "Field Loading" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
   if (canSeePreviousValues(user)) links.push({ href: "/customs/previous-values", label: "Previous Values", heading: canUseCustoms(user) ? undefined : "Customs Desk" });

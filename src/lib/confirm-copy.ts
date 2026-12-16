@@ -1,7 +1,8 @@
-export type ConfirmKind = "delete" | "purge" | "request" | "refuse" | "reject" | "approve" | "restore" | "save" | "add" | "remove" | "reassign" | "other";
+export type ConfirmKind = "delete" | "purge" | "request" | "refuse" | "reject" | "approve" | "restore" | "save" | "add" | "remove" | "reassign" | "undo" | "other";
 
 export function confirmKind(decision: string): ConfirmKind {
   const text = decision.toLowerCase();
+  if (/\bundo\b/.test(text)) return "undo";
   if (/add role/.test(text)) return "add";
   if (/remove role/.test(text)) return "remove";
   if (/reassign/.test(text)) return "reassign";
@@ -98,6 +99,9 @@ export function confirmCopy(decision: string, subject: string): {
   }
   if (kind === "reassign") {
     return { kind, prompt: `Are you sure you want to reassign the clients of ${subject}?`, reasonLabel: null, confirmLabel: "Reassign clients", danger: false };
+  }
+  if (kind === "undo") {
+    return { kind, prompt: `Are you sure you want to undo the loading confirmation for ${subject}?`, reasonLabel: "Reason (at least 8 characters)", confirmLabel: "Undo", danger: true };
   }
   return { kind, prompt: `Are you sure you want to continue for ${subject}?`, reasonLabel: null, confirmLabel: "Confirm", danger: false };
 }
