@@ -1,7 +1,7 @@
 import { canSeeFieldLoading } from "@/lib/permissions";
 import { readFields, respond } from "@/lib/http";
 import { getCurrentUser } from "@/lib/session";
-import { confirmFieldLoading, undoFieldLoading } from "@/server/field-loading";
+import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
 import { OfficeError } from "@/server/office-store";
 
 function backTo(fields: Record<string, string>, fallback: string): string {
@@ -15,13 +15,17 @@ export async function POST(req: Request) {
   if (!user) return respond(req, 401, "Sign in required", "/login");
   if (!canSeeFieldLoading(user)) return respond(req, 403, "Field Loading is not on your account", "/");
   const fields = await readFields(req);
-  const undo = fields.action === "undo";
+  const action = fields.action === "undo" ? "undo" : fields.action === "follow-up" ? "follow-up" : "confirm";
+  const fallback = action === "undo" ? "/field-loading?tab=delivered" : action === "confirm" ? "/field-loading?tab=pending" : "/field-loading";
   try {
-    if (undo) await undoFieldLoading(user, fields);
+    if (action === "undo") await undoFieldLoading(user, fields);
+    else if (action === "follow-up") await logDoFollowUp(user, fields);
     else await confirmFieldLoading(user, fields);
   } catch (error) {
-    if (error instanceof OfficeError) return respond(req, error.status, error.message, backTo(fields, undo ? "/field-loading?tab=delivered" : "/field-loading"));
+    if (error instanceof OfficeError) return respond(req, error.status, error.message, backTo(fields, fallback));
     throw error;
   }
-  return respond(req, 200, undo ? "Loading confirmation undone" : "Marked loaded", backTo(fields, undo ? "/field-loading" : "/field-loading?tab=delivered"));
+  const done = action === "undo" ? "Loading confirmation undone" : action === "follow-up" ? "Follow-up logged" : "Marked loaded";
+  const next = action === "confirm" ? "/field-loading?tab=delivered" : action === "undo" ? "/field-loading?tab=delivered" : "/field-loading";
+  return respond(req, 200, done, backTo(fields, next));
 }

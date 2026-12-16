@@ -146,6 +146,8 @@ model User {
   tripRateChanges TripRateChange[]
   fieldLoadingsConfirmed FieldLoading[] @relation("FieldConfirmedBy")
   fieldLoadingsBy       FieldLoading[] @relation("FieldLoadedBy")
+  doFollowUpsChased     FieldDoFollowUp[] @relation("FieldDoChasedBy")
+  doFollowUpsRecorded   FieldDoFollowUp[] @relation("FieldDoRecordedBy")
 }
 
 model UserPermission {
@@ -388,6 +390,7 @@ model BillOfLading {
   deleteRequests             DeleteRequest[]
   vesselChecks               VesselCheck[]
   fieldLoading               FieldLoading?
+  doFollowUps                FieldDoFollowUp[]
 }
 
 model Container {
@@ -1121,6 +1124,22 @@ model FieldLoading {
 
   @@index([loadedOn])
   @@index([confirmedAt])
+}
+
+model FieldDoFollowUp {
+  id           String       @id @default(cuid())
+  blId         String
+  bl           BillOfLading @relation(fields: [blId], references: [id], onDelete: Cascade)
+  chasedAt     DateTime
+  chasedByName String
+  chasedById   String?
+  chasedBy     User?        @relation("FieldDoChasedBy", fields: [chasedById], references: [id], onDelete: SetNull)
+  note         String
+  recordedById String
+  recordedBy   User         @relation("FieldDoRecordedBy", fields: [recordedById], references: [id])
+  createdAt    DateTime     @default(now())
+
+  @@index([blId, chasedAt])
 }
 
 model ContainerDeposit {

@@ -4,6 +4,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     billOfLading: { findUnique: vi.fn(), findMany: vi.fn() },
     fieldLoading: { create: vi.fn(), delete: vi.fn(), findUnique: vi.fn() },
+    fieldDoFollowUp: { create: vi.fn() },
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
   },
@@ -12,9 +13,9 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { confirmLoadingIssues, containerSummary, daysSinceDo, doIssued, entryRegistered, loadedByChoice, loadingEligible, loadingLate, trucksFromFields, undoLoadingIssue } from "@/lib/field-loading";
+import { awaitingDo, confirmLoadingIssues, containerSummary, daysSinceDo, doIssued, entryRegistered, followUpIssues, loadedByChoice, loadingEligible, loadingLate, queueBucket, trucksFromFields, undoLoadingIssue } from "@/lib/field-loading";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
-import { confirmFieldLoading, undoFieldLoading } from "@/server/field-loading";
+import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
 
 const ready = {
   id: "bl1",
@@ -40,6 +41,17 @@ describe("field loading eligibility", () => {
     expect(loadingEligible({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO100", issued: false })).toBe(false);
   });
 
+  it("keeps every registered file, including an old one, with no start date", () => {
+    const old = { entryStatus: "REGISTERED", officeEntryNumber: "20NBO1" };
+    expect(awaitingDo({ ...old, issued: false })).toBe(true);
+    expect(awaitingDo({ ...old, issued: null })).toBe(true);
+    expect(awaitingDo({ ...old, issued: true })).toBe(false);
+    expect(queueBucket({ ...old, issued: false, loaded: false })).toBe("awaiting");
+    expect(queueBucket({ ...old, issued: true, loaded: false })).toBe("pending");
+    expect(queueBucket({ ...old, issued: true, loaded: true })).toBe("delivered");
+    expect(queueBucket({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "20NBO1", issued: true, loaded: false })).toBe("out");
+  });
+
   it("counts days since the D.O. and highlights only after two days", () => {
     expect(daysSinceDo("2026-12-14T12:00:00.000Z", "2026-12-16")).toBe(2);
     expect(loadingLate(2)).toBe(false);
@@ -60,6 +72,9 @@ describe("field loading eligibility", () => {
     expect(confirmLoadingIssues({ loadedOn: "2026-12-16", loadedBy: "Amina", today: "2026-12-16" })).toEqual([]);
     expect(undoLoadingIssue("short")).toMatch(/8 characters/);
     expect(undoLoadingIssue("Wrong truck was recorded")).toBeNull();
+    expect(followUpIssues({ chasedAt: "2026-12-16T18:00", chasedBy: "Amina", note: "Called the line", now: new Date("2026-12-16T16:00:00.000Z") })).toEqual([]);
+    expect(followUpIssues({ chasedAt: "2026-12-16T20:00", chasedBy: "Amina", note: "Called the line", now: new Date("2026-12-16T12:00:00.000Z") })).toContain("Follow-up time cannot be in the future");
+    expect(followUpIssues({ chasedAt: "", chasedBy: "", note: "no" })).toEqual(expect.arrayContaining(["Follow-up date and time are required", "Who chased is required", "A short note is required"]));
   });
 });
 
@@ -93,6 +108,7 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.officeAlert.updateMany).mockReset();
     vi.mocked(prisma.officeAlert.findFirst).mockReset();
     vi.mocked(prisma.officeAlert.create).mockReset();
+    vi.mocked(prisma.fieldDoFollowUp.create).mockReset();
     vi.mocked(writeAudit).mockReset();
   });
 
@@ -137,5 +153,30 @@ describe("confirm and undo", () => {
       summary: expect.stringContaining("Wrong truck was recorded"),
     }));
     await expect(undoFieldLoading(makePrincipal(["SUPER_ADMIN"], { id: "sa" }), { blId: "bl1", reason: "short" })).rejects.toThrow(/8 characters/);
+  });
+
+  it("logs a follow-up only while the D.O. is still not issued", async () => {
+    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({
+      id: "bl1",
+      blNumber: "BL100",
+      entryStatus: "REGISTERED",
+      officeEntryNumber: "26NBO100",
+      doRecord: { issued: false },
+    } as never);
+    vi.mocked(prisma.fieldDoFollowUp.create).mockResolvedValue({ id: "fu1" } as never);
+    const actor = makePrincipal(["FIELD"], { id: "field-1", name: "Field Person" });
+    await logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", chasedByName: "Field Person", note: "Asked shipping for the D.O." });
+    expect(prisma.fieldDoFollowUp.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ blId: "bl1", chasedByName: "Field Person", chasedById: "field-1", note: "Asked shipping for the D.O.", recordedById: "field-1" }),
+    });
+    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({
+      id: "bl1",
+      blNumber: "BL100",
+      entryStatus: "REGISTERED",
+      officeEntryNumber: "26NBO100",
+      doRecord: { issued: true },
+    } as never);
+    await expect(logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Too late now" })).rejects.toThrow(/not waiting/);
+    await expect(logDoFollowUp(makePrincipal(["DELIVERY"]), { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Hello there" })).rejects.toThrow(/field team/);
   });
 });

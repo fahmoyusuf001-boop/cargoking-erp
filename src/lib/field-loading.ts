@@ -1,4 +1,4 @@
-import { daysBetween, isoDate, nairobiToday } from "@/lib/dates";
+import { clockTime, daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel } from "@/lib/office";
 
 /** Updates stores a registered customs entry as this status plus an entry number. */
@@ -18,6 +18,25 @@ export function loadingEligible(row: {
   loaded?: boolean;
 }): boolean {
   return entryRegistered(row) && Boolean(row.issued) && !row.loaded;
+}
+
+/** Registered entry, D.O. not issued. Age of the file does not matter. */
+export function awaitingDo(row: { entryStatus?: string | null; officeEntryNumber?: string | null; issued?: boolean | null }): boolean {
+  return entryRegistered(row) && !doIssued({ issued: row.issued });
+}
+
+export type QueueBucket = "awaiting" | "pending" | "delivered" | "out";
+
+/** Same rule for a file registered years ago and one registered today. There is no start date. */
+export function queueBucket(row: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  issued?: boolean | null;
+  loaded?: boolean;
+}): QueueBucket {
+  if (!entryRegistered(row)) return "out";
+  if (!doIssued({ issued: row.issued })) return "awaiting";
+  return row.loaded ? "delivered" : "pending";
 }
 
 export function daysSinceDo(issuedAt: Date | string | null | undefined, today = nairobiToday()): number | null {
@@ -47,6 +66,18 @@ export function confirmLoadingIssues(input: { loadedOn?: string | null; loadedBy
   const date = loadingDateIssue(input.loadedOn, input.today ?? nairobiToday());
   if (date) issues.push(date);
   if (!(input.loadedBy || "").trim()) issues.push("Who loaded is required");
+  return issues;
+}
+
+export function followUpIssues(input: { chasedAt?: string | null; chasedBy?: string | null; note?: string | null; now?: Date }): string[] {
+  const issues: string[] = [];
+  const when = clockTime(input.chasedAt || "");
+  if (!when) issues.push("Follow-up date and time are required");
+  else if (when.getTime() > (input.now ?? new Date()).getTime() + 60_000) issues.push("Follow-up time cannot be in the future");
+  if (!(input.chasedBy || "").trim()) issues.push("Who chased is required");
+  const note = (input.note || "").trim();
+  if (note.length < 3) issues.push("A short note is required");
+  else if (note.length > 240) issues.push("Keep the note under 240 characters");
   return issues;
 }
 
