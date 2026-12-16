@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "bash scripts/setup-dutycalc.sh && tsx scripts/write-pwa-sw.ts && next build",
-    "start": "prisma migrate deploy && tsx scripts/ensure-owner.ts && tsx scripts/seed-previous-values.ts && next start",
+    "start": "prisma migrate deploy && tsx scripts/ensure-owner.ts && tsx scripts/seed-previous-values.ts && tsx scripts/grant-transport-pay.ts && next start",
     "create-owner": "tsx scripts/ensure-owner.ts --require",
     "test": "vitest run",
     "db:generate": "prisma generate",

@@ -142,6 +142,16 @@ model User {
   depositsRefunded ContainerDeposit[] @relation("DepositRefunded")
   tripPayments TripPayment[] @relation("TripPaidBy")
   tripPaymentBatches TripPaymentBatch[] @relation("TripBatchPaidBy")
+  userPermissions UserPermission[]
+}
+
+model UserPermission {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key    String
+
+  @@unique([userId, key])
 }
 
 model PasswordResetToken {

@@ -18,12 +18,15 @@ export async function readSession(): Promise<SessionRead> {
   if (!claims) return { status: "none" };
   const user = await prisma.user.findUnique({
     where: { id: claims.uid },
-    include: { roles: { include: { role: { include: { grants: true } } } } },
+    include: { roles: { include: { role: { include: { grants: true } } } }, userPermissions: true },
   });
   if (!user?.active) return { status: "none" };
   if (claims.sv !== user.sessionVersion) return { status: "none" };
   const roleKeys = user.roles.map((row) => row.role.key);
-  const grants = [...new Set(user.roles.flatMap((row) => row.role.grants.map((grant) => grant.key)))];
+  const grants = [...new Set([
+    ...user.roles.flatMap((row) => row.role.grants.map((grant) => grant.key)),
+    ...user.userPermissions.map((grant) => grant.key),
+  ])];
   return {
     status: "ok",
     user: {

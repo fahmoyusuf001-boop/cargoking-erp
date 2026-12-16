@@ -90,10 +90,14 @@ export async function visibleFileId(user: Principal, blId: string, scope: Access
 }
 
 export async function viewerPrincipal(actorId: string): Promise<Principal | null> {
-  const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
+  const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: { include: { grants: true } } } }, userPermissions: true } });
   if (!user || user.deletedAt) return null;
   const roleKeys = user.roles.map((row) => row.role.key);
-  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor };
+  const grants = [...new Set([
+    ...user.roles.flatMap((row) => row.role.grants.map((grant) => grant.key)),
+    ...user.userPermissions.map((grant) => grant.key),
+  ])];
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, grants };
 }
 
 export function parseClientList(value: string): string[] {

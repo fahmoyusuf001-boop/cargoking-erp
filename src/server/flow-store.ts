@@ -6,7 +6,7 @@ import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, SUPER_ADMIN_USER_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
-import { canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
+import { TRANSPORT_PAY, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
 import { tripStatementLines } from "@/server/transport-store";
 import { findUserByEmail } from "@/lib/users";
 import {
@@ -65,6 +65,7 @@ import {
   type MoneyCurrency,
 } from "@/lib/office";
 import { amountChangeResetsApproval } from "@/lib/shipping-due";
+import { roleReceivesTransportPay } from "@/lib/transport-pay-access";
 import { depositStatusIssues } from "@/lib/deposits";
 import { applyContainerDeposit } from "@/server/deposits";
 import { getSettings } from "@/server/queries";
@@ -1154,6 +1155,7 @@ export async function signupAccount(input: { name: string; email: string; passwo
       create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
     });
   }
+  await grantPresetTransportPay(role);
   const passwordHash = await bcrypt.hash(input.password, 10);
   await prisma.user.create({
     data: {
@@ -1558,6 +1560,15 @@ export async function changeAccountEmail(actor: Principal, userId: string, nextE
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, module: "ADMIN", summary: "Changed an account email" });
 }
 
+async function grantPresetTransportPay(role: { id: string; key: string; name: string }) {
+  if (!roleReceivesTransportPay(role)) return;
+  await prisma.roleGrant.upsert({
+    where: { roleId_key: { roleId: role.id, key: TRANSPORT_PAY } },
+    update: {},
+    create: { roleId: role.id, key: TRANSPORT_PAY },
+  });
+}
+
 async function ensurePresetRole(roleKey: string) {
   const preset = ROLE_PRESETS.find((role) => role.key === roleKey);
   if (!preset) throw new OfficeError("Choose a role");
@@ -1574,6 +1585,7 @@ async function ensurePresetRole(roleKey: string) {
       create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
     });
   }
+  await grantPresetTransportPay(role);
   return role;
 }
 
@@ -1697,6 +1709,7 @@ export async function changeRole(actor: Principal, userId: string, roleKey: stri
       create: { roleId: role.id, module: moduleKey as never, canView: permission.view, canEdit: permission.edit },
     });
   }
+  await grantPresetTransportPay(role);
   await prisma.userRole.deleteMany({ where: { userId } });
   await prisma.userRole.create({ data: { userId, roleId: role.id } });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, module: "ADMIN", summary: `Changed role to ${preset.name}` });
