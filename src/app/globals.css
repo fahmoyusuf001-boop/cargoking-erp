@@ -84,6 +84,7 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .pill.green { background: var(--green-bg); color: var(--green); }
 .pill.ink { background: var(--accent-soft); color: var(--navy); }
 .pill.grey { background: #eceff3; color: #5c6770; text-transform: none; letter-spacing: 0; }
+.pill.note { display: inline-block; text-transform: none; letter-spacing: 0; font-weight: 600; white-space: normal; border-radius: 8px; line-height: 1.35; width: 22rem; max-width: none; }
 .search-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 12px 0; }
 .search-line input { min-height: 44px; width: 100%; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }

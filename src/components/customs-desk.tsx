@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { calcDuty, DEFAULT_DUTY_PARAMS, type DutyInputLine, type DutyParams } from "@/lib/duty/engine";
 import { freightWarning } from "@/lib/duty/freight";
+import { HsHint } from "@/components/hs-hint";
 import { hsAdvice, looseDutyPreset, type LooseCargoKind } from "@/lib/duty/hs";
 import { calcLoose, type LooseLine } from "@/lib/duty/loose";
 import { crossCheckLines, type SheetLine } from "@/lib/duty/crosscheck";
@@ -152,6 +153,15 @@ export function CustomsDesk({ jobs, admin }: { jobs: Job[]; admin: boolean }) {
             {lines.map((line, index) => hsAdvice({ desc: line.desc, hs: line.hs, heightMm: line.heightMm.trim() === "" ? null : Number(line.heightMm) }).filter((note) => note.level !== "ok" || note.duty != null).map((note) => (
               <p key={`${index}-${note.text}`} className={note.level === "error" ? "flash bad" : "warn"}>{note.text}</p>
             )))}
+            {lines.map((line, index) => (
+              <HsHint
+                key={`hs-hint-${index}`}
+                desc={line.desc}
+                hs={line.hs}
+                dutyPct={Math.round(Number(line.duty || 0) * 100)}
+                onUse={(suggested, dutyPct) => setLine(index, { hs: suggested, ...(dutyPct == null ? {} : { duty: dutyPct / 100 }) })}
+              />
+            ))}
           </section>
           <section className="section">
             <h2>Payment summary</h2>
