@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { headers } from "next/headers";
 import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
@@ -12,6 +14,12 @@ import { countPendingAccounts } from "@/lib/users";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const started = Date.now();
+  const path = (await headers()).get("x-ck-path") || "";
+  after(() => {
+    const ms = Date.now() - started;
+    if (ms >= 1000) console.info(`slow request ${ms}ms ${path}`);
+  });
   const session = await readSession();
   if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
   if (session.status !== "ok") redirect("/login");

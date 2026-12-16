@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 import { permissionsFor, type Principal } from "./permissions";
@@ -7,7 +8,7 @@ export { SESSION_COOKIE, SESSION_EXPIRED_NOTICE, SESSION_EXPIRED_PATH, sessionCo
 
 export type SessionRead = { status: "ok"; user: Principal } | { status: "expired" } | { status: "none" };
 
-export async function readSession(): Promise<SessionRead> {
+export const readSession = cache(async (): Promise<SessionRead> => {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return { status: "none" };
@@ -39,7 +40,7 @@ export async function readSession(): Promise<SessionRead> {
       grants,
     },
   };
-}
+});
 
 export async function getCurrentUser(): Promise<Principal | null> {
   const session = await readSession();

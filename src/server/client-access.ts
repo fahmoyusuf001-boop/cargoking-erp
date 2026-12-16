@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { permissionsFor, type Principal } from "@/lib/permissions";
@@ -40,10 +41,12 @@ function onlyTheseClients(keys: string[]): Prisma.BillOfLadingWhereInput {
   return { OR: ors };
 }
 
+const assignmentRows = cache(() => prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } }));
+
 export async function officeAccessWhere(user: Principal, scope: AccessScope = "any"): Promise<Prisma.BillOfLadingWhereInput> {
   const modules = modulesFor(user, scope);
   if (modules === "all") return {};
-  const rows = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
+  const rows = await assignmentRows();
   const assignments = asAssignments(rows);
   const limit = deliveryClientLimit(user, scope, assignments);
   if (limit === "all") return {};
@@ -65,7 +68,7 @@ export async function officeAccessWhere(user: Principal, scope: AccessScope = "a
 export async function fileIsVisible(user: Principal, officeClient: string | null | undefined, other: string | null | undefined, scope: AccessScope = "any"): Promise<boolean> {
   const modules = modulesFor(user, scope);
   if (modules === "all") return true;
-  const rows = await prisma.clientAssignment.findMany({ select: { userId: true, module: true, clientKey: true } });
+  const rows = await assignmentRows();
   const assignments = asAssignments(rows);
   const limit = deliveryClientLimit(user, scope, assignments);
   if (limit === "all") return true;
@@ -89,7 +92,7 @@ export async function visibleFileId(user: Principal, blId: string, scope: Access
   return bl.id;
 }
 
-export async function viewerPrincipal(actorId: string): Promise<Principal | null> {
+export const viewerPrincipal = cache(async (actorId: string): Promise<Principal | null> => {
   const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: { include: { grants: true } } } }, userPermissions: true } });
   if (!user || user.deletedAt) return null;
   const roleKeys = user.roles.map((row) => row.role.key);
@@ -98,7 +101,7 @@ export async function viewerPrincipal(actorId: string): Promise<Principal | null
     ...user.userPermissions.map((grant) => grant.key),
   ])];
   return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, grants };
-}
+});
 
 export function parseClientList(value: string): string[] {
   return [...new Set(value.split(/[,;\n]/).map((item) => normalizeClientKey(item)).filter((item) => item && item !== ALL_CLIENTS || item === ALL_CLIENTS))].filter(Boolean);

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { vesselStatusLabel } from "@/lib/kpa-vessels";
@@ -38,7 +39,7 @@ import {
   type MoneyCurrency,
 } from "@/lib/office";
 import { getSettings } from "@/server/queries";
-import { officeAccessWhere, visibleFileId } from "@/server/client-access";
+import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
 import { canEditUpdates, permissionsFor, type Principal } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 
@@ -337,11 +338,18 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<
   };
 }
 
-export async function listUpdates(user: Principal, tab: "all" | "vessel" | "discharge" | "gate" | "registered") {
+const updatesSource = cache(async (userId: string) => {
+  const user = await viewerPrincipal(userId);
   const today = nairobiToday();
+  if (!user) return { today, rows: [] as ReturnType<typeof toUpdate>[] };
   const access = await officeAccessWhere(user, "UPDATES");
   const rows = await prisma.billOfLading.findMany({ where: { AND: [{ closedAt: null }, access] }, include: updateInclude, orderBy: { createdAt: "desc" } });
-  let mapped = rows.map((row) => toUpdate(row as BlWithBits, today));
+  return { today, rows: rows.map((row) => toUpdate(row as BlWithBits, today)) };
+});
+
+export async function listUpdates(user: Principal, tab: "all" | "vessel" | "discharge" | "gate" | "registered") {
+  const { today, rows } = await updatesSource(user.id);
+  let mapped = rows;
   const stageOf = (row: UpdateRow) => updatesStage({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, gateInDate: row.gateInDate, today });
   if (tab !== "all") mapped = mapped.filter((row) => stageOf(row) === tab);
   if (tab === "all") mapped = mapped.filter((row) => stageOf(row) === "all");

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
 import { clockTime, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
@@ -145,27 +146,36 @@ function earliestInstant(dates: (Date | null | undefined)[]): Date | null {
   return best;
 }
 
+const deliverySource = cache(async (userId: string) => {
+  const user = await viewerPrincipal(userId);
+  const today = nairobiToday();
+  if (!user) return { today, rows: [], names: new Map<string, string>() };
+  const access = await officeAccessWhere(user, "DELIVERY");
+  const [rows, staff] = await Promise.all([
+    prisma.billOfLading.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { gateInDate: { not: null } },
+              { dischargeDate: { not: null } },
+              { containers: { some: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } } },
+            ],
+          },
+          access,
+        ],
+      },
+      include: blInclude,
+      orderBy: { gateInDate: "asc" },
+    }),
+    prisma.user.findMany({ select: { id: true, name: true } }),
+  ]);
+  return { today, rows, names: new Map(staff.map((person) => [person.id, person.name])) };
+});
+
 export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
   const key = tab === "pending" ? "fresh" : tab;
-  const today = nairobiToday();
-  const access = await officeAccessWhere(user, "DELIVERY");
-  const rows = await prisma.billOfLading.findMany({
-    where: {
-      AND: [
-        {
-          OR: [
-            { gateInDate: { not: null } },
-            { dischargeDate: { not: null } },
-            { containers: { some: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } } },
-          ],
-        },
-        access,
-      ],
-    },
-    include: blInclude,
-    orderBy: { gateInDate: "asc" },
-  });
-  const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((user) => [user.id, user.name]));
+  const { today, rows, names } = await deliverySource(user.id);
   const mapped = rows.map((bl) => {
     const payment = doPayment(bl);
     const approved = payment?.status === "APPROVED";

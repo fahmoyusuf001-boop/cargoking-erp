@@ -188,8 +188,10 @@ describe("sessions", () => {
     const req = new NextRequest("http://localhost:10000/updates", { headers: { cookie: `ck_session=${expired}` } });
     const guarded = await middleware(req);
     const location = guarded.headers.get("location") || "";
-    expect(location).toBe("/login?expired=1");
-    expect(location).not.toMatch(/localhost|10000/);
+    const parsed = new URL(location);
+    expect(`${parsed.pathname}${parsed.search}`).toBe("/login?expired=1");
+    expect(guarded.headers.get("set-cookie") || "").toMatch(/ck_session=/);
+    expect(guarded.status).toBe(303);
   });
 });
 

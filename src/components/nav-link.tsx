@@ -7,7 +7,7 @@ export function NavLink({ href, exact, children }: { href: string; exact?: boole
   const path = usePathname();
   const active = exact || href === "/" ? path === href : path === href || path.startsWith(`${href}/`);
   return (
-    <Link href={href} className={active ? "active" : undefined}>
+    <Link href={href} prefetch className={active ? "active" : undefined}>
       {children}
     </Link>
   );
