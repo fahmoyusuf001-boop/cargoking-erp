@@ -199,6 +199,50 @@ export function nextFieldPanel(state: FieldPanel, action: "toggle" | "cancel"): 
   return { open: true, generation: state.generation };
 }
 
+export function fieldRowMatches(row: {
+  blNumber: string;
+  client: string;
+  consignee: string;
+  entryNumber: string;
+  containerText: string;
+  shippingLine: string;
+  loadedByName: string;
+  trucks: string;
+  confirmedByName: string;
+  notes: string;
+  followUps: { chasedByName: string; note: string }[];
+}, q: string, client: string): boolean {
+  if (client && row.client !== client) return false;
+  const query = q.trim().toLowerCase();
+  if (!query) return true;
+  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
+  return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
+}
+
+/** Larger type for a short list, down to 7pt when the page is full. Wider tables step down half a point. */
+export function fieldPdfFontSize(rowCount: number, columnCount: number): number {
+  const byRows = rowCount <= 6 ? 12 : rowCount <= 14 ? 10 : rowCount <= 28 ? 8.5 : rowCount <= 45 ? 7.5 : 7;
+  const wide = columnCount >= 9 ? 0.5 : columnCount >= 8 ? 0.25 : 0;
+  return Math.max(7, Math.round((byRows - wide) * 10) / 10);
+}
+
+/** Widths add up to the printable page width. Nothing is left over and nothing is dropped. */
+export function fieldPdfColumnWidths(weights: number[], contentWidth: number): number[] {
+  const sum = weights.reduce((total, weight) => total + weight, 0) || 1;
+  const widths = weights.map((weight) => Math.floor((weight / sum) * contentWidth * 100) / 100);
+  const used = widths.reduce((total, width) => total + width, 0);
+  widths[widths.length - 1] = Math.round((widths[widths.length - 1] + (contentWidth - used)) * 100) / 100;
+  return widths;
+}
+
+export function awaitingPdfSections<T extends { missing: "do" | "entry" | null; days: number | null }>(rows: T[]): { title: string; tone: "amber" | "red"; rows: T[] }[] {
+  const byDays = (left: T, right: T) => (right.days ?? -1) - (left.days ?? -1);
+  return [
+    { title: "ENTRY READY – NO D.O.", tone: "amber", rows: rows.filter((row) => row.missing === "do").sort(byDays) },
+    { title: "D.O. READY – NO ENTRY", tone: "red", rows: rows.filter((row) => row.missing === "entry").sort(byDays) },
+  ];
+}
+
 export function containerSummary(numbers: string[]): string {
   const clean = numbers.map((number) => number.trim()).filter(Boolean);
   if (!clean.length) return "0";

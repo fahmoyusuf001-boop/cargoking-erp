@@ -13,7 +13,9 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { confirmLoadingIssues, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldShippingLine, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { awaitingPdfSections, confirmLoadingIssues, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, followUpIssues, loadedByChoice, loadingEligible, loadingLate, missingPiece, nextFieldPanel, queueBucket, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
+import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
 import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
@@ -99,6 +101,47 @@ describe("field loading eligibility", () => {
     expect(fieldShippingLine("Evergreen")).toBe("EVERGREEN");
     expect(fieldShippingLine("")).toBe("—");
     expect(fieldShippingLine(null)).toBe("—");
+  });
+
+  it("fits every column on the page and uses larger type for a short list", () => {
+    const wide = fieldPdfColumnWidths([1.25, 1.05, 1.35, 2.1, 1.05, 1.05, 1, 0.75, 1.7], FIELD_PDF_PAGE.width - FIELD_PDF_PAGE.margin * 2);
+    const content = FIELD_PDF_PAGE.width - FIELD_PDF_PAGE.margin * 2;
+    expect(wide).toHaveLength(9);
+    expect(wide.reduce((sum, width) => sum + width, 0)).toBeCloseTo(content, 2);
+    expect(Math.min(...wide)).toBeGreaterThan(40);
+    expect(fieldPdfFontSize(3, 7)).toBeGreaterThan(fieldPdfFontSize(60, 9));
+    expect(fieldPdfFontSize(80, 9)).toBe(7);
+    const sections = awaitingPdfSections([
+      { missing: "entry" as const, days: 1, bl: "new" },
+      { missing: "do" as const, days: 6, bl: "old" },
+      { missing: "do" as const, days: 2, bl: "mid" },
+      { missing: "entry" as const, days: 9, bl: "late" },
+    ]);
+    expect(sections[0].title).toBe("ENTRY READY – NO D.O.");
+    expect(sections[0].tone).toBe("amber");
+    expect(sections[0].rows.map((row) => row.bl)).toEqual(["old", "mid"]);
+    expect(sections[1].title).toBe("D.O. READY – NO ENTRY");
+    expect(sections[1].rows.map((row) => row.bl)).toEqual(["late", "new"]);
+    expect(fieldRowMatches({ blNumber: "BL1", client: "KAISH", consignee: "Northline", entryNumber: "", containerText: "", shippingLine: "", loadedByName: "", trucks: "", confirmedByName: "", notes: "", followUps: [] }, "north", "")).toBe(true);
+  });
+
+  it("prints a plain landscape list without a letterhead", async () => {
+    const pdf = await fieldLoadingPdf({
+      title: "Awaiting D.O. or Entry",
+      printedAt: "16 Dec 2026, 20:47 EAT",
+      headers: ["BL", "Client", "Containers"],
+      weights: [1, 1, 2],
+      sections: [
+        { title: "ENTRY READY – NO D.O.", tone: "amber", rows: [{ cells: ["BL1", "KAISH", "2 · DMOU1, DMOU2"], late: true }] },
+        { title: "D.O. READY – NO ENTRY", tone: "red", rows: [{ cells: ["BL2", "ORIENT", "1 · DMOU3"], late: false }] },
+      ],
+    });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    const doc = await PDFDocument.load(pdf);
+    const page = doc.getPages()[0];
+    const size = page.getSize();
+    expect(size.width).toBeGreaterThan(size.height);
+    expect(Math.round(size.width)).toBe(842);
   });
 });
 

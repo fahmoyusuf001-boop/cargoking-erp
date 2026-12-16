@@ -1,21 +1,15 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
+import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
-import { daysSinceDo, loadingLate } from "@/lib/field-loading";
-
-export const dynamic = "force-dynamic";
+import { daysSinceDo, fieldRowMatches, loadingLate } from "@/lib/field-loading";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { fieldStaff, listFieldLoading, type FieldQueueRow } from "@/server/field-loading";
+import { fieldStaff, listFieldLoading } from "@/server/field-loading";
 
-function matches(row: FieldQueueRow, q: string, client: string): boolean {
-  if (client && row.client !== client) return false;
-  if (!q) return true;
-  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
-}
+export const dynamic = "force-dynamic";
 
 export default async function FieldLoadingPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; client?: string; missing?: string; ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -31,7 +25,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   ]);
   const source = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const clients = [...new Set(source.map((row) => row.client))].filter((name) => name && name !== "—").sort();
-  const shown = source.filter((row) => matches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const shown = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
   const today = nairobiToday();
   const canConfirm = canConfirmFieldLoading(user);
   const canUndo = canUndoFieldLoading(user);
@@ -54,6 +48,11 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
     return text ? `/field-loading?${text}` : "/field-loading";
   };
   const chasedAtDefault = nairobiDateTimeLocal();
+  const printParams = new URLSearchParams({ tab });
+  if (q) printParams.set("q", q);
+  if (client) printParams.set("client", client);
+  if (tab === "awaiting" && missing) printParams.set("missing", missing);
+  const printHref = `/api/field-loading/pdf?${printParams.toString()}`;
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -91,6 +90,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           </label>
         ) : null}
         <button className="btn" type="submit">Search</button>
+        <DocLink className="btn secondary" href={printHref}>Print PDF</DocLink>
       </form>
       {!canConfirm ? <p className="muted">You can look. Logging a follow-up and confirming a load need Delivery Order access, or Admin or Super Admin.</p> : null}
       <div className="table-scroll">
