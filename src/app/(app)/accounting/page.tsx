@@ -19,10 +19,13 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
   if (!can(user, "ACCOUNTS", "view")) redirect("/");
   const query = await searchParams;
   const deposits = query.tab === "deposits";
-  const notice = query.find ? await searchInModule(user, deposits ? "deposits" : "accounts", query.find) : null;
+  const [notice, depositCounts, approvals, statements] = await Promise.all([
+    query.find ? searchInModule(user, deposits ? "deposits" : "accounts", query.find) : Promise.resolve(null),
+    countDeposits(user),
+    listApprovals(),
+    listStatements(user),
+  ]);
   const tab = deposits ? "deposits" : notice?.tab === "approval" || notice?.tab === "statements" ? notice.tab : query.tab === "statements" ? "statements" : "approval";
-  const depositCounts = await countDeposits(user);
-  const [approvals, statements] = await Promise.all([listApprovals(), listStatements(user)]);
   const admin = isAdmin(user) || isSuperAdmin(user);
   const reminder = statements && inFirstWeek(statements.today)
     ? statements.rows.filter((row) => row.monthKey === statements.previousMonth && !row.complete)

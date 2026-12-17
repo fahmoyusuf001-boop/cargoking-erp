@@ -14,11 +14,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
   const superAdmin = isSuperAdmin(user);
-  if (superAdmin) await ensureOfficeRoles();
   const query = await searchParams;
-  const people = await listPeople();
-  const depositRoles = superAdmin ? await listDepositGrantRoles() : [];
-  const payRoles = superAdmin ? await listTransportPayRoles() : [];
+  const [people, depositRoles, payRoles] = await Promise.all([
+    listPeople(),
+    superAdmin ? listDepositGrantRoles() : Promise.resolve([]),
+    superAdmin ? listTransportPayRoles() : Promise.resolve([]),
+    superAdmin ? ensureOfficeRoles() : Promise.resolve(),
+  ]);
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   return (
     <>

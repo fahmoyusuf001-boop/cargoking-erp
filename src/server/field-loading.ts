@@ -185,7 +185,9 @@ export const countPendingFieldLoading = cache(async (): Promise<number> => {
     select: { id: true, blNumber: true, containers: { select: { number: true } }, fieldLoadings: { select: { lines: { select: { containerNumber: true } } } } },
   });
   const pending = rows.filter((row) => !loadCovered(row.containers.map((container) => container.number), row.fieldLoadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) }))));
-  await ensureFieldAlerts(pending);
+  void ensureFieldAlerts(pending).catch((error) => {
+    console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
+  });
   return pending.length;
 });
 
@@ -214,7 +216,9 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
   awaiting.sort((a, b) => (a.waitingSince || "9999").localeCompare(b.waitingSince || "9999"));
   pending.sort((a, b) => (a.doDate || "9999").localeCompare(b.doDate || "9999"));
   delivered.sort((a, b) => (b.confirmedAt?.getTime() || 0) - (a.confirmedAt?.getTime() || 0));
-  await ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber })));
+  void ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber }))).catch((error) => {
+    console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
+  });
   return { awaiting, pending, delivered };
 });
 

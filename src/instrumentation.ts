@@ -7,10 +7,10 @@ export async function register() {
     const { startDutyHost } = await import("./server/duty-host");
     startDutyHost();
     startReminderScheduler();
-    await importDiskUploads().catch((error) => {
+    void importDiskUploads().catch((error) => {
       console.warn("Upload import failed.", error instanceof Error ? error.message : error);
     });
-    await backfillDeliveryGateIn().catch((error) => {
+    void backfillDeliveryGateIn().catch((error) => {
       console.warn("Delivery gate-in backfill failed.", error instanceof Error ? error.message : error);
     });
   }

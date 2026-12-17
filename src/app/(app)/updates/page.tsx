@@ -58,19 +58,20 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   }
   const query = await searchParams;
   const find = (query.find || "").trim();
-  const notice = find ? await searchInModule(user, "updates", find) : null;
-  const tab = notice?.tab ? readTab(notice.tab) : query.tab ? readTab(query.tab) : "gate";
-  const [all, vessel, discharge, gate, registered] = await Promise.all([
+  const [notice, all, vessel, discharge, gate, registered, requestedIds, settings] = await Promise.all([
+    find ? searchInModule(user, "updates", find) : Promise.resolve(null),
     listUpdates(user, "all"),
     listUpdates(user, "vessel"),
     listUpdates(user, "discharge"),
     listUpdates(user, "gate"),
     listUpdates(user, "registered"),
+    pendingDeleteBlIds(),
+    getSettings(),
   ]);
+  const tab = notice?.tab ? readTab(notice.tab) : query.tab ? readTab(query.tab) : "gate";
   const lists = { all, vessel, discharge, gate, registered };
   const { rows, today } = lists[tab];
-  const requested = new Set(await pendingDeleteBlIds());
-  const settings = await getSettings();
+  const requested = new Set(requestedIds);
   const q = (query.q || "").trim().toLowerCase();
   const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
   const pin = notice?.pinId;

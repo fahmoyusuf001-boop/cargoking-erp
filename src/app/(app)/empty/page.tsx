@@ -12,9 +12,11 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
   const user = (await getCurrentUser())!;
   if (!can(user, "EMPTY", "view")) redirect("/");
   const query = await searchParams;
-  const notice = query.find ? await searchInModule(user, "empty", query.find) : null;
+  const [notice, board] = await Promise.all([
+    query.find ? searchInModule(user, "empty", query.find) : Promise.resolve(null),
+    emptyBoard(user),
+  ]);
   const tab = query.tab === "confirmed" || query.tab === "release" || query.tab === "alerts" ? query.tab : "fresh";
-  const board = await emptyBoard(user);
   const openAlerts = board.alerts.filter((alert) => alert.status === "OPEN").length;
   return (
     <>

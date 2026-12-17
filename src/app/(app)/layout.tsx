@@ -25,10 +25,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
   if (session.status !== "ok") redirect("/login");
   const user = session.user;
-  const pendingAccounts = isAdmin(user) ? await countPendingAccounts() : 0;
-  const deleteRequests = isSuperAdmin(user) ? await countPendingDeleteRequests() : 0;
-  const doAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
-  const fieldWaiting = canConfirmFieldLoading(user) ? await countPendingFieldLoading() : 0;
+  const [pendingAccounts, deleteRequests, doAlerts, fieldWaiting] = await Promise.all([
+    isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
+    isSuperAdmin(user) ? countPendingDeleteRequests() : Promise.resolve(0),
+    seesDoEntryAlert(user) ? countUnseenDoEntryAlerts(user) : Promise.resolve(0),
+    canConfirmFieldLoading(user) ? countPendingFieldLoading() : Promise.resolve(0),
+  ]);
   const links = officeLinks(user).map((link) => {
     if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };

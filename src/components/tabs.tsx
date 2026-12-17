@@ -1,14 +1,20 @@
-import Link from "next/link";
+"use client";
 
-export function Tabs({ tabs, plain }: { tabs: { href: string; label: string; count?: number; active: boolean }[]; plain?: boolean }) {
+import { useState } from "react";
+
+/** Full page links. Next.js <Link> keeps the same path and only changes the query, and that soft navigation does not refresh these server pages, so a tab click looks dead. */
+export function Tabs({ tabs }: { tabs: { href: string; label: string; count?: number; active: boolean }[]; plain?: boolean }) {
+  const [pending, setPending] = useState("");
   return (
     <div className="tabs">
       {tabs.map((tab) => {
-        const className = tab.active ? "tab on" : "tab";
-        const body = <>{tab.label}{typeof tab.count === "number" ? <span className="count">{tab.count}</span> : null}</>;
-        return plain
-          ? <a key={tab.href} href={tab.href} className={className} aria-current={tab.active ? "page" : undefined}>{body}</a>
-          : <Link key={tab.href} href={tab.href} className={className}>{body}</Link>;
+        const pressed = pending === tab.href;
+        return (
+          <a key={tab.href} href={tab.href} className={tab.active ? "tab on" : pressed ? "tab pending" : "tab"} aria-current={tab.active ? "page" : undefined} onClick={() => setPending(tab.href)}>
+            {tab.label}
+            {typeof tab.count === "number" ? <span className="count">{tab.count}</span> : null}
+          </a>
+        );
       })}
     </div>
   );

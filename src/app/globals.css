@@ -129,6 +129,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 999px; padding: 7px 12px; text-decoration: none; font-weight: 700; font-size: 14px; }
 .tab:hover { text-decoration: none; border-color: #9ec3e6; }
 .tab.on { background: var(--navy); color: white; border-color: var(--navy); }
+.tab.pending, .nav a.pending { background: var(--accent-soft); border-color: var(--accent); }
+.tab:active { background: var(--accent-soft); }
 .count { min-width: 1.4em; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--navy); font-size: 12px; text-align: center; }
 .tab.on .count { background: rgba(255, 255, 255, 0.2); color: white; }
 .btn:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -233,6 +235,7 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .doc-scroll { width: 100%; max-width: 100%; min-width: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
 .doc-frame { display: block; width: 100%; max-width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .menu-toggle, .nav-backdrop { display: none; }
+.nav-backdrop { pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .brand-slides img { transition: none; }
@@ -313,7 +316,8 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
     padding: 0;
     background: rgba(6, 18, 40, 0.45);
   }
-  .shell.nav-open .nav-backdrop { display: block; }
+  .shell.nav-open .nav-backdrop { display: block; pointer-events: auto; }
+  .tab { min-height: 40px; }
   .section { max-width: 100%; overflow-x: auto; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   label.field input, label.field select, label.field textarea { width: 100%; max-width: 100%; }

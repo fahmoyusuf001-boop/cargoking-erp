@@ -760,18 +760,36 @@ export async function decidePayment(actorId: string, paymentId: string, decision
   }
 }
 
-async function monthState(monthKey: string) {
-  const closed = await prisma.statementMonth.findUnique({ where: { monthKey } });
-  const bls = await prisma.billOfLading.findMany({
-    where: { gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
-    include: { accounting: true, attachments: { where: { superseded: false, slotKey: "invoice:portCfs" } } },
-  });
-  const inMonth = bls.filter((bl) => monthKeyFromDate(isoDate(bl.gateInDate)) === monthKey);
-  const complete = inMonth.filter((bl) => {
+const statementMonthFacts = cache(async () => {
+  const [closedRows, bls] = await Promise.all([
+    prisma.statementMonth.findMany({ select: { monthKey: true, closedAt: true } }),
+    prisma.billOfLading.findMany({
+      where: { gateInDate: { not: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
+      select: {
+        gateInDate: true,
+        accounting: true,
+        attachments: { where: { superseded: false, slotKey: "invoice:portCfs" }, select: { id: true } },
+      },
+    }),
+  ]);
+  const byMonth = new Map<string, { total: number; complete: number }>();
+  for (const bl of bls) {
+    const key = monthKeyFromDate(isoDate(bl.gateInDate));
+    if (!key) continue;
+    const bucket = byMonth.get(key) ?? { total: 0, complete: 0 };
+    bucket.total += 1;
     const draft = draftFrom(bl.accounting, "CONTAINERIZED");
-    return statementComplete(draft, { portCfs: bl.attachments.length > 0 });
-  }).length;
-  return { closed: Boolean(closed?.closedAt), total: inMonth.length, complete, locked: monthLocked({ closed: Boolean(closed?.closedAt), total: inMonth.length, complete }) };
+    if (statementComplete(draft, { portCfs: bl.attachments.length > 0 })) bucket.complete += 1;
+    byMonth.set(key, bucket);
+  }
+  return { byMonth, closed: new Set(closedRows.filter((row) => row.closedAt).map((row) => row.monthKey)) };
+});
+
+async function monthState(monthKey: string) {
+  const facts = await statementMonthFacts();
+  const bucket = facts.byMonth.get(monthKey) ?? { total: 0, complete: 0 };
+  const closed = facts.closed.has(monthKey);
+  return { closed, total: bucket.total, complete: bucket.complete, locked: monthLocked({ closed, total: bucket.total, complete: bucket.complete }) };
 }
 
 function draftFrom(
@@ -1070,7 +1088,7 @@ export async function saveContainerReturn(
 
 export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   const today = nairobiToday();
-  const [updates, delivery, approvals, statements, empties] = await Promise.all([
+  const [updates, delivery, approvals, statements, empties, rejected, expiries, reefers, telexNotes] = await Promise.all([
     prisma.billOfLading.findMany({
       where: {
         eta: { not: null },
@@ -1084,14 +1102,13 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
     listApprovals(),
     listStatements(user),
     listEmpty(user, "open"),
-  ]);
-  const [rejected, expiries, reefers] = await Promise.all([
     listDelivery(user, "rejected"),
     expiryAlerts(),
     prisma.billOfLading.findMany({
       where: { containers: { some: { containerType: "REEFER" } } },
       select: { id: true, blNumber: true, payments: { where: { kind: "PLUGGING" }, select: { amount: true } } },
     }),
+    prisma.officeAlert.findMany({ where: { userId: user.id, kind: "TELEX_PENDING", status: "OPEN" }, take: 20, orderBy: { createdAt: "desc" } }),
   ]);
   const items = dashboardAlerts(user.roleKeys, {
     today,
@@ -1117,7 +1134,6 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
       .filter((row) => isoDate(row.eta)! <= today)
       .map((row) => ({ id: row.id, blNumber: row.blNumber })),
   });
-  const telexNotes = await prisma.officeAlert.findMany({ where: { userId: user.id, kind: "TELEX_PENDING", status: "OPEN" }, take: 20, orderBy: { createdAt: "desc" } });
   for (const note of telexNotes) {
     items.push({ tone: "amber", title: "Telex pending", detail: note.message, href: note.blId ? `/delivery/${note.blId}?tab=status` : "/delivery?tab=telex" });
   }

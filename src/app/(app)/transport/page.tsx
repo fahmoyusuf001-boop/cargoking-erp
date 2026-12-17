@@ -12,8 +12,10 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
   const user = (await getCurrentUser())!;
   if (!can(user, "TRANSPORT", "view")) redirect("/");
   const query = await searchParams;
-  const notice = query.find ? await searchInModule(user, "transport", query.find) : null;
-  const trucks = await listTrucks(query.type);
+  const [notice, trucks] = await Promise.all([
+    query.find ? searchInModule(user, "transport", query.find) : Promise.resolve(null),
+    listTrucks(query.type),
+  ]);
   const q = (query.q || "").trim();
   const matched = q ? trucks.filter((truck) => truckMatchesQuery(truck, q)) : trucks;
   const groups = groupTruckOwners(matched);

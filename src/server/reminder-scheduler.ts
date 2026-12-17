@@ -61,6 +61,7 @@ export function startReminderScheduler() {
     runDetentionMail().catch((error) => {
       console.warn("Detention alert failed.", error instanceof Error ? error.message : error);
     });
+    // Telex mail stays on this timer. A Delivery Order page load must not wait for SMTP.
     ensureTelexReminders().catch((error) => {
       console.warn("Telex reminder failed.", error instanceof Error ? error.message : error);
     });

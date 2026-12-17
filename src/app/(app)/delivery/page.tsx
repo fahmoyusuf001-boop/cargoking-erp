@@ -17,8 +17,9 @@ import { SearchBanner } from "@/components/search-banner";
 import { countDeposits } from "@/server/deposits";
 import { countUnseenDoEntryAlerts, listDelivery, listTelexPending } from "@/server/flow-store";
 import { searchInModule } from "@/server/module-search";
-import { ensureTelexReminders } from "@/server/telex-reminder";
 import { getDoPerformanceRules, loadDoPerformance, stepActorsByBl } from "@/server/do-performance";
+
+export const dynamic = "force-dynamic";
 
 const FILE_TABS = [
   ["fresh", "Fresh Files"],
@@ -53,16 +54,17 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const period = parsePeriod(query.from, query.to);
   const sort = parseSort(query.sort);
   const dir = query.dir === "asc" ? "asc" : "desc";
-  const performance = tab === "performance" ? await loadDoPerformance(user, { from: period.from, to: period.to, client: query.client || "all", label: period.label }) : null;
-  const clockRules = fileTab === "issued" || fileTab === "status" ? await getDoPerformanceRules() : null;
+  const find = (query.find || "").trim();
+  const [performance, clockRules, entryAlerts, telex, depositCounts, notice] = await Promise.all([
+    tab === "performance" ? loadDoPerformance(user, { from: period.from, to: period.to, client: query.client || "all", label: period.label }) : Promise.resolve(null),
+    fileTab === "issued" || fileTab === "status" ? getDoPerformanceRules() : Promise.resolve(null),
+    seesDoEntryAlert(user) ? countUnseenDoEntryAlerts(user) : Promise.resolve(0),
+    listTelexPending(user),
+    countDeposits(user),
+    find ? searchInModule(user, tab === "deposits" ? "deposits" : "delivery", find) : Promise.resolve(null),
+  ]);
   const actors = clockRules ? await stepActorsByBl(rows.map((row) => row.id)) : new Map();
   const scoreOf = (row: (typeof rows)[number]) => clockRules ? scoreListed(row, clockRules, actors.get(row.id)) : null;
-  const entryAlerts = seesDoEntryAlert(user) ? await countUnseenDoEntryAlerts(user) : 0;
-  const telex = await listTelexPending(user);
-  await ensureTelexReminders(new Date()).catch(() => undefined);
-  const depositCounts = await countDeposits(user);
-  const find = (query.find || "").trim();
-  const notice = find ? await searchInModule(user, tab === "deposits" ? "deposits" : "delivery", find) : null;
   if (tab !== "deposits" && notice?.tab && notice.tab !== tab && notice.tab !== "deposits") redirect(`/delivery?tab=${notice.tab}&find=${encodeURIComponent(find)}`);
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
