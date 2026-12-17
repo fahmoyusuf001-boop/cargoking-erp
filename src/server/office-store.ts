@@ -2,7 +2,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { vesselStatusLabel } from "@/lib/kpa-vessels";
-import { arrivalLabel } from "@/lib/vessel-arrival";
+import { arrivalLabel, vesselKey } from "@/lib/vessel-arrival";
 import { fileFlags, savedWithFlagNote, type FileFlag } from "@/lib/file-flags";
 import {
   accountingBreakdown,
@@ -14,6 +14,7 @@ import {
   type InvoiceFile,
   clientIssues,
   clientLabel,
+  blNumberIssue,
   duplicateBl,
   dischargeCountIssue,
   earliestDate,
@@ -535,7 +536,8 @@ export async function backfillDeliveryGateIn(): Promise<number> {
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   if (actorId) await requireUpdatesEditor(actorId);
   const blNumber = input.blNumber.trim();
-  if (!blNumber) throw new OfficeError("BL number is required");
+  const blProblem = blNumberIssue(blNumber, input.consigneeName, input.client, input.clientOther);
+  if (blProblem) throw new OfficeError(blProblem);
   const goodsProblem = goodsDescriptionIssue(input.goodsDescription);
   if (goodsProblem) throw new OfficeError(goodsProblem);
   const goodsDescription = (input.goodsDescription || "").trim();
@@ -651,16 +653,22 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       if (existing) await prisma.container.update({ where: { id: existing.id }, data: containerData(line) });
       else await prisma.container.create({ data: { blId: existingId, ...containerData(line) } });
     }
+    const vesselChanged = vesselKey(previous.vessel, previous.voyage) !== vesselKey(data.vessel, data.voyage);
     await prisma.billOfLading.update({
       where: { id: existingId },
       data: {
         ...data,
         ...(dangerChanged ? { dangerousConfirmedBy: actor?.name || "Updates", dangerousConfirmedAt: confirmedAt } : {}),
+        ...(vesselChanged ? { vesselArrivedAt: null, vesselArrivalSource: null, vesselArrivedById: null, vesselArrivalHold: false } : {}),
       },
     });
     const before = {
+      "BL number": previous.blNumber,
       Consignee: previous.consignee.name,
+      Client: clientLabel(previous.officeClient, previous.officeClientOther),
+      "Date received": isoDate(previous.dateReceived) || "",
       "Description of Goods": (previous.goodsDescription || "").trim(),
+      "Cargo type": previous.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       ETA: isoDate(previous.eta) || "",
       "Discharge status": previous.dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE DISCHARGED",
       "How many discharged": previous.dischargedCount == null ? "" : String(previous.dischargedCount),
@@ -671,8 +679,12 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       Containers: previous.containers.map((container) => `${container.number} ${container.size} ${container.containerType}`).join(", "),
     };
     const after = {
+      "BL number": blNumber,
       Consignee: input.consigneeName.trim(),
+      Client: clientLabel(input.client, input.clientOther),
+      "Date received": isoDate(data.dateReceived) || "",
       "Description of Goods": goodsDescription,
+      "Cargo type": input.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       ETA: isoDate(data.eta) || "",
       "Discharge status": dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE DISCHARGED",
       "How many discharged": dischargeStatus === "DISCHARGED" && dischargedCount != null ? String(dischargedCount) : "",

@@ -13,7 +13,7 @@ import { SearchBanner } from "@/components/search-banner";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
-import { containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 
 const TITLES: Record<UpdatesListTab, string> = {
@@ -108,6 +108,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <td>{row.clientLabel || "—"}</td>
       <td>
         <BlToggle id={row.id} blNumber={row.blNumber} />
+        {(() => {
+          const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther);
+          return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"} title={flag.text}>{flag.label}</span> : null;
+        })()}
+        {editor ? <Link href={`/updates/${row.id}`}>Edit</Link> : null}
         {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
       </td>
       <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>

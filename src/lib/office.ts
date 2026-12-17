@@ -233,6 +233,34 @@ export function goodsLabel(value: string | null | undefined): string {
   return text || "Not set";
 }
 
+/** Letters and digits only, so "ELONG." and "elong" compare as the same name. */
+export function blNameKey(value: string | null | undefined): string {
+  return (value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export type BlNumberFlag = { tone: "red" | "amber"; label: string; text: string };
+
+/** A saved BL that is a name, has no digits, is too short, or has characters a bill of lading does not use. */
+export function blNumberFlag(bl: string | null | undefined, consignee?: string | null, client?: string | null, clientOther?: string | null): BlNumberFlag | null {
+  const text = (bl || "").trim();
+  if (!text) return { tone: "red", label: "Check BL", text: "BL number is missing" };
+  const key = blNameKey(text);
+  if (consignee && key && blNameKey(consignee) === key) return { tone: "red", label: "Check BL", text: "BL looks invalid — matches consignee" };
+  const clientName = (client || "").trim().toUpperCase() === "OTHER" ? clientOther : client;
+  if (clientName && key && blNameKey(clientName) === key) return { tone: "red", label: "Check BL", text: "BL looks invalid — matches client" };
+  if (!/\d/.test(text)) return { tone: "amber", label: "Check BL", text: "BL missing digits" };
+  if (text.length < 5 || !/^[A-Za-z0-9][A-Za-z0-9/-]*$/.test(text)) return { tone: "amber", label: "Check BL", text: "BL looks invalid" };
+  return null;
+}
+
+export function blNumberIssue(bl: string | null | undefined, consignee?: string | null, client?: string | null, clientOther?: string | null): string | null {
+  const flag = blNumberFlag(bl, consignee, client, clientOther);
+  if (!flag) return null;
+  if (!(bl || "").trim()) return "BL number is required";
+  if (flag.text.includes("matches")) return "BL number cannot be the same as the consignee or client name";
+  return "Enter a valid Bill of Lading number (must include numbers, at least 5 characters)";
+}
+
 export function duplicateBl(existing: string[], candidate: string, ignore?: string): boolean {
   const norm = candidate.trim().toLowerCase();
   if (!norm) return false;

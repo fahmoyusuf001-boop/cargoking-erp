@@ -5,6 +5,7 @@ import { HistoryPanel } from "@/components/history-panel";
 import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { formatDisplayDate, isoDate } from "@/lib/dates";
+import { blNumberFlag } from "@/lib/office";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, canConfirmVesselArrival, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -30,7 +31,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
       <div className="page-head">
         <div>
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
-          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>}</h1>
+          <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>} {(() => { const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther); return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"} title={flag.text}>{flag.text}</span> : null; })()}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
           <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
           {row.vesselArrival ? <p>{row.vesselArrival}</p> : <p className="muted">Vessel not confirmed arrived at Mombasa. Discharge and gate-in stay blank until it is.</p>}

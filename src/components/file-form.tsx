@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string; dischargeEstimated?: boolean; gateEstimated?: boolean };
@@ -52,6 +52,8 @@ export function FileForm({
   const [dischargeStatus, setDischargeStatus] = useState(initial?.dischargeStatus === "DISCHARGED" || datedOnOpen > 0 ? "DISCHARGED" : "NONE_DISCHARGED");
   const [howMany, setHowMany] = useState(initial?.dischargedCount ? String(initial.dischargedCount) : datedOnOpen ? String(datedOnOpen) : "");
   const [client, setClient] = useState(initial?.client || "");
+  const [blNumber, setBlNumber] = useState(initial?.blNumber ?? "");
+  const [consigneeName, setConsigneeName] = useState(initial?.consigneeName ?? "");
   const [station, setStation] = useState(initial?.clearanceStation || "CNT/PORT CLEARANCE");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -109,6 +111,11 @@ export function FileForm({
           setError("Dangerous cargo must be Yes or No");
           return;
         }
+        const blProblem = blNumberIssue(String(form.get("blNumber") || ""), String(form.get("consigneeName") || ""), client, String(form.get("clientOther") || ""));
+        if (blProblem) {
+          setError(blProblem);
+          return;
+        }
         const openedBlank = new Set(
           (initial?.containers || []).filter((saved) => !saved.kind).map((saved) => saved.number.trim().toUpperCase()),
         );
@@ -148,9 +155,14 @@ export function FileForm({
       ))}
       <div className="form-grid">
         <label className="field">Date received<input type="date" name="dateReceived" required defaultValue={initial?.dateReceived ?? ""} /></label>
-        <label className="field">Consignee name<input name="consigneeName" required defaultValue={initial?.consigneeName ?? ""} /></label>
+        <label className="field">Consignee name<input name="consigneeName" required value={consigneeName} onChange={(event) => setConsigneeName(event.target.value)} /></label>
         <label className="field">BL number
-          <input name="blNumber" required defaultValue={initial?.blNumber ?? ""} readOnly={mode === "edit"} />
+          <input name="blNumber" required value={blNumber} onChange={(event) => setBlNumber(event.target.value)} />
+          {(() => {
+            const flag = blNumberFlag(blNumber, consigneeName, client, initial?.clientOther);
+            return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"}>{flag.label}</span> : null;
+          })()}
+          {blNumberFlag(blNumber, consigneeName, client, initial?.clientOther) ? <span className="field-error">{blNumberIssue(blNumber, consigneeName, client, initial?.clientOther)}</span> : null}
         </label>
         <label className="field" style={{ gridColumn: "1 / -1" }}>Description of Goods
           <input name="goodsDescription" required maxLength={300} defaultValue={initial?.goodsDescription ?? ""} />

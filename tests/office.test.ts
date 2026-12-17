@@ -24,7 +24,10 @@ import {
   daysWaitedTone,
   dischargeCountIssue,
   shippingLineFromBl,
+  blNumberFlag,
+  blNumberIssue,
   duplicateBl,
+  fieldChanges,
   invoiceSlot,
   entryNeedsDo,
   isDischarged,
@@ -122,6 +125,24 @@ describe("BL identity and discharge", () => {
     expect(duplicateBl(["DEMOBL11001"], "DEMOBL11001", "DEMOBL11001")).toBe(false);
     expect(duplicateBl(["142650592941"], "142650592941")).toBe(true);
     expect(duplicateBl([], "142650592941")).toBe(false);
+    expect(duplicateBl(["ELONG"], "OOLU8883186530", "ELONG")).toBe(false);
+    expect(blNumberIssue("ELONG", "ELONG", "KAISH")).toBe("BL number cannot be the same as the consignee or client name");
+    expect(blNumberIssue("kaish", "ELONG", "KAISH")).toBe("BL number cannot be the same as the consignee or client name");
+    expect(blNumberIssue("ELONG.", "Elong", "ORIENT")).toBe("BL number cannot be the same as the consignee or client name");
+    expect(blNumberIssue("ELONG", "Northline", "KAISH")).toBe("Enter a valid Bill of Lading number (must include numbers, at least 5 characters)");
+    expect(blNumberIssue("AB1", "Northline", "KAISH")).toBe("Enter a valid Bill of Lading number (must include numbers, at least 5 characters)");
+    expect(blNumberIssue("OOLU 8883186530", "Northline", "KAISH")).toBe("Enter a valid Bill of Lading number (must include numbers, at least 5 characters)");
+    expect(blNumberIssue("OOLU8883186530", "ELONG", "KAISH")).toBeNull();
+    expect(blNumberIssue("140657452498", "ELONG", "KAISH")).toBeNull();
+    expect(blNumberIssue("MEDU/12345", "ELONG", "KAISH")).toBeNull();
+    expect(blNumberIssue("COSU-1234567", "ELONG", "KAISH")).toBeNull();
+    expect(blNumberFlag("ELONG", "ELONG", "KAISH")?.text).toBe("BL looks invalid — matches consignee");
+    expect(blNumberFlag("ELONG", "Northline", "KAISH")?.text).toBe("BL missing digits");
+    expect(blNumberFlag("OOLU8883186530", "ELONG", "KAISH")).toBeNull();
+    expect(fieldChanges(
+      { "BL number": "ELONG", Consignee: "ELONG", Client: "KAISH", Vessel: "LADY JANE", Voyage: "LDJN20266868", "Description of Goods": "GHGG" },
+      { "BL number": "OOLU8883186530", Consignee: "ELONG", Client: "KAISH", Vessel: "LADY JANE", Voyage: "LDJN20266868", "Description of Goods": "Green coffee" },
+    )).toEqual(["BL number: ELONG -> OOLU8883186530", "Description of Goods: GHGG -> Green coffee"]);
     expect(goodsDescriptionIssue("")).toMatch(/required/);
     expect(goodsDescriptionIssue("x".repeat(301))).toMatch(/300/);
     expect(goodsDescriptionIssue("Steel coils")).toBeNull();
