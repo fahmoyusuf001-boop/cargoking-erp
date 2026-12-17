@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import type { FileFlag } from "@/lib/file-flags";
 
-type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string };
+type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string; dischargeEstimated?: boolean; gateEstimated?: boolean };
 
 export function FileForm({
   mode,
@@ -23,7 +23,7 @@ export function FileForm({
     cargoType: CargoChoice;
     dateReceived: string | null;
     eta: string | null;
-    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; gatedInDate?: string | null }[];
+    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; dischargeEstimated?: boolean; gatedInDate?: string | null; gateEstimated?: boolean }[];
     vessel?: string | null;
     voyage?: string | null;
     shippingLine?: string | null;
@@ -46,7 +46,7 @@ export function FileForm({
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
   const [kind, setKind] = useState<ContainerKind | "">("");
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
-  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "" })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "" as const, dischargeDate: "", gatedInDate: "" })));
+  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "", dischargeEstimated: line.dischargeEstimated, gateEstimated: line.gateEstimated })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "" as const, dischargeDate: "", gatedInDate: "" })));
   const [typeErrors, setTypeErrors] = useState(false);
   const datedOnOpen = (initial?.containers || []).filter((line) => (line.dischargeDate || "").trim()).length;
   const [dischargeStatus, setDischargeStatus] = useState(initial?.dischargeStatus === "DISCHARGED" || datedOnOpen > 0 ? "DISCHARGED" : "NONE_DISCHARGED");
@@ -287,10 +287,12 @@ export function FileForm({
                       {warning ? <div className="warn">{warning}</div> : null}
                     </td>
                     <td>
-                      <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value } : item)))} />
+                      <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value, dischargeEstimated: false } : item)))} />
+                      {line.dischargeEstimated && line.dischargeDate ? <span className="pill amber">Est.</span> : null}
                     </td>
                     <td>
-                      <input type="date" value={line.gatedInDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, gatedInDate: event.target.value } : item)))} />
+                      <input type="date" value={line.gatedInDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, gatedInDate: event.target.value, gateEstimated: false } : item)))} />
+                      {line.gateEstimated && line.gatedInDate ? <span className="pill amber">Est.</span> : null}
                     </td>
                   </tr>
                 );

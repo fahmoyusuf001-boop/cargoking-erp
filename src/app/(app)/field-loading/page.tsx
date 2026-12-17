@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
+import { EstDate } from "@/components/est-date";
 import { TruckPick } from "@/components/truck-pick";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
@@ -104,6 +105,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Containers</th>
+                <th>Discharge / Gate in</th>
                 <th>Entry no</th>
                 <th>Missing</th>
                 <th>Waiting since</th>
@@ -122,6 +124,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                     <td>{row.client}</td>
                     <td>{row.consignee}</td>
                     <td>{row.containerText}</td>
+                    <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                     <td>{row.entryNumber || "—"}</td>
                     <td>{row.missing === "entry" ? <span className="pill red">Entry</span> : <span className="pill amber">D.O.</span>}</td>
                     <td>{formatDisplayDate(row.waitingSince)}</td>
@@ -173,6 +176,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Containers</th>
+                <th>Discharge / Gate in</th>
                 <th>Loading date</th>
                 <th>Loaded by</th>
                 <th>Trucks</th>
@@ -190,6 +194,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.containerText}</td>
+                  <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{formatDisplayDate(row.loadedOn)}</td>
                   <td>{row.loadedByName || "—"}</td>
                   <td>{row.trucks || "—"}</td>
@@ -219,6 +224,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Containers</th>
+                <th>Discharge / Gate in</th>
                 <th>Entry no</th>
                 <th>D.O. date</th>
                 <th>Days waiting</th>
@@ -232,6 +238,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.containerText}</td>
+                  <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{row.entryNumber || "—"}</td>
                   <td>{formatDisplayDate(row.doDate)}</td>
                   <td>{row.daysWaiting == null ? "—" : row.daysWaiting}</td>

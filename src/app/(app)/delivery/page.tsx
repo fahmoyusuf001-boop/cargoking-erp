@@ -5,6 +5,7 @@ import { ShippingLineEdit } from "@/components/shipping-line-edit";
 import { Tabs } from "@/components/tabs";
 import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { EstDate } from "@/components/est-date";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { daysWaited, daysWaitedTone, matchesDoSearch } from "@/lib/office";
 import { statementClientTabs } from "@/lib/office";
@@ -198,8 +199,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <tbody>
             {shown.map((row) => (
               <tr key={row.id} className={[row.entryAlert ? "entry-alert" : row.urgent ? "priority" : "", row.id === pin ? "pin" : ""].filter(Boolean).join(" ") || undefined}>
-                <td>{formatDisplayDate(row.gateInDate)}</td>
-                <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+                <td><EstDate value={row.gateInDate} estimated={row.gateEstimated} /></td>
+                <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 <td>{row.clientLabel}</td>
                 <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
                 <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
@@ -225,7 +226,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   const days = daysWaited(row.dischargeDate, end);
                   if (days == null) return "—";
                   const tone = daysWaitedTone(days);
-                  return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.doPaid ? <small style={{ display: "block" }}>to D.O paid</small> : null}</>;
+                  return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.dischargeEstimated ? <> <span className="pill amber">Est.</span></> : null}{row.doPaid ? <small style={{ display: "block" }}>to D.O paid</small> : null}</>;
                 })()}</td>
                 <td>
                   {row.urgent ? <span className="pill red">Urgent</span> : null}

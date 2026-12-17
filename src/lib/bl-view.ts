@@ -18,6 +18,10 @@ export type FullBl = {
   stageLabel: string;
   vessel: string | null;
   voyage: string | null;
+  vesselArrivedAt?: string | null;
+  vesselArrivalSource?: string | null;
+  vesselArrivalHold?: boolean;
+  vesselArrivedByName?: string | null;
   shippingLine: string | null;
   cfsOrPort: string | null;
   goodsDescription: string | null;
@@ -53,6 +57,7 @@ export type FullBl = {
     status: string;
     station: string | null;
     dischargeDate: string | null;
+    dischargeEstimated?: boolean;
     location: string | null;
     dg: boolean;
     shortLanding: boolean;
@@ -209,6 +214,10 @@ export function projectBl(full: FullBl, user: Principal) {
     stageLabel: full.stageLabel,
     vessel: full.vessel,
     voyage: full.voyage,
+    vesselArrivedAt: full.vesselArrivedAt,
+    vesselArrivalSource: full.vesselArrivalSource,
+    vesselArrivalHold: full.vesselArrivalHold,
+    vesselArrivedByName: full.vesselArrivedByName,
     shippingLine: full.shippingLine,
     cfsOrPort: port || clearing ? full.cfsOrPort : null,
     goodsDescription: full.goodsDescription,
@@ -242,6 +251,7 @@ export function projectBl(full: FullBl, user: Principal) {
       status: container.status,
       station: container.station,
       dischargeDate: port || clearing || transport ? container.dischargeDate : null,
+      dischargeEstimated: port || clearing || transport ? Boolean(container.dischargeEstimated) : false,
       location: container.location,
       dg: container.dg,
       shortLanding: container.shortLanding,

@@ -66,13 +66,15 @@ export type FieldQueueRow = {
   transportCompany: string;
   confirmedByName: string;
   confirmedAt: Date | null;
+  portDate: string | null;
+  portEstimated: boolean;
 };
 
 const include = {
   client: { select: { name: true } },
   consignee: { select: { name: true } },
   shippingLine: { select: { name: true } },
-  containers: { select: { number: true, gatedInDate: true, dischargeDate: true }, orderBy: { number: "asc" as const } },
+  containers: { select: { number: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
   fieldLoadings: { include: { confirmedBy: { select: { name: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
@@ -87,11 +89,13 @@ function toRow(bl: {
   entryStatus: string | null;
   entryRegisteredAt: Date | null;
   gateInDate: Date | null;
+  gateEstimated?: boolean;
   dischargeDate: Date | null;
+  dischargeEstimated?: boolean;
   client: { name: string };
   consignee: { name: string };
   shippingLine: { name: string } | null;
-  containers: { number: string; gatedInDate: Date | null; dischargeDate: Date | null }[];
+  containers: { number: string; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
   fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string }[] }[];
@@ -140,7 +144,19 @@ function toRow(bl: {
     transportCompany: [...new Set(loadings.map((loading) => loading.transportCompany).filter(Boolean))].join(", "),
     confirmedByName: latest?.confirmedBy.name || "",
     confirmedAt: latest?.confirmedAt ?? null,
+    ...portStamp(bl),
   };
+}
+
+function portStamp(bl: { gateInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean; containers: { gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[] }): { portDate: string | null; portEstimated: boolean } {
+  const marks = [
+    ...bl.containers.map((container) => ({ date: isoDate(container.dischargeDate), estimated: Boolean(container.dischargeEstimated) })),
+    ...bl.containers.map((container) => ({ date: isoDate(container.gatedInDate), estimated: Boolean(container.gateEstimated) })),
+    { date: isoDate(bl.dischargeDate), estimated: Boolean(bl.dischargeEstimated) },
+    { date: isoDate(bl.gateInDate), estimated: Boolean(bl.gateEstimated) },
+  ].filter((mark) => mark.date);
+  const earliest = marks.sort((a, b) => (a.date || "").localeCompare(b.date || ""))[0];
+  return { portDate: earliest?.date || null, portEstimated: Boolean(earliest?.estimated) };
 }
 
 async function ensureFieldAlerts(pending: { id: string; blNumber: string }[]) {

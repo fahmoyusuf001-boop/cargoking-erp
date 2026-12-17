@@ -110,7 +110,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         {row.flags.length ? <span className={row.flags.some((flag) => flag.tone === "red") ? "pill red" : "pill amber"} title={row.flags.map((flag) => flag.text).join("\n")}>⚑</span> : null}
       </td>
       <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}{(row.goodsDescription || "").length > 40 ? "…" : ""}</td>
-      <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}</td>
+      <td>{row.vessel || "—"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? <div>{row.vesselCheck}</div> : null}{row.vesselArrival ? <div>{row.vesselArrival}</div> : null}</td>
       <td>
         {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
         {dangerousTag(row.dangerousCargo, row.imdgClass) ? <div className={`pill ${row.dangerousCargo === true ? "red" : "amber"}`}>{dangerousTag(row.dangerousCargo, row.imdgClass)}</div> : null}
@@ -120,7 +120,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       </td>
       <td>{formatDisplayDate(row.eta)}</td>
       <td>{stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}</td>
-      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}</td>
+      <td>{storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
       <td>
         {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}
         {row.entryRegistered ? <span className="pill green">Entry</span> : null}
@@ -132,7 +132,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         const days = daysWaited(start, end);
         if (days == null) return null;
         const tone = daysWaitedTone(days);
-        return tone ? <span className={`pill ${tone}`}>{days}</span> : days;
+        return <>{tone ? <span className={`pill ${tone}`}>{days}</span> : days}{row.dischargeEstimated ? <> <span className="pill amber">Est.</span></> : null}</>;
       })()}</td> : null}
       <td>
         {row.clearanceLabel}
@@ -145,8 +145,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       containers={row.containers.map((container) => ({
         number: container.number,
         sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
-        discharge: formatDisplayDate(container.dischargeDate),
-        gateIn: container.gatedInDate ? formatDisplayDate(container.gatedInDate) : "",
+        discharge: `${formatDisplayDate(container.dischargeDate)}${container.dischargeEstimated ? " Est." : ""}`,
+        gateIn: container.gatedInDate ? `${formatDisplayDate(container.gatedInDate)}${container.gateEstimated ? " Est." : ""}` : "",
       }))}
     />
     </Fragment>
@@ -180,7 +180,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <div>
           <p className="label">Updates · {today}</p>
           <h1>{TITLES[tab]} {editor ? null : <span className="pill ink">Read only</span>}</h1>
-          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. An entry number finishes it on Entry Registered.</p>
+          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. It moves from Awaiting Vessel to Awaiting Discharge five days before the ETA. An entry number finishes it on Entry Registered.</p>
         </div>
         <div className="row">
           {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}

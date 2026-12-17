@@ -6,7 +6,8 @@ import { UploadSlot } from "@/components/upload-slot";
 import { EntryNumberField } from "@/components/entry-number-field";
 import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
-import { can, canOverrideReady } from "@/lib/permissions";
+import { arrivalLabel } from "@/lib/vessel-arrival";
+import { can, canConfirmVesselArrival, canOverrideReady } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { STAGES } from "@/lib/stages";
 import { getCurrentUser } from "@/lib/session";
@@ -73,6 +74,15 @@ export default async function BlPage({
             <p className="muted" style={{ marginTop: 8 }}>
               Duty {view.payment.duty} · Shipping {view.payment.shipping} · Port {view.payment.port}
             </p>
+            <p>{arrivalLabel({ arrivedAt: view.vesselArrivedAt, source: view.vesselArrivalSource, hold: Boolean(view.vesselArrivalHold), by: view.vesselArrivedByName }) || "Vessel not confirmed arrived at Mombasa."}</p>
+            {canConfirmVesselArrival(user) ? (
+              <form action="/api/updates/vessel-arrival" method="post">
+                <input type="hidden" name="blId" value={loaded.full.id} />
+                <input type="hidden" name="back" value={`/bls/${loaded.full.id}`} />
+                <input type="hidden" name="arrived" value={view.vesselArrivedAt && !view.vesselArrivalHold ? "no" : "yes"} />
+                <button className="btn secondary" type="submit">{view.vesselArrivedAt && !view.vesselArrivalHold ? "Clear Mombasa arrival" : "Vessel arrived (Mombasa)"}</button>
+              </form>
+            ) : null}
           </div>
         </div>
       </section>
@@ -168,8 +178,8 @@ export default async function BlPage({
                   <td>{container.number}</td>
                   <td>{container.size}{container.type}</td>
                   <td>{container.status}</td>
-                  <td>{formatDisplayDate(container.dischargeDate)}</td>
-                  <td>{formatDisplayDate(container.freeDaysEnd)}{container.daysLeft != null ? ` (${container.daysLeft}d)` : ""}</td>
+                  <td>{formatDisplayDate(container.dischargeDate)}{container.dischargeEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
+                  <td>{formatDisplayDate(container.freeDaysEnd)}{container.daysLeft != null ? ` (${container.daysLeft}d)` : ""}{container.dischargeEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 </tr>
               ))}
             </tbody>

@@ -288,6 +288,14 @@ export function canUndoFieldLoading(user: { email?: string | null; roleKeys?: st
   return isSuperAdmin(user) || isAdmin(user as Principal);
 }
 
+/** Updates team, clearing officers (operations), Admin, and Super Admin can confirm a Mombasa arrival. */
+export function canConfirmVesselArrival(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user as Principal)) return true;
+  const keys = user.roleKeys || [];
+  return keys.includes("UPDATES") || keys.includes("CLEARING_OFFICER");
+}
+
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {

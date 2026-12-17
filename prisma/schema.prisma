@@ -149,6 +149,7 @@ model User {
   doFollowUpsChased     FieldDoFollowUp[] @relation("FieldDoChasedBy")
   doFollowUpsRecorded   FieldDoFollowUp[] @relation("FieldDoRecordedBy")
   fieldLoadsRecorded    FieldLoadCapture[] @relation("FieldLoadRecorded")
+  vesselArrivals        BillOfLading[] @relation("VesselArrivedBy")
 }
 
 model UserPermission {
@@ -351,7 +352,16 @@ model BillOfLading {
   demo                       Boolean    @default(false)
   dateReceived               DateTime?
   dischargeDate              DateTime?
+  dischargeEstimated         Boolean    @default(false)
+  dischargeConfirmed         Boolean    @default(false)
   gateInDate                 DateTime?
+  gateEstimated              Boolean    @default(false)
+  gateConfirmed              Boolean    @default(false)
+  vesselArrivedAt            DateTime?
+  vesselArrivalSource        String?
+  vesselArrivedById          String?
+  vesselArrivedBy            User?      @relation("VesselArrivedBy", fields: [vesselArrivedById], references: [id], onDelete: SetNull)
+  vesselArrivalHold          Boolean    @default(false)
   dischargeStatus            String     @default("NONE_DISCHARGED")
   dischargedCount            Int?
   looseWeightKg              Decimal?   @db.Decimal(14, 2)
@@ -405,8 +415,12 @@ model Container {
   weightKg      Decimal?  @db.Decimal(14, 2)
   status        String    @default("EXPECTED")
   station       String?
-  dischargeDate DateTime?
-  gatedInDate   DateTime?
+  dischargeDate      DateTime?
+  dischargeEstimated Boolean   @default(false)
+  dischargeConfirmed Boolean   @default(false)
+  gatedInDate        DateTime?
+  gateEstimated      Boolean   @default(false)
+  gateConfirmed      Boolean   @default(false)
   location      String?
   dg            Boolean   @default(false)
   shortLanding  Boolean   @default(false)

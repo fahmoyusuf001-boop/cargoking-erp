@@ -1,6 +1,12 @@
+import https from "node:https";
+import tls from "node:tls";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import ExcelJS from "exceljs";
 import { isoDate } from "@/lib/dates";
+import { fetchFailureDetail, vesselHasArrived } from "@/lib/vessel-arrival";
 import { prisma } from "@/lib/prisma";
+import { applyEstimatedPortDates, noteAutomaticArrival } from "@/server/vessel-arrival";
 import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
 import {
@@ -20,12 +26,51 @@ import {
   type VesselStatus,
 } from "@/lib/kpa-vessels";
 
-const USER_AGENT = "CargokingERP/1.0 (public vessel list; https://erp.cargokingexp.co.ke)";
+const USER_AGENT = "Mozilla/5.0 (compatible; CargokingERP/1.0; +https://erp.cargokingexp.co.ke)";
+
+/** KPA publishes the leaf certificate only. Node then reports "fetch failed" / UNABLE_TO_VERIFY_LEAF_SIGNATURE. The Sectigo intermediate is public and is added beside the system roots; verification stays on. */
+const KPA_CA = [...tls.rootCertificates, readFileSync(path.join(process.cwd(), "src/lib/certs/sectigo-public-server-authentication-ca-dv-r36.pem"), "utf8")];
+
+function httpsBuffer(url: string, redirects = 0): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const host = new URL(url).hostname;
+    const req = https.get(url, {
+      ca: host === "kpa.co.ke" || host.endsWith(".kpa.co.ke") ? KPA_CA : undefined,
+      servername: host,
+      headers: { "user-agent": USER_AGENT, accept: "*/*" },
+      timeout: 20_000,
+    }, (res) => {
+      const status = res.statusCode || 0;
+      const location = res.headers.location;
+      if (status >= 300 && status < 400 && location && redirects < 4) {
+        res.resume();
+        httpsBuffer(new URL(location, url).toString(), redirects + 1).then(resolve, reject);
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        res.resume();
+        reject(new Error(`HTTP ${status}`));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      res.on("end", () => resolve(Buffer.concat(chunks)));
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+  });
+}
 
 async function fetchBuffer(url: string): Promise<Buffer> {
-  const response = await fetch(url, { headers: { "user-agent": USER_AGENT, accept: "*/*" }, signal: AbortSignal.timeout(20_000) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+  let last: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await httpsBuffer(url);
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last instanceof Error ? last : new Error("fetch failed");
 }
 
 function cellText(value: unknown): string {
@@ -116,15 +161,17 @@ export async function checkOpenVessels(load: typeof loadPublicSightings = loadPu
     sightings = loaded.sightings;
     sourceUrl = loaded.sourceUrl;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "check failed";
-    console.warn(`vessel check failed ${message}`);
+    const detail = fetchFailureDetail(error);
+    console.warn(`vessel check failed ${detail}`);
     await prisma.vesselCheck.createMany({
       data: open.map((file) => ({
         blId: file.id,
         sourceUrl,
         status: "CHECK_FAILED" satisfies VesselStatus,
-        detail: "check failed",
+        detail,
       })),
+    }).catch((writeError) => {
+      console.warn(`vessel check log failed ${fetchFailureDetail(writeError)}`);
     });
     return { checked: open.length, failed: true };
   }
@@ -149,9 +196,17 @@ export async function checkOpenVessels(load: typeof loadPublicSightings = loadPu
     const notice = vesselChangeNotice(previous?.status, status);
     if (notice) {
       await notify(file.id, file.blNumber, file.consignee.name, clientAccessKey(file.officeClient, file.officeClientOther), notice, detail).catch((error) => {
-        console.warn(`vessel notice failed ${error instanceof Error ? error.message : "send failed"}`);
+        console.warn(`vessel notice failed ${fetchFailureDetail(error)}`);
       });
     }
+    if (vesselHasArrived(status)) {
+      await noteAutomaticArrival(file.id).catch((error) => {
+        console.warn(`vessel arrival note failed ${file.blNumber} ${fetchFailureDetail(error)}`);
+      });
+    }
+    await applyEstimatedPortDates(file.id).catch((error) => {
+      console.warn(`vessel dates failed ${file.blNumber} ${fetchFailureDetail(error)}`);
+    });
   }
   return { checked: open.length, failed: false };
 }

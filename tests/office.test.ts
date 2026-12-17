@@ -43,7 +43,9 @@ describe("Updates stages", () => {
     const today = "2026-12-11";
     expect(updatesStage({ today })).toBe("all");
     expect(updatesStage({ today, eta: "2026-12-28" })).toBe("vessel");
-    expect(updatesStage({ today, eta: "2026-12-12" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-17" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-16" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-12" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-11" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-01" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("vessel");

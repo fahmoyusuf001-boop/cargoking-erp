@@ -2,6 +2,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { vesselStatusLabel } from "@/lib/kpa-vessels";
+import { arrivalLabel } from "@/lib/vessel-arrival";
 import { fileFlags, savedWithFlagNote, type FileFlag } from "@/lib/file-flags";
 import {
   accountingBreakdown,
@@ -98,7 +99,13 @@ type BlWithBits = {
   eta: Date | null;
   dateReceived: Date | null;
   dischargeDate?: Date | null;
+  dischargeEstimated?: boolean;
   gateInDate: Date | null;
+  gateEstimated?: boolean;
+  vesselArrivedAt?: Date | null;
+  vesselArrivalSource?: string | null;
+  vesselArrivalHold?: boolean;
+  vesselArrivedBy?: { name: string } | null;
   vessel?: string | null;
   voyage?: string | null;
   closedAt?: Date | null;
@@ -115,7 +122,7 @@ type BlWithBits = {
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
   consignee: { name: string };
-  containers: { id: string; number: string; size: string; containerType?: string | null; gatedInDate?: Date | null; dischargeDate?: Date | null }[];
+  containers: { id: string; number: string; size: string; containerType?: string | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
   accounting: null | {
     portCfs: { toString(): string } | number;
     shippingAmount: { toString(): string } | number;
@@ -154,7 +161,10 @@ export type UpdateRow = {
   dateReceived: string | null;
   eta: string | null;
   dischargeDate: string | null;
+  dischargeEstimated: boolean;
   gateInDate: string | null;
+  gateEstimated: boolean;
+  vesselArrival: string;
   vessel: string;
   voyage: string;
   shippingLine: string;
@@ -178,7 +188,7 @@ export type UpdateRow = {
   entryRegistered: boolean;
   weightKg: number | null;
   cbm: number | null;
-  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; dischargeDate: string | null }[];
+  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; gateEstimated: boolean; dischargeDate: string | null; dischargeEstimated: boolean }[];
   reefer: boolean;
   plugDays: number | null;
   plugSince: string | null;
@@ -196,6 +206,7 @@ const updateInclude = {
   consignee: true,
   shippingLine: true,
   containers: { orderBy: { number: "asc" as const } },
+  vesselArrivedBy: { select: { name: true } },
   vesselChecks: { orderBy: { checkedAt: "desc" as const }, take: 1 },
   accounting: { include: { extras: { orderBy: { sort: "asc" as const } } } },
 };
@@ -223,16 +234,25 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     kind: parseContainerKind(container.containerType) || "",
     warning: isoContainerWarning(container.number),
     gatedInDate: isoDate(container.gatedInDate),
+    gateEstimated: Boolean(container.gateEstimated && container.gatedInDate),
     dischargeDate: isoDate(container.dischargeDate),
+    dischargeEstimated: Boolean(container.dischargeEstimated && container.dischargeDate),
   }));
   const reefer = containers.some((container) => container.kind === "REEFER");
-  const fileDischarge = earliestDate(containers.map((container) => container.dischargeDate));
+  const fileDischarge = loose ? isoDate(bl.dischargeDate) : earliestDate(containers.map((container) => container.dischargeDate));
+  const dischargeEstimated = loose ? Boolean(bl.dischargeEstimated && fileDischarge) : Boolean(containers.find((container) => container.dischargeDate === fileDischarge)?.dischargeEstimated);
   const dischargedCount = containers.filter((container) => container.dischargeDate).length;
   const discharge = containers.find((container) => container.kind === "REEFER")?.dischargeDate || fileDischarge;
   const storageGate = loose ? isoDate(bl.gateInDate) : earliestDate(containers.map((container) => container.gatedInDate));
+  const gateEstimated = loose ? Boolean(bl.gateEstimated && storageGate) : Boolean(containers.find((container) => container.gatedInDate === storageGate)?.gateEstimated);
   const phase = filePhase({ dischargeDate: fileDischarge, gateInDate: storageGate });
   const freeDays = freeDaysForTypes(containers.map((container) => container.kind), bl.dangerousCargo);
   const check = matchingCheck(bl.vesselChecks?.[0], bl.vessel, bl.voyage);
+  const checkLabel = check
+    ? check.status === "CHECK_FAILED"
+      ? `Check failed${check.detail && check.detail !== "check failed" ? ` · ${check.detail}` : ""}`
+      : vesselStatusLabel(check.status, check.berth)
+    : "";
   const portEta = check && check.status !== "CHECK_FAILED" && check.status !== "NOT_FOUND" ? isoDate(check.portEta) : null;
   const portStatus = check && check.status !== "CHECK_FAILED" && check.status !== "NOT_FOUND" ? check.status : null;
   const flags = fileFlags({
@@ -267,12 +287,15 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     dateReceived: isoDate(bl.dateReceived),
     eta: isoDate(bl.eta),
     dischargeDate: fileDischarge,
+    dischargeEstimated,
     gateInDate: storageGate,
+    gateEstimated,
+    vesselArrival: arrivalLabel({ arrivedAt: bl.vesselArrivedAt, source: bl.vesselArrivalSource, hold: Boolean(bl.vesselArrivalHold), by: bl.vesselArrivedBy?.name }),
     vessel: (bl.vessel || "").trim(),
     voyage: (bl.voyage || "").trim(),
     shippingLine: bl.shippingLine?.name || "",
     phase,
-    vesselCheck: check ? vesselStatusLabel(check.status, check.berth) : "",
+    vesselCheck: checkLabel,
     portEta,
     portStatus,
     flags,
@@ -601,9 +624,11 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     number: line.number,
     size: line.size,
     containerType: line.kind,
-    dischargeDate: day(line.dischargeDate),
-    gatedInDate: day(line.gatedInDate),
   });
+  const staffDates = {
+    eta: input.eta,
+    containers: containers.map((line) => ({ number: line.number, dischargeDate: line.dischargeDate, gatedInDate: line.gatedInDate })),
+  };
   if (existingId) {
     if (actorId && !(await visibleFileId(await principalOf(actorId), existingId, "UPDATES"))) throw new OfficeError("BL not found", 404);
     const previous = await prisma.billOfLading.findUnique({
@@ -685,6 +710,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
         after,
       });
     }
+    const { applyEstimatedPortDates } = await import("@/server/vessel-arrival");
+    await applyEstimatedPortDates(existingId, staffDates);
     return { id: existingId, warnings, tab: updatesStage({ entryNumber: previous.officeEntryNumber, eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
   }
   const created = await prisma.billOfLading.create({
@@ -705,6 +732,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     module: "CLEARING",
     summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${nairobiToday(created.dangerousConfirmedAt ?? new Date())}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}. Discharge status ${dischargeStatus === "DISCHARGED" ? `DISCHARGED, ${dischargedCount} of ${containers.length}` : "NONE DISCHARGED"}.`,
   });
+  const { applyEstimatedPortDates } = await import("@/server/vessel-arrival");
+  await applyEstimatedPortDates(created.id, staffDates);
   return { id: created.id, warnings, tab: updatesStage({ eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
 }
 

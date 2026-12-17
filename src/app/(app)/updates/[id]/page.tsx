@@ -6,7 +6,7 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { can, canEditUpdates } from "@/lib/permissions";
+import { can, canConfirmVesselArrival, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
@@ -33,6 +33,15 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <h1>{row.blNumber} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
           <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
+          {row.vesselArrival ? <p>{row.vesselArrival}</p> : <p className="muted">Vessel not confirmed arrived at Mombasa. Discharge and gate-in stay blank until it is.</p>}
+          {canConfirmVesselArrival(user) ? (
+            <form action="/api/updates/vessel-arrival" method="post">
+              <input type="hidden" name="blId" value={row.id} />
+              <input type="hidden" name="back" value={`/updates/${row.id}`} />
+              <input type="hidden" name="arrived" value={row.vesselArrival && !row.vesselArrival.startsWith("Held") ? "no" : "yes"} />
+              <button className="btn secondary" type="submit">{row.vesselArrival && !row.vesselArrival.startsWith("Held") ? "Clear Mombasa arrival" : "Vessel arrived (Mombasa)"}</button>
+            </form>
+          ) : null}
           {row.dangerousCargo === true ? <p className="pill red">DANGEROUS (Class {row.imdgClass})</p> : row.dangerousCargo == null ? <p className="pill amber">Dangerous: not confirmed</p> : null}
           {row.openTop ? <p className="pill red">OPEN TOP</p> : null}
           {row.reefer ? <p className="pill red">REEFER</p> : null}
@@ -87,7 +96,9 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
               number: container.number,
               kind: container.kind,
               dischargeDate: container.dischargeDate,
+              dischargeEstimated: container.dischargeEstimated,
               gatedInDate: container.gatedInDate,
+              gateEstimated: container.gateEstimated,
             })),
             weightKg: row.weightKg,
             cbm: row.cbm,

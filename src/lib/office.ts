@@ -2,7 +2,7 @@
  * Office flow: Updates → Delivery Order → Empty Return (containerised only) → Statements.
  * Add a column by extending the lists below — the forms, lists and exports read them.
  */
-import { daysBetween, isoDate, nairobiDateTimeLocal, nairobiToday } from "./dates";
+import { addDays, daysBetween, isoDate, nairobiDateTimeLocal, nairobiToday } from "./dates";
 
 export const CLIENTS = ["KAISH", "SMART", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "OTHER"] as const;
 export const STATEMENT_CLIENTS = ["KAISH", "ORIENT", "SUMMER", "ROBERT", "BASHIR", "SMART"] as const;
@@ -261,7 +261,10 @@ export const DEFAULT_CLEARANCE_STATION = "CNT/PORT CLEARANCE";
 
 export type UpdatesListTab = "all" | "vessel" | "discharge" | "gate" | "registered";
 
-/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. A future ETA is Awaiting Vessel. Today's ETA, or an earlier one, is Awaiting Discharge. Anything still unclassified stays on All files. */
+/** Days before the ETA when a file leaves Awaiting Vessel and joins Awaiting Discharge. */
+export const AWAITING_DISCHARGE_LEAD_DAYS = 5;
+
+/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. An ETA more than 5 days away is Awaiting Vessel. Five days before the ETA, or any earlier date, is Awaiting Discharge. Anything still unclassified stays on All files. */
 export function updatesStage(input: {
   entryNumber?: string | null;
   eta?: string | null;
@@ -273,9 +276,9 @@ export function updatesStage(input: {
   if ((input.dischargeDate || "").trim()) return "gate";
   const eta = (input.eta || "").slice(0, 10);
   const today = input.today.slice(0, 10);
-  if (eta && eta > today) return "vessel";
-  if (eta && eta <= today) return "discharge";
-  return "all";
+  if (!eta) return "all";
+  if (eta > addDays(today, AWAITING_DISCHARGE_LEAD_DAYS)) return "vessel";
+  return "discharge";
 }
 
 export function clearanceIssues(station: string, other: string): string[] {

@@ -130,10 +130,27 @@ function doPayment(bl: NonNullable<Loaded>) {
   return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
 }
 
-function containerFacts(bl: { gateInDate: Date | null; containers: { dischargeDate: Date | null; gatedInDate: Date | null }[] }) {
+function earliestMarked(rows: { date: string | null; estimated?: boolean }[]) {
+  let best: { date: string; estimated: boolean } | null = null;
+  for (const row of rows) {
+    if (!row.date) continue;
+    if (!best || row.date < best.date) best = { date: row.date, estimated: Boolean(row.estimated) };
+  }
+  return best;
+}
+
+function containerFacts(bl: { gateInDate: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean; containers: { dischargeDate: Date | null; dischargeEstimated?: boolean; gatedInDate: Date | null; gateEstimated?: boolean }[] }) {
+  const discharges = bl.containers.map((container) => ({ date: isoDate(container.dischargeDate), estimated: container.dischargeEstimated }));
+  if (!discharges.some((row) => row.date) && bl.dischargeDate) discharges.push({ date: isoDate(bl.dischargeDate), estimated: bl.dischargeEstimated });
+  const gates = bl.containers.map((container) => ({ date: isoDate(container.gatedInDate), estimated: container.gateEstimated }));
+  if (!gates.some((row) => row.date)) gates.push({ date: isoDate(bl.gateInDate), estimated: bl.gateEstimated });
+  const discharge = earliestMarked(discharges);
+  const gate = earliestMarked(gates);
   return {
-    discharge: earliestDate(bl.containers.map((container) => isoDate(container.dischargeDate))),
-    gate: earliestDate(bl.containers.map((container) => isoDate(container.gatedInDate))) || isoDate(bl.gateInDate),
+    discharge: discharge?.date || null,
+    dischargeEstimated: Boolean(discharge?.estimated),
+    gate: gate?.date || null,
+    gateEstimated: Boolean(gate?.estimated),
   };
 }
 
@@ -196,7 +213,9 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
+      gateEstimated: facts.gateEstimated,
       dischargeDate: facts.discharge,
+      dischargeEstimated: facts.dischargeEstimated,
       shippingLine: bl.shippingLine?.name || "",
       shippingDerived: bl.shippingLine?.name ? null : shippingLineFromBl(bl.blNumber),
       doPaidAt: bl.doRecord?.paidAt ? isoDate(bl.doRecord.paidAt) : null,
