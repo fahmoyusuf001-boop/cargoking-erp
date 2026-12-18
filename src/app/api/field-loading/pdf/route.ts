@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
-import { awaitingPdfSections, daysSinceDo, fieldRowMatches, loadingLate } from "@/lib/field-loading";
+import { awaitingPdfSections, daysSinceDo, fieldPdfTitle, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
 import { fieldLoadingPdf, type FieldPdfRow } from "@/lib/field-loading-pdf";
 import { canSeeFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -13,6 +13,10 @@ function daysWaited(row: FieldQueueRow, tab: "awaiting" | "pending" | "delivered
   if (tab === "awaiting") return row.waitingSince ? daysSinceDo(row.waitingSince, today) : null;
   if (tab === "pending") return row.daysWaiting;
   return null;
+}
+
+function placeCell(row: FieldQueueRow): string {
+  return row.locationKey === "unassigned" ? "—" : row.location;
 }
 
 function portCell(row: FieldQueueRow): string {
@@ -36,36 +40,42 @@ export async function GET(req: Request) {
   const q = (url.searchParams.get("q") || "").trim();
   const client = (url.searchParams.get("client") || "").trim();
   const missing = url.searchParams.get("missing") === "do" || url.searchParams.get("missing") === "entry" ? url.searchParams.get("missing") : "";
+  const yard = (url.searchParams.get("yard") || "").trim();
   const today = nairobiToday();
   const board = await listFieldLoading();
   const source = tab === "delivered" ? board.delivered : tab === "pending" ? board.pending : board.awaiting;
-  const shown = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const matched = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const yards = fieldYardTabs(matched);
+  const activeYard = yards.some((item) => item.key === yard) ? yard : "";
+  const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
+  const shown = matched.filter((row) => fieldYardMatches(row, activeYard));
   const stamp = formatNairobiDateTime(new Date());
+  const title = fieldPdfTitle(TITLES[tab], yardLabel);
   const pdf = tab === "awaiting"
     ? await fieldLoadingPdf({
-      title: TITLES.awaiting,
+      title,
       printedAt: stamp,
-      headers: ["BL", "Client", "Consignee", "Containers", "Discharge / Gate in", "Entry no", "Shipping line", "Waiting since", "Days waited", "Last follow-up"],
-      weights: [1.2, 1, 1.25, 1.8, 1.15, 1, 1, 0.95, 0.7, 1.55],
+      headers: ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Entry no", "Shipping line", "Waiting since", "Days waited", "Last follow-up"],
+      weights: [1.1, 0.9, 1.15, 0.85, 1.6, 1.05, 0.9, 0.9, 0.9, 0.65, 1.4],
       sections: awaitingPdfSections(shown.map((row) => ({ row, missing: row.missing, days: daysWaited(row, "awaiting", today) }))).map((section) => ({
         title: section.title,
         tone: section.tone,
         rows: section.rows.map(({ row, days }) => ({
           late: loadingLate(days),
-          cells: [row.blNumber, row.client, row.consignee, row.containerText, portCell(row), row.entryNumber || "—", row.shippingLine, formatDisplayDate(row.waitingSince), days == null ? "—" : String(days), followUp(row)],
+          cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), row.entryNumber || "—", row.shippingLine, formatDisplayDate(row.waitingSince), days == null ? "—" : String(days), followUp(row)],
         })),
       })),
     })
     : await fieldLoadingPdf({
-      title: TITLES[tab],
+      title,
       printedAt: stamp,
       headers: tab === "pending"
-        ? ["BL", "Client", "Consignee", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
-        : ["BL", "Client", "Consignee", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
-      weights: tab === "pending" ? [1.2, 1.05, 1.3, 1.9, 1.15, 1.05, 0.95, 0.75] : [1.1, 0.95, 1.15, 1.6, 1.1, 0.95, 1, 1.15, 1.1, 1],
+        ? ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
+        : ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
+      weights: tab === "pending" ? [1.1, 0.95, 1.15, 0.85, 1.7, 1.05, 0.95, 0.9, 0.7] : [1, 0.85, 1.05, 0.8, 1.45, 1, 0.9, 0.95, 1.05, 1, 0.95],
       rows: shown.map((row): FieldPdfRow => tab === "pending"
-        ? { cells: [row.blNumber, row.client, row.consignee, row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
-        : { cells: [row.blNumber, row.client, row.consignee, row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
+        ? { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
+        : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
     });
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

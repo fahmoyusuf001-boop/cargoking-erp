@@ -14,7 +14,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, fieldTripMismatch, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
@@ -191,6 +191,49 @@ describe("field loading eligibility", () => {
     const size = page.getSize();
     expect(size.width).toBeGreaterThan(size.height);
     expect(Math.round(size.width)).toBe(842);
+  });
+});
+
+describe("field loading clearance yards", () => {
+  it("uses the registered entry station, then the file station, then the CFS text", () => {
+    expect(fieldClearancePlace({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO1", entryStation: "CNT", clearanceStation: "MCT" })).toEqual({ key: "port", label: "PORT / CNT" });
+    expect(fieldClearancePlace({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO1", entryStation: "FOCUS", clearanceStation: "AUT" })).toEqual({ key: "foc", label: "FOC" });
+    expect(fieldClearancePlace({ entryStatus: "REGISTERED", officeEntryNumber: "26NBO1", entryStation: "", clearanceStation: "MCT" })).toEqual({ key: "mct", label: "MCT" });
+    expect(fieldClearancePlace({ entryStatus: "NOT_REGISTERED", officeEntryNumber: "", entryStation: "MCT", clearanceStation: "AUT" })).toEqual({ key: "aut", label: "AUT" });
+    expect(fieldClearancePlace({ clearanceStation: "", cfsOrPort: "ICD" })).toEqual({ key: "icd", label: "ICD" });
+    expect(fieldClearancePlace({ clearanceStation: "", cfsOrPort: "" })).toEqual({ key: "unassigned", label: "Unassigned" });
+    for (const value of ["CNT", "PORT", "CNT/PORT", "PORT/CNT", "CNT/PORT CLEARANCE"]) {
+      expect(fieldClearancePlace({ clearanceStation: value }).label).toBe("PORT / CNT");
+    }
+    expect(fieldClearancePlace({ clearanceStation: "FOC" }).label).toBe("FOC");
+    expect(fieldClearancePlace({ clearanceStation: "OTHER", clearanceStationOther: "Kilindini" })).toEqual({ key: "other:KILINDINI", label: "Kilindini" });
+  });
+
+  it("counts yards inside the current filtered list and names the PDF", () => {
+    const rows = [
+      { locationKey: "port", location: "PORT / CNT", client: "KAISH" },
+      { locationKey: "mct", location: "MCT", client: "KAISH" },
+      { locationKey: "mct", location: "MCT", client: "SUMMER" },
+      { locationKey: "other:LPC", location: "LPC", client: "KAISH" },
+      { locationKey: "unassigned", location: "Unassigned", client: "KAISH" },
+    ];
+    const kaish = rows.filter((row) => row.client === "KAISH");
+    const tabs = fieldYardTabs(kaish);
+    expect(tabs.map((tab) => [tab.label, tab.count])).toEqual([
+      ["All", 4],
+      ["PORT / CNT", 1],
+      ["MCT", 1],
+      ["FOC", 0],
+      ["AUT", 0],
+      ["ICD", 0],
+      ["LPC", 1],
+      ["Unassigned", 1],
+    ]);
+    expect(kaish.filter((row) => fieldYardMatches(row, "mct"))).toHaveLength(1);
+    expect(kaish.filter((row) => fieldYardMatches(row, "all"))).toHaveLength(4);
+    expect(fieldPdfTitle("Pending Loading", "MCT")).toBe("Field Loading — Pending Loading · MCT");
+    expect(fieldPdfTitle("Pending Loading", "PORT / CNT")).toBe("Field Loading — Pending Loading · PORT / CNT");
+    expect(fieldPdfTitle("Delivered", "All")).toBe("Field Loading — Delivered");
   });
 });
 

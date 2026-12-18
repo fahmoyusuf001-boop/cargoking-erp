@@ -7,14 +7,14 @@ import { TruckPick } from "@/components/truck-pick";
 import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
-import { daysSinceDo, fieldRowMatches, loadingLate } from "@/lib/field-loading";
+import { daysSinceDo, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fieldStaff, fieldTruckChoices, listFieldLoading } from "@/server/field-loading";
 
 export const dynamic = "force-dynamic";
 
-export default async function FieldLoadingPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; client?: string; missing?: string; ok?: string; error?: string }> }) {
+export default async function FieldLoadingPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; client?: string; missing?: string; yard?: string; ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
   if (!user || !canSeeFieldLoading(user)) redirect("/");
   const query = await searchParams;
@@ -22,6 +22,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const q = (query.q || "").trim();
   const client = (query.client || "").trim();
   const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
+  const yard = (query.yard || "").trim();
   const [{ awaiting, pending, delivered }, staff, trucks] = await Promise.all([
     listFieldLoading(),
     canConfirmFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
@@ -29,33 +30,33 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   ]);
   const source = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const clients = [...new Set(source.map((row) => row.client))].filter((name) => name && name !== "—").sort();
-  const shown = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const matched = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const yards = fieldYardTabs(matched);
+  const activeYard = yards.some((item) => item.key === yard) ? yard : "";
+  const shown = matched.filter((row) => fieldYardMatches(row, activeYard));
   const today = nairobiToday();
   const canConfirm = canConfirmFieldLoading(user);
   const canUndo = canUndoFieldLoading(user);
-  const back = (() => {
+  const queryOf = (next: { tab?: typeof tab; yard?: string }) => {
     const params = new URLSearchParams();
-    if (tab !== "awaiting") params.set("tab", tab);
+    const nextTab = next.tab ?? tab;
+    const nextYard = next.yard === undefined ? activeYard : next.yard;
+    if (nextTab !== "awaiting") params.set("tab", nextTab);
     if (q) params.set("q", q);
     if (client) params.set("client", client);
-    if (tab === "awaiting" && missing) params.set("missing", missing);
-    const text = params.toString();
-    return text ? `/field-loading?${text}` : "/field-loading";
-  })();
-  const tabHref = (next: "awaiting" | "pending" | "delivered") => {
-    const params = new URLSearchParams();
-    if (next !== "awaiting") params.set("tab", next);
-    if (q) params.set("q", q);
-    if (client) params.set("client", client);
-    if (next === "awaiting" && missing) params.set("missing", missing);
+    if (nextTab === "awaiting" && missing) params.set("missing", missing);
+    if (nextYard && nextYard !== "all") params.set("yard", nextYard);
     const text = params.toString();
     return text ? `/field-loading?${text}` : "/field-loading";
   };
+  const back = queryOf({});
+  const tabHref = (next: "awaiting" | "pending" | "delivered") => queryOf({ tab: next });
   const chasedAtDefault = nairobiDateTimeLocal();
   const printParams = new URLSearchParams({ tab });
   if (q) printParams.set("q", q);
   if (client) printParams.set("client", client);
   if (tab === "awaiting" && missing) printParams.set("missing", missing);
+  if (activeYard) printParams.set("yard", activeYard);
   const printHref = `/api/field-loading/pdf?${printParams.toString()}`;
   return (
     <>
@@ -73,8 +74,10 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
         { href: tabHref("pending"), label: "Pending Loading", count: pending.length, active: tab === "pending" },
         { href: tabHref("delivered"), label: "Delivered", count: delivered.length, active: tab === "delivered" },
       ]} />
+      <Tabs className="yards" tabs={yards.map((item) => ({ href: queryOf({ yard: item.key === "all" ? "" : item.key }), label: item.label, count: item.count, active: item.key === "all" ? !activeYard : item.key === activeYard }))} />
       <form className="search-line" action="/field-loading" method="get">
         {tab !== "awaiting" ? <input type="hidden" name="tab" value={tab} /> : null}
+        {activeYard ? <input type="hidden" name="yard" value={activeYard} /> : null}
         <label className="field" style={{ flex: 1 }}>Search
           <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number" />
         </label>
@@ -105,6 +108,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>BL</th>
                 <th>Client</th>
                 <th>Consignee</th>
+                <th>Location</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Entry no</th>
@@ -124,6 +128,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                     <td>{row.blNumber}</td>
                     <td>{row.client}</td>
                     <td>{row.consignee}</td>
+                    <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
                     <td>{row.containerText}</td>
                     <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                     <td>{row.entryNumber || "—"}</td>
@@ -176,6 +181,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>BL no</th>
                 <th>Client</th>
                 <th>Consignee</th>
+                <th>Location</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Loading date</th>
@@ -194,6 +200,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.blNumber}</td>
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
+                  <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
                   <td>{row.containerText}</td>
                   <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{formatDisplayDate(row.loadedOn)}</td>
@@ -224,6 +231,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>BL no</th>
                 <th>Client</th>
                 <th>Consignee</th>
+                <th>Location</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Entry no</th>
@@ -238,6 +246,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.blNumber}</td>
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
+                  <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
                   <td>{row.containerText}</td>
                   <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{row.entryNumber || "—"}</td>

@@ -126,6 +126,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .container-lines span { font-size: 13px; }
 .icon-btn:hover { border-color: #9ec3e6; }
 .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tabs.yards { margin: 8px 0 12px; }
+.tabs.yards .tab { font-size: 13px; padding: 5px 10px; }
 .tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 999px; padding: 7px 12px; text-decoration: none; font-weight: 700; font-size: 14px; }
 .tab:hover { text-decoration: none; border-color: #9ec3e6; }
 .tab.on { background: var(--navy); color: white; border-color: var(--navy); }

@@ -332,6 +332,88 @@ export function fieldTripMismatch(field: FieldTripSide, trips: FieldTripSide[]):
   return `Field: ${fieldBits.join(", ")} vs Transport: ${tripBits.join(", ")}.`;
 }
 
+export const FIELD_YARDS = [
+  { key: "port", label: "PORT / CNT" },
+  { key: "mct", label: "MCT" },
+  { key: "foc", label: "FOC" },
+  { key: "aut", label: "AUT" },
+  { key: "icd", label: "ICD" },
+] as const;
+
+export const UNASSIGNED_YARD = "unassigned";
+
+function yardCompact(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+}
+
+/** Group the spellings used on entry registration and on the file into one yard. */
+export function normalizeFieldYard(value: string | null | undefined): { key: string; label: string } {
+  const text = (value || "").trim();
+  const key = yardCompact(text);
+  if (!key) return { key: UNASSIGNED_YARD, label: "Unassigned" };
+  if (["CNT", "PORT", "CNTPORT", "PORTCNT", "CNTPORTCLEARANCE", "PORTCNTCLEARANCE", "PORTCLEARANCE", "CNTCLEARANCE"].includes(key)) {
+    return { key: "port", label: "PORT / CNT" };
+  }
+  if (key === "MCT") return { key: "mct", label: "MCT" };
+  if (key === "FOC" || key === "FOCUS") return { key: "foc", label: "FOC" };
+  if (key === "AUT") return { key: "aut", label: "AUT" };
+  if (key === "ICD") return { key: "icd", label: "ICD" };
+  return { key: `other:${key}`, label: text };
+}
+
+/**
+ * A registered entry's station wins. Otherwise the file's station of clearance,
+ * then the CFS/port text when that station is blank.
+ */
+export function fieldClearancePlace(input: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  entryStation?: string | null;
+  clearanceStation?: string | null;
+  clearanceStationOther?: string | null;
+  cfsOrPort?: string | null;
+}): { key: string; label: string } {
+  const registered = entryRegistered(input);
+  const entry = registered ? (input.entryStation || "").trim() : "";
+  if (entry) return normalizeFieldYard(entry);
+  const station = (input.clearanceStation || "").trim();
+  if (station === "OTHER") return normalizeFieldYard(input.clearanceStationOther);
+  if (station) return normalizeFieldYard(station);
+  return normalizeFieldYard(input.cfsOrPort);
+}
+
+export function fieldYardTabs(rows: { locationKey: string; location: string }[]): { key: string; label: string; count: number }[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const row of rows) {
+    const current = counts.get(row.locationKey) ?? { label: row.location, count: 0 };
+    current.count += 1;
+    current.label = row.location || current.label;
+    counts.set(row.locationKey, current);
+  }
+  const extras = [...counts.entries()]
+    .filter(([key]) => key !== UNASSIGNED_YARD && !FIELD_YARDS.some((yard) => yard.key === key))
+    .map(([key, value]) => ({ key, label: value.label, count: value.count }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+  return [
+    { key: "all", label: "All", count: rows.length },
+    ...FIELD_YARDS.map((yard) => ({ key: yard.key, label: yard.label, count: counts.get(yard.key)?.count ?? 0 })),
+    ...extras,
+    { key: UNASSIGNED_YARD, label: "Unassigned", count: counts.get(UNASSIGNED_YARD)?.count ?? 0 },
+  ];
+}
+
+export function fieldYardMatches(row: { locationKey: string }, yard: string | null | undefined): boolean {
+  const key = (yard || "").trim();
+  if (!key || key === "all") return true;
+  return row.locationKey === key;
+}
+
+export function fieldPdfTitle(tabLabel: string, yardLabel: string | null | undefined): string {
+  const yard = (yardLabel || "").trim();
+  if (!yard || yard === "All") return `Field Loading — ${tabLabel}`;
+  return `Field Loading — ${tabLabel} · ${yard}`;
+}
+
 export function fieldRowMatches(row: {
   blNumber: string;
   client: string;
@@ -343,12 +425,13 @@ export function fieldRowMatches(row: {
   trucks: string;
   confirmedByName: string;
   notes: string;
+  location?: string;
   followUps: { chasedByName: string; note: string }[];
 }, q: string, client: string): boolean {
   if (client && row.client !== client) return false;
   const query = q.trim().toLowerCase();
   if (!query) return true;
-  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
+  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, row.location || "", ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
   return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
 }
 

@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -69,6 +69,8 @@ export type FieldQueueRow = {
   confirmedAt: Date | null;
   portDate: string | null;
   portEstimated: boolean;
+  locationKey: string;
+  location: string;
 };
 
 const include = {
@@ -88,6 +90,10 @@ function toRow(bl: {
   officeClientOther: string | null;
   officeEntryNumber: string | null;
   entryStatus: string | null;
+  entryStation?: string | null;
+  clearanceStation?: string | null;
+  clearanceStationOther?: string | null;
+  cfsOrPort?: string | null;
   entryRegisteredAt: Date | null;
   gateInDate: Date | null;
   gateEstimated?: boolean;
@@ -118,6 +124,7 @@ function toRow(bl: {
     dischargeDate: bl.dischargeDate,
     containers: bl.containers,
   };
+  const place = fieldClearancePlace(bl);
   const days = daysSinceDo(bl.doRecord?.issuedAt, today);
   const sinceEntry = daysSinceDo(bl.entryRegisteredAt, today);
   const since = waitingSince(facts);
@@ -151,6 +158,8 @@ function toRow(bl: {
     transportCompany: [...new Set(loadings.map((loading) => loading.transportCompany).filter(Boolean))].join(", "),
     confirmedByName: latest?.confirmedBy.name || "",
     confirmedAt: latest?.confirmedAt ?? null,
+    locationKey: place.key,
+    location: place.label,
     ...portStamp(bl),
   };
 }

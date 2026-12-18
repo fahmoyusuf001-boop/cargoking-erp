@@ -3,10 +3,10 @@
 import { useState } from "react";
 
 /** Full page links. Next.js <Link> keeps the same path and only changes the query, and that soft navigation does not refresh these server pages, so a tab click looks dead. */
-export function Tabs({ tabs }: { tabs: { href: string; label: string; count?: number; active: boolean }[]; plain?: boolean }) {
+export function Tabs({ tabs, className }: { tabs: { href: string; label: string; count?: number; active: boolean }[]; plain?: boolean; className?: string }) {
   const [pending, setPending] = useState("");
   return (
-    <div className="tabs">
+    <div className={className ? `tabs ${className}` : "tabs"}>
       {tabs.map((tab) => {
         const pressed = pending === tab.href;
         return (
