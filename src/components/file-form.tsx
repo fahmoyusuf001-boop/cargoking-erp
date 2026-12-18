@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { EstimatedDischargeNote } from "@/components/est-date";
 import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { ESTIMATED_DISCHARGE_NOTE, showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import type { FileFlag } from "@/lib/file-flags";
 
 type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string; dischargeEstimated?: boolean; gateEstimated?: boolean };
@@ -227,6 +229,7 @@ export function FileForm({
         <section className="section">
           <h2>Containers</h2>
           <p className="muted">Enter the count and one size. The form makes one line per container, already marked with that size. You can change a single line if a box is a different size.</p>
+          <EstimatedDischargeNote show={lines.some((line) => showsEstimatedDischargeNote(line) && Boolean(line.dischargeDate || line.gatedInDate))} />
           <fieldset className="field">
             <legend>Discharge status</legend>
             <label><input type="radio" name="dischargeStatus" checked={dischargeStatus === "NONE_DISCHARGED"} onChange={() => { setDischargeStatus("NONE_DISCHARGED"); setLines((current) => current.map((item) => ({ ...item, dischargeDate: "" }))); }} /> NONE DISCHARGED</label>
@@ -300,7 +303,7 @@ export function FileForm({
                     </td>
                     <td>
                       <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value, dischargeEstimated: false } : item)))} />
-                      {line.dischargeEstimated && line.dischargeDate ? <span className="pill amber">Est.</span> : null}
+                      {line.dischargeEstimated && line.dischargeDate ? <><span className="pill amber">Est.</span> <span className="muted">{ESTIMATED_DISCHARGE_NOTE}</span></> : null}
                     </td>
                     <td>
                       <input type="date" value={line.gatedInDate} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, gatedInDate: event.target.value, gateEstimated: false } : item)))} />

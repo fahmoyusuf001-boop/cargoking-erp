@@ -73,3 +73,10 @@ export function arrivalLabel(input: { arrivedAt: Date | string | null | undefine
 export function onDeliveryBoard(input: { discharge: string | null; gate: string | null }): boolean {
   return Boolean(input.discharge || input.gate);
 }
+
+export const ESTIMATED_DISCHARGE_NOTE = "Moved here by the system — please confirm actual discharge";
+
+/** True while a discharge or gate-in date is still the system ETA + 1 estimate. */
+export function showsEstimatedDischargeNote(input: { dischargeEstimated?: boolean; gateEstimated?: boolean }): boolean {
+  return Boolean(input.dischargeEstimated || input.gateEstimated);
+}

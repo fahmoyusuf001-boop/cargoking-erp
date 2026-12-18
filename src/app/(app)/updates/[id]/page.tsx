@@ -6,6 +6,8 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
 import { formatDisplayDate, isoDate } from "@/lib/dates";
 import { blNumberFlag } from "@/lib/office";
+import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
+import { EstimatedDischargeNote } from "@/components/est-date";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, canConfirmVesselArrival, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -73,6 +75,8 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
         </section>
       ) : null}
       {editable ? (
+        <>
+        <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
         <FileForm
           mode="edit"
           id={row.id}
@@ -109,9 +113,11 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
             clearanceStationOther: row.clearanceStationOther,
           }}
         />
+        </>
       ) : (
         <section className="section">
           <p>Received {row.dateReceived || "—"} · ETA {row.eta || "—"} · Gate in {row.gateInDate || "—"}</p>
+          <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
           <p>This login can view the file. The updates team records changes.</p>
         </section>
       )}

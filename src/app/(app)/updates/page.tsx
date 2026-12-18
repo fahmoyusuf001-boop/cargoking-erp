@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { BulkDeleteForm, SelectAll } from "@/components/bulk-delete";
+import { EstimatedDischargeNote } from "@/components/est-date";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { StationChange } from "@/components/station-change";
 import { BlToggle, ContainerPanel, UpdatesAccordion } from "@/components/updates-containers";
@@ -14,6 +15,7 @@ import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
 import { blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import { getSettings } from "@/server/queries";
 
 const TITLES: Record<UpdatesListTab, string> = {
@@ -125,7 +127,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         {row.reefer ? <div>{plugLabel(row.plugDays, row.plugSince, settings.reeferPlugUsd)}</div> : null}
       </td>
       <td>{formatDisplayDate(row.eta)}</td>
-      <td>{stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}</td>
+      <td>
+        {stageName(row)}{tab === "gate" && row.containerCount > 0 ? <div>{row.dischargedCount} of {row.containerCount} discharged</div> : null}
+        <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
+      </td>
       <td>{storageHoldLabel({ dangerous: row.dangerousCargo, types: row.containers.map((container) => container.kind) }) || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
       <td>
         {requested.has(row.id) ? <span className="pill amber">Delete requested</span> : null}

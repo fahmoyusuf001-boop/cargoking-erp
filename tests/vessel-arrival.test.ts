@@ -18,7 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { canConfirmVesselArrival, makePrincipal } from "@/lib/permissions";
 import { checkOpenVessels } from "@/server/vessel-check";
 import { applyEstimatedPortDates } from "@/server/vessel-arrival";
-import { blankConfirmShouldUnlock, estimatedPortDay, fetchFailureDetail, settlePortDate, vesselHasArrived } from "@/lib/vessel-arrival";
+import { ESTIMATED_DISCHARGE_NOTE, blankConfirmShouldUnlock, estimatedPortDay, fetchFailureDetail, settlePortDate, showsEstimatedDischargeNote, vesselHasArrived } from "@/lib/vessel-arrival";
 import { oneReminderMail } from "@/lib/reminder-mail";
 import { healBlankConfirmedPortDates } from "@/server/vessel-arrival";
 
@@ -75,6 +75,10 @@ describe("vessel arrival and estimated discharge", () => {
     expect(blankConfirmShouldUnlock(true, null)).toBe(true);
     expect(blankConfirmShouldUnlock(true, "2026-12-18")).toBe(false);
     expect(blankConfirmShouldUnlock(false, null)).toBe(false);
+    expect(showsEstimatedDischargeNote({ dischargeEstimated: true })).toBe(true);
+    expect(showsEstimatedDischargeNote({ gateEstimated: true })).toBe(true);
+    expect(showsEstimatedDischargeNote({ dischargeEstimated: false, gateEstimated: false })).toBe(false);
+    expect(ESTIMATED_DISCHARGE_NOTE).toBe("Moved here by the system — please confirm actual discharge");
   });
 
   it("names the TLS or network cause instead of a bare fetch failed", () => {
