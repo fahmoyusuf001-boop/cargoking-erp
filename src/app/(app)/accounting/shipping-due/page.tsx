@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
+import { ChargeCorrectionForm } from "@/components/charge-correction-form";
+import { CorrectionBanner } from "@/components/correction-banner";
 import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp } from "@/lib/dates";
 import { entryNeedsDo } from "@/lib/office";
@@ -8,6 +10,8 @@ import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
 import { ShippingDueSelect } from "@/components/shipping-due-select";
 import { searchInModule } from "@/server/module-search";
+import { canDecideChargeCorrection, canRequestChargeCorrection } from "@/lib/charge-correction";
+import { countPendingChargeCorrections, pendingCorrectionPaymentIds } from "@/server/charge-correction";
 import { canSeeShippingDue, canPrintShippingDue, listProcessedPayments, listShippingDue } from "@/server/shipping-due";
 
 export default async function ShippingDuePage({ searchParams }: { searchParams: Promise<{ on?: string; view?: string; ok?: string; error?: string; find?: string }> }) {
@@ -19,8 +23,14 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
   const paidView = query.view === "paid";
   const processedView = query.view === "processed" || paidView;
   if (processedView && !canSeeShippingDue(user)) redirect("/accounting/shipping-due");
-  const { lines, cleared, rate, rateOn } = await listShippingDue(on);
-  const processed = processedView ? await listProcessedPayments() : [];
+  const canCorrect = canRequestChargeCorrection(user);
+  const canApply = canDecideChargeCorrection(user);
+  const [{ lines, cleared, rate, rateOn }, processed, pendingCount, pendingIds] = await Promise.all([
+    listShippingDue(on),
+    processedView ? listProcessedPayments() : Promise.resolve([]),
+    canCorrect ? countPendingChargeCorrections() : Promise.resolve(0),
+    canCorrect ? pendingCorrectionPaymentIds() : Promise.resolve(new Set<string>()),
+  ]);
   const printHref = on ? `/api/export/shipping-due?on=${on}` : "/api/export/shipping-due";
   const shown = [...lines].sort((a, b) => Number(entryNeedsDo(b)) - Number(entryNeedsDo(a)));
   const note = `${on ? `Approved on ${formatDisplayDate(on)}. ` : "Approved by Accounts and still waiting to be paid. This list prints as Shipping charges due. "}Rate 1 USD = ${rate} KSh (${rateOn}).`;
@@ -28,6 +38,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <CorrectionBanner />
       <SearchBanner notice={notice} />
       {processedView ? (
       <div className="page-head">
@@ -58,13 +69,22 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
             usd: line.usd,
             ksh: line.ksh,
             entryAlert: entryNeedsDo(line),
+            correction: canCorrect && line.kind ? {
+              paymentId: line.id,
+              back: on ? `/accounting/shipping-due?on=${on}` : "/accounting/shipping-due",
+              canApply,
+              pending: pendingIds.has(line.id),
+              currency: line.currency,
+              chargeType: line.chargeType || "",
+              kind: line.kind,
+            } : undefined,
           }))}
           printHref={printHref}
           on={on}
           note={note}
           backHref={canSeeShippingDue(user) ? "/accounting" : "/"}
         >
-          {canSeeShippingDue(user) ? <AccountsNav active="approved" counts={{ approved: lines.length, processed: processed.length || cleared.length }} /> : null}
+          {canSeeShippingDue(user) ? <AccountsNav active="approved" counts={{ approved: lines.length, processed: processed.length || cleared.length, corrections: pendingCount }} /> : null}
           <form action="/accounting/shipping-due" method="get" className="row">
             <label className="field">Approved on
               <input type="date" name="on" defaultValue={on || ""} />
@@ -76,9 +96,9 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
       )}
       {processedView ? (
         <section className="section">
-          {canSeeShippingDue(user) ? <AccountsNav active="processed" counts={{ approved: lines.length, processed: processed.length }} /> : null}
+          {canSeeShippingDue(user) ? <AccountsNav active="processed" counts={{ approved: lines.length, processed: processed.length, corrections: pendingCount }} /> : null}
           <table>
-            <thead><tr><th>BL</th><th>Client</th><th>Charge</th><th>Requested</th><th>Approved</th><th>Paid</th><th>Proof</th><th>Paid at</th><th>By</th></tr></thead>
+            <thead><tr><th>BL</th><th>Client</th><th>Charge</th><th>Requested</th><th>Approved</th><th>Paid</th><th>Proof</th><th>Paid at</th><th>By</th>{canCorrect ? <th></th> : null}</tr></thead>
             <tbody>
               {processed.map((row) => (
                 <tr key={row.id} className={row.mismatch ? "priority" : undefined}>
@@ -91,6 +111,19 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
                   <td><DocLink href={`/api/attachments/${row.popId}`}>{row.popName}</DocLink></td>
                   <td>{row.paidAt ? formatNairobiDateTime(row.paidAt) : "—"}</td>
                   <td>{row.paidBy || "—"}</td>
+                  {canCorrect ? (
+                    <td>
+                      <ChargeCorrectionForm
+                        paymentId={row.id}
+                        back="/accounting/shipping-due?view=processed"
+                        canApply={canApply}
+                        pending={pendingIds.has(row.id)}
+                        currency={row.currency === "USD" ? "USD" : "KSH"}
+                        chargeType={row.chargeType}
+                        kind={row.kind}
+                      />
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

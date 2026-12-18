@@ -204,7 +204,13 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 <td><EstDate value={row.gateInDate} estimated={row.gateEstimated} /></td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 <td>{row.clientLabel}</td>
-                <td><Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
+                <td>
+                  <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>
+                  {row.additional ? <div className="pill amber">ADDITIONAL</div> : null}
+                  {row.unpaidExtras.map((extra) => (
+                    <div key={extra.id} className="pill amber">ADDITIONAL · {extra.label} · {extra.currency} {extra.amount.toLocaleString("en-KE")}</div>
+                  ))}
+                </td>
                 <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>
                   {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}

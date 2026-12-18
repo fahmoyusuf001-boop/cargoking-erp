@@ -56,6 +56,33 @@ export function doInvoiceSlot(paymentId?: string): string {
 export const GUARANTEE_SLOT = "doguarantee";
 export const POP_SLOT = "do:pop";
 
+export function extraPopSlot(paymentId: string): string {
+  return `do:pop:${paymentId}`;
+}
+
+/** An approved extra charge that has not been paid and has not been voided. */
+export function unpaidApprovedExtra(payment: { kind: string; status: string; paidAmount?: { toString(): string } | number | null }): boolean {
+  return payment.kind === "EXTRA" && payment.status === "APPROVED" && payment.paidAmount == null;
+}
+
+/** Approved extras count once on a statement, paid or not. Voided ones do not count. */
+export function statementExtra(payment: { kind: string; status: string }): boolean {
+  return payment.kind === "EXTRA" && payment.status === "APPROVED";
+}
+
+/** The Approved Payments list keeps a file whose extra charge is still unpaid, even after the delivery order is issued. */
+export function showsOnApprovedPayments(input: { awaitingPay: boolean; issued: boolean; unpaidExtras: number }): boolean {
+  return (input.awaitingPay && !input.issued) || input.unpaidExtras > 0;
+}
+
+/** A paid charge with its own proof of payment. A voided charge never stays on Processed Payments. */
+export function showsInProcessedPayments(input: { status: string; kind: string; paidAmount: number | null; popAttached: boolean; shippingPaid: boolean }): boolean {
+  if (input.status === "VOID" || !input.popAttached) return false;
+  if (input.kind === "EXTRA") return input.paidAmount != null;
+  if (input.kind === "DO") return input.shippingPaid || input.paidAmount != null;
+  return input.paidAmount != null;
+}
+
 export function eirSlot(containerId: string): string {
   return `returneir:${containerId}`;
 }

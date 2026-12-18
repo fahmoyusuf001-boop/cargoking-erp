@@ -9,6 +9,7 @@ import { can, canConfirmFieldLoading, isAdmin, officeLinks, seesDoEntryAlert } f
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading } from "@/server/field-loading";
+import { countPendingChargeCorrections } from "@/server/charge-correction";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
 import { countPendingAccounts } from "@/lib/users";
 
@@ -25,14 +26,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
   if (session.status !== "ok") redirect("/login");
   const user = session.user;
-  const [pendingAccounts, deleteRequests, doAlerts, fieldWaiting] = await Promise.all([
+  const [pendingAccounts, deleteRequests, doAlerts, fieldWaiting, corrections] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
     isSuperAdmin(user) ? countPendingDeleteRequests() : Promise.resolve(0),
     seesDoEntryAlert(user) ? countUnseenDoEntryAlerts(user) : Promise.resolve(0),
     canConfirmFieldLoading(user) ? countPendingFieldLoading() : Promise.resolve(0),
+    can(user, "ACCOUNTS", "view") || isAdmin(user) || isSuperAdmin(user) ? countPendingChargeCorrections() : Promise.resolve(0),
   ]);
   const links = officeLinks(user).map((link) => {
     if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
+    if (link.href === "/accounting") return { ...link, count: corrections };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
     if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
     if (link.href === "/field-loading" && canConfirmFieldLoading(user)) return { ...link, count: fieldWaiting };

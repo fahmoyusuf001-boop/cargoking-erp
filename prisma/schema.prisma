@@ -399,6 +399,7 @@ model BillOfLading {
   notes                      Note[]
   supplierBills              SupplierBill[]
   deleteRequests             DeleteRequest[]
+  chargeCorrections          ChargeCorrection[]
   vesselChecks               VesselCheck[]
   fieldLoadings              FieldLoading[]
   doFollowUps                FieldDoFollowUp[]
@@ -1079,8 +1080,33 @@ model PaymentRequest {
   createdAt               DateTime       @default(now())
   updatedAt               DateTime       @updatedAt
   events                  PaymentEvent[]
+  corrections             ChargeCorrection[]
 
   @@index([blId, status])
+}
+
+model ChargeCorrection {
+  id              String         @id @default(cuid())
+  paymentId       String
+  payment         PaymentRequest @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  blId            String
+  bl              BillOfLading   @relation(fields: [blId], references: [id], onDelete: Cascade)
+  action          String
+  reason          String
+  status          String         @default("PENDING")
+  proposed        Json
+  before          Json
+  requestedById   String
+  requestedByName String
+  requestedAt     DateTime       @default(now())
+  decidedById     String?
+  decidedByName   String?
+  decidedAt       DateTime?
+  decideNote      String?
+
+  @@index([status, requestedAt])
+  @@index([paymentId, status])
+  @@index([blId])
 }
 
 model PaymentEvent {

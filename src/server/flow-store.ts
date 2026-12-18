@@ -46,6 +46,10 @@ import {
   rejectIssues,
   returnMissing,
   EXTRA_CHARGE_TYPES,
+  extraPopSlot,
+  showsOnApprovedPayments,
+  statementExtra,
+  unpaidApprovedExtra,
   doFileStage,
   doRecordTab,
   entryNeedsDo,
@@ -127,7 +131,7 @@ function cargoOf(value: string): CargoChoice {
 }
 
 function doPayment(bl: NonNullable<Loaded>) {
-  return [...bl.payments].reverse().find((row) => row.kind === "DO") ?? null;
+  return [...bl.payments].reverse().find((row) => row.kind === "DO" && row.status !== "VOID") ?? null;
 }
 
 function earliestMarked(rows: { date: string | null; estimated?: boolean }[]) {
@@ -265,6 +269,13 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
         status: row.status,
         files: bl.attachments.filter((file) => file.slotKey === doInvoiceSlot(row.id) && !file.superseded && !file.missingNote).map((file) => ({ id: file.id, fileName: file.fileName })),
       })),
+      unpaidExtras: bl.payments.filter((row) => unpaidApprovedExtra(row)).map((row) => ({
+        id: row.id,
+        label: chargeLabel(row.kind, row.chargeType, row.description),
+        chargeType: row.chargeType,
+        amount: num(row.amount),
+        currency: row.currency === "USD" ? "USD" : "KSH",
+      })),
       status: payment?.status ?? "DRAFT",
       amount: num(payment?.amount),
       currency: (payment?.currency === "USD" ? "USD" : "KSH") as MoneyCurrency,
@@ -284,7 +295,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
   });
   const ordered = (list: typeof mapped) => sortEntryFirst(key === "fresh" ? sortByUrgency(list) : list);
   if (key === "approval") return { today, rows: ordered(mapped.filter((row) => row.awaitingAccounts && !row.issued)) };
-  if (key === "approved") return { today, rows: ordered(mapped.filter((row) => row.awaitingPay && !row.issued)) };
+  if (key === "approved") return { today, rows: ordered(mapped.filter((row) => showsOnApprovedPayments({ awaitingPay: row.awaitingPay, issued: row.issued, unpaidExtras: row.unpaidExtras.length }))) };
   if (key === "status") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "status")) };
   if (key === "issued") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "issued")) };
   if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected && !row.issued)) };
@@ -567,6 +578,26 @@ export async function recordDoPaid(actor: { id: string; name: string }, blId: st
   await audit(actor.id, bl.id, "UPDATE", `DO Paid by ${actor.name}. Requested ${payment.currency} ${num(payment.amount)}. Approved ${payment.currency} ${num(payment.approvedAmount ?? payment.amount)}. Paid ${payment.currency} ${paidAmount}. Proof of payment: /api/attachments/${pop.id} (${pop.fileName})`, true);
 }
 
+export async function recordExtraPaid(actor: { id: string; name: string }, paymentId: string, paidAmount: number, paidAtRaw: string) {
+  const payment = await prisma.paymentRequest.findUnique({ where: { id: paymentId } });
+  if (!payment || payment.kind !== "EXTRA") throw new OfficeError("Extra charge not found", 404);
+  await requireFile(actor.id, payment.blId, "DELIVERY");
+  if (payment.status !== "APPROVED") throw new OfficeError("Record the payment after Accounts approves it");
+  if (payment.paidAmount != null) throw new OfficeError("This extra charge is already paid");
+  if (!(paidAmount > 0)) throw new OfficeError("Enter the amount paid");
+  const pop = await currentSlot(payment.blId, extraPopSlot(payment.id));
+  if (!pop) throw new OfficeError("Proof of payment is required");
+  const paidAt = clockTime(paidAtRaw);
+  if (!paidAt) throw new OfficeError("Paid at is required");
+  await prisma.paymentRequest.update({
+    where: { id: payment.id },
+    data: { paidAmount, paidAt, paidByName: actor.name, approvedAmount: payment.approvedAmount ?? payment.amount },
+  });
+  await notePayment(payment.id, "PAID", actor.id, `${payment.currency} ${paidAmount}. Proof of payment: /api/attachments/${pop.id} (${pop.fileName})`);
+  await audit(actor.id, payment.blId, "UPDATE", `Extra charge paid by ${actor.name}: ${chargeLabel(payment.kind, payment.chargeType, payment.description)}. Paid ${payment.currency} ${paidAmount}. Proof of payment: /api/attachments/${pop.id} (${pop.fileName})`, true);
+  return payment.blId;
+}
+
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
@@ -839,7 +870,7 @@ export async function listStatements(user?: Principal) {
     const extras = [
       ...tripExtras,
       ...bl.payments
-      .filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0))
+      .filter((row) => statementExtra(row) || (row.kind === "PLUGGING" && num(row.amount) > 0))
       .map((row) => ({
         label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
         amount: num(row.amount),
@@ -896,7 +927,7 @@ export async function getStatement(id: string, actor: Principal) {
     locked: state.locked,
     canEdit: canModifyLockedMonth(isAdmin(actor), state.locked),
     blocked: locked,
-    extras: [...((await tripStatementLines([bl.id])).get(bl.id) ?? []), ...bl.payments.filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && num(row.amount) > 0)).map((row) => ({
+    extras: [...((await tripStatementLines([bl.id])).get(bl.id) ?? []), ...bl.payments.filter((row) => statementExtra(row) || (row.kind === "PLUGGING" && num(row.amount) > 0)).map((row) => ({
       label: row.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(row.kind, row.chargeType, row.description),
       amount: num(row.amount),
       currency: row.currency,

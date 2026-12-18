@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
+import { CorrectionBanner } from "@/components/correction-banner";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
@@ -35,6 +36,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
     : [];
   return (
     <>
+      <CorrectionBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />

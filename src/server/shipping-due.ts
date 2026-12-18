@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { formatDisplayDate, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
-import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays } from "@/lib/office";
+import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, extraPopSlot, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays, showsInProcessedPayments } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { dueTotals, nextScdNumber, pickDueLines, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
+import { dueSettlement, dueTotals, nextScdNumber, pickDueLines, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
 import { shippingDuePdf } from "@/lib/shipping-due-pdf";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
@@ -27,9 +27,17 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
   const rate = settings.usdToKsh > 0 ? settings.usdToKsh : 135;
   const rateOn = settings.usdRateOn || nairobiToday();
   const rows = await prisma.paymentRequest.findMany({
-    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }] },
+    where: { status: "APPROVED", OR: [{ kind: "DO" }, { chargeType: "SHIPPING" }, { kind: "EXTRA" }] },
     include: {
-      bl: { include: { consignee: true, shippingLine: true, containers: true, doRecord: true, attachments: { where: { slotKey: POP_SLOT, superseded: false } } } },
+      bl: {
+        include: {
+          consignee: true,
+          shippingLine: true,
+          containers: true,
+          doRecord: true,
+          attachments: { where: { superseded: false, OR: [{ slotKey: POP_SLOT }, { slotKey: { startsWith: "do:pop:" } }] } },
+        },
+      },
     },
   });
   const reviewers = await prisma.user.findMany({ select: { id: true, name: true } });
@@ -54,17 +62,33 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     ].filter(Boolean).join(" · "),
     shippingLine: row.bl.shippingLine?.name || "—",
     containers: row.bl.containers.map((container) => ({ size: container.size, number: container.number })),
-    charge: chargeLabel(row.kind, row.chargeType, row.description),
+    charge: row.kind === "EXTRA" ? `ADDITIONAL · ${chargeLabel(row.kind, row.chargeType, row.description)}` : chargeLabel(row.kind, row.chargeType, row.description),
+    kind: row.kind,
+    chargeType: row.chargeType,
+    description: row.description || "",
     approvedBy: names.get(row.reviewedById || "") || "—",
     approvedAt: (row.reviewedAt ?? row.updatedAt).toISOString(),
     currency: row.currency === "USD" ? "USD" : "KSH",
     amount: money(row.amount),
-    doPaid: Boolean(row.bl.doRecord?.paid),
-    popAttached: row.bl.attachments.length > 0,
-    paidAt: row.bl.doRecord?.paidAt ? formatNairobiStamp(row.bl.doRecord.paidAt) : "",
-    paidBy: row.bl.doRecord?.paidByName || "",
-    popId: row.bl.attachments[0]?.id || "",
-    popName: row.bl.attachments[0]?.fileName || "",
+    ...(() => {
+      const extra = row.kind === "EXTRA";
+      const pop = row.bl.attachments.find((file) => file.slotKey === (extra ? extraPopSlot(row.id) : POP_SLOT) && !file.missingNote);
+      const settled = dueSettlement({
+        kind: row.kind,
+        paidAmount: row.paidAmount == null ? null : money(row.paidAmount),
+        shippingPaid: Boolean(row.bl.doRecord?.paid),
+        ownPop: Boolean(pop),
+        shippingPop: Boolean(pop),
+      });
+      return {
+        doPaid: settled.doPaid,
+        popAttached: settled.popAttached,
+        paidAt: extra ? (row.paidAt ? formatNairobiStamp(row.paidAt) : "") : row.bl.doRecord?.paidAt ? formatNairobiStamp(row.bl.doRecord.paidAt) : "",
+        paidBy: extra ? row.paidByName || "" : row.bl.doRecord?.paidByName || "",
+        popId: pop?.id || "",
+        popName: pop?.fileName || "",
+      };
+    })(),
     entryNumber: row.bl.officeEntryNumber || "",
     entryRegisteredAt: row.bl.entryRegisteredAt,
   }));
@@ -73,14 +97,20 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
 
 export async function listProcessedPayments() {
   const rows = await prisma.paymentRequest.findMany({
-    where: { OR: [{ kind: "DO", bl: { doRecord: { is: { paid: true } } } }, { paidAmount: { not: null } }] },
+    where: { NOT: { status: "VOID" }, OR: [{ kind: "DO", bl: { doRecord: { is: { paid: true } } } }, { paidAmount: { not: null } }] },
     include: { bl: { include: { consignee: true, doRecord: true, attachments: { where: { superseded: false } } } } },
     orderBy: { paidAt: "desc" },
   });
   return rows.flatMap((row) => {
-    const slot = row.kind === "DO" ? POP_SLOT : `do:pop:${row.id}`;
-    const pop = row.bl.attachments.find((file) => file.slotKey === (row.kind === "DO" ? POP_SLOT : slot) && !file.missingNote) || (row.kind === "DO" ? row.bl.attachments.find((file) => file.slotKey === POP_SLOT && !file.missingNote) : undefined);
-    if (!pop) return [];
+    const slot = row.kind === "DO" ? POP_SLOT : extraPopSlot(row.id);
+    const pop = row.bl.attachments.find((file) => file.slotKey === slot && !file.missingNote);
+    if (!showsInProcessedPayments({
+      status: row.status,
+      kind: row.kind,
+      paidAmount: row.paidAmount == null ? null : Number(row.paidAmount),
+      popAttached: Boolean(pop),
+      shippingPaid: Boolean(row.bl.doRecord?.paid),
+    }) || !pop) return [];
     const requested = Number(row.amount);
     const approved = Number(row.approvedAmount ?? row.amount);
     const paid = Number(row.paidAmount ?? row.amount);
@@ -91,7 +121,10 @@ export async function listProcessedPayments() {
       consignee: row.bl.consignee.name,
       client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
       additional: row.additional || row.kind === "EXTRA",
-      label: chargeLabel(row.kind, row.chargeType, row.description),
+      kind: row.kind,
+      chargeType: row.chargeType,
+      description: row.description || "",
+      label: row.kind === "EXTRA" ? `ADDITIONAL · ${chargeLabel(row.kind, row.chargeType, row.description)}` : chargeLabel(row.kind, row.chargeType, row.description),
       currency: row.currency,
       requested,
       approved,

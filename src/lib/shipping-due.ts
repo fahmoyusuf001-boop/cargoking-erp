@@ -20,6 +20,9 @@ export type DueChargeInput = {
   popName?: string;
   entryNumber?: string;
   entryRegisteredAt?: Date | null;
+  kind?: string;
+  chargeType?: string;
+  description?: string;
 };
 
 export type DueLine = DueChargeInput & {
@@ -51,10 +54,19 @@ function cleared(charge: DueChargeInput): boolean {
   return Boolean(charge.doPaid && charge.popAttached);
 }
 
+/** An extra charge is paid only when its own amount is recorded. The shipping delivery order's payment does not clear it. */
+export function dueSettlement(input: { kind: string; paidAmount: number | null; shippingPaid: boolean; ownPop: boolean; shippingPop: boolean }): { doPaid: boolean; popAttached: boolean } {
+  if (input.kind === "EXTRA") return { doPaid: input.paidAmount != null, popAttached: input.ownPop };
+  return { doPaid: input.shippingPaid, popAttached: input.shippingPop };
+}
+
 /** Approved shipping charges still unpaid. A charge leaves this list only when DO Paid is ticked and a proof of payment is attached. */
 export function shippingDueLines(charges: DueChargeInput[], onDate: string | null, rate: number): DueLine[] {
   const counts = new Map<string, number>();
-  for (const charge of charges) counts.set(charge.blId, (counts.get(charge.blId) ?? 0) + 1);
+  for (const charge of charges) {
+    if (cleared(charge)) continue;
+    counts.set(charge.blId, (counts.get(charge.blId) ?? 0) + 1);
+  }
   const lines: DueLine[] = [];
   for (const charge of charges) {
     if (cleared(charge)) continue;

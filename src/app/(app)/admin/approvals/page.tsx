@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
+import { CorrectionBanner } from "@/components/correction-banner";
 import { isOwnerEmail, isSuperAdmin } from "@/lib/account-guards";
 import { ALL_CLIENTS } from "@/lib/client-access";
 import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
@@ -18,6 +19,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
     <>
+      <CorrectionBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">

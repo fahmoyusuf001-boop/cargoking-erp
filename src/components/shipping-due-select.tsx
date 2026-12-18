@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { DocLink } from "@/components/file-link";
+import { ChargeCorrectionForm } from "@/components/charge-correction-form";
 import { dueTotals, selectionLabel } from "@/lib/shipping-due";
 
 export type ShippingDueRow = {
@@ -20,6 +21,15 @@ export type ShippingDueRow = {
   usd: number;
   ksh: number;
   entryAlert: boolean;
+  correction?: {
+    paymentId: string;
+    back: string;
+    canApply: boolean;
+    pending: boolean;
+    currency: string;
+    chargeType: string;
+    kind: string;
+  };
 };
 
 const money = (value: number) => value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -109,7 +119,10 @@ export function ShippingDueSelect({
                 <td>{row.entry}</td>
                 <td>{row.shippingLine}</td>
                 <td>{row.containersLabel}</td>
-                <td>{row.charge}{row.flag ? <small style={{ display: "block" }}>{row.flag}</small> : null}</td>
+                <td>
+                  {row.charge}{row.flag ? <small style={{ display: "block" }}>{row.flag}</small> : null}
+                  {row.correction ? <ChargeCorrectionForm {...row.correction} /> : null}
+                </td>
                 <td>{row.approvedBy}</td>
                 <td>{row.approvedAt}</td>
                 <td className="num">{money(row.usd)}</td>

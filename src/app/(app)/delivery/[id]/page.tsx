@@ -12,11 +12,15 @@ import { DepositFields } from "@/components/deposit-fields";
 import { formatDisplayDate, formatNairobiDateTime, formatNairobiStamp, isoDate, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { depositAnswerOf } from "@/lib/deposits";
 import { prisma } from "@/lib/prisma";
-import { EXTRA_CHARGE_TYPES, GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
+import { ExtraCharges } from "@/components/extra-charges";
+import { ChargeCorrectionForm } from "@/components/charge-correction-form";
+import { GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
 import { deliveryClock, scoreDo } from "@/lib/do-performance";
 import { telexAnswerOf } from "@/lib/office";
+import { canDecideChargeCorrection, canRequestChargeCorrection } from "@/lib/charge-correction";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { pendingCorrectionPaymentIdsForBl } from "@/server/charge-correction";
 import { getDoPerformanceRules, stepActorsByBl } from "@/server/do-performance";
 import { auditTrail, getDelivery } from "@/server/flow-store";
 
@@ -53,7 +57,9 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   };
   const issued = Boolean(row.doRecord?.issued);
   const kept = row.files.filter((file) => !file.superseded && !file.missingNote);
-  const [rules, actors] = await Promise.all([getDoPerformanceRules(), stepActorsByBl([row.id])]);
+  const canCorrect = canRequestChargeCorrection(user);
+  const canApply = canDecideChargeCorrection(user);
+  const [rules, actors, pendingIds] = await Promise.all([getDoPerformanceRules(), stepActorsByBl([row.id]), pendingCorrectionPaymentIdsForBl(row.id)]);
   const performance = scoreDo(deliveryClock({
     id: row.id,
     blNumber: row.blNumber,
@@ -200,56 +206,6 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         })()}
       </section>
 
-      <section className="section">
-        <h2>Extra charges</h2>
-        <p className="muted">ADDITIONAL charge on this BL (demurrage, detention, storage, or other). It is not a second shipping payment. Accounts still has to approve it.</p>
-        {row.extras.map((extra) => (
-          <div key={extra.id}>
-            <p><span className="pill amber">ADDITIONAL</span> <b>{chargeLabel(extra.kind, extra.chargeType, extra.description)}</b> · {extra.currency} {Number(extra.amount).toLocaleString("en-KE")} · {extra.status}</p>
-            {extra.status === "REJECTED" ? <p className="flash bad">{extra.rejectReason}</p> : null}
-            {extra.status === "REJECTED" && editable ? (
-              <form action="/api/delivery/redo" method="post">
-                <input type="hidden" name="paymentId" value={extra.id} />
-                <button className="btn secondary" type="submit">Re-do</button>
-              </form>
-            ) : null}
-            {(extra.status === "DRAFT" || query.extra === extra.id) && editable ? (
-              <>
-                <UploadSlot blId={row.id} slot={doInvoiceSlot(extra.id)} label="Invoice (required)" back={`/delivery/${row.id}?extra=${extra.id}`} />
-                <form action="/api/delivery/extra" method="post">
-                  <input type="hidden" name="paymentId" value={extra.id} />
-                  <button className="btn" type="submit">Send to Accounts</button>
-                </form>
-              </>
-            ) : null}
-            {row.files.filter((file) => file.slotKey === doInvoiceSlot(extra.id)).map((file) => (
-              <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
-                <FileLink file={file} />
-                <span>v{file.version}{file.superseded ? " · replaced" : ""}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-        {editable ? (
-          <form action="/api/delivery/extra" method="post" className="form-grid">
-            <input type="hidden" name="blId" value={row.id} />
-            <input type="hidden" name="additional" value="1" />
-            <label className="field"><input type="checkbox" name="confirmAdditional" required /> This is an additional charge, not a second shipping payment</label>
-            <label className="field">Type
-              <select name="chargeType" required>
-                {EXTRA_CHARGE_TYPES.map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
-              </select>
-            </label>
-            <label className="field">Description (required for Other)<input name="description" /></label>
-            <label className="field">Amount<input name="amount" inputMode="decimal" required /></label>
-            <label className="field">Currency
-              <select name="currency"><option>KSH</option><option>USD</option></select>
-            </label>
-            <button className="btn secondary" type="submit">Add charge</button>
-          </form>
-        ) : null}
-      </section>
-
       {showStatus ? (
         <section className="section" id="status">
           <h2>D.O status</h2>
@@ -295,6 +251,32 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
         </section>
       ) : null}
       </>)}
+      {payment && (payment.status === "APPROVED" || payment.paidAmount != null) && payment.status !== "VOID" && canCorrect ? (
+        <section className="section">
+          <h2>Shipping payment correction</h2>
+          <p>{chargeLabel(payment.kind, payment.chargeType, payment.description)} · {payment.currency} {Number(payment.amount).toLocaleString("en-KE")}</p>
+          <ChargeCorrectionForm
+            paymentId={payment.id}
+            back={`/delivery/${row.id}`}
+            canApply={canApply}
+            pending={pendingIds.includes(payment.id)}
+            currency={payment.currency === "USD" ? "USD" : "KSH"}
+            chargeType={payment.chargeType}
+            kind={payment.kind}
+          />
+        </section>
+      ) : null}
+      <ExtraCharges
+        blId={row.id}
+        editable={editable}
+        canCorrect={canCorrect}
+        canApply={canApply}
+        pendingIds={pendingIds}
+        extras={row.extras}
+        files={row.files}
+        highlight={query.extra}
+        paidAtDefault={nairobiDateTimeLocal()}
+      />
     </>
   );
 }

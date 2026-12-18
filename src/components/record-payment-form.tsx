@@ -11,6 +11,10 @@ export function RecordPaymentForm({
   hasPop,
   paidAt,
   existingPop,
+  paymentId,
+  slot = POP_SLOT,
+  intro,
+  submitLabel = "DO Paid",
 }: {
   blId: string;
   currency: string;
@@ -18,6 +22,10 @@ export function RecordPaymentForm({
   hasPop: boolean;
   paidAt: string;
   existingPop?: StoredUpload | null;
+  paymentId?: string;
+  slot?: string;
+  intro?: string;
+  submitLabel?: string;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const uploadRef = useRef<UploadHandle>(null);
@@ -50,7 +58,8 @@ export function RecordPaymentForm({
       }}
     >
       <input type="hidden" name="blId" value={blId} />
-      <p>Approved {currency} {approved.toLocaleString("en-KE")}. Choose the proof of payment. It uploads as soon as you pick it. Then press DO Paid and the file moves to D.O Status.</p>
+      {paymentId ? <input type="hidden" name="paymentId" value={paymentId} /> : null}
+      <p>{intro || `Approved ${currency} ${approved.toLocaleString("en-KE")}. Choose the proof of payment. It uploads as soon as you pick it. Then press DO Paid and the file moves to D.O Status.`}</p>
       <label className="field">Amount paid ({currency})
         <input name="paidAmount" inputMode="decimal" required defaultValue={String(approved)} />
       </label>
@@ -60,14 +69,14 @@ export function RecordPaymentForm({
       <UploadSlot
         ref={uploadRef}
         blId={blId}
-        slot={POP_SLOT}
+        slot={slot}
         label="Proof of payment (required)"
         initial={existingPop}
         onStored={setProof}
       />
       {!attached ? <p className="flash bad">Proof of payment is required</p> : null}
       {error ? <p className="flash bad" role="alert">{error}</p> : null}
-      <button className="btn" type="submit">DO Paid</button>
+      <button className="btn" type="submit">{submitLabel}</button>
     </form>
   );
 }

@@ -1,7 +1,7 @@
 import { isSuperAdmin } from "@/lib/account-guards";
 import { writeAudit } from "@/lib/audit";
 import { isoDate } from "@/lib/dates";
-import { accountingBreakdown, chargeLabel, clientLabel, type AccountingDraft, type CargoChoice } from "@/lib/office";
+import { accountingBreakdown, chargeLabel, clientLabel, statementExtra, type AccountingDraft, type CargoChoice } from "@/lib/office";
 import type { Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { inProfitPeriod, profitLine, profitOutcome, profitPeriod, profitTotals, type ProfitBill, type ProfitChargeLine, type ProfitClientTotal } from "@/lib/profit";
@@ -77,7 +77,7 @@ export async function loadProfit(actor: Principal, query: { client?: string; mon
     const lines: ProfitChargeLine[] = breakdown.lines
       .map((line) => profitLine(line.label, line.currency, line.original, line.currency === "USD" ? rate : 1))
       .filter((line): line is ProfitChargeLine => Boolean(line));
-    for (const extra of bl.payments.filter((row) => (row.kind === "EXTRA" && row.status === "APPROVED") || (row.kind === "PLUGGING" && money(row.amount) > 0))) {
+    for (const extra of bl.payments.filter((row) => statementExtra(row) || (row.kind === "PLUGGING" && money(row.amount) > 0))) {
       const line = profitLine(
         extra.kind === "PLUGGING" ? "Plugging charges (CFS/KPA)" : chargeLabel(extra.kind, extra.chargeType, extra.description),
         currencyOf(extra.currency),

@@ -3,7 +3,7 @@ import { amountOrZero } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { recordDoPaid } from "@/server/flow-store";
+import { recordDoPaid, recordExtraPaid } from "@/server/flow-store";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -12,6 +12,10 @@ export async function POST(req: Request) {
   const fields = await readFields(req);
   const back = `/delivery/${fields.blId}`;
   try {
+    if (fields.paymentId) {
+      await recordExtraPaid(user!, fields.paymentId, amountOrZero(fields.paidAmount), fields.paidAt || "");
+      return respond(req, 200, "Extra charge paid.", back);
+    }
     await recordDoPaid(user!, fields.blId, amountOrZero(fields.paidAmount), fields.paidAt || "");
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);

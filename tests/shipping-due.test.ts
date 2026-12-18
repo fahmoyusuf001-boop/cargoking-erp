@@ -9,6 +9,7 @@ import {
   containerCell,
   dueClientSummary,
   dueShippingLineSummary,
+  dueSettlement,
   dueTotals,
   nextScdNumber,
   pickDueLines,
@@ -69,6 +70,24 @@ describe("shipping charges due", () => {
     const totals = dueTotals(lines);
     expect(totals.usd).toBeGreaterThan(0);
     expect(totals.ksh).toBeGreaterThan(0);
+  });
+
+  it("keeps an unpaid extra charge after the shipping delivery order is paid", () => {
+    const settled = dueSettlement({ kind: "EXTRA", paidAmount: null, shippingPaid: true, ownPop: false, shippingPop: true });
+    expect(settled).toEqual({ doPaid: false, popAttached: false });
+    const lines = shippingDueLines([
+      base({ id: "do", doPaid: true, popAttached: true }),
+      base({ id: "extra", charge: "ADDITIONAL · Detention", amount: 12597, doPaid: settled.doPaid, popAttached: settled.popAttached }),
+    ], null, 135);
+    expect(lines.map((line) => line.id)).toEqual(["extra"]);
+    expect(lines[0].charge).toBe("ADDITIONAL · Detention");
+    expect(lines[0].usd).toBe(12597);
+    expect(lines[0].flag).toBe("");
+    const paidExtra = dueSettlement({ kind: "EXTRA", paidAmount: 12597, shippingPaid: true, ownPop: true, shippingPop: true });
+    expect(shippingDueLines([
+      base({ id: "do", doPaid: true, popAttached: true }),
+      base({ id: "extra", doPaid: paidExtra.doPaid, popAttached: paidExtra.popAttached }),
+    ], null, 135)).toEqual([]);
   });
 
   it("filters by approval date and numbers printouts", () => {
