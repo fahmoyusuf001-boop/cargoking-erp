@@ -221,11 +221,47 @@ export function alreadyLoadedIssue(picked: string[], loaded: string[]): string |
   return null;
 }
 
-export function unregisteredTruckIssue(plate: string, truckId: string | null, owner: string, phone: string): string | null {
+export function unregisteredTruckIssue(plate: string, truckId: string | null, owner: string, _phone?: string): string | null {
   if (!plate.trim() || truckId) return null;
-  if (!owner.trim()) return "Truck owner name is required for a truck that is not on the fleet list";
-  if (!phone.trim()) return "Owner phone is required for a truck that is not on the fleet list";
+  if (!owner.trim()) return "Truck owner is required";
   return null;
+}
+
+/** A registered choice is accepted only when the plate is an actual fleet truck. Free text is rejected. */
+export function registeredTruckId(input: { plate: string; truckId: string }, fleet: { id: string; plate: string }[]): string | null {
+  const wanted = (input.truckId || "").trim();
+  if (wanted) {
+    const truck = fleet.find((item) => item.id === wanted);
+    if (!truck) return null;
+    if (input.plate.trim() && plateKey(truck.plate) !== plateKey(input.plate)) return null;
+    return truck.id;
+  }
+  return matchListedTruck(input.plate, fleet);
+}
+
+export function truckChoiceIssue(input: { mode: string; plate: string; truckId: string; owner: string }, fleet: { id: string; plate: string }[]): string | null {
+  if (input.mode === "other") {
+    if (!input.plate.trim()) return "Truck plate is required";
+    if (!input.owner.trim()) return "Truck owner is required";
+    if (matchListedTruck(input.plate, fleet)) return "This plate is already a registered truck. Choose Registered truck.";
+    return null;
+  }
+  if (!registeredTruckId(input, fleet)) return "Choose a registered truck. A plate that is not on the fleet list is not accepted here.";
+  return null;
+}
+
+/** Other truck is explicit, or an older row that saved an owner and no fleet truck. */
+export function isOtherTruck(line: { source?: string | null; truckId?: string | null; ownerName?: string | null }): boolean {
+  if ((line.source || "") === "OTHER") return true;
+  if ((line.source || "") === "REGISTERED") return false;
+  return !line.truckId && Boolean((line.ownerName || "").trim());
+}
+
+export function truckRecordText(line: { plate?: string | null; source?: string | null; truckId?: string | null; ownerName?: string | null }): string {
+  const plate = (line.plate || "").trim();
+  if (!isOtherTruck(line)) return plate;
+  const owner = (line.ownerName || "").trim();
+  return [plate, owner ? `Other truck · ${owner}` : "Other truck"].filter(Boolean).join(" · ");
 }
 
 /** A BL with no container records is one load. Otherwise every recorded container must be confirmed. A legacy confirmation with no container lines counts as the whole BL. */

@@ -4,6 +4,7 @@ import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { EstDate } from "@/components/est-date";
 import { TruckPick } from "@/components/truck-pick";
+import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { daysSinceDo, fieldRowMatches, loadingLate } from "@/lib/field-loading";
@@ -197,7 +198,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{formatDisplayDate(row.loadedOn)}</td>
                   <td>{row.loadedByName || "—"}</td>
-                  <td>{row.trucks || "—"}</td>
+                  <td>{row.truckLines.length ? row.truckLines.map((line, index) => <div key={`${line.plate}-${index}`}><TruckRecord {...line} /></div>) : (row.trucks || "—")}</td>
                   <td>{row.transportCompany || "—"}</td>
                   <td>{row.notes || "—"}</td>
                   <td>{row.confirmedByName || "—"}</td>

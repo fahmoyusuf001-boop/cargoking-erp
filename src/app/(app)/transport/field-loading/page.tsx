@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
+import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { TransportTabs } from "@/components/transport-tabs";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
@@ -23,7 +24,7 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
   const shown = pool.filter((line) => {
     if (client && line.client !== client) return false;
     if (!q) return true;
-    return [line.blNumber, line.client, line.consignee, line.container, line.plate, line.transportCompany, line.loadedByName].join(" ").toLowerCase().includes(q);
+    return [line.blNumber, line.client, line.consignee, line.container, line.plate, line.ownerName, line.transportCompany, line.loadedByName].join(" ").toLowerCase().includes(q);
   });
   const canRecord = canRecordTransportFieldCheck(user);
   const canUndo = canUndoFieldLoading(user);
@@ -53,7 +54,7 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
           <ul>
             {trucks.map((truck) => (
               <li key={`${truck.plate}-${truck.blNumber}`}>
-                {truck.plate} · {truck.ownerName || "—"} · {truck.ownerPhone || "—"} · BL {truck.blNumber}
+                <TruckRecord plate={truck.plate} ownerName={truck.ownerName} source="OTHER" />{truck.ownerPhone ? ` · ${truck.ownerPhone}` : ""} · BL {truck.blNumber}
                 {" "}
                 <Link href={`/transport?${new URLSearchParams({ plate: truck.plate, ownerName: truck.ownerName, phone: truck.ownerPhone, company: truck.company }).toString()}`}>Register this truck</Link>
               </li>
@@ -95,7 +96,7 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
                 <td>{line.container}</td>
                 <td>{formatDisplayDate(line.loadedOn)}</td>
                 <td>{line.loadedByName}</td>
-                <td>{line.plate}{line.warning ? <div><span className="pill amber">Mismatch</span></div> : null}</td>
+                <td><TruckRecord plate={line.plate === "—" ? "" : line.plate} ownerName={line.ownerName} source={line.source} truckId={line.truckId} />{line.warning ? <div><span className="pill amber">Mismatch</span></div> : null}</td>
                 <td>{line.transportCompany}</td>
                 <td>{line.notes || "—"}</td>
                 <td>{line.fieldConfirmedBy} · {formatNairobiDateTime(line.fieldConfirmedAt)}</td>

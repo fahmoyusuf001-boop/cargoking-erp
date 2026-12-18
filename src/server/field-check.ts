@@ -2,7 +2,7 @@ import type { Principal } from "@/lib/permissions";
 import { canRecordTransportFieldCheck, canUndoFieldLoading } from "@/lib/permissions";
 import { isoDate } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { fieldTripMismatch, plateKey, undoLoadingIssue, type FieldTripSide } from "@/lib/field-loading";
+import { fieldTripMismatch, isOtherTruck, plateKey, undoLoadingIssue, type FieldTripSide } from "@/lib/field-loading";
 import { normaliseContainer } from "@/lib/transport";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -17,6 +17,10 @@ export type FieldCheckLine = {
   loadedOn: string | null;
   loadedByName: string;
   plate: string;
+  ownerName: string;
+  source: string;
+  truckId: string | null;
+  other: boolean;
   transportCompany: string;
   notes: string;
   fieldConfirmedBy: string;
@@ -59,10 +63,10 @@ export async function listFieldChecks(): Promise<FieldCheckLine[]> {
   for (const load of loads) {
     const client = load.bl.officeClient || load.bl.client.name || "—";
     const saved = load.lines.length
-      ? load.lines.map((line) => ({ container: line.containerNumber, plate: line.plate }))
+      ? load.lines.map((line) => ({ container: line.containerNumber, plate: line.plate, ownerName: line.ownerName, source: line.source, truckId: line.truckId }))
       : load.bl.containers.length
-        ? load.bl.containers.map((container, index) => ({ container: container.number, plate: index === 0 ? load.trucks : "" }))
-        : [{ container: "", plate: load.trucks }];
+        ? load.bl.containers.map((container, index) => ({ container: container.number, plate: index === 0 ? load.trucks : "", ownerName: "", source: "", truckId: null }))
+        : [{ container: "", plate: load.trucks, ownerName: "", source: "", truckId: null }];
     for (const line of saved) {
       const capture = load.captures.find((item) => containerKey(item.containerNumber) === containerKey(line.container));
       const warning = fieldTripMismatch(
@@ -79,6 +83,10 @@ export async function listFieldChecks(): Promise<FieldCheckLine[]> {
         loadedOn: isoDate(load.loadedOn),
         loadedByName: load.loadedByName,
         plate: line.plate || "—",
+        ownerName: line.ownerName || "",
+        source: line.source || "",
+        truckId: line.truckId,
+        other: isOtherTruck(line),
         transportCompany: load.transportCompany || "—",
         notes: load.notes,
         fieldConfirmedBy: load.confirmedBy.name,

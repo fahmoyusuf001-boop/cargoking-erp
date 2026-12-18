@@ -1182,6 +1182,7 @@ model FieldLoadingTruck {
   plate           String       @default("")
   ownerName       String       @default("")
   ownerPhone      String       @default("")
+  source          String       @default("")
 
   @@index([fieldLoadingId])
 }

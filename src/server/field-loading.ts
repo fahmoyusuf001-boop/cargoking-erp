@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, pickedContainers, plateKey, queueBucket, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -62,6 +62,7 @@ export type FieldQueueRow = {
   loadedOn: string | null;
   loadedByName: string;
   trucks: string;
+  truckLines: { plate: string; ownerName: string; source: string; truckId: string | null }[];
   notes: string;
   transportCompany: string;
   confirmedByName: string;
@@ -98,7 +99,7 @@ function toRow(bl: {
   containers: { number: string; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
-  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string }[] }[];
+  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null }[] }[];
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
   const loadings = bl.fieldLoadings;
@@ -139,7 +140,13 @@ function toRow(bl: {
     late: loadingLate(queueBucket({ ...facts, loaded: covered }) === "awaiting" ? (since ? daysSinceDo(since, today) : null) : days),
     loadedOn: latest ? isoDate(latest.loadedOn) : null,
     loadedByName: [...new Set(loadings.map((loading) => loading.loadedByName).filter(Boolean))].join(", "),
-    trucks: loadings.flatMap((loading) => loading.lines.map((line) => line.plate).filter(Boolean)).join(", ") || loadings.map((loading) => loading.trucks).filter(Boolean).join("; "),
+    truckLines: loadings.flatMap((loading) => loading.lines.map((line) => ({
+      plate: line.plate,
+      ownerName: line.ownerName || "",
+      source: line.source || "",
+      truckId: line.truckId ?? null,
+    })).filter((line) => line.plate)),
+    trucks: loadings.flatMap((loading) => loading.lines.map((line) => truckRecordText(line)).filter(Boolean)).join(", ") || loadings.map((loading) => loading.trucks).filter(Boolean).join("; "),
     notes: loadings.map((loading) => loading.notes).filter(Boolean).join(" · "),
     transportCompany: [...new Set(loadings.map((loading) => loading.transportCompany).filter(Boolean))].join(", "),
     confirmedByName: latest?.confirmedBy.name || "",
@@ -340,18 +347,23 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
     ? picked.map((number) => Object.keys(fields).find((key) => /^container_\d+$/.test(key) && fields[key].trim() === number)?.slice("container_".length)).filter((index): index is string => Boolean(index))
     : Object.keys(fields).filter((key) => /^truck_\d+$/.test(key)).map((key) => key.slice("truck_".length));
   const lines = indexes.map((index) => {
+    const mode = fields[`truckMode_${index}`] === "other" ? "other" : "registered";
     const plate = (fields[`truck_${index}`] || "").trim();
-    const containerNumber = recorded.length ? (fields[`container_${index}`] || "").trim() : "";
     const requested = fields[`truckId_${index}`] || "";
-    const matched = matchListedTruck(plate, listed);
-    const truckId = requested && fleet.some((truck) => truck.id === requested && plateKey(truck.registration) === plateKey(plate)) ? requested : matched;
     const ownerName = (fields[`owner_${index}`] || "").trim();
     const ownerPhone = (fields[`phone_${index}`] || "").trim();
-    const ownerIssue = unregisteredTruckIssue(plate, truckId, ownerName, ownerPhone);
-    if (ownerIssue) throw new OfficeError(ownerIssue);
-    return { containerNumber, plate: plate || (fleet.find((truck) => truck.id === truckId)?.registration || ""), truckId, ownerName: truckId ? "" : ownerName, ownerPhone: truckId ? "" : ownerPhone };
+    const containerNumber = recorded.length ? (fields[`container_${index}`] || "").trim() : "";
+    const issue = truckChoiceIssue({ mode, plate, truckId: requested, owner: ownerName }, listed);
+    if (issue) throw new OfficeError(issue);
+    if (mode === "other") return { containerNumber, plate, truckId: null, ownerName, ownerPhone, source: "OTHER" };
+    const truckId = registeredTruckId({ plate, truckId: requested }, listed);
+    const savedPlate = fleet.find((truck) => truck.id === truckId)?.registration || plate;
+    return { containerNumber, plate: savedPlate, truckId, ownerName: "", ownerPhone: "", source: "REGISTERED" };
   });
-  if (!recorded.length && !lines.length && trucks) lines.push({ containerNumber: "", plate: trucks, truckId: matchListedTruck(trucks, listed), ownerName: "", ownerPhone: "" });
+  if (!recorded.length && !lines.length && trucks) {
+    const truckId = matchListedTruck(trucks, listed);
+    lines.push({ containerNumber: "", plate: trucks, truckId, ownerName: "", ownerPhone: "", source: truckId ? "REGISTERED" : "" });
+  }
   const saved = await prisma.fieldLoading.create({
     data: {
       blId: bl.id,
@@ -366,14 +378,15 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
     },
   });
   for (const line of lines) {
-    if (line.truckId || !line.plate) continue;
+    if (line.source !== "OTHER" || !line.plate) continue;
+    const owner = [line.ownerName, line.ownerPhone].filter(Boolean).join(", ");
     await prisma.officeAlert.create({
       data: {
         module: "TRANSPORT",
         kind: "NEW_TRUCK",
         blId: bl.id,
         status: "OPEN",
-        message: `New truck ${line.plate} (owner ${line.ownerName}, ${line.ownerPhone}) used on BL ${bl.blNumber} – please register the truck/owner`,
+        message: `New truck ${line.plate} (owner ${owner}) used on BL ${bl.blNumber} – please register the truck/owner`,
       },
     });
   }
@@ -388,7 +401,7 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
     entityId: saved.id,
     blId: bl.id,
     module: "TRANSPORT",
-    summary: `Field loading confirmed for ${bl.blNumber} on ${loadedOn} by ${who.name}`,
+    summary: `Field loading confirmed for ${bl.blNumber} on ${loadedOn} by ${who.name}${lines.length ? `. ${lines.map((line) => truckRecordText(line)).filter(Boolean).join(", ")}` : ""}`,
     after: { loadedOn, loadedByName: who.name, trucks, notes },
   });
   const packs = [
