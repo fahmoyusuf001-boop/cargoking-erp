@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { plateKey } from "@/lib/field-loading";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
 
 export function TruckPick({ index, trucks }: { index: number; trucks: { id: string; plate: string; label: string }[] }) {
   const [mode, setMode] = useState<"registered" | "other">("registered");
@@ -44,15 +44,62 @@ export function TruckPick({ index, trucks }: { index: number; trucks: { id: stri
           )}
         </>
       ) : (
-        <>
-          <label className="field">Truck plate / reg
-            <input name={`truck_${index}`} placeholder="KXX 000A" autoCapitalize="characters" />
-          </label>
-          <label className="field">Truck owner
-            <input name={`owner_${index}`} placeholder="Owner name / company" />
-          </label>
-        </>
+        <OtherTruckFields index={index} />
       )}
     </div>
+  );
+}
+
+function plateMessage(value: string): string {
+  if (!value.trim()) return "Truck plate is required";
+  return otherTruckPlateIssue(value) || "";
+}
+
+function OtherTruckFields({ index }: { index: number }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [plate, setPlate] = useState("");
+  const [tried, setTried] = useState(false);
+  const issue = plateMessage(plate);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.setCustomValidity(issue);
+    const form = input.form;
+    if (!form) return;
+    const block = (event: Event) => {
+      const message = plateMessage(input.value);
+      if (!message) return;
+      event.preventDefault();
+      setTried(true);
+      input.setCustomValidity(message);
+      input.reportValidity();
+    };
+    form.addEventListener("submit", block);
+    return () => form.removeEventListener("submit", block);
+  }, [issue]);
+  const shown = issue && (tried || plate.trim()) ? issue : "";
+  return (
+    <>
+      <label className="field">Truck plate / reg
+        <input
+          ref={inputRef}
+          name={`truck_${index}`}
+          value={plate}
+          placeholder="KDT 071R"
+          autoCapitalize="characters"
+          aria-invalid={shown ? true : undefined}
+          aria-describedby={shown ? `truck-plate-${index}` : undefined}
+          onChange={(event) => {
+            setPlate(event.target.value);
+            event.target.setCustomValidity(plateMessage(event.target.value));
+          }}
+          onInvalid={() => setTried(true)}
+        />
+      </label>
+      {shown ? <p className="flash bad" id={`truck-plate-${index}`} role="alert">{shown === "Truck plate is required" ? `${shown}. ${OTHER_TRUCK_PLATE_MESSAGE}` : shown}</p> : null}
+      <label className="field">Truck owner
+        <input name={`owner_${index}`} placeholder="Owner name / company" />
+      </label>
+    </>
   );
 }

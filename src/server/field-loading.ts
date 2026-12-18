@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -338,7 +338,7 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
   if (selectionIssue) throw new OfficeError(selectionIssue);
   const repeatIssue = alreadyLoadedIssue(picked, loadedNumbers);
   if (repeatIssue) throw new OfficeError(repeatIssue);
-  const trucks = trucksFromFields(fields);
+  let trucks = trucksFromFields(fields);
   const notes = (fields.notes || "").trim();
   const transportCompany = (fields.transportCompany || "").trim();
   const fleet = await prisma.truck.findMany({ select: { id: true, registration: true } });
@@ -355,11 +355,12 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
     const containerNumber = recorded.length ? (fields[`container_${index}`] || "").trim() : "";
     const issue = truckChoiceIssue({ mode, plate, truckId: requested, owner: ownerName }, listed);
     if (issue) throw new OfficeError(issue);
-    if (mode === "other") return { containerNumber, plate, truckId: null, ownerName, ownerPhone, source: "OTHER" };
+    if (mode === "other") return { containerNumber, plate: normalizeOtherTruckPlate(plate), truckId: null, ownerName, ownerPhone, source: "OTHER" };
     const truckId = registeredTruckId({ plate, truckId: requested }, listed);
     const savedPlate = fleet.find((truck) => truck.id === truckId)?.registration || plate;
     return { containerNumber, plate: savedPlate, truckId, ownerName: "", ownerPhone: "", source: "REGISTERED" };
   });
+  if (lines.length) trucks = lines.map((line) => [line.containerNumber, line.plate].filter(Boolean).join(" ")).join("; ");
   if (!recorded.length && !lines.length && trucks) {
     const truckId = matchListedTruck(trucks, listed);
     lines.push({ containerNumber: "", plate: trucks, truckId, ownerName: "", ownerPhone: "", source: truckId ? "REGISTERED" : "" });

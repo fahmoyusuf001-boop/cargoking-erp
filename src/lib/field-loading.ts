@@ -239,9 +239,29 @@ export function registeredTruckId(input: { plate: string; truckId: string }, fle
   return matchListedTruck(input.plate, fleet);
 }
 
+export const OTHER_TRUCK_PLATE_MESSAGE = "Enter a Kenya plate of 7 characters: 4 letters and 3 digits, for example KDT 071R.";
+
+/** Seven characters after spaces are removed: exactly 4 letters and 3 digits, in any order. */
+export function otherTruckPlateIssue(value: string): string | null {
+  const compact = value.replace(/\s+/g, "").toUpperCase();
+  if (!compact) return null;
+  const letters = compact.replace(/[^A-Z]/g, "").length;
+  if (!/^[A-Z0-9]{7}$/.test(compact) || letters !== 4) return OTHER_TRUCK_PLATE_MESSAGE;
+  return null;
+}
+
+/** Standard plates are stored as `KDT 071R`. Any other valid arrangement is stored in uppercase with no added space. */
+export function normalizeOtherTruckPlate(value: string): string {
+  const compact = value.replace(/\s+/g, "").toUpperCase();
+  if (/^[A-Z]{3}[0-9]{3}[A-Z]$/.test(compact)) return `${compact.slice(0, 3)} ${compact.slice(3)}`;
+  return compact;
+}
+
 export function truckChoiceIssue(input: { mode: string; plate: string; truckId: string; owner: string }, fleet: { id: string; plate: string }[]): string | null {
   if (input.mode === "other") {
     if (!input.plate.trim()) return "Truck plate is required";
+    const format = otherTruckPlateIssue(input.plate);
+    if (format) return format;
     if (!input.owner.trim()) return "Truck owner is required";
     if (matchListedTruck(input.plate, fleet)) return "This plate is already a registered truck. Choose Registered truck.";
     return null;

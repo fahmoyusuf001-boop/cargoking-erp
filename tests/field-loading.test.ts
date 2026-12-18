@@ -14,7 +14,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, fieldTripMismatch, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldRowMatches, fieldShippingLine, fieldTripMismatch, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
@@ -147,6 +147,20 @@ describe("field loading eligibility", () => {
     expect(isOtherTruck({ source: "REGISTERED", truckId: null, ownerName: "" })).toBe(false);
     expect(truckRecordText({ plate: "KBA 123A", source: "REGISTERED", truckId: "t1", ownerName: "" })).toBe("KBA 123A");
     expect(truckRecordText({ plate: "KZZ999Z", source: "OTHER", truckId: null, ownerName: "Ali Hauliers" })).toBe("KZZ999Z · Other truck · Ali Hauliers");
+    expect(otherTruckPlateIssue("KDT 071R")).toBeNull();
+    expect(otherTruckPlateIssue("kdt071r")).toBeNull();
+    expect(otherTruckPlateIssue("  Kdt  071 R ")).toBeNull();
+    expect(normalizeOtherTruckPlate("kdt071r")).toBe("KDT 071R");
+    expect(normalizeOtherTruckPlate("KDT 071R")).toBe("KDT 071R");
+    expect(otherTruckPlateIssue("R071KDT")).toBeNull();
+    expect(normalizeOtherTruckPlate("r071kdt")).toBe("R071KDT");
+    expect(otherTruckPlateIssue("K7DT01R")).toBeNull();
+    expect(normalizeOtherTruckPlate("k7dt01r")).toBe("K7DT01R");
+    for (const plate of ["KDT71R", "KDT071RR", "KDTA71R", "KDT0712", "KDT-071", "KDT 071!"]) {
+      expect(otherTruckPlateIssue(plate)).toMatch(/KDT 071R/);
+    }
+    expect(truckChoiceIssue({ mode: "other", plate: "kdt071r", truckId: "", owner: "Ali Hauliers" }, fleet)).toBeNull();
+    expect(truckChoiceIssue({ mode: "other", plate: "KDTA71R", truckId: "", owner: "Ali" }, fleet)).toMatch(/KDT 071R/);
     expect(matchListedTruck("kba 1", [{ id: "t1", plate: "KBA1" }])).toBe("t1");
     expect(matchListedTruck("KXX1", [{ id: "t1", plate: "KBA1" }])).toBeNull();
     expect(fieldTripMismatch({ container: "TEMU1", plate: "KBA1", loadingDate: "2026-12-16" }, [])).toMatch(/No transport trip/);
@@ -232,10 +246,11 @@ describe("confirm and undo", () => {
     });
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "registered", truck_0: "KZZ999Z", container_0: "TEMU1" })).rejects.toThrow(/not on the fleet/);
     vi.mocked(prisma.officeAlert.create).mockResolvedValue({} as never);
-    await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "other", truck_0: "KZZ999Z", owner_0: "Ali Hauliers", container_0: "TEMU1" });
+    await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "other", truck_0: "KDTA71R", owner_0: "Ali Hauliers", container_0: "TEMU1" })).rejects.toThrow(/KDT 071R/);
+    await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "other", truck_0: "kdt071r", owner_0: "Ali Hauliers", container_0: "TEMU1" });
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        lines: { create: [expect.objectContaining({ plate: "KZZ999Z", truckId: null, source: "OTHER", ownerName: "Ali Hauliers" })] },
+        lines: { create: [expect.objectContaining({ plate: "KDT 071R", truckId: null, source: "OTHER", ownerName: "Ali Hauliers" })] },
       }),
     });
     expect(prisma.officeAlert.create).toHaveBeenCalledWith({
