@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    billOfLading: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    billOfLading: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     vesselCheck: { findFirst: vi.fn(), create: vi.fn(), createMany: vi.fn() },
-    container: { update: vi.fn() },
+    container: { update: vi.fn(), updateMany: vi.fn() },
     officeAlert: { findFirst: vi.fn(), create: vi.fn() },
     user: { findMany: vi.fn() },
     clientAssignment: { findMany: vi.fn() },
@@ -18,7 +18,9 @@ import { prisma } from "@/lib/prisma";
 import { canConfirmVesselArrival, makePrincipal } from "@/lib/permissions";
 import { checkOpenVessels } from "@/server/vessel-check";
 import { applyEstimatedPortDates } from "@/server/vessel-arrival";
-import { estimatedPortDay, fetchFailureDetail, settlePortDate, vesselHasArrived } from "@/lib/vessel-arrival";
+import { blankConfirmShouldUnlock, estimatedPortDay, fetchFailureDetail, settlePortDate, vesselHasArrived } from "@/lib/vessel-arrival";
+import { oneReminderMail } from "@/lib/reminder-mail";
+import { healBlankConfirmedPortDates } from "@/server/vessel-arrival";
 
 const openFile = {
   id: "bl1",
@@ -35,6 +37,14 @@ describe("vessel arrival and estimated discharge", () => {
     vi.mocked(prisma.billOfLading.findMany).mockReset();
     vi.mocked(prisma.billOfLading.findUnique).mockReset();
     vi.mocked(prisma.billOfLading.update).mockReset();
+    vi.mocked(prisma.billOfLading.updateMany).mockReset();
+    vi.mocked(prisma.billOfLading.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.container.updateMany).mockReset();
+    vi.mocked(prisma.container.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.billOfLading.findMany).mockImplementation(async (args) => {
+      if ((args as { where?: { vesselArrivedAt?: unknown } } | undefined)?.where?.vesselArrivedAt) return [] as never;
+      return [openFile] as never;
+    });
     vi.mocked(prisma.vesselCheck.create).mockReset();
     vi.mocked(prisma.vesselCheck.createMany).mockReset();
     vi.mocked(prisma.vesselCheck.findFirst).mockReset();
@@ -58,6 +68,13 @@ describe("vessel arrival and estimated discharge", () => {
     expect(settlePortDate({ arrived: false, eta: "2026-12-16", current: "2026-12-18", estimated: false, confirmed: true, fromStaff: false })).toEqual({ value: "2026-12-18", estimated: false, confirmed: true });
     expect(settlePortDate({ arrived: true, eta: "2026-12-16", current: "2026-12-17", estimated: true, confirmed: false, submitted: "2026-12-19", fromStaff: true })).toEqual({ value: "2026-12-19", estimated: false, confirmed: true });
     expect(settlePortDate({ arrived: true, eta: "2026-12-18", current: "2026-12-17", estimated: true, confirmed: false, submitted: "2026-12-17", fromStaff: true })).toEqual({ value: "2026-12-19", estimated: true, confirmed: false });
+    expect(settlePortDate({ arrived: true, eta: "2026-12-15", current: "2026-12-16", estimated: true, confirmed: false, submitted: "", fromStaff: true })).toEqual({ value: "2026-12-16", estimated: true, confirmed: false });
+    expect(settlePortDate({ arrived: true, eta: "2026-12-21", current: null, estimated: false, confirmed: true, submitted: "", fromStaff: true })).toEqual({ value: "2026-12-22", estimated: true, confirmed: false });
+    expect(settlePortDate({ arrived: true, eta: "2026-12-15", current: "2026-12-18", estimated: false, confirmed: true, submitted: "", fromStaff: true })).toEqual({ value: "2026-12-18", estimated: false, confirmed: true });
+    expect(settlePortDate({ arrived: true, eta: "2026-12-15", current: "2026-12-18", estimated: false, confirmed: true, fromStaff: false })).toEqual({ value: "2026-12-18", estimated: false, confirmed: true });
+    expect(blankConfirmShouldUnlock(true, null)).toBe(true);
+    expect(blankConfirmShouldUnlock(true, "2026-12-18")).toBe(false);
+    expect(blankConfirmShouldUnlock(false, null)).toBe(false);
   });
 
   it("names the TLS or network cause instead of a bare fetch failed", () => {
@@ -68,7 +85,6 @@ describe("vessel arrival and estimated discharge", () => {
   });
 
   it("records a failed check with the cause and does not throw", async () => {
-    vi.mocked(prisma.billOfLading.findMany).mockResolvedValue([openFile] as never);
     vi.mocked(prisma.vesselCheck.createMany).mockResolvedValue({ count: 1 } as never);
     const cause = Object.assign(new Error("unable to verify the first certificate"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" });
     const error = new TypeError("fetch failed");
@@ -168,6 +184,53 @@ describe("vessel arrival and estimated discharge", () => {
         dischargeEstimated: false,
         gateInDate: new Date("2026-12-02T12:00:00.000Z"),
         gateConfirmed: true,
+      }),
+    });
+  });
+
+  it("unlocks blank confirmed dates and refills ETA + 1 only when the vessel has arrived", async () => {
+    vi.mocked(prisma.billOfLading.findMany).mockImplementation(async (args) => {
+      if ((args as { where?: { vesselArrivedAt?: unknown } } | undefined)?.where?.vesselArrivedAt) {
+        return [{ id: "naval" }] as never;
+      }
+      return [] as never;
+    });
+    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({
+      id: "naval",
+      blNumber: "EGLV143654450766",
+      vessel: "LADY JANE",
+      voyage: "1",
+      eta: new Date("2026-12-15T12:00:00.000Z"),
+      dischargeDate: null,
+      dischargeEstimated: false,
+      dischargeConfirmed: false,
+      gateInDate: null,
+      gateEstimated: false,
+      gateConfirmed: false,
+      vesselArrivedAt: new Date("2026-12-17T05:25:00.000Z"),
+      vesselArrivalSource: "AUTO",
+      vesselArrivedById: null,
+      vesselArrivalHold: false,
+      arrivalDate: null,
+      containers: [{ id: "box", number: "EGSU8598847", dischargeDate: null, dischargeEstimated: false, dischargeConfirmed: false, gatedInDate: null, gateEstimated: false, gateConfirmed: false }],
+    } as never);
+    vi.mocked(prisma.billOfLading.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.container.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.officeAlert.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.officeAlert.create).mockResolvedValue({} as never);
+    await healBlankConfirmedPortDates();
+    expect(prisma.container.updateMany).toHaveBeenCalledWith({ where: { dischargeConfirmed: true, dischargeDate: null }, data: { dischargeConfirmed: false } });
+    expect(prisma.container.updateMany).toHaveBeenCalledWith({ where: { gateConfirmed: true, gatedInDate: null }, data: { gateConfirmed: false } });
+    expect(prisma.billOfLading.updateMany).toHaveBeenCalledWith({ where: { dischargeConfirmed: true, dischargeDate: null }, data: { dischargeConfirmed: false } });
+    expect(prisma.container.update).toHaveBeenCalledWith({
+      where: { id: "box" },
+      data: expect.objectContaining({
+        dischargeDate: new Date("2026-12-16T12:00:00.000Z"),
+        dischargeEstimated: true,
+        dischargeConfirmed: false,
+        gatedInDate: new Date("2026-12-16T12:00:00.000Z"),
+        gateEstimated: true,
+        gateConfirmed: false,
       }),
     });
   });

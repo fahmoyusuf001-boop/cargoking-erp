@@ -6,9 +6,10 @@ import ExcelJS from "exceljs";
 import { isoDate } from "@/lib/dates";
 import { fetchFailureDetail, vesselHasArrived } from "@/lib/vessel-arrival";
 import { prisma } from "@/lib/prisma";
-import { applyEstimatedPortDates, noteAutomaticArrival } from "@/server/vessel-arrival";
+import { applyEstimatedPortDates, healBlankConfirmedPortDates, noteAutomaticArrival } from "@/server/vessel-arrival";
 import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { ownerAlertEmails, sendMail } from "@/lib/mail";
+import { oneReminderMail } from "@/lib/reminder-mail";
 import {
   KPA_EXPECTED_PAGE,
   KPA_MOVEMENT_PAGE,
@@ -130,11 +131,8 @@ async function notify(blId: string, blNumber: string, consignee: string, clientK
     people: users.map((user) => ({ id: user.id, email: user.email, roleKeys: user.roles.map((row) => row.role.key) })),
     assignments: assignments.flatMap((row) => (row.module === "UPDATES" || row.module === "DELIVERY" ? [{ userId: row.userId, module: row.module, clientKey: row.clientKey }] : [])),
   });
-  const recipients = routed.length ? routed : owners.slice(0, 1);
-  for (const email of recipients) {
-    const cc = owners.filter((owner) => owner !== email.toLowerCase());
-    await sendMail({ to: email, cc, kind: "reminder", subject, text, html: `<p>${text}</p>` });
-  }
+  const mail = oneReminderMail(routed.length ? routed : owners.slice(0, 1), owners);
+  if (mail.to) await sendMail({ to: mail.to, cc: mail.cc, kind: "reminder", subject, text, html: `<p>${text}</p>` });
   await prisma.auditLog.create({
     data: {
       action: "UPDATE",
@@ -153,6 +151,9 @@ export async function checkOpenVessels(load: typeof loadPublicSightings = loadPu
     select: { id: true, blNumber: true, vessel: true, voyage: true, officeClient: true, officeClientOther: true, consignee: { select: { name: true } } },
   });
   const open = files.filter((file) => file.vessel?.trim() && file.voyage?.trim());
+  await healBlankConfirmedPortDates().catch((error) => {
+    console.warn(`port date repair failed ${fetchFailureDetail(error)}`);
+  });
   if (!open.length) return { checked: 0, failed: false };
   let sightings: VesselSighting[] = [];
   let sourceUrl = KPA_EXPECTED_PAGE;

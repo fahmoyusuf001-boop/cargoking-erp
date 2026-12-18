@@ -212,6 +212,32 @@ export async function setVesselArrival(actor: Principal, blId: string, arrived: 
   }
 }
 
+/** Drop confirmed flags that have no date, then fill ETA + 1 on arrived files that are still blank. */
+export async function healBlankConfirmedPortDates() {
+  await prisma.container.updateMany({ where: { dischargeConfirmed: true, dischargeDate: null }, data: { dischargeConfirmed: false } });
+  await prisma.container.updateMany({ where: { gateConfirmed: true, gatedInDate: null }, data: { gateConfirmed: false } });
+  await prisma.billOfLading.updateMany({ where: { dischargeConfirmed: true, dischargeDate: null }, data: { dischargeConfirmed: false } });
+  await prisma.billOfLading.updateMany({ where: { gateConfirmed: true, gateInDate: null }, data: { gateConfirmed: false } });
+  const arrived = await prisma.billOfLading.findMany({
+    where: {
+      closedAt: null,
+      vesselArrivedAt: { not: null },
+      vesselArrivalHold: false,
+      OR: [
+        { dischargeDate: null, dischargeConfirmed: false },
+        { gateInDate: null, gateConfirmed: false },
+        { containers: { some: { OR: [{ dischargeDate: null, dischargeConfirmed: false }, { gatedInDate: null, gateConfirmed: false }] } } },
+      ],
+    },
+    select: { id: true },
+  });
+  for (const bl of arrived) {
+    await applyEstimatedPortDates(bl.id).catch((error) => {
+      console.warn(`port date repair failed ${bl.id} ${error instanceof Error ? error.message : error}`);
+    });
+  }
+}
+
 export async function noteAutomaticArrival(blId: string) {
   const bl = await prisma.billOfLading.findUnique({
     where: { id: blId },

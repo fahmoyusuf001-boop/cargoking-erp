@@ -21,8 +21,8 @@ export function estimatedPortDay(eta: string | null | undefined): string | null 
 export type PortDate = { value: string | null; estimated: boolean; confirmed: boolean };
 
 /**
- * Confirmed dates stay put. An estimate follows ETA + 1 only after Mombasa arrival.
- * A staff change, including clearing the field, becomes confirmed and is not filled again.
+ * A real staff date stays confirmed. A blank save never locks the field:
+ * an arrived vessel with no date is filled with ETA + 1 as an estimate.
  */
 export function settlePortDate(input: {
   arrived: boolean;
@@ -35,19 +35,19 @@ export function settlePortDate(input: {
 }): PortDate {
   const current = (input.current || "").trim().slice(0, 10) || null;
   const submitted = (input.submitted || "").trim().slice(0, 10) || null;
-  const locked = input.confirmed || (Boolean(current) && !input.estimated);
-  if (locked) {
-    if (!input.fromStaff) return { value: current, estimated: false, confirmed: true };
-    return { value: submitted, estimated: false, confirmed: true };
-  }
-  if (input.fromStaff && submitted !== current) return { value: submitted, estimated: false, confirmed: true };
+  const unchangedEstimate = Boolean(input.estimated && !input.confirmed && submitted && current && submitted === current);
+  if (input.fromStaff && submitted && !unchangedEstimate) return { value: submitted, estimated: false, confirmed: true };
+  const actual = Boolean(current) && (input.confirmed || !input.estimated);
+  if (actual) return { value: current, estimated: false, confirmed: true };
   if (!input.arrived) return { value: null, estimated: false, confirmed: false };
   const next = estimatedPortDay(input.eta);
-  if (!next) {
-    if (input.estimated) return { value: null, estimated: false, confirmed: false };
-    return { value: current, estimated: false, confirmed: false };
-  }
+  if (!next) return { value: null, estimated: false, confirmed: false };
   return { value: next, estimated: true, confirmed: false };
+}
+
+/** A confirmed flag with no date was a blank save. It must not block ETA + 1. */
+export function blankConfirmShouldUnlock(confirmed: boolean, date: string | null | undefined): boolean {
+  return confirmed && !(date || "").trim();
 }
 
 export function fetchFailureDetail(error: unknown): string {

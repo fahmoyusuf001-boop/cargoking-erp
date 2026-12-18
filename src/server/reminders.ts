@@ -4,6 +4,7 @@ import { ownerAlertEmails, sendMail } from "@/lib/mail";
 import { alertRecipients, clientAccessKey } from "@/lib/client-access";
 import { fileFlags, threeHourKey } from "@/lib/file-flags";
 import { earliestDate, etaAlert, expiryDue, freeDaysForTypes, normalizeContainerKind, reeferAlertDue, reeferPlugDays, storageClock, storageDue, storageWatchRole } from "@/lib/office";
+import { oneReminderMail } from "@/lib/reminder-mail";
 
 type Hit = { kind: string; subjectKey: string; role: "UPDATES" | "DELIVERY" | "EMPTY" | "ACCOUNTANT"; clientKey: string; subject: string; text: string; dayKey?: string };
 
@@ -154,14 +155,10 @@ export async function runReminders(today = nairobiToday()): Promise<{ sent: numb
       people: users.map((user) => ({ id: user.id, email: user.email, roleKeys: user.roles.map((row) => row.role.key) })),
       assignments: assignments.flatMap((row) => (row.module === "UPDATES" || row.module === "DELIVERY" ? [{ userId: row.userId, module: row.module, clientKey: row.clientKey }] : [])),
     });
-    const recipients = routed.length ? routed : owners.slice(0, 1);
-    let delivered = false;
-    for (const email of recipients) {
-      const cc = owners.filter((owner) => owner !== email.toLowerCase());
-      const result = await sendMail({ to: email, cc, kind: "reminder", subject: hit.subject, text: hit.text, html: `<p>${hit.text}</p>` });
-      delivered = delivered || result.sent;
-    }
-    if (!delivered) continue;
+    const mail = oneReminderMail(routed.length ? routed : owners.slice(0, 1), owners);
+    if (!mail.to) continue;
+    const result = await sendMail({ to: mail.to, cc: mail.cc, kind: "reminder", subject: hit.subject, text: hit.text, html: `<p>${hit.text}</p>` });
+    if (!result.sent) continue;
     await prisma.reminderSend.create({ data: { kind: hit.kind, subjectKey: hit.subjectKey, dayKey: hit.dayKey || today } });
     sent += 1;
   }

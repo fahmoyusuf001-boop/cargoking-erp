@@ -724,7 +724,12 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     }
     const { applyEstimatedPortDates } = await import("@/server/vessel-arrival");
     await applyEstimatedPortDates(existingId, staffDates);
-    return { id: existingId, warnings, tab: updatesStage({ entryNumber: previous.officeEntryNumber, eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };
+    const saved = await prisma.billOfLading.findUnique({
+      where: { id: existingId },
+      select: { dischargeDate: true, containers: { select: { dischargeDate: true } } },
+    });
+    const savedDischarge = earliestDate([isoDate(saved?.dischargeDate), ...(saved?.containers || []).map((container) => isoDate(container.dischargeDate))]);
+    return { id: existingId, warnings, tab: updatesStage({ entryNumber: previous.officeEntryNumber, eta: input.eta, dischargeDate: savedDischarge || earliestDischarge, today: nairobiToday() }) };
   }
   const created = await prisma.billOfLading.create({
     data: {
