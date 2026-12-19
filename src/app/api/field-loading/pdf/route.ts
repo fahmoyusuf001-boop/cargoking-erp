@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
-import { awaitingPdfSections, daysSinceDo, fieldPdfTitle, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
+import { awaitingPdfSections, daysSinceDo, fieldLoadingTab, fieldPdfTitle, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
 import { fieldLoadingPdf, type FieldPdfRow } from "@/lib/field-loading-pdf";
 import { canSeeFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -36,7 +36,7 @@ export async function GET(req: Request) {
   if (!canSeeFieldLoading(user)) return NextResponse.json({ error: "Field Loading is not on your account" }, { status: 403 });
   const url = new URL(req.url);
   const asked = url.searchParams.get("tab");
-  const tab = asked === "pending" || asked === "delivered" ? asked : "awaiting";
+  const tab = fieldLoadingTab(asked);
   const q = (url.searchParams.get("q") || "").trim();
   const client = (url.searchParams.get("client") || "").trim();
   const missing = url.searchParams.get("missing") === "do" || url.searchParams.get("missing") === "entry" ? url.searchParams.get("missing") : "";

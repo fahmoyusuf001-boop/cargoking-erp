@@ -14,7 +14,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
@@ -191,6 +191,17 @@ describe("field loading eligibility", () => {
     const size = page.getSize();
     expect(size.width).toBeGreaterThan(size.height);
     expect(Math.round(size.width)).toBe(842);
+  });
+});
+
+describe("field loading default tab", () => {
+  it("opens Pending Loading when no tab is given, and keeps an explicit tab", () => {
+    expect(fieldLoadingTab(undefined)).toBe("pending");
+    expect(fieldLoadingTab("")).toBe("pending");
+    expect(fieldLoadingTab("pending")).toBe("pending");
+    expect(fieldLoadingTab("awaiting")).toBe("awaiting");
+    expect(fieldLoadingTab("delivered")).toBe("delivered");
+    expect(fieldLoadingTab("other")).toBe("pending");
   });
 });
 

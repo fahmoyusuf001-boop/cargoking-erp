@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (!canSeeFieldLoading(user)) return respond(req, 403, "Field Loading is not on your account", "/");
   const fields = await readFields(req);
   const action = fields.action === "undo" ? "undo" : fields.action === "follow-up" ? "follow-up" : "confirm";
-  const fallback = action === "undo" ? "/field-loading?tab=delivered" : action === "confirm" ? "/field-loading?tab=pending" : "/field-loading";
+  const fallback = action === "undo" ? "/field-loading?tab=delivered" : action === "confirm" ? "/field-loading?tab=pending" : "/field-loading?tab=awaiting";
   try {
     if (action === "undo") await undoFieldLoading(user, fields);
     else if (action === "follow-up") await logDoFollowUp(user, fields);
@@ -30,6 +30,6 @@ export async function POST(req: Request) {
     throw error;
   }
   const done = action === "undo" ? "Loading confirmation undone" : "Follow-up logged";
-  const next = action === "undo" ? "/field-loading?tab=delivered" : "/field-loading";
+  const next = action === "undo" ? "/field-loading?tab=delivered" : "/field-loading?tab=awaiting";
   return respond(req, 200, done, backTo(fields, next));
 }

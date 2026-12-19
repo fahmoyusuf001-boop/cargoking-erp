@@ -332,6 +332,14 @@ export function fieldTripMismatch(field: FieldTripSide, trips: FieldTripSide[]):
   return `Field: ${fieldBits.join(", ")} vs Transport: ${tripBits.join(", ")}.`;
 }
 
+export type FieldLoadingTab = "awaiting" | "pending" | "delivered";
+
+/** Opening Field Loading with no tab shows what is ready to load. An explicit tab still wins. */
+export function fieldLoadingTab(value: string | null | undefined): FieldLoadingTab {
+  if (value === "awaiting" || value === "delivered" || value === "pending") return value;
+  return "pending";
+}
+
 export const FIELD_YARDS = [
   { key: "port", label: "PORT / CNT" },
   { key: "mct", label: "MCT" },

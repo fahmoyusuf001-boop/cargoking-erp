@@ -7,7 +7,7 @@ import { TruckPick } from "@/components/truck-pick";
 import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
-import { daysSinceDo, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
+import { daysSinceDo, fieldLoadingTab, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fieldStaff, fieldTruckChoices, listFieldLoading } from "@/server/field-loading";
@@ -18,7 +18,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const user = await getCurrentUser();
   if (!user || !canSeeFieldLoading(user)) redirect("/");
   const query = await searchParams;
-  const tab = query.tab === "pending" || query.tab === "delivered" ? query.tab : "awaiting";
+  const tab = fieldLoadingTab(query.tab);
   const q = (query.q || "").trim();
   const client = (query.client || "").trim();
   const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
@@ -41,7 +41,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
     const params = new URLSearchParams();
     const nextTab = next.tab ?? tab;
     const nextYard = next.yard === undefined ? activeYard : next.yard;
-    if (nextTab !== "awaiting") params.set("tab", nextTab);
+    if (nextTab !== "pending") params.set("tab", nextTab);
     if (q) params.set("q", q);
     if (client) params.set("client", client);
     if (nextTab === "awaiting" && missing) params.set("missing", missing);
@@ -76,7 +76,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
       ]} />
       <Tabs className="yards" tabs={yards.map((item) => ({ href: queryOf({ yard: item.key === "all" ? "" : item.key }), label: item.label, count: item.count, active: item.key === "all" ? !activeYard : item.key === activeYard }))} />
       <form className="search-line" action="/field-loading" method="get">
-        {tab !== "awaiting" ? <input type="hidden" name="tab" value={tab} /> : null}
+        {tab !== "pending" ? <input type="hidden" name="tab" value={tab} /> : null}
         {activeYard ? <input type="hidden" name="yard" value={activeYard} /> : null}
         <label className="field" style={{ flex: 1 }}>Search
           <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number" />
