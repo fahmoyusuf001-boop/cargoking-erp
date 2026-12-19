@@ -15,6 +15,7 @@ export type TripStatementRow = {
   fuel: number;
   net: number;
   due: string | null;
+  emptyReturn?: string;
 };
 
 function money(value: number): string {
@@ -33,17 +34,18 @@ export function tripStatementPdf(input: { owner: string; from: string; to: strin
   doc.text(`Period: ${period} (Nairobi)`);
   doc.moveDown(0.4);
   const columns = [
-    { title: "Loaded", width: 58, value: (row: TripStatementRow) => formatDisplayDate(row.date) },
-    { title: "Truck", width: 78, value: (row: TripStatementRow) => row.truck },
-    { title: "Container", width: 80, value: (row: TripStatementRow) => row.container },
-    { title: "BL", width: 78, value: (row: TripStatementRow) => row.blNumber },
-    { title: "Client", width: 70, value: (row: TripStatementRow) => row.client },
-    { title: "Destination", width: 78, value: (row: TripStatementRow) => row.destination },
-    { title: "Base", width: 62, value: (row: TripStatementRow) => money(row.base) },
-    { title: "Extra", width: 62, value: (row: TripStatementRow) => money(row.extra) },
-    { title: "Fuel", width: 62, value: (row: TripStatementRow) => money(row.fuel) },
-    { title: "Net owed", width: 68, value: (row: TripStatementRow) => money(row.net) },
-    { title: "Due", width: 62, value: (row: TripStatementRow) => formatDisplayDate(row.due) },
+    { title: "Loaded", width: 50, value: (row: TripStatementRow) => formatDisplayDate(row.date) },
+    { title: "Truck", width: 58, value: (row: TripStatementRow) => row.truck },
+    { title: "Container", width: 66, value: (row: TripStatementRow) => row.container },
+    { title: "Empty return", width: 108, value: (row: TripStatementRow) => row.emptyReturn || "—" },
+    { title: "BL", width: 62, value: (row: TripStatementRow) => row.blNumber },
+    { title: "Client", width: 54, value: (row: TripStatementRow) => row.client },
+    { title: "Destination", width: 58, value: (row: TripStatementRow) => row.destination },
+    { title: "Base", width: 54, value: (row: TripStatementRow) => money(row.base) },
+    { title: "Extra", width: 50, value: (row: TripStatementRow) => money(row.extra) },
+    { title: "Fuel", width: 50, value: (row: TripStatementRow) => money(row.fuel) },
+    { title: "Net owed", width: 60, value: (row: TripStatementRow) => money(row.net) },
+    { title: "Due", width: 50, value: (row: TripStatementRow) => formatDisplayDate(row.due) },
   ];
   const drawHeader = () => {
     doc.font("Helvetica-Bold").fontSize(8).fillColor("#102040");
@@ -106,6 +108,7 @@ export type PaidTripRow = {
   mode: string;
   reference: string;
   paidBy: string;
+  emptyReturn?: string;
 };
 
 export function paidTripsPdf(input: { from: string; to: string; rows: PaidTripRow[] }): Promise<Buffer> {
@@ -118,18 +121,19 @@ export function paidTripsPdf(input: { from: string; to: string; rows: PaidTripRo
   doc.font("Helvetica").fontSize(10).fillColor("#333333").text(`${formatDisplayDate(input.from)} to ${formatDisplayDate(input.to)} (Nairobi)`);
   doc.moveDown(0.4);
   const columns: { title: string; width: number; value: (row: PaidTripRow) => string }[] = [
-    { title: "Loaded", width: 52, value: (row) => formatDisplayDate(row.date) },
-    { title: "Truck", width: 70, value: (row) => row.truck },
-    { title: "Container", width: 70, value: (row) => row.container },
-    { title: "BL", width: 64, value: (row) => row.blNumber },
-    { title: "Client", width: 52, value: (row) => row.client },
-    { title: "Owner", width: 70, value: (row) => row.owner },
-    { title: "Destination", width: 60, value: (row) => row.destination },
-    { title: "Amount paid", width: 58, value: (row) => money(row.paidAmount) },
-    { title: "Paid date", width: 52, value: (row) => formatDisplayDate(row.paidOn) },
-    { title: "Mode", width: 48, value: (row) => row.mode },
-    { title: "Reference", width: 64, value: (row) => row.reference },
-    { title: "Paid by", width: 52, value: (row) => row.paidBy },
+    { title: "Loaded", width: 46, value: (row) => formatDisplayDate(row.date) },
+    { title: "Truck", width: 58, value: (row) => row.truck },
+    { title: "Container", width: 62, value: (row) => row.container },
+    { title: "Empty return", width: 78, value: (row) => row.emptyReturn || "—" },
+    { title: "BL", width: 56, value: (row) => row.blNumber },
+    { title: "Client", width: 46, value: (row) => row.client },
+    { title: "Owner", width: 58, value: (row) => row.owner },
+    { title: "Destination", width: 52, value: (row) => row.destination },
+    { title: "Amount paid", width: 52, value: (row) => money(row.paidAmount) },
+    { title: "Paid date", width: 46, value: (row) => formatDisplayDate(row.paidOn) },
+    { title: "Mode", width: 42, value: (row) => row.mode },
+    { title: "Reference", width: 54, value: (row) => row.reference },
+    { title: "Paid by", width: 46, value: (row) => row.paidBy },
   ];
   const drawHeader = () => {
     doc.font("Helvetica-Bold").fontSize(8).fillColor("#102040");

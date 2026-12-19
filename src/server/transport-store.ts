@@ -27,6 +27,9 @@ import {
   loadingProgress,
   moneyRound,
   netOwed,
+  eirPaymentIssue,
+  emptyReturnLabel,
+  tripAmountIssue,
   normaliseContainer,
   ownTruck,
   ownerKey,
@@ -373,6 +376,11 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
     include: { bl: { include: { consignee: true } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } }, batch: true } } },
     orderBy: { loadingDate: "asc" },
   });
+  const eirSlots = trips.map((trip) => trip.containerId).filter((id): id is string => Boolean(id)).map((id) => eirSlot(id));
+  const eirFiles = eirSlots.length
+    ? await prisma.attachment.findMany({ where: { slotKey: { in: eirSlots }, superseded: false, missingNote: null }, select: { slotKey: true } })
+    : [];
+  const eirReady = new Set(eirFiles.map((file) => file.slotKey));
   const rows = trips.map((trip) => {
     const base = num(trip.baseRate);
     const extra = num(trip.extraTransport);
@@ -416,6 +424,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       net,
       open: trip.open,
       fuelPending: trip.fuelPending as { litres?: number; price?: number; receipt?: string } | null,
+      containerId: trip.containerId,
+      eirAttached: Boolean(trip.containerId && eirReady.has(eirSlot(trip.containerId))),
+      emptyReturn: emptyReturnLabel({ containerId: trip.containerId, eirAttached: Boolean(trip.containerId && eirReady.has(eirSlot(trip.containerId))) }),
     };
   });
   const wantedOwner = ownerKey(filters.owner);
@@ -458,6 +469,7 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
     include: { payments: true, container: true, truck: true },
   });
   if (trips.length !== unique.length) throw new OfficeError("A selected trip was not found", 404);
+  await assertTripEirs(trips);
   const lines = trips.map((trip) => {
     const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
     const amount = netOwed({ base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), paid });
@@ -540,9 +552,69 @@ export async function setTransportPayGrant(actor: Principal, roleKey: string, en
   });
 }
 
+export async function updateTripAmounts(actor: Principal, tripId: string, input: { base: string; extra: string; fuel: string }) {
+  assertTransport(actor);
+  if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, truck: true, container: true } });
+  if (!trip) throw new OfficeError("Trip not found", 404);
+  const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
+  if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
+  const nairobi = isNairobiDestination(trip.destinationName);
+  const issue = tripAmountIssue({ base: input.base, extra: input.extra, fuel: input.fuel, nairobi });
+  if (issue) throw new OfficeError(issue);
+  const base = moneyRound(Number(input.base));
+  const extra = moneyRound(Number(input.extra));
+  const fuel = moneyRound(Number(input.fuel));
+  const listed = await prisma.tripRate.findFirst({ where: { nameKey: cityKey(trip.destinationName), active: true } });
+  const listedAmount = listed?.amount == null ? null : num(listed.amount);
+  const own = ownTruck(trip.truck?.ownerCompany) || Boolean(trip.truck?.ownFleet);
+  const before = { base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), net: num(trip.netOwed) };
+  const net = netOwed({ base, extra, fuel, paid: 0 });
+  await prisma.trip.update({
+    where: { id: trip.id },
+    data: {
+      baseRate: base,
+      baseRateOverridden: rateOverridden(listedAmount, base),
+      extraTransport: extra,
+      transporterExtra: own || nairobi ? 0 : extra,
+      fuelPaid: fuel > 0,
+      fuelTotal: fuel,
+      fuelPending: Prisma.DbNull,
+      netOwed: net,
+    },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "Trip",
+    entityId: trip.id,
+    blId: trip.blId,
+    module: "TRANSPORT",
+    moneyRecord: true,
+    summary: `Trip amounts corrected for ${trip.container?.number || trip.id}: base ${before.base} → ${base}, extra ${before.extra} → ${extra}, fuel ${before.fuel} → ${fuel}, net owed ${before.net} → ${net}`,
+    before,
+    after: { base, extra, fuel, net },
+  });
+}
+
+async function assertTripEirs(trips: { containerId: string | null }[]) {
+  const ids = trips.map((trip) => trip.containerId).filter((id): id is string => Boolean(id));
+  const files = ids.length
+    ? await prisma.attachment.findMany({ where: { slotKey: { in: ids.map((id) => eirSlot(id)) }, superseded: false, missingNote: null }, select: { slotKey: true } })
+    : [];
+  const ready = new Set(files.map((file) => file.slotKey));
+  for (const trip of trips) {
+    const issue = eirPaymentIssue({ containerId: trip.containerId, hasEir: Boolean(trip.containerId && ready.has(eirSlot(trip.containerId))) });
+    if (issue) throw new OfficeError(issue);
+  }
+}
+
 export async function closeTrip(actor: Principal, tripId: string) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true, containerId: true } });
+  if (!trip) throw new OfficeError("Trip not found", 404);
+  await assertTripEirs([trip]);
   await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED" } });
 }
 

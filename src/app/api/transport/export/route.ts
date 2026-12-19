@@ -24,14 +24,14 @@ export async function GET(req: Request) {
   const sheet = book.addWorksheet(paid ? "Paid trips" : "Trips");
   if (paid) {
     sheet.addRow([`Paid trips ${report.from} to ${report.to}`]);
-    sheet.addRow(["Loaded", "Truck", "Container", "BL", "Client", "Owner", "Destination", "Amount paid", "Paid date", "Mode", "Reference", "Paid by"]);
-    for (const row of report.rows) sheet.addRow([row.date, row.truckLabel, row.container, row.blNumber, row.client, row.owner, row.destination, row.paidAmount, row.paidOn, row.mode ? paymentModeLabel(row.mode) : "", row.reference, row.paidBy]);
-    sheet.addRow(["Total", "", "", "", "", "", "", report.rows.reduce((sum, row) => sum + row.paidAmount, 0)]);
+    sheet.addRow(["Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Owner", "Destination", "Amount paid", "Paid date", "Mode", "Reference", "Paid by"]);
+    for (const row of report.rows) sheet.addRow([row.date, row.truckLabel, row.container, row.emptyReturn, row.blNumber, row.client, row.owner, row.destination, row.paidAmount, row.paidOn, row.mode ? paymentModeLabel(row.mode) : "", row.reference, row.paidBy]);
+    sheet.addRow(["Total", "", "", "", "", "", "", "", report.rows.reduce((sum, row) => sum + row.paidAmount, 0)]);
   } else {
     sheet.addRow([`Monthly trips ${report.from} to ${report.to}`]);
-    sheet.addRow(["Transporter", "Loaded", "Truck", "Container", "BL", "Client", "Destination", "Base rate", "Extra", "Fuel", "Net owed", "Payment due"]);
-    for (const row of report.rows) sheet.addRow([row.owner, row.date, row.truckLabel, row.container, row.blNumber, row.client, row.destination, row.base, row.extra, row.fuel, row.net, row.due]);
-    sheet.addRow(["Total", "", "", "", "", "", "", "", "", "", report.rows.reduce((sum, row) => sum + row.net, 0)]);
+    sheet.addRow(["Transporter", "Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Destination", "Base rate", "Extra", "Fuel", "Net owed", "Payment due"]);
+    for (const row of report.rows) sheet.addRow([row.owner, row.date, row.truckLabel, row.container, row.emptyReturn, row.blNumber, row.client, row.destination, row.base, row.extra, row.fuel, row.net, row.due]);
+    sheet.addRow(["Total", "", "", "", "", "", "", "", "", "", "", report.rows.reduce((sum, row) => sum + row.net, 0)]);
   }
   const buffer = await workbookToBuffer(book);
   return new NextResponse(new Uint8Array(buffer), {

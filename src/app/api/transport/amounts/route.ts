@@ -1,0 +1,18 @@
+import { getCurrentUser } from "@/lib/session";
+import { readFields, respond } from "@/lib/http";
+import { OfficeError } from "@/server/office-store";
+import { updateTripAmounts } from "@/server/transport-store";
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return respond(req, 401, "Sign in required", "/login");
+  const fields = await readFields(req);
+  const back = (fields.back || "").startsWith("/transport") ? fields.back : "/transport/month";
+  try {
+    await updateTripAmounts(user, fields.tripId || "", { base: fields.baseRate || "", extra: fields.extraTransport || "", fuel: fields.fuelTotal || "" });
+  } catch (error) {
+    if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
+    throw error;
+  }
+  return respond(req, 200, "Trip amounts saved.", back);
+}

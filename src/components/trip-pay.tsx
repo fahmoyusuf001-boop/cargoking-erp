@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { paymentProofIssues } from "@/lib/transport";
+import { EMPTY_NOT_RETURNED, emptyReturnLabel, paymentProofIssues, tripAmountIssue, tripEirReady } from "@/lib/transport";
 
 export type PayableTrip = {
   id: string;
@@ -21,15 +21,21 @@ export type PayableTrip = {
   paid: boolean;
   open: boolean;
   alert: boolean;
+  nairobi?: boolean;
+  containerId?: string | null;
+  eirAttached?: boolean;
 };
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; back: string; today: string }) {
-  const payable = rows.filter((row) => !row.paid && row.net > 0);
+export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; back: string; today: string }) {
+  const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row));
   const [picked, setPicked] = useState<string[]>([]);
+  const [editing, setEditing] = useState("");
+  const [draft, setDraft] = useState({ base: "", extra: "", fuel: "" });
+  const [editError, setEditError] = useState("");
   const [ask, setAsk] = useState(false);
   const [mode, setMode] = useState("");
   const [chequeNumber, setChequeNumber] = useState("");
@@ -49,6 +55,7 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
           <button className="btn" type="button" onClick={() => setAsk(true)}>Pay</button>
         </div>
       ) : null}
+      {editError ? <p className="flash bad" role="alert">{editError}</p> : null}
       <div className="table-scroll">
         <table>
           <thead>
@@ -58,6 +65,7 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
               <th>Loaded</th>
               <th>Truck</th>
               <th>Container</th>
+              <th>Empty return</th>
               <th>BL</th>
               <th>Client</th>
               <th>Destination</th>
@@ -73,22 +81,61 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
             {rows.map((row) => (
               <tr key={row.id}>
                 <td>
-                  {row.paid ? <span className="pill green">Paid</span> : canPay && row.net > 0 ? <input type="checkbox" aria-label={`Select ${row.truckLabel}`} checked={picked.includes(row.id)} onChange={() => toggle(row.id)} /> : null}
+                  {row.paid ? <span className="pill green">Paid</span> : canPay && row.net > 0 && tripEirReady(row) ? <input type="checkbox" aria-label={`Select ${row.truckLabel}`} checked={picked.includes(row.id)} onChange={() => toggle(row.id)} /> : null}
                 </td>
                 <td>{row.alert ? <span title={`${row.blNumber} still has a container not loaded`}>⚠️</span> : null}</td>
                 <td>{row.date}</td>
                 <td>{row.truckLabel}</td>
                 <td>{row.container}</td>
+                <td>
+                  {tripEirReady(row) ? (
+                    <span className="pill green">{emptyReturnLabel({ containerId: row.containerId, eirAttached: Boolean(row.eirAttached) })}</span>
+                  ) : (
+                    <>
+                      <span className="pill red">{emptyReturnLabel({ containerId: row.containerId, eirAttached: false })}</span>
+                      <small className="flash bad" style={{ display: "block" }}>{EMPTY_NOT_RETURNED}</small>
+                    </>
+                  )}
+                </td>
                 <td>{row.blNumber}</td>
                 <td>{row.client}</td>
                 <td>{row.destination}</td>
-                <td>{ksh(row.base)}{row.overridden ? <small style={{ display: "block" }}>Overridden</small> : null}</td>
-                <td>{ksh(row.extra)}</td>
-                <td>{ksh(row.fuel)}{row.fuelPending ? " · waiting for a manager" : ""}</td>
+                <td>
+                  {editing === row.id ? <input form={`amounts-${row.id}`} name="baseRate" inputMode="decimal" value={draft.base} onChange={(event) => setDraft((current) => ({ ...current, base: event.target.value }))} aria-label={`Base for ${row.truckLabel}`} style={{ width: "7.5rem" }} /> : <>{ksh(row.base)}{row.overridden ? <small style={{ display: "block" }}>Overridden</small> : null}</>}
+                </td>
+                <td>
+                  {editing === row.id ? <input form={`amounts-${row.id}`} name="extraTransport" inputMode="decimal" value={draft.extra} onChange={(event) => setDraft((current) => ({ ...current, extra: event.target.value }))} aria-label={`Extra for ${row.truckLabel}`} readOnly={row.nairobi} style={{ width: "7.5rem" }} /> : ksh(row.extra)}
+                </td>
+                <td>
+                  {editing === row.id ? <input form={`amounts-${row.id}`} name="fuelTotal" inputMode="decimal" value={draft.fuel} onChange={(event) => setDraft((current) => ({ ...current, fuel: event.target.value }))} aria-label={`Fuel for ${row.truckLabel}`} style={{ width: "7.5rem" }} /> : <>{ksh(row.fuel)}{row.fuelPending ? " · waiting for a manager" : ""}</>}
+                  {editing === row.id ? (
+                    <div className="row">
+                      <form
+                        id={`amounts-${row.id}`}
+                        action="/api/transport/amounts"
+                        method="post"
+                        onSubmit={(event) => {
+                          const issue = tripAmountIssue({ ...draft, nairobi: row.nairobi });
+                          if (issue) {
+                            event.preventDefault();
+                            setEditError(issue);
+                          }
+                        }}
+                      >
+                        <input type="hidden" name="tripId" value={row.id} />
+                        <input type="hidden" name="back" value={back} />
+                        <button className="btn tiny" type="submit">Save</button>
+                      </form>
+                      <button className="btn secondary tiny" type="button" onClick={() => { setEditing(""); setEditError(""); }}>Cancel</button>
+                    </div>
+                  ) : canEdit && !row.paid ? (
+                    <button className="btn secondary tiny" type="button" style={{ display: "block", marginTop: 4 }} onClick={() => { setEditing(row.id); setDraft({ base: String(row.base), extra: String(row.extra), fuel: String(row.fuel) }); setEditError(""); }}>Edit</button>
+                  ) : null}
+                </td>
                 <td>{ksh(row.net)}</td>
                 <td>{row.due}</td>
                 <td>
-                  {row.open && canClose ? (
+                  {row.open && canClose && editing !== row.id && tripEirReady(row) ? (
                     <form action="/api/transport/close" method="post">
                       <input type="hidden" name="tripId" value={row.id} />
                       <input type="hidden" name="back" value={back} />
@@ -101,7 +148,7 @@ export function TripPayTable({ rows, canPay, canClose, back, today }: { rows: Pa
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={11}>Total</td>
+              <td colSpan={12}>Total</td>
               <td>{ksh(netTotal)}</td>
               <td colSpan={2}></td>
             </tr>

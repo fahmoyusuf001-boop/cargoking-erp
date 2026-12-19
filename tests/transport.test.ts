@@ -18,6 +18,11 @@ import {
   transportGapMessage,
   fullPaymentIssue,
   netOwed,
+  tripAmountIssue,
+  eirPaymentIssue,
+  emptyReturnLabel,
+  tripEirReady,
+  EMPTY_NOT_RETURNED,
   paymentProofIssues,
   tripNet,
   groupTruckOwners,
@@ -58,6 +63,21 @@ describe("transport and empty return", () => {
     expect(netOwed({ base: 145000, extra: 0, fuel: 42980, paid: 0 })).toBe(102020);
     expect(netOwed({ base: 145000, extra: 0, fuel: 42980, paid: 102020 })).toBe(0);
     expect(netOwed({ base: 100, extra: 0, fuel: 150, paid: 0 })).toBe(0);
+    expect(tripAmountIssue({ base: "145000", extra: "0", fuel: "42980" })).toBeNull();
+    expect(tripAmountIssue({ base: "-1", extra: "0", fuel: "0" })).toMatch(/zero or more/);
+    expect(tripAmountIssue({ base: "100", extra: "no", fuel: "0" })).toMatch(/zero or more/);
+    expect(tripAmountIssue({ base: "", extra: "0", fuel: "0" })).toMatch(/required/);
+    expect(tripAmountIssue({ base: "100", extra: "50", fuel: "0", nairobi: true })).toMatch(/Nairobi/);
+    expect(netOwed({ base: 145000, extra: 0, fuel: 5000, paid: 0 })).toBe(140000);
+    expect(eirPaymentIssue({ containerId: "box1", hasEir: false })).toBe(EMPTY_NOT_RETURNED);
+    expect(eirPaymentIssue({ containerId: "box1", hasEir: true })).toBeNull();
+    expect(eirPaymentIssue({ containerId: null, hasEir: false })).toBeNull();
+    expect(emptyReturnLabel({ containerId: "box1", eirAttached: true })).toBe("Returned / EIR attached");
+    expect(emptyReturnLabel({ containerId: "box1", eirAttached: false })).toBe("Not returned / No EIR");
+    expect(emptyReturnLabel({ containerId: null, eirAttached: false })).toBe("No container");
+    expect(tripEirReady({ containerId: "box1", eirAttached: false })).toBe(false);
+    expect(tripEirReady({ containerId: "box1", eirAttached: true })).toBe(true);
+    expect(tripEirReady({ containerId: null, eirAttached: false })).toBe(true);
     expect(tripNet({ own: true, base: 145000, payableExtra: 0, fuel: 42980 })).toBe(102020);
     expect(tripNet({ own: false, base: 50000, payableExtra: 8000, fuel: 1000, paid: 2000 })).toBe(55000);
     expect(canPayTransport(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
@@ -112,7 +132,7 @@ describe("transport and empty return", () => {
       owner: "Nexus",
       from: "2026-12-01",
       to: "2026-12-31",
-      rows: [{ date: "2026-12-01", truck: "KAA1 · ZF1", container: "DMOU7000001", blNumber: "DEMOBL-OPEN", client: "KAISH", destination: "Nairobi", base: 45000, extra: 0, fuel: 0, net: 45000, due: "2026-12-15" }],
+      rows: [{ date: "2026-12-01", truck: "KAA1 · ZF1", container: "DMOU7000001", emptyReturn: "Not returned / No EIR", blNumber: "DEMOBL-OPEN", client: "KAISH", destination: "Nairobi", base: 45000, extra: 0, fuel: 0, net: 45000, due: "2026-12-15" }],
     });
     writeFileSync("/tmp/trip-statement.pdf", pdf);
     const text = execFileSync("pdftotext", ["-layout", "/tmp/trip-statement.pdf", "-"], { encoding: "utf8" });
@@ -121,6 +141,8 @@ describe("transport and empty return", () => {
     expect(text).toContain("Owner: Nexus");
     expect(text).toContain("01/12/2026 to 31/12/2026");
     expect(text).toContain("DMOU7000001");
+    expect(text).toContain("Empty return");
+    expect(text).toContain("Not returned / No EIR");
     expect(text).toContain("KAA1");
     expect(text).toContain("15/12/2026");
     expect(text).toContain("net owed KSh 45,000.00");

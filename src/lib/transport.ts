@@ -112,6 +112,42 @@ export function fuelCharge(litres: number, price: number): number {
   return moneyRound(litres * price);
 }
 
+export const EMPTY_NOT_RETURNED = "Empty is not returned — EIR must be attached by the Empty Return team before payment.";
+
+/** A container trip cannot be paid or closed until Empty Return has attached the EIR. A trip with no container has no EIR to attach. */
+export function eirPaymentIssue(input: { containerId?: string | null; hasEir: boolean }): string | null {
+  if (!input.containerId) return null;
+  if (!input.hasEir) return EMPTY_NOT_RETURNED;
+  return null;
+}
+
+/** Monthly trips column: Empty Return has attached the EIR, or the empty is still out. */
+export function emptyReturnLabel(input: { containerId?: string | null; eirAttached: boolean }): string {
+  if (!input.containerId) return "No container";
+  return input.eirAttached ? "Returned / EIR attached" : "Not returned / No EIR";
+}
+
+export function tripEirReady(input: { containerId?: string | null; eirAttached?: boolean }): boolean {
+  return eirPaymentIssue({ containerId: input.containerId, hasEir: Boolean(input.eirAttached) }) == null;
+}
+
+/** Base, extra and fuel must be zero or more before a trip is paid. */
+export function tripAmountIssue(input: { base: string; extra: string; fuel: string; nairobi?: boolean }): string | null {
+  const fields = [
+    ["Base", input.base],
+    ["Extra", input.extra],
+    ["Fuel", input.fuel],
+  ] as const;
+  for (const [label, raw] of fields) {
+    const text = raw.trim();
+    if (!text) return `${label} is required`;
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0) return `${label} must be zero or more`;
+  }
+  if (input.nairobi && Number(input.extra) !== 0) return "Extra stays zero when the destination is Nairobi";
+  return null;
+}
+
 /** Net owed = base + extra − fuel − already paid. Never negative. A new payment is always this full figure; `paid` only covers a settlement already on the trip. */
 export function netOwed(input: { base: number; extra: number; fuel: number; paid?: number }): number {
   const raw = (Number(input.base) || 0) + (Number(input.extra) || 0) - (Number(input.fuel) || 0) - (Number(input.paid) || 0);

@@ -5,6 +5,7 @@ import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
 import { can, canPayTransport } from "@/lib/permissions";
+import { isNairobiDestination } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips } from "@/server/transport-store";
 
@@ -67,6 +68,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
         <TripPayTable
           canPay={canPayTransport(user)}
           canClose={can(user, "TRANSPORT", "edit")}
+          canEdit={can(user, "TRANSPORT", "edit")}
           back={back}
           today={nairobiToday()}
           rows={report.rows.map((row) => ({
@@ -82,6 +84,9 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             extra: row.extra,
             fuel: row.fuel,
             fuelPending: Boolean(row.fuelPending),
+            nairobi: isNairobiDestination(row.destination),
+            containerId: row.containerId,
+            eirAttached: row.eirAttached,
             net: row.net,
             due: row.due || "—",
             paid: row.paid,

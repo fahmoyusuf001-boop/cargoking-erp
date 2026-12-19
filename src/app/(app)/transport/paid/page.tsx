@@ -43,7 +43,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
       <div className="table-scroll">
         <table>
           <thead>
-            <tr><th>Loaded</th><th>Truck</th><th>Container</th><th>BL</th><th>Client</th><th>Owner</th><th>Destination</th><th>Amount paid</th><th>Paid date</th><th>Mode</th><th>Reference</th><th>Proof</th><th>Paid by</th></tr>
+            <tr><th>Loaded</th><th>Truck</th><th>Container</th><th>Empty return</th><th>BL</th><th>Client</th><th>Owner</th><th>Destination</th><th>Amount paid</th><th>Paid date</th><th>Mode</th><th>Reference</th><th>Proof</th><th>Paid by</th></tr>
           </thead>
           <tbody>
             {report.rows.map((row) => (
@@ -51,6 +51,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
                 <td>{row.date || "—"}</td>
                 <td>{row.truckLabel}</td>
                 <td>{row.container}</td>
+                <td>{row.emptyReturn}</td>
                 <td>{row.blNumber}</td>
                 <td>{row.client}</td>
                 <td>{row.owner}</td>
@@ -65,7 +66,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
             ))}
           </tbody>
           <tfoot>
-            <tr><td colSpan={7}>Total</td><td>{ksh(total)}</td><td colSpan={5}></td></tr>
+            <tr><td colSpan={8}>Total</td><td>{ksh(total)}</td><td colSpan={5}></td></tr>
           </tfoot>
         </table>
       </div>
