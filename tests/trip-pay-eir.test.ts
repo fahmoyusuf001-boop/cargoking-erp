@@ -82,7 +82,7 @@ describe("trip payment EIR block and amount edits", () => {
   it("closes a container trip without an EIR so the truck can load another container", async () => {
     await closeTrip(clerk, "trip1");
     expect(prisma.attachment.findMany).not.toHaveBeenCalled();
-    expect(prisma.trip.update).toHaveBeenCalledWith({ where: { id: "trip1" }, data: { open: false, status: "DELIVERED" } });
+    expect(prisma.trip.update).toHaveBeenCalledWith({ where: { id: "trip1" }, data: { open: false, status: "DELIVERED", closedAt: expect.any(Date) } });
     vi.mocked(prisma.container.findMany).mockResolvedValue([{
       id: "box2",
       blId: "bl2",

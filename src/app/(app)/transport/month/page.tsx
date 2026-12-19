@@ -7,7 +7,9 @@ import { nairobiToday } from "@/lib/dates";
 import { can, canPayTransport } from "@/lib/permissions";
 import { isNairobiDestination } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
+import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
+import { openTripsForPlate } from "@/server/truck-performance-store";
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -19,6 +21,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const month = query.month || nairobiToday().slice(0, 7);
   const report = await monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" });
+  const openMatches = query.truck ? await openTripsForPlate(query.truck) : [];
   const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
   const exportQuery = new URLSearchParams({ ...kept, owner: query.owner || "" });
   const ownerHref = (owner: string) => {
@@ -47,7 +50,39 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
         <SheetLink className="btn ghost" href={`/api/transport/export?${exportQuery}`}>Excel</SheetLink>
         {query.owner ? <> <DocLink className="btn secondary" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(query.owner)}`}>Print PDF</DocLink></> : null}
       </p>
-      {!query.owner ? (
+      <OpenTruckTrips trips={openMatches} canClose={can(user, "TRANSPORT", "edit")} back={back} />
+      {query.truck && !openMatches.length ? <p className="muted">No open trip for that truck.</p> : null}
+      {query.truck ? (
+        <TripPayTable
+          canPay={canPayTransport(user)}
+          canClose={can(user, "TRANSPORT", "edit")}
+          canEdit={can(user, "TRANSPORT", "edit")}
+          back={back}
+          today={nairobiToday()}
+          rows={report.rows.map((row) => ({
+            id: row.id,
+            date: row.date || "—",
+            container: row.container,
+            blNumber: row.blNumber,
+            client: row.client,
+            destination: row.destination,
+            truckLabel: row.truckLabel,
+            base: row.base,
+            overridden: row.overridden,
+            extra: row.extra,
+            fuel: row.fuel,
+            fuelPending: Boolean(row.fuelPending),
+            nairobi: isNairobiDestination(row.destination),
+            containerId: row.containerId,
+            eirAttached: row.eirAttached,
+            net: row.net,
+            due: row.due || "—",
+            paid: row.paid,
+            open: row.open,
+            alert: report.alertBl.has(row.blId),
+          }))}
+        />
+      ) : !query.owner ? (
         <table>
           <thead><tr><th>Transporter</th><th>Trips</th><th>Containers</th><th>Amount owed</th><th>PDF</th></tr></thead>
           <tbody>
@@ -96,8 +131,8 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
         />
         </>
       )}
-      {query.owner && !report.rows.length ? <p className="muted">No trips for this owner.</p> : null}
-      {!query.owner && !report.groups.length ? <p className="muted">No trips loaded in this month.</p> : null}
+      {(query.owner || query.truck) && !report.rows.length ? <p className="muted">No trips for this search in the selected month.</p> : null}
+      {!query.owner && !query.truck && !report.groups.length ? <p className="muted">No trips loaded in this month.</p> : null}
     </>
   );
 }

@@ -1,9 +1,10 @@
 import { Tabs } from "@/components/tabs";
 import { transportAlerts } from "@/server/transport-store";
 import { trucksToRegister } from "@/server/field-check";
+import { delayedTruckCount } from "@/server/truck-performance-store";
 
-export async function TransportTabs({ active }: { active: "register" | "trip" | "rates" | "month" | "paid" | "field" | "alerts" }) {
-  const [alerts, trucks] = await Promise.all([transportAlerts(), trucksToRegister()]);
+export async function TransportTabs({ active }: { active: "register" | "trip" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" }) {
+  const [alerts, trucks, delayed] = await Promise.all([transportAlerts(), trucksToRegister(), delayedTruckCount()]);
   const open = alerts.filter((alert) => alert.status === "OPEN").length;
   return (
     <Tabs tabs={[
@@ -12,6 +13,7 @@ export async function TransportTabs({ active }: { active: "register" | "trip" | 
       { href: "/transport/rates", label: "Current Rates", active: active === "rates" },
       { href: "/transport/month", label: "Monthly trips", active: active === "month" },
       { href: "/transport/paid", label: "Paid trips", active: active === "paid" },
+      { href: "/transport/performance", label: "Truck Performance", count: delayed, active: active === "performance" },
       { href: "/transport/field-loading", label: "Field Loading Check", count: trucks.length || undefined, active: active === "field" },
       { href: "/transport/alerts", label: "Alerts", count: open, active: active === "alerts" },
     ]} />

@@ -11,7 +11,7 @@ export function ModuleSearch({ home }: { home: string }) {
     : searchAction(path, home);
   return (
     <form className="search" action={action} method="get">
-      <input name="find" placeholder="Search BL or container" aria-label="Search" />
+      <input name="find" placeholder={path.startsWith("/transport") ? "Search BL, container or truck" : "Search BL or container"} aria-label="Search" />
       <button className="btn" type="submit">Search</button>
     </form>
   );

@@ -5,7 +5,9 @@ import { can } from "@/lib/permissions";
 import { OWNER_COMPANIES, groupTruckOwners, ownerKey, truckMatchesQuery } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
+import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { listTrucks } from "@/server/transport-store";
+import { openTripsForPlate } from "@/server/truck-performance-store";
 import { searchInModule } from "@/server/module-search";
 
 export default async function TransportPage({ searchParams }: { searchParams: Promise<{ type?: string; ok?: string; error?: string; find?: string; q?: string; owner?: string; plate?: string; ownerName?: string; phone?: string; company?: string }> }) {
@@ -17,6 +19,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
     listTrucks(query.type),
   ]);
   const q = (query.q || "").trim();
+  const plateSearch = (query.q || query.find || "").trim();
+  const openMatches = plateSearch ? await openTripsForPlate(plateSearch) : [];
   const matched = q ? trucks.filter((truck) => truckMatchesQuery(truck, q)) : trucks;
   const groups = groupTruckOwners(matched);
   const asked = query.owner ? ownerKey(query.owner) : "";
@@ -34,6 +38,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />
+      <OpenTruckTrips trips={openMatches} canClose={can(user, "TRANSPORT", "edit")} back={plateSearch ? `/transport?${query.find ? "find" : "q"}=${encodeURIComponent(plateSearch)}` : "/transport"} />
+      {/\d/.test(plateSearch) && !openMatches.length ? <p className="muted">No open trip for that truck.</p> : null}
       <div className="page-head"><div><p className="label">Transport</p><h1>Register new truck</h1></div></div>
       <TransportTabs active="register" />
       <form method="get" className="row">

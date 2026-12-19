@@ -150,6 +150,7 @@ model User {
   doFollowUpsRecorded   FieldDoFollowUp[] @relation("FieldDoRecordedBy")
   fieldLoadsRecorded    FieldLoadCapture[] @relation("FieldLoadRecorded")
   vesselArrivals        BillOfLading[] @relation("VesselArrivedBy")
+  truckDelays           TruckDelay[]
 }
 
 model UserPermission {
@@ -470,6 +471,7 @@ model Truck {
   demo             Boolean   @default(false)
   trips            Trip[]
   fieldLoads       FieldLoadingTruck[]
+  delays           TruckDelay[]
 }
 
 model Driver {
@@ -526,8 +528,31 @@ model Trip {
   extraConfirmed      Boolean    @default(false)
   netOwed             Decimal    @default(0) @db.Decimal(18, 2)
   open                Boolean    @default(false)
+  recordedAt          DateTime   @default(now())
+  closedAt            DateTime?
   charges             ChargeLine[]
   payments            TripPayment[]
+  delays              TruckDelay[]
+}
+
+model TruckDelay {
+  id                  String    @id @default(cuid())
+  truckId             String
+  truck               Truck     @relation(fields: [truckId], references: [id], onDelete: Cascade)
+  tripId              String?
+  trip                Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  kind                String
+  reasonType          String
+  mechanicalDuration  String    @default("")
+  clientCharged       Boolean?
+  clientChargeAmount  Decimal?  @db.Decimal(18, 2)
+  notes               String    @default("")
+  daysElapsed         Int
+  recordedById        String
+  recordedBy          User      @relation(fields: [recordedById], references: [id])
+  recordedAt          DateTime  @default(now())
+
+  @@index([truckId, recordedAt])
 }
 
 model TripPaymentBatch {

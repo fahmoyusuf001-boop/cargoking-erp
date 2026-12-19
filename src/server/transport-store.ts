@@ -297,6 +297,7 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
       extraConfirmed: nairobi || input.extraConfirmed === "yes",
       netOwed: netOwed({ base, extra, fuel }),
       open: true,
+      recordedAt: new Date(),
     },
   });
   if (driver) await prisma.truck.update({ where: { id: truck.id }, data: { driverId: driver.id } });
@@ -614,7 +615,7 @@ export async function closeTrip(actor: Principal, tripId: string) {
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true } });
   if (!trip) throw new OfficeError("Trip not found", 404);
-  await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED" } });
+  await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED", closedAt: new Date() } });
 }
 
 export async function requestFuelChange(actor: Principal, tripId: string, input: Record<string, string>) {
@@ -928,7 +929,7 @@ export async function saveEmptyDrop(actor: Principal, input: Record<string, stri
       dropConfirmed: Boolean(dropped),
     },
   });
-  if (dropped) await prisma.trip.updateMany({ where: { containerId: container.id, open: true }, data: { open: false, status: "DELIVERED" } });
+  if (dropped) await prisma.trip.updateMany({ where: { containerId: container.id, open: true }, data: { open: false, status: "DELIVERED", closedAt: new Date() } });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Container", entityId: container.id, blId: container.blId, module: "EMPTY", summary: dropped ? `Empty dropped for ${container.number}` : `Empty details saved for ${container.number}` });
 }
 
