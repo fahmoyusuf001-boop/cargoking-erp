@@ -521,7 +521,7 @@ export function sortPerformance(rows: DoScore[], sort: PerformanceSort, dir: "as
 
 function compareScore(a: DoScore, b: DoScore, sort: PerformanceSort): number {
   if (sort === "bl") return a.blNumber.localeCompare(b.blNumber);
-  if (sort === "client") return a.client.localeCompare(b.client);
+  if (sort === "client") return a.consignee.localeCompare(b.consignee);
   if (sort === "step") return (a.slowest?.label || "").localeCompare(b.slowest?.label || "");
   if (sort === "score") return (a.score ?? -1) - (b.score ?? -1);
   if (sort === "working") return (a.totalWorkingMs ?? -1) - (b.totalWorkingMs ?? -1);

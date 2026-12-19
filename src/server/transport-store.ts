@@ -743,7 +743,7 @@ export async function emptyBoard(actor: Principal) {
   });
   await syncEmptyAlerts(rows, today, freeDays);
   await sendDetentionSms(rows, today);
-  const alerts = await prisma.officeAlert.findMany({ where: { module: "EMPTY" }, include: { bl: true }, orderBy: { createdAt: "desc" } });
+  const alerts = await prisma.officeAlert.findMany({ where: { module: "EMPTY" }, include: { bl: { include: { consignee: true } } }, orderBy: { createdAt: "desc" } });
   return {
     fresh: rows.filter((row) => !row.allDropped),
     confirmed: rows.filter((row) => row.allDropped),

@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
 import { emptyBoard } from "@/server/transport-store";
 import { searchInModule } from "@/server/module-search";
+import { fieldConsigneeName } from "@/lib/field-loading";
 
 export default async function EmptyPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; find?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -38,12 +39,13 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
       ]} />
       {tab === "alerts" ? (
         <table>
-          <thead><tr><th>When</th><th>BL</th><th>Alert</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>When</th><th>BL</th><th>Consignee</th><th>Alert</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {board.alerts.map((alert) => (
               <tr key={alert.id}>
                 <td>{formatNairobiStamp(alert.createdAt)}</td>
                 <td>{alert.bl ? <Link href={`/empty/${alert.bl.id}`}>{alert.bl.blNumber}</Link> : "—"}</td>
+                <td>{fieldConsigneeName(alert.bl?.consignee?.name)}</td>
                 <td>{alert.kind === "DETENTION" ? <span className="flash bad">{alert.message}</span> : alert.message}</td>
                 <td><span className={`pill ${alert.status === "OPEN" ? "amber" : "green"}`}>{alert.status === "OPEN" ? "Open" : "Resolved"}</span></td>
                 <td>{alert.status === "OPEN" && can(user, "EMPTY", "edit") ? <form action="/api/empty/alert" method="post"><input type="hidden" name="id" value={alert.id} /><button className="btn secondary tiny" type="submit">Resolve</button></form> : null}</td>
@@ -53,12 +55,13 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
         </table>
       ) : (
         <table>
-          <thead><tr><th></th><th>Client</th><th>BL</th><th>Shipping line</th><th>Returned</th><th>Guarantee expiry</th></tr></thead>
+          <thead><tr><th></th><th>Client</th><th>Consignee</th><th>BL</th><th>Shipping line</th><th>Returned</th><th>Guarantee expiry</th></tr></thead>
           <tbody>
             {(tab === "confirmed" ? board.confirmed : tab === "release" ? board.release : board.fresh).map((row) => (
               <tr key={row.id}>
                 <td>{board.openAlerts.has(row.id) ? <span title="This file has an empty-return alert. check Alerts tab">⚠️</span> : null}</td>
                 <td>{row.client}</td>
+                <td>{fieldConsigneeName(row.consignee)}</td>
                 <td><Link href={`/empty/${row.id}`}>{row.blNumber}</Link></td>
                 <td>{row.shippingLine}</td>
                 <td>{row.progress}</td>

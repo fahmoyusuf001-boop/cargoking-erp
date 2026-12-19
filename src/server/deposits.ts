@@ -183,6 +183,7 @@ export type DepositListRow = {
   blId: string;
   blNumber: string;
   client: string;
+  consignee: string;
   shippingLine: string;
   containers: string;
   amount: number;
@@ -213,7 +214,7 @@ export async function listContainerDeposits(user: Principal, refunded: boolean):
   const rows = await prisma.containerDeposit.findMany({
     where: { refunded, bl: access },
     include: {
-      bl: { include: { containers: { select: { number: true } } } },
+      bl: { include: { containers: { select: { number: true } }, consignee: { select: { name: true } } } },
       enteredBy: { select: { name: true } },
       refundedBy: { select: { name: true } },
     },
@@ -237,6 +238,7 @@ export async function listContainerDeposits(user: Principal, refunded: boolean):
       blId: row.blId,
       blNumber: row.bl.blNumber,
       client: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
+      consignee: row.bl.consignee.name,
       shippingLine: row.shippingLine,
       containers: row.bl.containers.map((container) => container.number).filter(Boolean).join(", "),
       amount: Number(row.amount),

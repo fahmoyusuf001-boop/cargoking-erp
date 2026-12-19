@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/session";
 import { EstDate } from "@/components/est-date";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { daysWaited, daysWaitedTone, matchesDoSearch } from "@/lib/office";
+import { fieldConsigneeName } from "@/lib/field-loading";
 import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
 import { IssuedDoRecord } from "@/components/issued-do-record";
@@ -131,13 +132,12 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <section className="section">
           <p className="muted">These files are marked telex No. The reminder stops when telex is Yes.</p>
           <table>
-            <thead><tr><th>BL</th><th>Client</th><th>Consignee</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
+            <thead><tr><th>BL</th><th>Consignee</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
             <tbody>
               {telexRows.map((row) => (
                 <tr key={row.id} className={row.id === pin ? "pin" : undefined}>
                   <td><Link href={`/delivery/${row.id}?tab=status`}>{row.blNumber}</Link></td>
-                  <td>{row.client}</td>
-                  <td>{row.consignee}</td>
+                  <td>{fieldConsigneeName(row.consignee)}</td>
                   <td>{row.shippingLine}</td>
                   <td>{row.askedWho}</td>
                   <td>{row.followUp}</td>
@@ -196,14 +196,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <section className="section">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Client</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
               <tr key={row.id} className={[row.entryAlert ? "entry-alert" : row.urgent ? "priority" : "", row.id === pin ? "pin" : ""].filter(Boolean).join(" ") || undefined}>
                 <td><EstDate value={row.gateInDate} estimated={row.gateEstimated} /></td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
-                <td>{row.clientLabel}</td>
+                <td>{fieldConsigneeName(row.consigneeName)}</td>
                 <td>
                   <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>
                   {row.additional ? <div className="pill amber">ADDITIONAL</div> : null}

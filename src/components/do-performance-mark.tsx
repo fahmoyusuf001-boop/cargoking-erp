@@ -222,7 +222,7 @@ export function DoPerformancePanel({
           <thead>
             <tr>
               <th><Link href={sortHref(here, "bl", sort, dir)}>BL</Link></th>
-              <th><Link href={sortHref(here, "client", sort, dir)}>Client</Link></th>
+              <th><Link href={sortHref(here, "client", sort, dir)}>Consignee</Link></th>
               <th><Link href={sortHref(here, "time", sort, dir)}>Total time</Link></th>
               <th><Link href={sortHref(here, "working", sort, dir)}>Office hours</Link></th>
               <th><Link href={sortHref(here, "score", sort, dir)}>Score</Link></th>
@@ -234,7 +234,7 @@ export function DoPerformancePanel({
             {rows.map((row) => (
               <tr key={row.id}>
                 <td><Link href={`/delivery/${row.id}`}>{row.blNumber}</Link></td>
-                <td>{row.client}</td>
+                <td>{row.consignee || "—"}</td>
                 <td>{formatDuration(row.totalCalendarMs)}</td>
                 <td>{formatDuration(row.totalWorkingMs)}</td>
                 <td>{row.score == null ? "—" : `${row.score}%`}{row.tone ? <span className={`pill ${row.tone}`}>{toneLabel(row.tone)}</span> : null}</td>

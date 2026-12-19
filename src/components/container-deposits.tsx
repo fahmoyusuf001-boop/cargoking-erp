@@ -5,6 +5,7 @@ import { Tabs } from "@/components/tabs";
 import { DEPOSIT_CURRENCIES, heldByCurrency, lineSummary } from "@/lib/deposits";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { statementClientTabs } from "@/lib/office";
+import { fieldConsigneeName } from "@/lib/field-loading";
 import { can, canRefundDeposits, type Principal } from "@/lib/permissions";
 import { listContainerDeposits, type DepositListRow } from "@/server/deposits";
 import type { SearchNotice } from "@/lib/module-search";
@@ -83,7 +84,7 @@ export async function ContainerDeposits({
         <table>
           <thead>
             <tr>
-              <th>BL</th><th>Client</th><th>Shipping line</th><th>Containers</th><th>Amount</th><th>Currency</th><th>Approved by</th><th>Date paid</th><th>Entered by</th><th>Proof</th><th>Days outstanding</th>
+              <th>BL</th><th>{base === "/delivery" ? "Consignee" : "Client"}</th><th>Shipping line</th><th>Containers</th><th>Amount</th><th>Currency</th><th>Approved by</th><th>Date paid</th><th>Entered by</th><th>Proof</th><th>Days outstanding</th>
               {view === "refunded" ? <><th>Collected by</th><th>Refund date</th><th>Amount received</th><th>Short amount</th><th>Short reason</th><th>Refund proof</th><th>Marked refunded</th></> : null}
               {refund && view === "pending" ? <th></th> : null}
             </tr>
@@ -92,7 +93,7 @@ export async function ContainerDeposits({
             {shown.map((row) => (
               <tr key={row.id} className={row.blId === pin ? "pin" : undefined}>
                 <td><Link href={fileHref(row)}>{row.blNumber}</Link></td>
-                <td>{row.client}</td>
+                <td>{base === "/delivery" ? fieldConsigneeName(row.consignee) : row.client}</td>
                 <td>{row.shippingLine}</td>
                 <td>{row.containers || "—"}</td>
                 <td>{row.amount.toLocaleString("en-KE")}</td>
