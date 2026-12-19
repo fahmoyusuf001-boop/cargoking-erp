@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { relativeRedirect } from "@/lib/http";
+import { canImportPreviousValues } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { rowsFromCsv, savePreviousRows } from "@/server/previous-values";
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user || !canImportPreviousValues(user)) return NextResponse.json({ error: "Only an admin can import previous values" }, { status: 403 });
+  const form = await req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return relativeRedirect("/customs/previous-values?error=Choose%20a%20CSV%20file", 303);
+  const text = await file.text();
+  const rows = rowsFromCsv(text);
+  if (!rows.length) return relativeRedirect("/customs/previous-values?error=No%20rows%20found%20in%20that%20CSV", 303);
+  const count = await savePreviousRows(rows);
+  const tab = rows[0].kind === "IDF" ? "&tab=idf" : "";
+  return relativeRedirect(`/customs/previous-values?ok=${encodeURIComponent(`${count} rows imported`)}${tab}`, 303);
+}

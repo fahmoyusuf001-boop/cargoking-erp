@@ -1,0 +1,213 @@
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { canImportPreviousValues, canSeePreviousValues } from "@/lib/permissions";
+import { formatDisplayDate } from "@/lib/dates";
+import { matchesPreviousQuery, parsePreviousSort, sortPrevious, summarisePrevious, type PreviousRow, type PreviousSort } from "@/lib/previous-values";
+import { getCurrentUser } from "@/lib/session";
+import { SearchBanner } from "@/components/search-banner";
+import type { HsAlarm } from "@/lib/hs-suggest";
+import { alarmForPrevious, loadHsIndex } from "@/server/hs-suggest";
+import { searchInModule } from "@/server/module-search";
+
+const money = (value: number | null, digits = 2) => (value == null ? "—" : value.toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+
+export default async function PreviousValuesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; sort?: string; dir?: string; ok?: string; error?: string; find?: string; hs?: string }> }) {
+  const user = await getCurrentUser();
+  if (!user || !canSeePreviousValues(user)) redirect("/");
+  const query = await searchParams;
+  const notice = query.find ? await searchInModule(user, "customs", query.find) : null;
+  const idf = query.tab === "idf";
+  const alerts = query.hs === "1";
+  const q = (query.q || "").trim();
+  const sort = parsePreviousSort(query.sort);
+  const dir = query.dir === "asc" ? "asc" : "desc";
+  const corpus = await loadHsIndex();
+  const loaded = idf ? corpus.idf : corpus.acd;
+  const matched = sortPrevious(loaded.filter((row) => matchesPreviousQuery(row, q)), sort, dir);
+  const alarmOf = new Map<string, HsAlarm>();
+  for (const row of alerts ? matched : matched.slice(0, 200)) {
+    const alarm = alarmForPrevious(corpus.index, row);
+    if (alarm) alarmOf.set(row.rowId, alarm);
+  }
+  const listed = alerts ? matched.filter((row) => alarmOf.has(row.rowId)) : matched;
+  const summary = summarisePrevious(listed);
+  const shown = listed.slice(0, 200);
+  const canImport = canImportPreviousValues(user);
+  const href = (next: Partial<{ sort: PreviousSort; dir: "asc" | "desc"; tab: string }>) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (query.hs === "1") params.set("hs", "1");
+    if ((next.tab ?? query.tab) === "idf") params.set("tab", "idf");
+    const nextSort = next.sort || sort;
+    const nextDir = next.dir || (next.sort && next.sort === sort ? (dir === "desc" ? "asc" : "desc") : dir);
+    if (nextSort !== "date" || nextDir !== "desc") {
+      params.set("sort", nextSort);
+      params.set("dir", nextDir);
+    }
+    const text = params.toString();
+    return text ? `/customs/previous-values?${text}` : "/customs/previous-values";
+  };
+  const head = (key: PreviousSort, label: string) => (
+    <Link href={href({ sort: key })}>{label}{sort === key ? (dir === "asc" ? " ↑" : " ↓") : ""}</Link>
+  );
+  const tabHref = (nextIdf: boolean) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (alerts) params.set("hs", "1");
+    if (nextIdf) params.set("tab", "idf");
+    const text = params.toString();
+    return text ? `/customs/previous-values?${text}` : "/customs/previous-values";
+  };
+  const alertParams = new URLSearchParams();
+  if (q) alertParams.set("q", q);
+  if (idf) alertParams.set("tab", "idf");
+  if (!alerts) alertParams.set("hs", "1");
+  const alertHref = `/customs/previous-values${alertParams.toString() ? `?${alertParams.toString()}` : ""}`;
+  const exportHref = `/api/customs/previous-values/export?${new URLSearchParams({ q, tab: idf ? "idf" : "acd", sort, dir, format: "xlsx" })}`;
+  const csvHref = `/api/customs/previous-values/export?${new URLSearchParams({ q, tab: idf ? "idf" : "acd", sort, dir, format: "csv" })}`;
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
+      <div className="page-head">
+        <div>
+          <p className="label">Customs Desk</p>
+          <h1>Previous Values</h1>
+          <p>Past ACD duty lines and IDF items. Search a description, HS code, client or reference.</p>
+        </div>
+      </div>
+      <div className="tabs">
+        <Link className={idf ? "tab" : "tab on"} href={tabHref(false)}>Duty templates</Link>
+        <Link className={idf ? "tab on" : "tab"} href={tabHref(true)}>IDF records</Link>
+      </div>
+      <form className="search-line" action="/customs/previous-values" method="get">
+        {idf ? <input type="hidden" name="tab" value="idf" /> : null}
+        {alerts ? <input type="hidden" name="hs" value="1" /> : null}
+        <label className="field" style={{ flex: 1 }}>Search
+          <input name="q" defaultValue={q} placeholder="steel roll, 7323.10, KAISH" />
+        </label>
+        <button className="btn" type="submit">Search</button>
+        <Link className={alerts ? "btn" : "btn secondary"} href={alertHref}>{alerts ? "All results" : "HS alerts"}</Link>
+        <a className="btn secondary" href={exportHref}>Excel</a>
+        <a className="btn secondary" href={csvHref}>CSV</a>
+      </form>
+      <section className="grid stats">
+        <div className="stat"><span>Records</span><b>{summary.count}</b></div>
+        <div className="stat"><span>FOB/kg min</span><b>{money(summary.minPerKg, 4)}</b></div>
+        <div className="stat"><span>FOB/kg average</span><b>{money(summary.avgPerKg, 4)}</b></div>
+        <div className="stat"><span>FOB/kg max</span><b>{money(summary.maxPerKg, 4)}</b></div>
+        <div className="stat"><span>Most common HS</span><b>{summary.commonHs} {summary.commonDuty}</b></div>
+        <div className="stat"><span>Dates</span><b>{summary.from} – {summary.to}</b></div>
+      </section>
+      <p className="muted">{summary.priced} rows with a usable FOB per kg. Rows tagged values not reliable are left out of that range. {listed.length > shown.length ? `Showing ${shown.length} of ${listed.length}. Export includes every match.` : ""}</p>
+      {alerts ? <p className="muted">{listed.length} rows have an HS code that may not match the description. The flag is only a warning. Saved codes are not changed.</p> : <p className="muted">An amber note marks a past HS code that does not match similar descriptions, or sits in the wrong chapter. It does not change the saved row.</p>}
+      <div className="table-scroll">
+        {idf ? <IdfTable rows={shown} head={head} alarms={alarmOf} /> : <AcdTable rows={shown} head={head} alarms={alarmOf} />}
+      </div>
+      {canImport ? (
+        <form className="section" action="/api/customs/previous-values/import" method="post" encType="multipart/form-data">
+          <h2>Import more</h2>
+          <p className="muted">CSV with the same columns. Rows are updated when the row id already exists.</p>
+          <label className="field">CSV file<input type="file" name="file" accept=".csv,text/csv" required /></label>
+          <button className="btn" type="submit">Import</button>
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+function HsFlag({ alarm }: { alarm: HsAlarm | undefined }) {
+  if (!alarm) return null;
+  return <div><span className="pill amber note">{alarm.text}</span></div>;
+}
+
+function AcdTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: PreviousSort, label: string) => ReactNode; alarms: Map<string, HsAlarm> }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>{head("date", "Date")}</th>
+          <th>{head("client", "Client")}</th>
+          <th>{head("description", "Description")}</th>
+          <th>{head("hs", "HS code")}</th>
+          <th>{head("duty", "Import duty %")}</th>
+          <th>{head("excise", "Excise %")}</th>
+          <th>{head("vat", "VAT %")}</th>
+          <th>{head("qty", "Qty")}</th>
+          <th>{head("kg", "Gross kg")}</th>
+          <th>{head("fob", "FOB USD")}</th>
+          <th>{head("perKg", "FOB/kg USD")}</th>
+          <th>{head("customs", "Customs value USD")}</th>
+          <th>{head("taxes", "Line taxes KES")}</th>
+          <th>{head("payable", "Template total KES")}</th>
+          <th>{head("containers", "Containers")}</th>
+          <th>Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.rowId}>
+            <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
+            <td>{row.clientGroup || "—"}</td>
+            <td>
+              {row.description || "—"}
+              {row.correctedHs ? <div><span className="pill green" title={row.note || "Customs Desk correction"}>Corrected: {row.correctedHs} {row.correctedDutyPct ?? "—"}%</span>{row.note ? <details><summary className="muted">Note</summary><p>{row.note}</p></details> : null}</div> : null}
+              <HsFlag alarm={alarms.get(row.rowId)} />
+              {row.valuesFlag === "not_reliable" ? <div><span className="pill grey" title={row.note || "Customs Desk says these weights and values should not be trusted"}>values not reliable</span></div> : null}
+            </td>
+            <td>{row.hsCode || "—"}</td>
+            <td className="num">{money(row.importDutyPct, 3)}</td>
+            <td className="num">{money(row.excisePct, 3)}</td>
+            <td className="num">{money(row.vatPct, 3)}</td>
+            <td className="num">{money(row.qty, 3)}</td>
+            <td className="num">{money(row.grossKg, 3)}</td>
+            <td className="num">{money(row.fobUsd)}</td>
+            <td className="num">{money(row.fobPerKgUsd, 4)}</td>
+            <td className="num">{money(row.customsValueUsd)}</td>
+            <td className="num">{money(row.lineTaxesKes)}</td>
+            <td className="num">{money(row.templatePayableKes)}</td>
+            <td>{row.containers || "—"}</td>
+            <td>{row.sourceLabel || "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function IdfTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: PreviousSort, label: string) => ReactNode; alarms: Map<string, HsAlarm> }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>{head("date", "Date")}</th>
+          <th>Consignee</th>
+          <th>Supplier</th>
+          <th>{head("description", "Description")}</th>
+          <th>{head("hs", "HS")}</th>
+          <th>{head("kg", "Net kg")}</th>
+          <th>{head("fob", "FOB")}</th>
+          <th>{head("perKg", "FOB/kg")}</th>
+          <th>IDF no</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.rowId}>
+            <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
+            <td>{row.consignee || "—"}</td>
+            <td>{row.supplier || "—"}</td>
+            <td>{row.description || "—"}<HsFlag alarm={alarms.get(row.rowId)} /></td>
+            <td>{row.hsCode || "—"}</td>
+            <td className="num">{money(row.netKg, 3)}</td>
+            <td className="num">{money(row.fobUsd)}</td>
+            <td className="num">{money(row.fobPerKgUsd, 4)}</td>
+            <td>{row.idfNo || "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

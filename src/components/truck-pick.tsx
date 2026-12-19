@@ -1,0 +1,105 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
+
+export function TruckPick({ index, trucks }: { index: number; trucks: { id: string; plate: string; label: string }[] }) {
+  const [mode, setMode] = useState<"registered" | "other">("registered");
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<{ id: string; plate: string } | null>(null);
+  const matches = useMemo(() => {
+    const key = plateKey(query);
+    if (!key) return [];
+    return trucks.filter((truck) => plateKey(truck.plate).includes(key) || truck.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8);
+  }, [query, trucks]);
+
+  return (
+    <div>
+      <input type="hidden" name={`truckMode_${index}`} value={mode} />
+      <div className="row" role="group" aria-label="Truck source">
+        <button className={mode === "registered" ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => setMode("registered")}>Registered truck</button>
+        <button className={mode === "other" ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => setMode("other")}>Other truck</button>
+      </div>
+      {mode === "registered" ? (
+        <>
+          <input type="hidden" name={`truck_${index}`} value={picked?.plate || ""} />
+          <input type="hidden" name={`truckId_${index}`} value={picked?.id || ""} />
+          {picked ? (
+            <p>Selected <b>{picked.plate}</b> <button className="btn secondary tiny" type="button" onClick={() => { setPicked(null); setQuery(""); }}>Change</button></p>
+          ) : (
+            <>
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by plate" autoCapitalize="characters" aria-label="Search registered trucks by plate" />
+              {query.trim() ? (
+                matches.length ? (
+                  <div className="row">
+                    {matches.map((truck) => (
+                      <button key={truck.id} className="btn secondary tiny" type="button" onClick={() => { setPicked({ id: truck.id, plate: truck.plate }); setQuery(truck.plate); }}>
+                        {truck.plate}{truck.label ? ` · ${truck.label}` : ""}
+                      </button>
+                    ))}
+                  </div>
+                ) : <p className="muted">No registered truck matches. Use Other truck for a plate that is not on the fleet.</p>
+              ) : <p className="muted">Pick a truck from the fleet. A typed plate that is not registered will not be saved.</p>}
+            </>
+          )}
+        </>
+      ) : (
+        <OtherTruckFields index={index} />
+      )}
+    </div>
+  );
+}
+
+function plateMessage(value: string): string {
+  if (!value.trim()) return "Truck plate is required";
+  return otherTruckPlateIssue(value) || "";
+}
+
+function OtherTruckFields({ index }: { index: number }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [plate, setPlate] = useState("");
+  const [tried, setTried] = useState(false);
+  const issue = plateMessage(plate);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.setCustomValidity(issue);
+    const form = input.form;
+    if (!form) return;
+    const block = (event: Event) => {
+      const message = plateMessage(input.value);
+      if (!message) return;
+      event.preventDefault();
+      setTried(true);
+      input.setCustomValidity(message);
+      input.reportValidity();
+    };
+    form.addEventListener("submit", block);
+    return () => form.removeEventListener("submit", block);
+  }, [issue]);
+  const shown = issue && (tried || plate.trim()) ? issue : "";
+  return (
+    <>
+      <label className="field">Truck plate / reg
+        <input
+          ref={inputRef}
+          name={`truck_${index}`}
+          value={plate}
+          placeholder="KDT 071R"
+          autoCapitalize="characters"
+          aria-invalid={shown ? true : undefined}
+          aria-describedby={shown ? `truck-plate-${index}` : undefined}
+          onChange={(event) => {
+            setPlate(event.target.value);
+            event.target.setCustomValidity(plateMessage(event.target.value));
+          }}
+          onInvalid={() => setTried(true)}
+        />
+      </label>
+      {shown ? <p className="flash bad" id={`truck-plate-${index}`} role="alert">{shown === "Truck plate is required" ? `${shown}. ${OTHER_TRUCK_PLATE_MESSAGE}` : shown}</p> : null}
+      <label className="field">Truck owner
+        <input name={`owner_${index}`} placeholder="Owner name / company" />
+      </label>
+    </>
+  );
+}

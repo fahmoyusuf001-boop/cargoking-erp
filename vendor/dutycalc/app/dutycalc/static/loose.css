@@ -1,0 +1,59 @@
+.tabs{display:flex;gap:4px}.tabs .tab{color:#fff;text-decoration:none;padding:5px 12px;border-radius:6px 6px 0 0;background:#ffffff22;font-weight:600}
+.tabs .tab.on{background:#fff;color:#1F4E78}
+.ltotals{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px}
+.ltotals .t{background:#e8f0fb;border:1px solid #b6c9e6;border-radius:8px;padding:6px 14px;min-width:150px}
+.ltotals .t b{display:block;font-size:20px;color:#1F3864}.ltotals .t span{font-size:11px;color:#445}
+#lgrid{border-collapse:collapse;white-space:nowrap}
+#lgrid th{position:sticky;top:0;background:#1F4E78;color:#fff;font-weight:600;font-size:11px;padding:4px;z-index:2;text-align:center}
+#lgrid td{border:1px solid #e1e5ea;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
+#lgrid td.in{background:#fffbe8;padding:0}#lgrid td.in input,#lgrid td.in select{border:0;background:transparent;width:100%;padding:3px 4px;border-radius:0}
+#lgrid td.in input:focus{outline:2px solid #1F4E78;background:#fff}
+#lgrid td.desc input{width:250px;text-align:left}#lgrid td input.num{width:84px;text-align:right}
+#lgrid td.calc{background:#f6f8fa;min-width:70px}#lgrid tr.tot td{background:#d9e1f2;font-weight:700}
+#lgrid td.flag{text-align:left;min-width:220px}#lgrid td.flag.error{background:#ffc7ce;color:#9c0006;font-weight:700}
+#lgrid td.flag.warn{background:#ffe699}#lgrid td.flag.ok{color:#2e7d32}
+#lgrid td.miss{box-shadow:inset 0 0 0 2px #c0392b}
+.lsum td,.lsum th{padding:3px 6px;border-bottom:1px solid #e1e5ea;text-align:right}.lsum td:first-child,.lsum th:first-child,.lsum td.nm{text-align:left}
+.lsum tr.flagged td.fl{background:#ffc7ce;color:#9c0006;font-weight:700;text-align:left}.lsum td.fl{text-align:left;font-size:11px}
+.lsum tr.tot td{font-weight:700;background:#d9e1f2}.lsum tr.custom td.nm{background:#fff3cd}
+.lgrand{margin-top:10px;font-size:18px;font-weight:700;color:#1F3864}.lgrand .st{font-size:13px;margin-top:4px}
+.lgrand .st.bad{color:#9c0006}.lgrand .st.good{color:#2e7d32}
+.lothers td{padding:2px}.lothers input.nm{width:220px}.lothers input.num{width:110px;text-align:right}
+#lFlags div{color:#9c0006;font-size:12px;margin:2px 0}
+input.num.fx{background:linear-gradient(135deg,#2e7d32 0 6px,#f1f8e9 6px)!important;font-style:italic}
+input.num.fx-err{background:#ffebee!important;border:2px solid #c62828!important;color:#b71c1c}
+td.fx-ref{outline:2px dashed #1565c0!important;outline-offset:-2px;background:#e3f2fd!important}
+#rCharges input,#rTiers input{width:90px}#rTiers input.note{width:220px}
+input.num.bad{background:#ffebee!important;border:2px solid #c62828!important}
+#lgrid td.in select{min-width:118px}#lgrid td input.num{width:76px}#lgrid td.desc input{width:240px}
+#lgrid td.calc{min-width:62px}#lgrid th{white-space:normal;max-width:90px}
+
+/* v1.3.1 picture import */
+.ocrban{display:flex;gap:14px;align-items:flex-start;margin:8px 0;padding:8px 12px;border:2px solid #e6a100;background:#fff8e1;border-radius:6px;color:#4e3b00}
+.ocrban>div{flex:1}.ocrban b{font-size:15px;color:#7a4f00}#lOcrLeft{margin-top:4px;font-weight:600}
+.ocrban details{max-width:46%}.ocrban img{max-width:100%;max-height:260px;border:1px solid #ccc;display:block;margin-top:4px;background:#fff}
+#lgrid td.chk{background:#ffcc80!important;box-shadow:inset 0 0 0 2px #e65100}#lgrid td.chk input{font-weight:700;color:#bf360c}
+
+/* v1.3.3 used machinery duty – big, simple */
+.mach h3 .tools{float:right}.mtop{display:flex;gap:24px;flex-wrap:wrap;margin:6px 0 10px}
+.mtop label{display:flex;flex-direction:column;font-weight:700;font-size:14px;color:#1F3864}.mtop small{font-weight:400;color:#556}
+.mtop input{font-size:18px;padding:6px 8px;width:200px;text-align:right;margin-top:3px}
+.mtop .mfr input{border:2px solid #1F4E78}.mtop .mfr.need input{border:3px solid #c62828;background:#ffebee}
+.mitems{border-collapse:collapse;margin-bottom:10px}.mitems th{background:#1F4E78;color:#fff;font-size:12px;padding:5px 8px;text-align:left}
+.mitems td{border-bottom:1px solid #e1e5ea;padding:3px 6px;font-size:14px}.mitems td.r{text-align:right;font-variant-numeric:tabular-nums}
+.mitems input{font-size:14px;padding:4px 6px}.mitems input.d{width:230px}.mitems input.n{width:100px;text-align:right}.mitems input.hs{width:110px}
+.mitems input.auto{color:#1565c0;font-style:italic;background:#eef5ff}.mitems td.fl{color:#9c0006;font-size:12px;max-width:260px}
+.mout{font-size:17px}.mout table{border-collapse:collapse;min-width:520px}.mout td{padding:6px 10px;border-bottom:1px solid #e1e5ea}
+.mout td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.mout td.lbl{font-weight:800;color:#1F3864;letter-spacing:.3px}
+.mout tr.cfr td{background:#1F4E78;color:#fff;font-size:20px}.mout tr.small td{font-size:12px;color:#556;font-weight:400}
+.mout tr.hs td{background:#eef5ff}.mout tr.sep td{border:0;height:8px;padding:0}
+.mout tr.grand td{background:#c00000;color:#fff;font-size:19px}.mout .sub{font-weight:400;font-size:13px;color:#556}
+.mout tr.cfr .sub,.mout tr.grand .sub{color:#e8eef7}
+.mblock{margin-top:6px;padding:12px 14px;border:3px solid #c62828;background:#ffebee;color:#b71c1c;font-weight:800;font-size:17px;border-radius:6px}
+.mout .mflags{margin-top:6px;color:#9c0006;font-size:12px}
+
+/* v1.3.4 duty by weight */
+.mtop select{font-size:15px;padding:6px;margin-top:3px;min-width:220px}.mtop .pair{display:flex;gap:6px;align-items:center}
+.mtop .pair select{min-width:0;width:auto}.mtop input.auto{color:#1565c0;font-style:italic;background:#eef5ff}
+.mtop label.need input{border:3px solid #c62828;background:#ffebee}.mtop small{max-width:330px}
+.mitems select{font-size:13px;padding:3px}#ctTable td.r{text-align:right;padding:0 8px}

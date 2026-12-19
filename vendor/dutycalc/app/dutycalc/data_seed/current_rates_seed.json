@@ -1,0 +1,3337 @@
+{
+ "version": "2026-12-04.1",
+ "note": "Current Kenya rates that win over the EAC CET 2022 book (as updated June 2025) and over rates learned from past sheets. Edit on the host: Current rates button.",
+ "entries": [
+  {
+   "id": "eac26-I-8",
+   "hs": [
+    "68021000",
+    "68022100",
+    "68022300",
+    "68022900",
+    "68029100",
+    "68029200",
+    "68029300",
+    "68029900"
+   ],
+   "desc": "Tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 8 (gazette page 5): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Tanzania to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US $ 2 / SQM whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 35% or USD 2 per SQM, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false,
+   "sqm": {
+    "label": "Stone tiles",
+    "duty": "USD 2",
+    "excise": ""
+   }
+  },
+  {
+   "id": "eac26-I-19",
+   "hs": [
+    "85171300",
+    "85171400"
+   ],
+   "desc": "Mobile phones",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 19 (gazette page 6): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-23",
+   "hs": [
+    "63090010"
+   ],
+   "desc": "Worn items of clothing",
+   "duty": 0.35,
+   "spec": 200.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 23 (gazette page 7): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 0.20 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-26",
+   "hs": [
+    "87012190",
+    "87012290",
+    "87012390",
+    "87012490",
+    "87012990"
+   ],
+   "desc": "Road Tractors for Semi - Trailers",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 26 (gazette page 7): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-27",
+   "hs": [
+    "87163990",
+    "87164090"
+   ],
+   "desc": "Trailers and semi - trailers",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 27 (gazette page 7): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-28",
+   "hs": [
+    "87163190"
+   ],
+   "desc": "Trailers and semi - trailers",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 28 (gazette page 8): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-35",
+   "hs": [
+    "20055900"
+   ],
+   "desc": "Other vegetables prepared or preserved otherwise",
+   "duty": 0.35,
+   "spec": 400.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 35 (gazette page 8): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 400 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-36",
+   "hs": [
+    "20058000"
+   ],
+   "desc": "Other vegetables prepared or preserved otherwise",
+   "duty": 0.35,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 36 (gazette page 9): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 250 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-37",
+   "hs": [
+    "20021000"
+   ],
+   "desc": "Tomatoes, whole or in pieces",
+   "duty": 0.35,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 37 (gazette page 9): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 250 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-38",
+   "hs": [
+    "20029000"
+   ],
+   "desc": "Tomatoes prepared or preserved otherwise than by",
+   "duty": 0.35,
+   "spec": 400.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 38 (gazette page 9): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 400 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-39",
+   "hs": [
+    "20054000"
+   ],
+   "desc": "Peas (Pisum sativum)",
+   "duty": 0.35,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 39 (gazette page 9): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Uganda to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 250 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-41",
+   "hs": [
+    "85287290"
+   ],
+   "desc": "Television sets",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 41 (gazette page 9): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-50",
+   "hs": [
+    "85076000"
+   ],
+   "desc": "Lithium ion batteries",
+   "duty": 0.0,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 50 (gazette page 10): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 0% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-61",
+   "hs": [
+    "6306"
+   ],
+   "desc": "Tarpaulins, awnings and sunblinds",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 61 (gazette page 12): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-71",
+   "hs": [
+    "10061000",
+    "10062000",
+    "10063000",
+    "10064000"
+   ],
+   "desc": "Rice in the husk Husked (Brown) rice Semi milled",
+   "duty": 0.35,
+   "spec": 200.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 71 (gazette page 12): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 75% or US$ 345 / MT whichever is higher and apply a duty rate of 35% or US$ 200 / MT which- ever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-73",
+   "hs": [
+    "34024900",
+    "34025000"
+   ],
+   "desc": "Organic surface-active agents",
+   "duty": 0.35,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 73 (gazette page 13): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-75",
+   "hs": [
+    "72171000",
+    "72172000"
+   ],
+   "desc": "Wire of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 75 (gazette page 13): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-78",
+   "hs": [
+    "73110010"
+   ],
+   "desc": "Containers for compressed or Liquified gas, of",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 78 (gazette page 14): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 35% for one year for Liquefied Petroleum Gas Cylin- ders",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-81",
+   "hs": [
+    "19053100"
+   ],
+   "desc": "Sweet biscuits",
+   "duty": 0.35,
+   "spec": 525.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 81 (gazette page 14): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 525 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-82",
+   "hs": [
+    "21032000"
+   ],
+   "desc": "Sauces and preparations therefor",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 82 (gazette page 14): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 350 / MT, whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-83",
+   "hs": [
+    "21039000"
+   ],
+   "desc": "Sauces and preparations therefor",
+   "duty": 0.35,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 83 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 500 / MT, whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-84",
+   "hs": [
+    "19019010"
+   ],
+   "desc": "Malt extract",
+   "duty": 0.25,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 84 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% or US$ 250 / MT, whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-85",
+   "hs": [
+    "19019090"
+   ],
+   "desc": "Malt extract",
+   "duty": 0.25,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 85 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 25% or US$ 250 / MT, whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-86",
+   "hs": [
+    "19041000",
+    "19049000"
+   ],
+   "desc": "Prepared foods obtained by the swelling or",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 86 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-87",
+   "hs": [
+    "19042000"
+   ],
+   "desc": "Prepared foods obtained by the swelling or",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 87 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-89",
+   "hs": [
+    "27101951"
+   ],
+   "desc": "Lubricants in liquid form",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 89 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-90",
+   "hs": [
+    "27101952"
+   ],
+   "desc": "Lubricating greases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 90 (gazette page 15): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-101",
+   "hs": [
+    "83111000"
+   ],
+   "desc": "Wire, rods, tubes, plates, electrodes and similar",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 101 (gazette page 17): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-102",
+   "hs": [
+    "36050000"
+   ],
+   "desc": "Safety matches",
+   "duty": 0.25,
+   "spec": 1350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 102 (gazette page 17): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda, Kenya and Tanzania to stay the applica- tion of the EAC CET rate and apply a duty rate of 25% or US$ 1.35 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-106",
+   "hs": [
+    "76129090"
+   ],
+   "desc": "Other",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 106 (gazette page 17): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for aluminium cans for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-115",
+   "hs": [
+    "72126000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 115 (gazette page 19): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-116",
+   "hs": [
+    "72141000",
+    "72142000",
+    "72143000",
+    "72149100",
+    "72149900",
+    "72151000",
+    "72155000",
+    "72159000"
+   ],
+   "desc": "Other bars and rods of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 116 (gazette page 19): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / ",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-120",
+   "hs": [
+    "15111000"
+   ],
+   "desc": "Crude Palm Oil",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 120 (gazette page 20): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda, Kenya and Tanzania to stay the applica- tion of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-122",
+   "hs": [
+    "15079000",
+    "15119030",
+    "15119090",
+    "15121900",
+    "15152900"
+   ],
+   "desc": "Soya-bean oil and its fractions, whether or not",
+   "duty": 0.25,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 122 (gazette page 20): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 25% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-123",
+   "hs": [
+    "15119040"
+   ],
+   "desc": "RDB Palm Stearin",
+   "duty": 0.25,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 123 (gazette page 21): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-128",
+   "hs": [
+    "15171000",
+    "15179000"
+   ],
+   "desc": "Margarine; edible mixtures",
+   "duty": 0.35,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 128 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-129",
+   "hs": [
+    "39032000"
+   ],
+   "desc": "Styrene Acrylic",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 129 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-130",
+   "hs": [
+    "44101100",
+    "44101200",
+    "44101900",
+    "44109000"
+   ],
+   "desc": "Particle board, oriented strand board",
+   "duty": 0.35,
+   "spec": 140.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 130 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 140 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-131",
+   "hs": [
+    "44111200",
+    "44111300",
+    "44111400",
+    "44119200",
+    "44119300",
+    "44119400"
+   ],
+   "desc": "Fibreboard of wood or other ligneous materials",
+   "duty": 0.35,
+   "spec": 140.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 131 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Uganda to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 140 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-132",
+   "hs": [
+    "44121000",
+    "44123100",
+    "44123300",
+    "44123400",
+    "44123900",
+    "44124100",
+    "44124200",
+    "44124900"
+   ],
+   "desc": "Plywood, veneered panels and similar laminated",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 132 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Uganda to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 200 / M3 whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 35% or USD 200 per M3, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-133",
+   "hs": [
+    "44125100",
+    "44125200",
+    "44125900",
+    "44129100",
+    "44129200",
+    "44129900"
+   ],
+   "desc": "Plywood, veneered panels and similar laminated",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 133 (gazette page 22): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Uganda to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 200 / M3 whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 35% or USD 200 per M3, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-134",
+   "hs": [
+    "61",
+    "62"
+   ],
+   "desc": "Men’s or boys’ overcoats, carcoats, capes",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 134 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false,
+   "exclude": [
+    "62114210",
+    "62114310",
+    "62114910"
+   ]
+  },
+  {
+   "id": "eac26-I-135",
+   "hs": [
+    "72091600",
+    "72091700",
+    "72091800",
+    "72092600",
+    "72092700",
+    "72092800",
+    "72099000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 150.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 135 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 150 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-136",
+   "hs": [
+    "72103000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 136 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-137",
+   "hs": [
+    "72104100",
+    "72104900"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 137 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-138",
+   "hs": [
+    "72106100"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 138 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-139",
+   "hs": [
+    "72106900"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 139 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-140",
+   "hs": [
+    "72107000",
+    "72109000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 140 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-141",
+   "hs": [
+    "72112300"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.1,
+   "spec": 150.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 141 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 10% or US$ 150 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-142",
+   "hs": [
+    "72112900"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.25,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 142 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 25% or US$ 250 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-143",
+   "hs": [
+    "72119000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.1,
+   "spec": 150.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 143 (gazette page 23): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 10% or US$ 150 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-144",
+   "hs": [
+    "72122000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 275.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 144 (gazette page 24): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 275 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-145",
+   "hs": [
+    "72123000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 275.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 145 (gazette page 24): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 275 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-146",
+   "hs": [
+    "72124000",
+    "72125000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 146 (gazette page 24): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Tanzania to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-147",
+   "hs": [
+    "72163110",
+    "72163210",
+    "72163310",
+    "72164010"
+   ],
+   "desc": "Angles, shapes and sections of iron or non-alloy",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 147 (gazette page 24): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-150",
+   "hs": [
+    "72221100",
+    "72221900",
+    "72222000",
+    "72223000",
+    "72224000"
+   ],
+   "desc": "Wire of iron or non - alloy steel - Not plated or",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 150 (gazette page 24): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-152",
+   "hs": [
+    "72255000"
+   ],
+   "desc": "Flat-rolled products of other alloy steel, of a",
+   "duty": 0.1,
+   "spec": 150.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 152 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 10% or US$ 150 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-153",
+   "hs": [
+    "72259100",
+    "72259200",
+    "72259900"
+   ],
+   "desc": "Flat-rolled products of other alloy steel, of a",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 153 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-154",
+   "hs": [
+    "72269200"
+   ],
+   "desc": "Flat-rolled products of other alloy steel, of a",
+   "duty": 0.1,
+   "spec": 150.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 154 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 10% or US$ 150 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-155",
+   "hs": [
+    "72269900"
+   ],
+   "desc": "Flat-rolled products of other alloy steel, of a",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 155 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-156",
+   "hs": [
+    "73063000"
+   ],
+   "desc": "- Other, welded, of circular cross - sec- tion",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 156 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-157",
+   "hs": [
+    "73064000"
+   ],
+   "desc": "- Other, welded, of circular cross - sec- tion of",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 157 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-158",
+   "hs": [
+    "73065000",
+    "73066100",
+    "73066900",
+    "73069000"
+   ],
+   "desc": "- Other, welded, of circular cross - sec- tion",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 158 (gazette page 25): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-159",
+   "hs": [
+    "73081000",
+    "73082000",
+    "73083000",
+    "73084000",
+    "73089091",
+    "73089099"
+   ],
+   "desc": "Bridges and Bridge Sections Towers and lattice",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 159 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10%, 25% and 35% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-160",
+   "hs": [
+    "73181100"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 160 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-161",
+   "hs": [
+    "73181200"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 161 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-162",
+   "hs": [
+    "73181300"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 162 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-163",
+   "hs": [
+    "73181400"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 163 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-164",
+   "hs": [
+    "73181600"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 164 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-165",
+   "hs": [
+    "73181900"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 165 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-166",
+   "hs": [
+    "73182100"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 166 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-167",
+   "hs": [
+    "73182200"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 167 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-168",
+   "hs": [
+    "73182300"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 168 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-169",
+   "hs": [
+    "73182400"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 169 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-170",
+   "hs": [
+    "73182900"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 170 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-171",
+   "hs": [
+    "73181500"
+   ],
+   "desc": "Screws, bolts, nuts, coach screws, screw hooks",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 171 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-172",
+   "hs": [
+    "73201000"
+   ],
+   "desc": "Springs and leaves for springs, of iron or steel",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 172 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-173",
+   "hs": [
+    "73211900",
+    "73218900"
+   ],
+   "desc": "Stoves, ranges, grates, cookers",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 173 (gazette page 26): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-174",
+   "hs": [
+    "73231010"
+   ],
+   "desc": "Table, kitchen or other household articles and",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 174 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-175",
+   "hs": [
+    "73231090"
+   ],
+   "desc": "Table, kitchen or other household articles and",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 175 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-176",
+   "hs": [
+    "73269090",
+    "73261900"
+   ],
+   "desc": "Other articles of iron or steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 176 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-177",
+   "hs": [
+    "83040000"
+   ],
+   "desc": "Base metal mountings, fittings and similar",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 177 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-178",
+   "hs": [
+    "20071000",
+    "20079100",
+    "20079900"
+   ],
+   "desc": "Jams, fruit jellies, marmalades, fruit or nut",
+   "duty": 0.35,
+   "spec": 250.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 178 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 250 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-179",
+   "hs": [
+    "94061090",
+    "94062090",
+    "94069090"
+   ],
+   "desc": "Prefabricated buildings",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 179 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-180",
+   "hs": [
+    "42021100"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 180 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-181",
+   "hs": [
+    "42021200"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 181 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-182",
+   "hs": [
+    "42021900"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 182 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-183",
+   "hs": [
+    "42022100"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 183 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-184",
+   "hs": [
+    "42023100"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 184 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-185",
+   "hs": [
+    "42023900"
+   ],
+   "desc": "Other articles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 185 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-186",
+   "hs": [
+    "42029100"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 186 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-187",
+   "hs": [
+    "42029900"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 187 (gazette page 27): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-188",
+   "hs": [
+    "42022200"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 188 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Rwanda to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-189",
+   "hs": [
+    "42022900"
+   ],
+   "desc": "Other handbags",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 189 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Rwanda to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-190",
+   "hs": [
+    "42023200"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 190 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Rwanda to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-191",
+   "hs": [
+    "42029200"
+   ],
+   "desc": "Trunks, suit-cases, vanity-cases",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 191 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya and Rwanda to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-192",
+   "hs": [
+    "8544"
+   ],
+   "desc": "Insulated (including enameled or anodized) wire",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 192 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "exclude": [
+    "85447000",
+    "85447000"
+   ],
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-193",
+   "hs": [
+    "85365000"
+   ],
+   "desc": "Electrical apparatus for switching or protecting",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 193 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-195",
+   "hs": [
+    "85071000"
+   ],
+   "desc": "Electric accumulators, including separators",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 195 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-196",
+   "hs": [
+    "85072000"
+   ],
+   "desc": "Other lead - acid accumulators",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 196 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-197",
+   "hs": [
+    "73101000"
+   ],
+   "desc": "Tanks, casks, drums, cans, boxes and similar",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 197 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-198",
+   "hs": [
+    "76061100"
+   ],
+   "desc": "Aluminium plates, sheets and strip, of a",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 198 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-199",
+   "hs": [
+    "76061200"
+   ],
+   "desc": "Aluminium plates, sheets and strip, of a",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 199 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-200",
+   "hs": [
+    "76069100"
+   ],
+   "desc": "Of aluminium, not alloyed",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 200 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-201",
+   "hs": [
+    "76041000"
+   ],
+   "desc": "Aluminium bars, rods and profiles",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 201 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-202",
+   "hs": [
+    "76042100"
+   ],
+   "desc": "Aluminium bars, rods and profiles",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 202 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-203",
+   "hs": [
+    "76042900"
+   ],
+   "desc": "Other – of aluminium alloys",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 203 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-204",
+   "hs": [
+    "73130000"
+   ],
+   "desc": "Stranded wire, ropes, cables, plaited bands",
+   "duty": 0.35,
+   "spec": 375.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 204 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 375 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-205",
+   "hs": [
+    "73143100"
+   ],
+   "desc": "Cloth (including endless bands), grill, netting",
+   "duty": 0.35,
+   "spec": 375.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 205 (gazette page 28): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 375 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-206",
+   "hs": [
+    "72210000"
+   ],
+   "desc": "Flat-rolled products of stainless steel, of a",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 206 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-207",
+   "hs": [
+    "74072900"
+   ],
+   "desc": "Rods, Bars, Profiles of others",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 207 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-208",
+   "hs": [
+    "34023100"
+   ],
+   "desc": "Organic surface-active agents",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 208 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-209",
+   "hs": [
+    "50",
+    "51",
+    "52",
+    "53",
+    "54",
+    "55",
+    "56",
+    "58",
+    "59",
+    "60"
+   ],
+   "desc": "Textiles and apparels sector",
+   "duty": 0.25,
+   "spec": 750.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 209 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 25% or US$ 0.75 / KG whichever is higher on goods of Chapter 50 to 60 ex- cluding Chapter 57 and Heading 5904 that are currently attractin",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "exclude": [
+    "57",
+    "5904"
+   ],
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-210",
+   "hs": [
+    "72111900"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.25,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 210 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% or US$ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-211",
+   "hs": [
+    "72084000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 211 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-212",
+   "hs": [
+    "39241000",
+    "39249000",
+    "39239090"
+   ],
+   "desc": "Articles for the conveyance or packing of goods",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 212 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-213",
+   "hs": [
+    "73053100",
+    "73053900",
+    "73059000"
+   ],
+   "desc": "-- Longitudinally welded -- Other - Other",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 213 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 35% or US$ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-214",
+   "hs": [
+    "8702",
+    "8703",
+    "8704"
+   ],
+   "desc": "Motor vehicles for the transport of ten or more",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 214 (gazette page 29): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply the duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-219",
+   "hs": [
+    "94031000",
+    "94032000",
+    "94033000",
+    "94034000",
+    "94035000",
+    "94036000",
+    "94037000"
+   ],
+   "desc": "Furniture",
+   "duty": 0.45,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 219 (gazette page 30): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 45% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-220",
+   "hs": [
+    "96190090"
+   ],
+   "desc": "Baby Diapers",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 220 (gazette page 30): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya, Uganda and Tanzania to stay the applica- tion of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-235",
+   "hs": [
+    "32141010"
+   ],
+   "desc": "Glaziers putty, grafting putty",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 235 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-236",
+   "hs": [
+    "34011100",
+    "34011900",
+    "34012090"
+   ],
+   "desc": "Soap; organic surface - active products and",
+   "duty": 0.35,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 236 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-237",
+   "hs": [
+    "34025000"
+   ],
+   "desc": "Organic surface-active agents",
+   "duty": 0.35,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 237 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% or US$ 500 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-238",
+   "hs": [
+    "22071000"
+   ],
+   "desc": "Undenatured ethyl alcohol of an alcoholic",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 238 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 1.5 / L whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 35% or USD 1.5 per L, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-239",
+   "hs": [
+    "22072000"
+   ],
+   "desc": "Undenatured ethyl alcohol of an alcoholic",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 239 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 35% and apply a duty rate of 35% or US$ 1.5 / L whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 35% or USD 1.5 per L, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-240",
+   "hs": [
+    "61171000"
+   ],
+   "desc": "Shawls, scarves, mufflers, mantillas, veils and",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 240 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-241",
+   "hs": [
+    "63021000",
+    "63022900",
+    "63024000",
+    "63025900",
+    "63029900"
+   ],
+   "desc": "Bed linen, table linen, toilet linen and kitchen",
+   "duty": 0.25,
+   "spec": 750.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 241 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 25% or US$ 0.75 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-242",
+   "hs": [
+    "72081000"
+   ],
+   "desc": "Flat-rolled products of iron or non-alloy steel",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 242 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-243",
+   "hs": [
+    "73102100"
+   ],
+   "desc": "Tanks, casks, drums, cans, boxes and similar",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 243 (gazette page 32): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-244",
+   "hs": [
+    "73239400",
+    "94055000"
+   ],
+   "desc": "Table, kitchen or other household articles and",
+   "duty": 0.35,
+   "spec": 3000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 244 (gazette page 33): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 3 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-245",
+   "hs": [
+    "83099090"
+   ],
+   "desc": "Stoppers, caps and lids",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 245 (gazette page 33): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US$ 1000 / MT for one year.",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-246",
+   "hs": [
+    "84261100",
+    "84263000"
+   ],
+   "desc": "Ships’ derricks",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 246 (gazette page 33): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-247",
+   "hs": [
+    "3915"
+   ],
+   "desc": "Waste, parings and scrap, of plastics",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 247 (gazette page 33): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Applies only to lines whose EAC CET rate is 0%.",
+   "confirm": false,
+   "only_if_cet": 0.0
+  },
+  {
+   "id": "eac26-I-255",
+   "hs": [
+    "82014000",
+    "82014000"
+   ],
+   "desc": "Hand tools, the following",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 255 (gazette page 33): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% for one year Uganda to stay the application of the EAC CET rate of 10% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-259",
+   "hs": [
+    "39173900"
+   ],
+   "desc": "Hose pipe",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 259 (gazette page 34): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-263",
+   "hs": [
+    "84254200"
+   ],
+   "desc": "Pulley tackle and hoists other than skip hoists",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 263 (gazette page 34): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-265",
+   "hs": [
+    "96034000"
+   ],
+   "desc": "Brooms, brushes",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 265 (gazette page 34): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year.",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-266",
+   "hs": [
+    "96039000"
+   ],
+   "desc": "Brooms, brushes",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 266 (gazette page 34): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Uganda and Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% for one year.",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-267",
+   "hs": [
+    "82021000"
+   ],
+   "desc": "Hand saw",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 267 (gazette page 34): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply a duty rate of 35% for one year.",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-276",
+   "hs": [
+    "34012010"
+   ],
+   "desc": "Soap Noodles",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 276 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 35% and apply a duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-277",
+   "hs": [
+    "38089129"
+   ],
+   "desc": "Insecticides, rodenticides, fungicides",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 277 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 10% and apply duty rate of 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-278",
+   "hs": [
+    "63013000"
+   ],
+   "desc": "Blankets and travelling rugs",
+   "duty": 0.35,
+   "spec": 2000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 278 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 25% and apply a duty rate of 35% or US $ 2.00 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-279",
+   "hs": [
+    "63014000"
+   ],
+   "desc": "Blankets and travelling rugs",
+   "duty": 0.35,
+   "spec": 2000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 279 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 25% and apply a duty rate of 35% or US $ 2.00 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-280",
+   "hs": [
+    "63019000"
+   ],
+   "desc": "Blankets and travelling rugs",
+   "duty": 0.35,
+   "spec": 2000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 280 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 25% and apply a duty rate of 35% or US $ 2.00 / KG whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-281",
+   "hs": [
+    "25202000"
+   ],
+   "desc": "Gypsum filler",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 281 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET of 0% and apply 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-282",
+   "hs": [
+    "72179000"
+   ],
+   "desc": "Wire of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 282 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US $ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-283",
+   "hs": [
+    "72173090",
+    "72173010"
+   ],
+   "desc": "Wire of iron or non-alloy steel",
+   "duty": 0.35,
+   "spec": 300.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 283 (gazette page 35): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US $ 300 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-284",
+   "hs": [
+    "73089010"
+   ],
+   "desc": "Roofing tiles coated with acrylic paint and the",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 284 (gazette page 36): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply a duty rate of 35% or US $ 350 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-285",
+   "hs": [
+    "57"
+   ],
+   "desc": "Carpets and other textile floor coverings",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 285 (gazette page 36): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 25% or USD 3 / SQM whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 25% or USD 3 per SQM, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand. Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-286",
+   "hs": [
+    "5904"
+   ],
+   "desc": "Linoleum, whether or not cut to shape",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 286 (gazette page 36): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 25% or USD 1.5 / SQM which- ever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 25% or USD 1.5 per SQM, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand. Applies only to lines whose EAC CET rate is 25%.",
+   "confirm": false,
+   "only_if_cet": 0.25
+  },
+  {
+   "id": "eac26-I-287",
+   "hs": [
+    "59050000"
+   ],
+   "desc": "Textile wall coverings",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 287 (gazette page 36): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 25% or USD 1.5 / SQM which- ever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "Rate is 25% or USD 1.5 per SQM, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-304",
+   "hs": [
+    "08041000"
+   ],
+   "desc": "Dates",
+   "duty": 0.0,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 304 (gazette page 37): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 0% for the period January and February, 2027",
+   "effective": "2027-01-01",
+   "expires": "2027-02-28",
+   "note": "Seasonal: 0% only in January and February 2027.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-305",
+   "hs": [
+    "35061000"
+   ],
+   "desc": "Silicon Sealant",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 305 (gazette page 37): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-306",
+   "hs": [
+    "39172100",
+    "39172200",
+    "39172300",
+    "39172900"
+   ],
+   "desc": "Tubes, pipes and hoses, and fittings therefor",
+   "duty": 0.25,
+   "spec": 500.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 306 (gazette page 37): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 25% or US$ 500 / MT whichev- er is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-307",
+   "hs": [
+    "39232100"
+   ],
+   "desc": "Articles for the conveyance or packing of goods",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 307 (gazette page 37): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-308",
+   "hs": [
+    "39232900"
+   ],
+   "desc": "Sacks and bags",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 308 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-309",
+   "hs": [
+    "40169300"
+   ],
+   "desc": "Other articles of vulcanised rubber other than",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 309 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-310",
+   "hs": [
+    "73239300"
+   ],
+   "desc": "Stainless steel cookware",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 310 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-311",
+   "hs": [
+    "65061000"
+   ],
+   "desc": "Safety headgear",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 311 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-312",
+   "hs": [
+    "85447000"
+   ],
+   "desc": "Optical fiber cables",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 312 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-313",
+   "hs": [
+    "32089010"
+   ],
+   "desc": "Powder coating",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 313 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-314",
+   "hs": [
+    "85371000"
+   ],
+   "desc": "Boards, panels, consoles, desks, cabinets and",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 314 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-315",
+   "hs": [
+    "85381000"
+   ],
+   "desc": "Parts suitable for use solely or principally with",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 315 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply 25% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-316",
+   "hs": [
+    "76149000"
+   ],
+   "desc": "Stranded wire, cables, plaited bands and the",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 316 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 25% and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-317",
+   "hs": [
+    "76151010"
+   ],
+   "desc": "Table, kitchen or other household articles and",
+   "duty": 0.35,
+   "spec": 2000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 317 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply 35% or US$ 2,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-318",
+   "hs": [
+    "73211100"
+   ],
+   "desc": "LPG stoves",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 318 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 10% and apply 25% on imported LPG gas burners for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-319",
+   "hs": [
+    "76069200"
+   ],
+   "desc": "Aluminium plates, sheets and strip, of a",
+   "duty": 0.35,
+   "spec": 1000.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 319 (gazette page 38): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply 35% or US$ 1,000 / MT whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-323",
+   "hs": [
+    "85232920",
+    "85234910",
+    "85238010"
+   ],
+   "desc": "Discs, tapes, solid-state non-volatile storage",
+   "duty": 0.1,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 323 (gazette page 39): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate of 0% and apply a duty rate of 10% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-324",
+   "hs": [
+    "96121090"
+   ],
+   "desc": "Typewriter or similar ribbons, inked or otherwise",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 324 (gazette page 39): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya to stay the application of the EAC CET rate and apply 35% for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-I-325",
+   "hs": [
+    "72163190",
+    "72163290",
+    "72163390",
+    "72164090"
+   ],
+   "desc": "Angles, shapes and sections of iron or non-alloy",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 325 (gazette page 39): Kenya stay of the CET, 1 Jul 2026 – 30 Jun 2027. Decision: Kenya a stay application of the EAC CET rate of 0% and apply a duty rate of 35% or US$ 350 / MT for U, I, H, L & T sections of less than 300 mm whichever is higher for one year",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-1",
+   "hs": [
+    "21021000"
+   ],
+   "desc": "- Active yeasts",
+   "duty": 0.25,
+   "spec": 660.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 1 (gazette page 65): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 25% to “25% or US$ 0.66 / KG whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-3",
+   "hs": [
+    "48025600"
+   ],
+   "desc": "Uncoated paper and paperboard, of a kind used for",
+   "duty": 0.25,
+   "spec": 200.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 3 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 25% to “25% or US$ 0.2 per KG whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-4",
+   "hs": [
+    "48025700"
+   ],
+   "desc": "Uncoated paper and paperboard, of a kind used for",
+   "duty": 0.1,
+   "spec": 80.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 4 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 10% to “10% or US$ 0.08 per KG whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-5",
+   "hs": [
+    "69072100"
+   ],
+   "desc": "Ceramic flags and paving, hearth or wall tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 5 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 3 / m2 whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 35% or USD 3 per m2, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-6",
+   "hs": [
+    "69072200"
+   ],
+   "desc": "Ceramic flags and paving, hearth or wall tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 6 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 3 / m2 whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 35% or USD 3 per m2, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-7",
+   "hs": [
+    "69072300"
+   ],
+   "desc": "Ceramic flags and paving, hearth or wall tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 7 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 3 / m2 whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 35% or USD 3 per m2, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-8",
+   "hs": [
+    "69073000"
+   ],
+   "desc": "Ceramic flags and paving, hearth or wall tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 8 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 3 / m2 whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 35% or USD 3 per m2, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-9",
+   "hs": [
+    "69074000"
+   ],
+   "desc": "Ceramic flags and paving, hearth or wall tiles",
+   "duty": 0.35,
+   "spec": 0.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 9 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 3 / m2 whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 35% or USD 3 per m2, whichever is higher. The template's specific duty is USD per TONNE, so this cannot be entered: compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "eac26-X-10",
+   "hs": [
+    "73170000"
+   ],
+   "desc": "Chain and parts thereof, of iron or steel",
+   "duty": 0.35,
+   "spec": 350.0,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table X item 10 (gazette page 66): CET amendment (all EAC), from 1 Jul 2026. Decision: Amend EAC CET duty rate from 35% to “35% or US$ 0.35 / KG whichever is higher”",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "eac26-III-textiles",
+   "hs": [
+    "52081100",
+    "52081200",
+    "52081300",
+    "52081900",
+    "52082100",
+    "52082200",
+    "52082300",
+    "52082900",
+    "52083100",
+    "52083200",
+    "52083300",
+    "52083900",
+    "52084100",
+    "52084200",
+    "52084300",
+    "52084900",
+    "52085190",
+    "52085290",
+    "52085900",
+    "52091100",
+    "52091200",
+    "52091900",
+    "52092100",
+    "52092200",
+    "52092900",
+    "52093100",
+    "52093200",
+    "52093900",
+    "52094100",
+    "52094200",
+    "52094300",
+    "52094900",
+    "52095190",
+    "52095200",
+    "52095900",
+    "52101100",
+    "52101900",
+    "52102100",
+    "52102900",
+    "52103100",
+    "52103200",
+    "52103900",
+    "52104100",
+    "52104900",
+    "52105190",
+    "52105900",
+    "52111100",
+    "52111200",
+    "52111900",
+    "52112000",
+    "52113100",
+    "52113200",
+    "52113900",
+    "52114100",
+    "52114200",
+    "52114300",
+    "52114900",
+    "52115190",
+    "52115200",
+    "52115900",
+    "52121100",
+    "52121200",
+    "52121300",
+    "52121400",
+    "52121590",
+    "52122100",
+    "52122200",
+    "52122300",
+    "52122400",
+    "52122590",
+    "53091100",
+    "53091900",
+    "53092100",
+    "53092900",
+    "53101000",
+    "53109000",
+    "53110000",
+    "54011000",
+    "54012000",
+    "54071000",
+    "54072000",
+    "54073000",
+    "54074100",
+    "54074200",
+    "54074300",
+    "54074400",
+    "54075100",
+    "54075200",
+    "54075300",
+    "54075400",
+    "54076100",
+    "54076900",
+    "54077100",
+    "54077200",
+    "54077300",
+    "54077400",
+    "54078100",
+    "54078200",
+    "54078300",
+    "54078400",
+    "54079100",
+    "54079200",
+    "54079300",
+    "54079400",
+    "54081000",
+    "54082100",
+    "54082200",
+    "54082300",
+    "54082400",
+    "54083100",
+    "54083200",
+    "54083300",
+    "54083400",
+    "55081000",
+    "55082000",
+    "55121100",
+    "55121900",
+    "55122100",
+    "55122900",
+    "55129100",
+    "55129900",
+    "55131100",
+    "55131200",
+    "55131300",
+    "55131900",
+    "55132100",
+    "55132300",
+    "55132900",
+    "55133100",
+    "55133900",
+    "55134190",
+    "55134900",
+    "55141100",
+    "55141200",
+    "55141900",
+    "55142100",
+    "55142200",
+    "55142300",
+    "55142900",
+    "55143000",
+    "55144190",
+    "55144200",
+    "55144300",
+    "55144900",
+    "55151100",
+    "55151200",
+    "55151300",
+    "55151900",
+    "55152100",
+    "55152200",
+    "55152900",
+    "55159100",
+    "55159900",
+    "55161100",
+    "55161200",
+    "55161300",
+    "55161400",
+    "55162100",
+    "55162200",
+    "55162300",
+    "55162400",
+    "55163100",
+    "55163200",
+    "55163300",
+    "55163400",
+    "55164100",
+    "55164200",
+    "55164300",
+    "55164400",
+    "55169100",
+    "55169200",
+    "55169300",
+    "55169400",
+    "56012100",
+    "56012200",
+    "56012900",
+    "56013000",
+    "56021000",
+    "56022100",
+    "56022900",
+    "56029000",
+    "56072100",
+    "56072900",
+    "56074100",
+    "56074900",
+    "56079000",
+    "56081100",
+    "56081990",
+    "56089000",
+    "56090000",
+    "58011000",
+    "58012100",
+    "58012200",
+    "58012300",
+    "58012600",
+    "58012700",
+    "58013100",
+    "58013200",
+    "58013300",
+    "58013600",
+    "58013700",
+    "58019000",
+    "58021000",
+    "58022000",
+    "58023000",
+    "58030000",
+    "58041000",
+    "58042100",
+    "58042900",
+    "58043000",
+    "58050000",
+    "58061000",
+    "58062000",
+    "58063100",
+    "58063200",
+    "58063900",
+    "58064000",
+    "58071000",
+    "58079000",
+    "58081000",
+    "58089000",
+    "58090000",
+    "58101000",
+    "58109100",
+    "58109200",
+    "58109900",
+    "58110000",
+    "59061000",
+    "59069100",
+    "59069900",
+    "59070000",
+    "59090000",
+    "59100000",
+    "60011000",
+    "60012100",
+    "60012200",
+    "60012900",
+    "60019100",
+    "60019200",
+    "60019900",
+    "60024000",
+    "60029000",
+    "60031000",
+    "60032000",
+    "60033000",
+    "60034000",
+    "60039000",
+    "60041000",
+    "60049000",
+    "60052100",
+    "60052200",
+    "60052300",
+    "60052400",
+    "60053500",
+    "60053600",
+    "60053700",
+    "60053800",
+    "60053900",
+    "60054100",
+    "60054200",
+    "60054300",
+    "60054400",
+    "60059000",
+    "60061000",
+    "60062100",
+    "60062200",
+    "60062300",
+    "60062400",
+    "60063100",
+    "60063200",
+    "60063300",
+    "60063400",
+    "60064100",
+    "60064200",
+    "60064300",
+    "60064400",
+    "60069000",
+    "50071000",
+    "50072000",
+    "50079000",
+    "51111100",
+    "51111900",
+    "51112000",
+    "51113000",
+    "51119000",
+    "51121100",
+    "51121900",
+    "51122000",
+    "51123000",
+    "51129000",
+    "51130000",
+    "52081100",
+    "52081200",
+    "52081300",
+    "52081900",
+    "52082100",
+    "52082200",
+    "52082300",
+    "52082900",
+    "52084100",
+    "52084200",
+    "52084300",
+    "52084900",
+    "52085900",
+    "52091100",
+    "52091200",
+    "52091900",
+    "52092100",
+    "52092200",
+    "52092900"
+   ],
+   "desc": "Textiles (Kenya Table III list)",
+   "duty": 0.25,
+   "spec": 750,
+   "source": "EAC Gazette Vol. AT 1 No. 16 of 30 June 2026, Legal Notice EAC/160/2026, Table I item 16 and Table III: Kenya stay, 25% or US$ 0.75/kg whichever is higher, 1 Jul 2026 – 30 Jun 2027",
+   "effective": "2026-07-01",
+   "expires": "2027-06-30",
+   "note": "USD 0.75/kg = USD 750 per tonne.",
+   "confirm": false
+  },
+  {
+   "id": "furniture-9403-excise",
+   "hs": [
+    "9403"
+   ],
+   "desc": "Furniture 9403 – excise",
+   "exc_rate": 0.3,
+   "exc_amt": 0,
+   "basis": "kg",
+   "vat": 0.16,
+   "source": "Finance Act 2023 (Excise Duty Act, First Schedule), from 1 Jul 2023 – KRA 'Key highlights of the Finance Act 2023'. Confirmed by AYG 29 Nov 2026.",
+   "effective": "2023-07-01",
+   "expires": "",
+   "confirm": false,
+   "note": "Imported furniture of heading 9403 (EAC-origin furniture excluded): 30% excise, confirmed by AYG 29 Nov 2026."
+  },
+  {
+   "id": "fa26-wood",
+   "hs": [
+    "44111200",
+    "44111300",
+    "44111400",
+    "44119200",
+    "44119300",
+    "44119400",
+    "44101100",
+    "44101900",
+    "44109000",
+    "44125100",
+    "44125200",
+    "44125900",
+    "44129100",
+    "44129200",
+    "44129900",
+    "44121000",
+    "44123100",
+    "44123300",
+    "44123400",
+    "44123900",
+    "44071900"
+   ],
+   "desc": "Imported MDF, particle board, block board, plywood, timber 4407.19",
+   "exc_rate": 0.3,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "fa26-6910",
+   "hs": [
+    "6910"
+   ],
+   "desc": "Imported ceramic sinks, basins, WCs (sanitary ware)",
+   "exc_rate": 0.05,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is 5% or KES 50 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa26-banner",
+   "hs": [
+    "39211210",
+    "39219010"
+   ],
+   "desc": "Imported unprinted banner / flex / PVC sheeting",
+   "exc_rate": 0.35,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "Rate is KES 200 per kg or 35%, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa26-shower",
+   "hs": [
+    "851610"
+   ],
+   "desc": "Imported shower heads / instant water heaters 8516.10",
+   "exc_rate": 0.35,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
+   "effective": "2026-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "fa25-glass",
+   "hs": [
+    "7005",
+    "7006",
+    "70071900",
+    "70072900",
+    "7008"
+   ],
+   "desc": "Imported float/worked/safety/insulating glass",
+   "exc_rate": 0.35,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 35% or KES 500 per m², whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false,
+   "sqm": {
+    "label": "Glass",
+    "duty": "",
+    "excise": "KES 500"
+   }
+  },
+  {
+   "id": "fa25-bottles",
+   "hs": [
+    "7010"
+   ],
+   "desc": "Imported glass bottles and jars",
+   "exc_rate": 0.35,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 35% or KES 40 per kg, whichever is higher (pharmaceutical packaging bottles excluded). The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-alu",
+   "hs": [
+    "7604",
+    "760820",
+    "761010"
+   ],
+   "desc": "Imported aluminium profiles, tubes, doors and windows",
+   "exc_rate": 0.25,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 25% or KES 400 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-paper",
+   "hs": [
+    "48191000",
+    "48192010",
+    "48192090",
+    "4821",
+    "48114190",
+    "48114900"
+   ],
+   "desc": "Imported cartons/boxes, paper labels, self-adhesive and gummed paper",
+   "exc_rate": 0.25,
+   "exc_amt": 200,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 25% or KES 200 per kg, whichever is higher; the template uses KES 200/kg when the amount is entered. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-kraft",
+   "hs": [
+    "48041100",
+    "48043100",
+    "48044100",
+    "48045100"
+   ],
+   "desc": "Imported unbleached kraft paper / kraftliner",
+   "exc_rate": 0.25,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 25% or KES 50 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-plastic-tape",
+   "hs": [
+    "39199090"
+   ],
+   "desc": "Imported self-adhesive plastic plates, sheets, film, tape",
+   "exc_rate": 0.25,
+   "exc_amt": 200,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 25% or KES 200 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-lighters",
+   "hs": [
+    "96131000"
+   ],
+   "desc": "Non-refillable lighters",
+   "exc_rate": 0.25,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "Rate is 25% or KES 500 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "confirm": false
+  },
+  {
+   "id": "fa25-tea",
+   "hs": [
+    "0902"
+   ],
+   "desc": "Imported tea",
+   "exc_rate": 0.25,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
+   "effective": "2025-07-01",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "tla24-sugar-conf",
+   "hs": [
+    "1704"
+   ],
+   "desc": "Imported sugar confectionery",
+   "exc_rate": 0,
+   "exc_amt": 85.82,
+   "basis": "kg",
+   "source": "Tax Laws (Amendment) Act 2024, from 27 Dec 2024 – KRA Public Notice 2158",
+   "effective": "2024-12-27",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "tla24-sugar",
+   "hs": [
+    "1701"
+   ],
+   "desc": "Imported sugar",
+   "exc_rate": 0,
+   "exc_amt": 7.5,
+   "basis": "kg",
+   "source": "Tax Laws (Amendment) Act 2024, from 27 Dec 2024 – KRA Public Notice 2158",
+   "effective": "2024-12-27",
+   "expires": "",
+   "note": "Not for sugar imported by registered pharmaceutical manufacturers or raw sugar for licensed refineries.",
+   "confirm": false
+  },
+  {
+   "id": "cosmetics",
+   "hs": [
+    "3303",
+    "3304",
+    "3305",
+    "3307"
+   ],
+   "desc": "Cosmetics and beauty products",
+   "exc_rate": 0.15,
+   "exc_amt": 0,
+   "basis": "kg",
+   "source": "Excise Duty Act First Schedule – KRA FAQ 'rate of excise duty on cosmetics and beauty products' (15%)",
+   "effective": "",
+   "expires": "",
+   "note": "",
+   "confirm": false
+  },
+  {
+   "id": "tiles-6907-icms",
+   "hs": [
+    "6907",
+    "6908"
+   ],
+   "desc": "Ceramic tiles",
+   "duty": 0.35,
+   "spec": 0,
+   "exc_rate": 0.05,
+   "exc_amt": 0,
+   "basis": "kg",
+   "vat": 0.16,
+   "source": "iCMS HS 69072100, confirmed by AYG 29 Nov 2026",
+   "effective": "2026-07-01",
+   "expires": "",
+   "confirm": false,
+   "sqm": {
+    "label": "Tiles",
+    "duty": "USD 3",
+    "excise": "USD 400"
+   },
+   "note": "iCMS: import duty 35% or USD 3/sqm, excise 5% of CV or USD 400/sqm, whichever is higher; VAT 16%. The calculator keeps the % (the template has no SQM); the per-sqm rates are shown as a 'confirm SQM' check only. 6908 is the pre-2017 code for glazed tiles (now 6907)."
+  },
+  {
+   "id": "glass-7003-7004-sqm",
+   "hs": [
+    "7003",
+    "7004"
+   ],
+   "desc": "Cast/rolled and drawn/blown glass sheets",
+   "source": "AYG 29 Nov 2026: confirm SQM for glass, same as tiles (no current rate change held for 7003/7004)",
+   "effective": "",
+   "expires": "",
+   "confirm": false,
+   "sqm": {
+    "label": "Glass",
+    "duty": "",
+    "excise": ""
+   },
+   "note": "Check only: confirm the SQM on glass lines."
+  },
+  {
+   "id": "ke-21069091-food-supplements",
+   "hs": [
+    "21069091"
+   ],
+   "desc": "Food supplements",
+   "duty": 0.0,
+   "spec": 0.0,
+   "source": "Customs Desk 3 Dec 2026: 21069090 is not a valid Kenya 8-digit line. Food supplements are 21069091 at 0% (CET 2022 21069030 was the 0% food-supplement line; Kenya split 2106.90.90 into 2106.90.91 / 2106.90.99).",
+   "effective": "2022-01-01",
+   "expires": "",
+   "note": "Do not use 21069090. Food supplements 21069091 at 0%; other food preparations n.e.s. 21069099 at 25%.",
+   "confirm": false
+  },
+  {
+   "id": "ke-21069099-other",
+   "hs": [
+    "21069099"
+   ],
+   "desc": "Other food preparations not elsewhere specified or included",
+   "duty": 0.25,
+   "spec": 0.0,
+   "source": "Customs Desk 3 Dec 2026: 21069099 at 25% is the Kenya 'other' line that replaced 21069090.",
+   "effective": "2022-01-01",
+   "expires": "",
+   "note": "21069090 is invalid; use 21069091 at 0% for food supplements or 21069099 at 25% for other.",
+   "confirm": false
+  }
+ ]
+}

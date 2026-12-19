@@ -1,0 +1,94 @@
+import { prisma } from "@/lib/prisma";
+import { isoDate } from "@/lib/dates";
+import { acdRow, idfRow, parseCsv, type PreviousKind, type PreviousRow } from "@/lib/previous-values";
+
+function fromDb(row: {
+  rowId: string;
+  kind: string;
+  recordDate: Date | null;
+  clientGroup: string;
+  reference: string;
+  description: string;
+  searchText: string;
+  hsCode: string;
+  importDutyPct: number | null;
+  excisePct: number | null;
+  vatPct: number | null;
+  qty: number | null;
+  grossKg: number | null;
+  netKg: number | null;
+  fobUsd: number | null;
+  fobPerKgUsd: number | null;
+  customsValueUsd: number | null;
+  lineTaxesKes: number | null;
+  templatePayableKes: number | null;
+  containers: string;
+  sourceLabel: string;
+  valuesFlag: string;
+  correctedHs: string;
+  correctedDutyPct: number | null;
+  note: string;
+  consignee: string;
+  supplier: string;
+  idfNo: string;
+}): PreviousRow {
+  return {
+    ...row,
+    kind: row.kind === "IDF" ? "IDF" : "ACD",
+    recordDate: isoDate(row.recordDate),
+  };
+}
+
+export async function loadPrevious(kind: PreviousKind): Promise<PreviousRow[]> {
+  const rows = await prisma.previousValue.findMany({ where: { kind }, orderBy: [{ recordDate: "desc" }, { rowId: "asc" }] });
+  return rows.map(fromDb);
+}
+
+export async function savePreviousRows(rows: PreviousRow[]): Promise<number> {
+  const chunkSize = 40;
+  for (let index = 0; index < rows.length; index += chunkSize) {
+    const chunk = rows.slice(index, index + chunkSize);
+    await prisma.$transaction(chunk.map((row) => {
+      const record = {
+        rowId: row.rowId,
+        kind: row.kind,
+        recordDate: row.recordDate ? new Date(`${row.recordDate}T12:00:00.000Z`) : null,
+        clientGroup: row.clientGroup,
+        reference: row.reference,
+        description: row.description,
+        searchText: row.searchText,
+        hsCode: row.hsCode,
+        importDutyPct: row.importDutyPct,
+        excisePct: row.excisePct,
+        vatPct: row.vatPct,
+        qty: row.qty,
+        grossKg: row.grossKg,
+        netKg: row.netKg,
+        fobUsd: row.fobUsd,
+        fobPerKgUsd: row.fobPerKgUsd,
+        customsValueUsd: row.customsValueUsd,
+        lineTaxesKes: row.lineTaxesKes,
+        templatePayableKes: row.templatePayableKes,
+        containers: row.containers,
+        sourceLabel: row.sourceLabel,
+        valuesFlag: row.valuesFlag,
+        correctedHs: row.correctedHs,
+        correctedDutyPct: row.correctedDutyPct,
+        note: row.note,
+        consignee: row.consignee,
+        supplier: row.supplier,
+        idfNo: row.idfNo,
+      };
+      const { rowId, ...rest } = record;
+      return prisma.previousValue.upsert({ where: { rowId }, create: record, update: rest });
+    }));
+  }
+  return rows.length;
+}
+
+export function rowsFromCsv(text: string): PreviousRow[] {
+  const records = parseCsv(text);
+  if (!records.length) return [];
+  const idf = "idf_row_id" in records[0];
+  return records.map((record) => (idf ? idfRow(record) : acdRow(record))).filter((row): row is PreviousRow => Boolean(row));
+}
