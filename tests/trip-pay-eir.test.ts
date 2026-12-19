@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    trip: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    trip: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     attachment: { findMany: vi.fn() },
     tripRate: { findFirst: vi.fn() },
     tripPaymentBatch: { create: vi.fn() },
+    container: { findMany: vi.fn() },
+    truck: { findFirst: vi.fn() },
+    billOfLading: { findMany: vi.fn() },
+    fieldLoading: { findMany: vi.fn() },
+    officeAlert: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
@@ -13,7 +18,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 import { prisma } from "@/lib/prisma";
 import { makePrincipal } from "@/lib/permissions";
 import { EMPTY_NOT_RETURNED } from "@/lib/transport";
-import { closeTrip, payTrips, updateTripAmounts } from "@/server/transport-store";
+import { closeTrip, monthlyTrips, payTrips, recordTrip, updateTripAmounts } from "@/server/transport-store";
 
 const accounts = makePrincipal(["ACCOUNTANT"], { grants: ["transport.pay"], name: "Accounts" });
 const admin = makePrincipal(["OWNER"], { grants: ["transport.pay"], name: "Admin" });
@@ -50,6 +55,15 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.attachment.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.tripRate.findFirst).mockResolvedValue({ amount: 145000 } as never);
     vi.mocked(prisma.tripPaymentBatch.create).mockResolvedValue({ id: "batch1" } as never);
+    vi.mocked(prisma.trip.create).mockReset();
+    vi.mocked(prisma.container.findMany).mockReset();
+    vi.mocked(prisma.truck.findFirst).mockReset();
+    vi.mocked(prisma.billOfLading.findMany).mockReset();
+    vi.mocked(prisma.fieldLoading.findMany).mockReset();
+    vi.mocked(prisma.billOfLading.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.fieldLoading.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.officeAlert.findMany).mockReset();
+    vi.mocked(prisma.officeAlert.findMany).mockResolvedValue([] as never);
   });
 
   it("blocks Accounts, Admin and Super Admin from paying a container trip without an EIR", async () => {
@@ -65,12 +79,61 @@ describe("trip payment EIR block and amount edits", () => {
     expect(prisma.tripPaymentBatch.create).toHaveBeenCalled();
   });
 
-  it("blocks closing a container trip until the EIR is attached, including for Admin", async () => {
-    await expect(closeTrip(admin, "trip1")).rejects.toThrow(EMPTY_NOT_RETURNED);
-    expect(prisma.trip.update).not.toHaveBeenCalled();
-    vi.mocked(prisma.attachment.findMany).mockResolvedValue([{ slotKey: "returneir:box1" }] as never);
-    await closeTrip(admin, "trip1");
+  it("closes a container trip without an EIR so the truck can load another container", async () => {
+    await closeTrip(clerk, "trip1");
+    expect(prisma.attachment.findMany).not.toHaveBeenCalled();
     expect(prisma.trip.update).toHaveBeenCalledWith({ where: { id: "trip1" }, data: { open: false, status: "DELIVERED" } });
+    vi.mocked(prisma.container.findMany).mockResolvedValue([{
+      id: "box2",
+      blId: "bl2",
+      number: "MSKU7654321",
+      size: "40FT",
+      bl: { blNumber: "BL2", consignee: { name: "KAISH" }, officeClient: "KAISH", officeClientOther: null, containers: [{ id: "box2" }], trips: [] },
+    }] as never);
+    vi.mocked(prisma.trip.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.truck.findFirst).mockResolvedValue({ id: "truck1", registration: "KAA1", ownerCompany: "OTHER", ownFleet: false, driverId: null, trips: [] } as never);
+    vi.mocked(prisma.trip.create).mockResolvedValue({ id: "trip2" } as never);
+    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000" });
+    expect(prisma.truck.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      include: { trips: { where: { open: true }, select: { id: true } } },
+    }));
+    expect(prisma.trip.create).toHaveBeenCalled();
+  });
+
+  it("keeps a closed unpaid trip on Monthly trips and still blocks payment until the EIR is attached", async () => {
+    const closed = {
+      ...unpaidTrip,
+      open: false,
+      loadingDate: new Date("2026-12-10T00:00:00.000Z"),
+      paymentDue: new Date("2026-12-24T00:00:00.000Z"),
+      baseRateOverridden: false,
+      transporterExtra: 0,
+      fuelPending: null,
+      blId: "bl1",
+      bl: { blNumber: "BL1", officeClient: "KAISH", officeClientOther: null, consignee: { name: "KAISH" } },
+      container: { number: "MSKU1234567" },
+      truck: { registration: "KAA1", trailerPlate: null, transporterName: "Nexus", ownerCompany: "OTHER", ownFleet: false },
+      driver: null,
+      payments: [],
+    };
+    vi.mocked(prisma.trip.findMany).mockResolvedValue([closed] as never);
+    vi.mocked(prisma.attachment.findMany).mockResolvedValue([] as never);
+    const report = await monthlyTrips("2026-12", { status: "unpaid" });
+    expect(report.rows).toHaveLength(1);
+    expect(report.rows[0].paid).toBe(false);
+    expect(report.rows[0].open).toBe(false);
+    expect(report.rows[0].emptyReturn).toBe("Not returned / No EIR");
+    for (const actor of [accounts, admin, superAdmin]) {
+      await expect(payTrips(actor, ["trip1"], payInput)).rejects.toThrow(EMPTY_NOT_RETURNED);
+    }
+    expect(prisma.tripPaymentBatch.create).not.toHaveBeenCalled();
+  });
+
+  it("lets Accounts pay a closed trip once Empty Return has attached the EIR", async () => {
+    vi.mocked(prisma.trip.findMany).mockResolvedValue([{ ...unpaidTrip, open: false }] as never);
+    vi.mocked(prisma.attachment.findMany).mockResolvedValue([{ slotKey: "returneir:box1" }] as never);
+    await payTrips(accounts, ["trip1"], payInput);
+    expect(prisma.tripPaymentBatch.create).toHaveBeenCalled();
   });
 
   it("does not require an EIR for a trip with no container", async () => {
@@ -81,7 +144,7 @@ describe("trip payment EIR block and amount edits", () => {
   });
 
   it("recalculates net owed when Base, Extra and Fuel are corrected before payment", async () => {
-    vi.mocked(prisma.trip.findUnique).mockResolvedValue({ ...unpaidTrip, destinationName: "Nakuru", extraTransport: 0, fuelTotal: 0 } as never);
+    vi.mocked(prisma.trip.findUnique).mockResolvedValue({ ...unpaidTrip, open: false, destinationName: "Nakuru", extraTransport: 0, fuelTotal: 0 } as never);
     await updateTripAmounts(clerk, "trip1", { base: "150000", extra: "8000", fuel: "5000" });
     expect(prisma.trip.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ baseRate: 150000, extraTransport: 8000, fuelTotal: 5000, netOwed: 153000 }),

@@ -612,9 +612,8 @@ async function assertTripEirs(trips: { containerId: string | null }[]) {
 export async function closeTrip(actor: Principal, tripId: string) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
-  const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true, containerId: true } });
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true } });
   if (!trip) throw new OfficeError("Trip not found", 404);
-  await assertTripEirs([trip]);
   await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED" } });
 }
 

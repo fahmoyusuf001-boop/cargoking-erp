@@ -135,7 +135,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
                 <td>{ksh(row.net)}</td>
                 <td>{row.due}</td>
                 <td>
-                  {row.open && canClose && editing !== row.id && tripEirReady(row) ? (
+                  {row.open && canClose && editing !== row.id ? (
                     <form action="/api/transport/close" method="post">
                       <input type="hidden" name="tripId" value={row.id} />
                       <input type="hidden" name="back" value={back} />
