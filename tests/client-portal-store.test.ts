@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const users = new Map<string, Record<string, unknown>>();
 const files: Record<string, unknown>[] = [];
-const access: { userId: string; clientId: string | null; consigneeId: string | null }[] = [];
+const access: { userId: string; mainClientKey: string | null }[] = [];
+const mainClients = new Set<string>();
 
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 vi.mock("@/lib/users", () => ({
@@ -50,25 +51,33 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: vi.fn(async ({ where }: { where: { userId: string } }) => {
         for (let index = access.length - 1; index >= 0; index -= 1) if (access[index].userId === where.userId) access.splice(index, 1);
       }),
-      createMany: vi.fn(async ({ data }: { data: { userId: string; clientId?: string; consigneeId?: string }[] }) => {
-        access.push(...data.map((row) => ({ userId: row.userId, clientId: row.clientId || null, consigneeId: row.consigneeId || null })));
+      createMany: vi.fn(async ({ data }: { data: { userId: string; mainClientKey?: string }[] }) => {
+        access.push(...data.map((row) => ({ userId: row.userId, mainClientKey: row.mainClientKey || null })));
       }),
       findMany: vi.fn(async ({ where }: { where: { userId: string } }) => access.filter((row) => row.userId === where.userId)),
     },
     billOfLading: {
       findMany: vi.fn(async () => files),
     },
+    portalMainClient: {
+      upsert: vi.fn(async ({ where }: { where: { name: string } }) => {
+        mainClients.add(where.name);
+        return { name: where.name };
+      }),
+      findMany: vi.fn(async () => [...mainClients].map((name) => ({ name }))),
+    },
   },
 }));
 
 import { makePrincipal } from "@/lib/permissions";
-import { approveClientPortal, deleteClientPortalAccount, listClientRelease, signupClient, updateClientPortalScope } from "@/server/client-portal";
+import { addPortalMainClient, approveClientPortal, deleteClientPortalAccount, listClientRelease, portalScopeChoices, signupClient, updateClientPortalScope } from "@/server/client-portal";
 
 describe("client portal store", () => {
   beforeEach(() => {
     users.clear();
     files.length = 0;
     access.length = 0;
+    mainClients.clear();
   });
 
   it("keeps a new client pending, then shows only the approved scope", async () => {
@@ -97,7 +106,7 @@ describe("client portal store", () => {
         blNumber: "PORTAL-B",
         clientId: "client-b",
         consigneeId: "consignee-b",
-        officeClient: "KAISH",
+        officeClient: "SMART",
         officeClientOther: null,
         dischargeDate: null,
         dischargeStatus: "NONE_DISCHARGED",
@@ -120,19 +129,29 @@ describe("client portal store", () => {
     expect(pending.requestedClients).toBe("Northline");
     expect(pending.clientRequestNote).toBe("Northline");
 
-    await approveClientPortal(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), ["client-a"], []);
+    await approveClientPortal(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), ["KAISH"]);
     const approved = users.get(String(pending.id))!;
     expect(approved.active).toBe(true);
-    expect(access).toEqual([{ userId: pending.id, clientId: "client-a", consigneeId: null }]);
+    expect(access).toEqual([{ userId: pending.id, mainClientKey: "KAISH" }]);
 
     const rows = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), {});
     expect(rows.map((row) => row.container)).toEqual(["PORTALAAA1"]);
     expect(JSON.stringify(rows)).not.toMatch(/amount|margin|password|note/i);
+    const byBl = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), { q: "portal-a" });
+    expect(byBl.map((row) => row.blNumber)).toEqual(["PORTAL-A"]);
+    const byConsignee = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), { q: "consignee a" });
+    expect(byConsignee.map((row) => row.container)).toEqual(["PORTALAAA1"]);
 
-    await updateClientPortalScope(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), [], ["consignee-b"]);
-    expect(access).toEqual([{ userId: pending.id, clientId: null, consigneeId: "consignee-b" }]);
+    await updateClientPortalScope(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), ["SMART"]);
+    expect(access).toEqual([{ userId: pending.id, mainClientKey: "SMART" }]);
     const narrowed = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), {});
     expect(narrowed.map((row) => row.container)).toEqual(["PORTALBBB1"]);
+
+    await addPortalMainClient(makePrincipal(["SUPER_ADMIN"], { id: "admin-2" }), "  new line ");
+    const choices = await portalScopeChoices();
+    expect(choices).toContain("KAISH");
+    expect(choices).toContain("NEW LINE");
+    expect(choices).not.toContain("CARGOKING FILES");
   });
 
   it("lets an admin delete pending, active, suspended, and rejected client accounts and reuse the email", async () => {

@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
 import { isoDate } from "@/lib/dates";
-import { clientLabel, POP_SLOT } from "@/lib/office";
+import { clientLabel, POP_SLOT, STATEMENT_CLIENTS } from "@/lib/office";
 import { displayBlNumber } from "@/lib/field-loading";
 import { isAdmin } from "@/lib/permissions";
 import type { Principal } from "@/lib/permissions";
@@ -15,7 +15,8 @@ import {
   clientSignupIssues,
   isClientUser,
   releaseView,
-  scopeAllows,
+  mainClientAllows,
+  normalizeMainClient,
   type ReleaseView,
 } from "@/lib/client-portal";
 
@@ -65,31 +66,44 @@ export async function listClientPortalUsers() {
 }
 
 export async function portalScopeChoices() {
-  const [clients, consignees] = await Promise.all([
-    prisma.client.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    prisma.consignee.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  for (const name of STATEMENT_CLIENTS) {
+    await prisma.portalMainClient.upsert({ where: { name }, update: {}, create: { name } });
+  }
+  const [saved, files] = await Promise.all([
+    prisma.portalMainClient.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    prisma.billOfLading.findMany({ select: { officeClient: true, officeClientOther: true } }),
   ]);
-  return { clients, consignees };
+  const names = new Set(saved.map((row) => normalizeMainClient(row.name)).filter(Boolean));
+  for (const file of files) {
+    const label = normalizeMainClient(clientLabel(file.officeClient, file.officeClientOther));
+    if (label && label !== "OTHER") names.add(label);
+  }
+  names.delete("CARGOKING FILES");
+  return [...names].sort((left, right) => left.localeCompare(right));
 }
 
-async function replaceScope(userId: string, clientIds: string[], consigneeIds: string[]) {
-  const clients = [...new Set(clientIds.filter(Boolean))];
-  const consignees = [...new Set(consigneeIds.filter(Boolean))];
-  if (!clients.length && !consignees.length) throw new OfficeError("Assign at least one client or consignee");
+export async function addPortalMainClient(actor: Principal, name: string) {
+  assertAdmin(actor);
+  const key = normalizeMainClient(name);
+  if (!key) throw new OfficeError("Enter a main client name");
+  if (key === "CARGOKING FILES") throw new OfficeError("Enter the main client name, such as KAISH");
+  await prisma.portalMainClient.upsert({ where: { name: key }, update: {}, create: { name: key } });
+  await writeAudit({ userId: actor.id, action: "CREATE", entity: "PortalMainClient", entityId: key, summary: `Added main client ${key}` });
+  return key;
+}
+
+async function replaceScope(userId: string, mainClients: string[]) {
+  const keys = [...new Set(mainClients.map(normalizeMainClient).filter(Boolean))];
+  if (!keys.length) throw new OfficeError("Assign at least one main client");
   await prisma.clientPortalAccess.deleteMany({ where: { userId } });
-  await prisma.clientPortalAccess.createMany({
-    data: [
-      ...clients.map((clientId) => ({ userId, clientId })),
-      ...consignees.map((consigneeId) => ({ userId, consigneeId })),
-    ],
-  });
+  await prisma.clientPortalAccess.createMany({ data: keys.map((mainClientKey) => ({ userId, mainClientKey })) });
 }
 
-export async function approveClientPortal(actor: Principal, userId: string, clientIds: string[], consigneeIds: string[]) {
+export async function approveClientPortal(actor: Principal, userId: string, mainClients: string[]) {
   assertAdmin(actor);
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user || user.requestedRoleKey !== CLIENT_SIGNUP_ROLE) throw new OfficeError("Client request not found", 404);
-  await replaceScope(userId, clientIds, consigneeIds);
+  await replaceScope(userId, mainClients);
   const preset = ROLE_PRESETS.find((role) => role.key === CLIENT_SIGNUP_ROLE)!;
   const role = await prisma.role.upsert({
     where: { key: preset.key },
@@ -147,11 +161,11 @@ export async function rejectClientPortal(actor: Principal, userId: string) {
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, summary: `Rejected client portal request for ${user.email}` });
 }
 
-export async function updateClientPortalScope(actor: Principal, userId: string, clientIds: string[], consigneeIds: string[]) {
+export async function updateClientPortalScope(actor: Principal, userId: string, mainClients: string[]) {
   assertAdmin(actor);
   const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
   if (!user?.roles.some((row) => row.role.key === CLIENT_SIGNUP_ROLE)) throw new OfficeError("Client portal user not found", 404);
-  await replaceScope(userId, clientIds, consigneeIds);
+  await replaceScope(userId, mainClients);
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, summary: `Updated client portal scope for ${user.email}` });
 }
 
@@ -167,25 +181,16 @@ export async function setClientPortalSuspended(actor: Principal, userId: string,
 }
 
 export async function clientScope(userId: string) {
-  const rows = await prisma.clientPortalAccess.findMany({ where: { userId }, select: { clientId: true, consigneeId: true } });
-  return {
-    clientIds: rows.map((row) => row.clientId).filter((id): id is string => Boolean(id)),
-    consigneeIds: rows.map((row) => row.consigneeId).filter((id): id is string => Boolean(id)),
-  };
+  const rows = await prisma.clientPortalAccess.findMany({ where: { userId }, select: { mainClientKey: true } });
+  return { mainClients: rows.map((row) => normalizeMainClient(row.mainClientKey || "")).filter(Boolean) };
 }
 
 export async function listClientRelease(user: Principal, query: { q?: string; filter?: string }): Promise<ClientReleaseRow[]> {
   if (!isClientUser(user)) throw new OfficeError("Client portal only", 403);
   const scope = await clientScope(user.id);
-  if (!scope.clientIds.length && !scope.consigneeIds.length) return [];
+  if (!scope.mainClients.length) return [];
   const files = await prisma.billOfLading.findMany({
-    where: {
-      closedAt: null,
-      OR: [
-        ...(scope.clientIds.length ? [{ clientId: { in: scope.clientIds } }] : []),
-        ...(scope.consigneeIds.length ? [{ consigneeId: { in: scope.consigneeIds } }] : []),
-      ],
-    },
+    where: { closedAt: null },
     select: {
       id: true,
       blNumber: true,
@@ -211,7 +216,7 @@ export async function listClientRelease(user: Principal, query: { q?: string; fi
   const needle = (query.q || "").trim().toLowerCase();
   const rows: ClientReleaseRow[] = [];
   for (const file of files) {
-    if (!scopeAllows(file, scope)) continue;
+    if (!mainClientAllows(clientLabel(file.officeClient, file.officeClientOther), scope.mainClients)) continue;
     const loadedNumbers = new Set(file.fieldLoadings.flatMap((loading) => loading.lines.map((line) => line.containerNumber.replace(/\s+/g, "").toUpperCase())));
     const wholeLoaded = file.fieldLoadings.some((loading) => loading.lines.length === 0);
     const containers = file.containers.length ? file.containers : [{ number: "—", dischargeDate: file.dischargeDate }];

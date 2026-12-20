@@ -200,6 +200,7 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .portal-checks { display: flex; flex-wrap: wrap; gap: 6px 12px; max-height: 180px; overflow: auto; margin-bottom: 8px; }
 .portal-scope p { margin: 8px 0 4px; font-weight: 700; }
 .auth-links a { color: var(--navy); }
+.auth-links a.btn { color: white; }
 .auth-screen .page-footer { position: relative; z-index: 1; color: rgba(244, 247, 251, 0.92); text-shadow: 0 1px 2px rgba(5, 14, 32, 0.45); }
 .login { flex: 1; display: grid; grid-template-columns: 1.1fr 0.9fr; background: var(--paper); }
 .login-hero { position: relative; overflow: hidden; background: #071426; color: #f4f7fb; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--line); }
@@ -260,7 +261,8 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .who { display: none; }
   .nav { flex-direction: row; }
   .stats, .login, .kanban { grid-template-columns: 1fr; }
-  .content { padding: 14px; }
+  .content { padding: 18px 14px 14px; }
+  .page-head h1 { line-height: 1.2; }
   .cover, .kvs { display: flex; flex-direction: column; }
   .login-hero { min-height: 240px; padding: 22px 20px; }
   .login-hero h1 { font-size: 32px; margin-top: 16px; }

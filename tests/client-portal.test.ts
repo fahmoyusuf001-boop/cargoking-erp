@@ -5,7 +5,7 @@ import {
   clientPortalPathAllowed,
   clientSignupIssues,
   releaseView,
-  scopeAllows,
+  mainClientAllows,
 } from "@/lib/client-portal";
 import { makePrincipal, officeLinks } from "@/lib/permissions";
 
@@ -27,16 +27,22 @@ describe("client portal", () => {
     expect(page).not.toContain("We do not show the client list");
     expect(page).toContain("Request submitted");
     expect(page).toContain("Thank you — your access request has been submitted.");
+    expect(page).toContain("in a short while");
+    const admin = readFileSync("src/app/(app)/admin/client-portal/page.tsx", "utf8");
+    expect(admin).toContain("Main clients");
+    expect(admin).toContain("Add main client");
+    expect(admin).not.toContain("CARGOKING FILES");
+    expect(admin).not.toContain("Consignees");
+    expect(admin).toContain("formatNairobiDateTime");
     expect(page).toContain("Back to sign in");
     const route = readFileSync("src/app/api/client-signup/route.ts", "utf8");
     expect(route).toContain("/client-signup?submitted=1");
   });
 
-  it("binds a file only to the approved client or consignee", () => {
-    const scope = { clientIds: ["client-a"], consigneeIds: ["consignee-a"] };
-    expect(scopeAllows({ clientId: "client-a", consigneeId: "other" }, scope)).toBe(true);
-    expect(scopeAllows({ clientId: "other", consigneeId: "consignee-a" }, scope)).toBe(true);
-    expect(scopeAllows({ clientId: "client-b", consigneeId: "consignee-b" }, scope)).toBe(false);
+  it("binds a file only to the approved main client", () => {
+    expect(mainClientAllows("kaish", ["KAISH"])).toBe(true);
+    expect(mainClientAllows("SMART", ["KAISH"])).toBe(false);
+    expect(mainClientAllows("OTHER: Northline", ["OTHER: NORTHLINE"])).toBe(true);
   });
 
   it("blocks a client from staff pages and APIs", () => {

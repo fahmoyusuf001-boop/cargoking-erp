@@ -236,18 +236,26 @@ model UserRole {
   @@id([userId, roleId])
 }
 
+model PortalMainClient {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+}
+
 model ClientPortalAccess {
-  id          String     @id @default(cuid())
-  userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clientId    String?
-  client      Client?    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  consigneeId String?
-  consignee   Consignee? @relation(fields: [consigneeId], references: [id], onDelete: Cascade)
+  id            String     @id @default(cuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId      String?
+  client        Client?    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  consigneeId   String?
+  consignee     Consignee? @relation(fields: [consigneeId], references: [id], onDelete: Cascade)
+  mainClientKey String?
 
   @@index([userId])
   @@index([clientId])
   @@index([consigneeId])
+  @@index([mainClientKey])
 }
 
 model Client {

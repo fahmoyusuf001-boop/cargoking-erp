@@ -61,6 +61,15 @@ export function clientSignupIssues(input: { name: string; email: string; passwor
   return issues;
 }
 
+export function normalizeMainClient(value: string): string {
+  return value.trim().toUpperCase().replace(/\s+/g, " ");
+}
+
+export function mainClientAllows(label: string, keys: string[]): boolean {
+  const key = normalizeMainClient(label);
+  return Boolean(key) && keys.map(normalizeMainClient).includes(key);
+}
+
 export function scopeAllows(
   file: { clientId: string; consigneeId: string },
   scope: { clientIds: string[]; consigneeIds: string[] },

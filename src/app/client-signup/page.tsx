@@ -9,10 +9,10 @@ export default async function ClientSignupPage({ searchParams }: { searchParams:
         asideTitle="Follow your release."
         asideText="Cargoking Express Limited reviews each request before any shipment status is shown."
         title="Request submitted"
-        lede="Thank you — your access request has been submitted. Cargoking Express Limited will review and approve your account before you can sign in."
+        lede="Thank you — your access request has been submitted. Cargoking Express Limited will review and approve your account in a short while, before you can sign in."
       >
         <p className="flash good" role="status">Request submitted</p>
-        <p className="auth-links"><Link className="btn" href="/login">Back to sign in</Link></p>
+        <p className="auth-links"><a className="btn" href="/login">Back to sign in</a></p>
       </AuthShell>
     );
   }
