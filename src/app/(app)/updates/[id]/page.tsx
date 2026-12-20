@@ -104,6 +104,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
               dischargeEstimated: container.dischargeEstimated,
               gatedInDate: container.gatedInDate,
               gateEstimated: container.gateEstimated,
+              weightKg: container.weightKg,
             })),
             weightKg: row.weightKg,
             cbm: row.cbm,

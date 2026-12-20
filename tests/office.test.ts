@@ -4,6 +4,7 @@ import {
   chargeLinesForStatement,
   dangerousCargoIssue,
   blankContainerTypeBlocks,
+  containerWeightIssue,
   containerTypeIssue,
   freeDaysForTypes,
   goodsDescriptionIssue,
@@ -162,6 +163,12 @@ describe("BL identity and discharge", () => {
     expect(blankContainerTypeBlocks("OPEN_TOP", "new")).toBe(false);
     expect(blankContainerTypeBlocks("", "")).toBe(false);
     expect(blankContainerTypeBlocks("", "GENERAL")).toBe(true);
+    expect(containerWeightIssue("", true)).toMatch(/kg/);
+    expect(containerWeightIssue("0", true)).toMatch(/positive/);
+    expect(containerWeightIssue("-2", true)).toMatch(/positive/);
+    expect(containerWeightIssue("abc", true)).toMatch(/positive/);
+    expect(containerWeightIssue("26800", true)).toBeNull();
+    expect(containerWeightIssue("", false)).toBeNull();
     expect(storageClock("2026-12-10", "2026-12-10", 0)).toMatchObject({ daysLeft: 0, tone: "red" });
     expect(reeferPlugDays("2026-12-08", "2026-12-10")).toBe(2);
     expect(reeferAlertDue(0)).toBe(false);

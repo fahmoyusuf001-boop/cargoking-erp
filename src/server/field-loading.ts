@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -48,6 +48,7 @@ export type FieldQueueRow = {
   client: string;
   consignee: string;
   containers: string[];
+  containerLabels: string[];
   containerText: string;
   entryNumber: string;
   entryRegisteredOn: string | null;
@@ -77,7 +78,7 @@ const include = {
   client: { select: { name: true } },
   consignee: { select: { name: true } },
   shippingLine: { select: { name: true } },
-  containers: { select: { number: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
+  containers: { select: { number: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
   fieldLoadings: { include: { confirmedBy: { select: { name: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
@@ -102,12 +103,13 @@ function toRow(bl: {
   client: { name: string };
   consignee: { name: string };
   shippingLine: { name: string } | null;
-  containers: { number: string; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
+  containers: { number: string; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
   fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null }[] }[];
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
+  const weightOf = (number: string) => bl.containers.find((container) => container.number === number)?.weightKg;
   const loadings = bl.fieldLoadings;
   const packs = loadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) }));
   const covered = loadCovered(numbers, packs);
@@ -134,7 +136,8 @@ function toRow(bl: {
     client: fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name }),
     consignee: fieldConsigneeName(bl.consignee.name),
     containers: openNumbers,
-    containerText: containerSummary(covered ? numbers : openNumbers),
+    containerLabels: openNumbers.map((number) => containerWeightLabel(number, weightOf(number) == null ? null : Number(weightOf(number)))),
+    containerText: containerSummary((covered ? numbers : openNumbers).map((number) => ({ number, weightKg: weightOf(number) == null ? null : Number(weightOf(number)) }))),
     entryNumber: (bl.officeEntryNumber || "").trim(),
     entryRegisteredOn: isoDate(bl.entryRegisteredAt),
     daysSinceEntry: sinceEntry,

@@ -270,9 +270,9 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                         {row.containers.length ? <p className="muted">Tick the containers from this BL that are being loaded now. You cannot add a container that is not on the file.</p> : <p className="muted">This BL has no containers on record. Confirming loads the whole file.</p>}
                         {row.containers.map((number, index) => (
                           <div key={number}>
-                            <label><input type="checkbox" name={`load_${index}`} value="yes" /> Load {number}</label>
+                            <label><input type="checkbox" name={`load_${index}`} value="yes" /> Load {row.containerLabels[index] || number}</label>
                             <input type="hidden" name={`container_${index}`} value={number} />
-                            <p className="field">Truck for {number}</p>
+                            <p className="field">Truck for {row.containerLabels[index] || number}</p>
                             <TruckPick index={index} trucks={trucks} />
                           </div>
                         ))}

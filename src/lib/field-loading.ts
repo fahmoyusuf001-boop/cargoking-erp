@@ -467,8 +467,20 @@ export function awaitingPdfSections<T extends { missing: "do" | "entry" | null; 
   ];
 }
 
-export function containerSummary(numbers: string[]): string {
-  const clean = numbers.map((number) => number.trim()).filter(Boolean);
+/** Field Loading shows tonnes, rounded to 1 decimal, with a trailing .0 removed. */
+export function containerWeightLabel(number: string, weightKg?: number | string | null): string {
+  const kg = Number(weightKg);
+  if (!Number.isFinite(kg) || kg <= 0) return number;
+  const tonnes = Math.round((kg / 1000) * 10) / 10;
+  const text = Number.isInteger(tonnes) ? String(tonnes) : tonnes.toFixed(1);
+  return `${number}(W-${text}t)`;
+}
+
+export function containerSummary(numbers: Array<string | { number: string; weightKg?: number | string | null }>): string {
+  const clean = numbers.map((item) => {
+    if (typeof item === "string") return item.trim();
+    return containerWeightLabel(item.number.trim(), item.weightKg);
+  }).filter(Boolean);
   if (!clean.length) return "0";
   return `${clean.length} · ${clean.join(", ")}`;
 }

@@ -14,7 +14,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
@@ -77,6 +77,11 @@ describe("field loading eligibility", () => {
     expect(loadedByChoice({ loadedById: "u1", loadedByName: "Casual hand" }, staff)).toEqual({ name: "Casual hand", userId: null });
     expect(trucksFromFields({ truck_0: "KBA 123", container_0: "TEMU1", truck_1: "", container_1: "TEMU2", trucks: "extra" })).toBe("TEMU1 KBA 123; extra");
     expect(containerSummary(["TEMU1", "TEMU2"])).toBe("2 · TEMU1, TEMU2");
+    expect(containerWeightLabel("PCIU9887670", 26800)).toBe("PCIU9887670(W-26.8t)");
+    expect(containerWeightLabel("PCIU9887670", 26000)).toBe("PCIU9887670(W-26t)");
+    expect(containerWeightLabel("PCIU9887670", 26840)).toBe("PCIU9887670(W-26.8t)");
+    expect(containerWeightLabel("PCIU9887670", null)).toBe("PCIU9887670");
+    expect(containerSummary([{ number: "PCIU9887670", weightKg: 26800 }, { number: "TEMU2", weightKg: null }])).toBe("2 · PCIU9887670(W-26.8t), TEMU2");
     expect(confirmLoadingIssues({ loadedOn: "2026-12-17", loadedBy: "Amina", today: "2026-12-16" })).toContain("Loading date cannot be in the future");
     expect(confirmLoadingIssues({ loadedOn: "2026-12-16", loadedBy: "  ", today: "2026-12-16" })).toContain("Who loaded is required");
     expect(confirmLoadingIssues({ loadedOn: "2026-12-16", loadedBy: "Amina", today: "2026-12-16" })).toEqual([]);
@@ -181,7 +186,7 @@ describe("field loading eligibility", () => {
       headers: ["BL", "Client", "Containers"],
       weights: [1, 1, 2],
       sections: [
-        { title: "ENTRY READY – NO D.O.", tone: "amber", rows: [{ cells: ["BL1", "KAISH", "2 · DMOU1, DMOU2"], late: true }] },
+        { title: "ENTRY READY – NO D.O.", tone: "amber", rows: [{ cells: ["BL1", "KAISH", "2 · PCIU9887670(W-26.8t), DMOU2"], late: true }] },
         { title: "D.O. READY – NO ENTRY", tone: "red", rows: [{ cells: ["BL2", "ORIENT", "1 · DMOU3"], late: false }] },
       ],
     });
@@ -191,6 +196,11 @@ describe("field loading eligibility", () => {
     const size = page.getSize();
     expect(size.width).toBeGreaterThan(size.height);
     expect(Math.round(size.width)).toBe(842);
+    const { writeFileSync } = await import("fs");
+    const { execFileSync } = await import("child_process");
+    writeFileSync("/tmp/field-weight.pdf", pdf);
+    const printed = execFileSync("pdftotext", ["-layout", "/tmp/field-weight.pdf", "-"], { encoding: "utf8" });
+    expect(printed).toContain("PCIU9887670(W-26.8t)");
   });
 });
 

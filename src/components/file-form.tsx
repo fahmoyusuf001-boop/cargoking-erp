@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EstimatedDischargeNote } from "@/components/est-date";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import { ESTIMATED_DISCHARGE_NOTE, showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import type { FileFlag } from "@/lib/file-flags";
 
-type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string; dischargeEstimated?: boolean; gateEstimated?: boolean };
+type Line = { size: string; number: string; kind: ContainerKind | ""; dischargeDate: string; gatedInDate: string; weightKg: string; dischargeEstimated?: boolean; gateEstimated?: boolean };
 
 export function FileForm({
   mode,
@@ -25,7 +25,7 @@ export function FileForm({
     cargoType: CargoChoice;
     dateReceived: string | null;
     eta: string | null;
-    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; dischargeEstimated?: boolean; gatedInDate?: string | null; gateEstimated?: boolean }[];
+    containers: { size: string; number: string; kind?: string; dischargeDate?: string | null; dischargeEstimated?: boolean; gatedInDate?: string | null; gateEstimated?: boolean; weightKg?: number | null }[];
     vessel?: string | null;
     voyage?: string | null;
     shippingLine?: string | null;
@@ -48,7 +48,7 @@ export function FileForm({
   const [size, setSize] = useState<ContainerSize>((initial?.containers[0]?.size as ContainerSize) || "40FT");
   const [kind, setKind] = useState<ContainerKind | "">("");
   const [dangerous, setDangerous] = useState(initial?.dangerousCargo === true ? "yes" : initial?.dangerousCargo === false ? "no" : "");
-  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "", dischargeEstimated: line.dischargeEstimated, gateEstimated: line.gateEstimated })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "" as const, dischargeDate: "", gatedInDate: "" })));
+  const [lines, setLines] = useState<Line[]>(initial?.containers.length ? initial.containers.map((line) => ({ size: line.size, number: line.number, kind: (line.kind as ContainerKind) || "", dischargeDate: line.dischargeDate || "", gatedInDate: line.gatedInDate || "", weightKg: line.weightKg == null ? "" : String(line.weightKg), dischargeEstimated: line.dischargeEstimated, gateEstimated: line.gateEstimated })) : buildContainerLines(1, "40FT").map((line) => ({ ...line, kind: "" as const, dischargeDate: "", gatedInDate: "", weightKg: "" })));
   const [typeErrors, setTypeErrors] = useState(false);
   const datedOnOpen = (initial?.containers || []).filter((line) => (line.dischargeDate || "").trim()).length;
   const [dischargeStatus, setDischargeStatus] = useState(initial?.dischargeStatus === "DISCHARGED" || datedOnOpen > 0 ? "DISCHARGED" : "NONE_DISCHARGED");
@@ -73,6 +73,7 @@ export function FileForm({
         kind: nextKind !== undefined ? nextKind : (current[index]?.kind ?? ""),
         dischargeDate: current[index]?.dischargeDate ?? "",
         gatedInDate: current[index]?.gatedInDate ?? "",
+        weightKg: current[index]?.weightKg ?? "",
       })),
     );
   }
@@ -127,6 +128,16 @@ export function FileForm({
           return;
         }
         if (cargo === "CONTAINERIZED") {
+          const weightProblem = lines.map((line, index) => {
+            const saved = (initial?.containers || []).find((item) => item.number.trim().toUpperCase() === line.number.trim().toUpperCase());
+            const required = mode === "create" || !saved || saved.weightKg != null;
+            const issue = containerWeightIssue(line.weightKg, required);
+            return issue ? `Container ${index + 1}: ${issue}` : "";
+          }).find(Boolean);
+          if (weightProblem) {
+            setError(weightProblem);
+            return;
+          }
           const countIssue = dischargeCountIssue(dischargeStatus, dischargeStatus === "DISCHARGED" ? Number(howMany) : null, lines.map((line) => line.dischargeDate));
           if (countIssue) {
             setError(countIssue);
@@ -216,7 +227,7 @@ export function FileForm({
             onChange={(event) => {
               const next = event.target.value as CargoChoice;
               setCargo(next);
-              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size, kind).map((line) => ({ ...line, kind: line.kind || kind, dischargeDate: "", gatedInDate: "" })));
+              if (next === "CONTAINERIZED" && lines.length === 0) setLines(buildContainerLines(count, size, kind).map((line) => ({ ...line, kind: line.kind || kind, dischargeDate: "", gatedInDate: "", weightKg: "" })));
             }}
           >
             <option value="CONTAINERIZED">CONTAINERIZED</option>
@@ -268,7 +279,7 @@ export function FileForm({
             <p className="stamp">{summary || "—"}</p>
           </div>
           <table>
-            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Discharge date</th><th>Gate in</th></tr></thead>
+            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Weight (kg)</th><th>Discharge date</th><th>Gate in</th></tr></thead>
             <tbody>
               {lines.map((line, index) => {
                 const warning = isoContainerWarning(line.number);
@@ -300,6 +311,16 @@ export function FileForm({
                         onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, number: event.target.value } : item)))}
                       />
                       {warning ? <div className="warn">{warning}</div> : null}
+                    </td>
+                    <td>
+                      <input
+                        value={line.weightKg}
+                        inputMode="decimal"
+                        placeholder="26800"
+                        aria-label={`Weight in kg for container ${index + 1}`}
+                        required={mode === "create" || Boolean((initial?.containers || []).find((item) => item.number.trim().toUpperCase() === line.number.trim().toUpperCase())?.weightKg)}
+                        onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, weightKg: event.target.value } : item)))}
+                      />
                     </td>
                     <td>
                       <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value, dischargeEstimated: false } : item)))} />

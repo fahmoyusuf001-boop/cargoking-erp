@@ -142,6 +142,15 @@ export function containerTypeIssue(value: string | null | undefined): string | n
 }
 
 /** A new container must have a type. An old container that was stored without one can stay blank, and a saved type cannot be cleared. */
+/** Container weight is entered in kg. A blank weight is allowed only when an older container never had one. */
+export function containerWeightIssue(value: unknown, required: boolean): string | null {
+  const text = String(value ?? "").trim();
+  if (!text) return required ? "Enter the container weight in kg" : null;
+  const kg = Number(text);
+  if (!Number.isFinite(kg) || kg <= 0) return "Container weight must be a positive number of kg";
+  return null;
+}
+
 export function blankContainerTypeBlocks(submitted: string | null | undefined, stored: string | null | undefined | "new"): boolean {
   if (!containerTypeIssue(submitted)) return false;
   if (stored === "new") return true;

@@ -30,6 +30,7 @@ import {
   freeDaysForTypes,
   hasOpenTop,
   blankContainerTypeBlocks,
+  containerWeightIssue,
   parseContainerKind,
   reeferPlugDays,
   storageClock,
@@ -123,7 +124,7 @@ type BlWithBits = {
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
   consignee: { name: string };
-  containers: { id: string; number: string; size: string; containerType?: string | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
+  containers: { id: string; number: string; size: string; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
   accounting: null | {
     portCfs: { toString(): string } | number;
     shippingAmount: { toString(): string } | number;
@@ -189,7 +190,7 @@ export type UpdateRow = {
   entryRegistered: boolean;
   weightKg: number | null;
   cbm: number | null;
-  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; gateEstimated: boolean; dischargeDate: string | null; dischargeEstimated: boolean }[];
+  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; gateEstimated: boolean; dischargeDate: string | null; dischargeEstimated: boolean; weightKg: number | null }[];
   reefer: boolean;
   plugDays: number | null;
   plugSince: string | null;
@@ -238,6 +239,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     gateEstimated: Boolean(container.gateEstimated && container.gatedInDate),
     dischargeDate: isoDate(container.dischargeDate),
     dischargeEstimated: Boolean(container.dischargeEstimated && container.dischargeDate),
+    weightKg: num(container.weightKg),
   }));
   const reefer = containers.some((container) => container.kind === "REEFER");
   const fileDischarge = loose ? isoDate(bl.dischargeDate) : earliestDate(containers.map((container) => container.dischargeDate));
@@ -505,7 +507,7 @@ export type FileInput = {
   vessel?: string | null;
   voyage?: string | null;
   shippingLine?: string | null;
-  containers: { size: string; number: string; kind?: string | null; dischargeDate?: string | null; gatedInDate?: string | null }[];
+  containers: { size: string; number: string; kind?: string | null; dischargeDate?: string | null; gatedInDate?: string | null; weightKg?: string | number | null }[];
   dangerousCargo?: string | null;
   imdgClass?: string | null;
   unNumber?: string | null;
@@ -557,7 +559,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
 
   const previousContainers = existingId
-    ? await prisma.container.findMany({ where: { blId: existingId }, select: { number: true, containerType: true } })
+    ? await prisma.container.findMany({ where: { blId: existingId }, select: { number: true, containerType: true, weightKg: true } })
     : [];
   if (input.cargoType === "CONTAINERIZED") {
     input.containers.forEach((line, index) => {
@@ -573,6 +575,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     kind: parseContainerKind(line.kind) || "",
     dischargeDate: (line.dischargeDate || "").trim(),
     gatedInDate: (line.gatedInDate || "").trim(),
+    weightKg: line.weightKg,
   }));
   const dischargeStatus = input.cargoType === "CONTAINERIZED" && input.dischargeStatus === "DISCHARGED" ? "DISCHARGED" : "NONE_DISCHARGED";
   const dischargedCount = dischargeStatus === "DISCHARGED" ? Number(input.dischargedCount) : null;
@@ -585,6 +588,12 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     if (containers.some((line) => !line.number)) throw new OfficeError("Every container needs its container number");
     const unique = new Set(containers.map((line) => line.number));
     if (unique.size !== containers.length) throw new OfficeError("Container numbers on this BL must be different");
+    containers.forEach((line, index) => {
+      const stored = previousContainers.find((container) => container.number === line.number);
+      const required = !existingId || !stored || stored.weightKg != null;
+      const issue = containerWeightIssue(line.weightKg, required);
+      if (issue) throw new OfficeError(`Container ${index + 1}: ${issue}`);
+    });
   } else {
     containers = [];
     if (input.weightKg == null || input.cbm == null) throw new OfficeError("Loose cargo needs weight (KGS) and total CBM");
@@ -622,11 +631,15 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   };
   const warnings = containers.map((line) => isoContainerWarning(line.number)).filter((warning): warning is string => Boolean(warning));
 
-  const containerData = (line: (typeof containers)[number]) => ({
-    number: line.number,
-    size: line.size,
-    containerType: line.kind,
-  });
+  const containerData = (line: (typeof containers)[number]) => {
+    const text = String(line.weightKg ?? "").trim();
+    return {
+      number: line.number,
+      size: line.size,
+      containerType: line.kind,
+      weightKg: text ? Number(text) : null,
+    };
+  };
   const staffDates = {
     eta: input.eta,
     containers: containers.map((line) => ({ number: line.number, dischargeDate: line.dischargeDate, gatedInDate: line.gatedInDate })),
