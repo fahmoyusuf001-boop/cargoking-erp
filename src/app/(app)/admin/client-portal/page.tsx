@@ -35,7 +35,7 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
         <div>
           <p className="label">Users</p>
           <h1>Client Portal Requests & Users</h1>
-          <p>Approve a request, then bind that login to the exact clients or consignees they may follow. They only see release status.</p>
+          <p>Approve a request, then bind that login to the main clients they may follow. They only see release status.</p>
         </div>
         <CopyPortalLink />
       </div>

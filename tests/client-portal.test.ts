@@ -34,6 +34,9 @@ describe("client portal", () => {
     expect(admin).not.toContain("CARGOKING FILES");
     expect(admin).not.toContain("Consignees");
     expect(admin).toContain("formatNairobiDateTime");
+    expect(admin).toContain("main clients they may follow");
+    const release = readFileSync("src/app/(app)/client/page.tsx", "utf8");
+    expect(release).toContain("BL, container, or consignee");
     expect(page).toContain("Back to sign in");
     const route = readFileSync("src/app/api/client-signup/route.ts", "utf8");
     expect(route).toContain("/client-signup?submitted=1");

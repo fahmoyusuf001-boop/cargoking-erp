@@ -51,7 +51,7 @@ export default async function ClientReleasePage({ searchParams }: { searchParams
       </div>
       <form className="search-line" action="/client" method="get">
         {filter !== "all" ? <input type="hidden" name="filter" value={filter} /> : null}
-        <label className="field">Search<input name="q" defaultValue={query.q || ""} placeholder="BL or container number" /></label>
+        <label className="field">Search<input name="q" defaultValue={query.q || ""} placeholder="BL, container, or consignee" /></label>
         <button className="btn" type="submit">Search</button>
       </form>
       <div className="tabs">
