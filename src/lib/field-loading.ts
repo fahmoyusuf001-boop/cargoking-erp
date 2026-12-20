@@ -484,3 +484,19 @@ export function containerSummary(numbers: Array<string | { number: string; weigh
   if (!clean.length) return "0";
   return `${clean.length} · ${clean.join(", ")}`;
 }
+
+/** Split `PCIU9887670(W-26.8t)` so the weight tag can be drawn on its own. */
+export function splitContainerWeightLabel(label: string): { number: string; weight: string | null } {
+  const match = /^(.*?)(\(W-\d+(?:\.\d)?t\))$/.exec(label.trim());
+  if (!match || !match[1]) return { number: label, weight: null };
+  return { number: match[1], weight: match[2] };
+}
+
+export function containerSummaryParts(text: string): { prefix: string; items: { number: string; weight: string | null }[] } | null {
+  const match = /^(\d+) · (.+)$/.exec(text.trim());
+  if (!match) return null;
+  return {
+    prefix: `${match[1]} · `,
+    items: match[2].split(", ").map((item) => splitContainerWeightLabel(item)),
+  };
+}

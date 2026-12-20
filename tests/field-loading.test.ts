@@ -14,8 +14,8 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
-import { FIELD_PDF_PAGE, fieldLoadingPdf } from "@/lib/field-loading-pdf";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
@@ -82,6 +82,23 @@ describe("field loading eligibility", () => {
     expect(containerWeightLabel("PCIU9887670", 26840)).toBe("PCIU9887670(W-26.8t)");
     expect(containerWeightLabel("PCIU9887670", null)).toBe("PCIU9887670");
     expect(containerSummary([{ number: "PCIU9887670", weightKg: 26800 }, { number: "TEMU2", weightKg: null }])).toBe("2 · PCIU9887670(W-26.8t), TEMU2");
+    expect(splitContainerWeightLabel("EITU9511936(W-19.2t)")).toEqual({ number: "EITU9511936", weight: "(W-19.2t)" });
+    expect(splitContainerWeightLabel("EISU8533855")).toEqual({ number: "EISU8533855", weight: null });
+    expect(containerSummaryParts("2 · EITU9511936(W-19.2t), EISU8533855")).toEqual({
+      prefix: "2 · ",
+      items: [{ number: "EITU9511936", weight: "(W-19.2t)" }, { number: "EISU8533855", weight: null }],
+    });
+    const lines = layoutContainerPieces(
+      [
+        { text: "3 · ", color: "#1b1f24" },
+        { text: "EITU9511936", color: "#1b1f24" },
+        { text: "(W-19.2t)", color: "#dc2626", bold: true },
+      ],
+      130,
+      (text) => text.length * 6,
+    );
+    expect(lines.map((line) => line.map((piece) => piece.text).join(""))).toEqual(["3 · ", "EITU9511936(W-19.2t)"]);
+    expect(lines[1].some((piece) => piece.text === "(W-19.2t)" && piece.color === "#dc2626")).toBe(true);
     expect(confirmLoadingIssues({ loadedOn: "2026-12-17", loadedBy: "Amina", today: "2026-12-16" })).toContain("Loading date cannot be in the future");
     expect(confirmLoadingIssues({ loadedOn: "2026-12-16", loadedBy: "  ", today: "2026-12-16" })).toContain("Who loaded is required");
     expect(confirmLoadingIssues({ loadedOn: "2026-12-16", loadedBy: "Amina", today: "2026-12-16" })).toEqual([]);

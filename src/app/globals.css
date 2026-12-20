@@ -121,6 +121,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .linkish { border: 0; background: none; padding: 0; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-align: left; }
 .icon-btn { border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 8px; width: 28px; height: 28px; padding: 0; margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; vertical-align: middle; }
 .container-panel td { background: #f4f8fc; box-shadow: inset 3px 0 0 var(--navy); }
+.container-item { white-space: nowrap; }
+.container-weight { color: #dc2626; font-weight: 600; white-space: nowrap; }
 .container-panel-body { position: sticky; left: 12px; width: min(920px, calc(100vw - 48px)); }
 .container-lines { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
 .container-lines span { font-size: 13px; }
