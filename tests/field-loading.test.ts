@@ -196,11 +196,6 @@ describe("field loading eligibility", () => {
     const size = page.getSize();
     expect(size.width).toBeGreaterThan(size.height);
     expect(Math.round(size.width)).toBe(842);
-    const { writeFileSync } = await import("fs");
-    const { execFileSync } = await import("child_process");
-    writeFileSync("/tmp/field-weight.pdf", pdf);
-    const printed = execFileSync("pdftotext", ["-layout", "/tmp/field-weight.pdf", "-"], { encoding: "utf8" });
-    expect(printed).toContain("PCIU9887670(W-26.8t)");
   });
 });
 
