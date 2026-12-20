@@ -1082,7 +1082,7 @@ model AuditLog {
   id          String     @id @default(cuid())
   at          DateTime   @default(now())
   userId      String?
-  user        User?      @relation(fields: [userId], references: [id])
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   action      String
   entity      String
   entityId    String?

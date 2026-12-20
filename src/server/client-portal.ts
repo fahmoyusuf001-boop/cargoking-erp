@@ -116,6 +116,29 @@ export async function approveClientPortal(actor: Principal, userId: string, clie
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "User", entityId: userId, summary: `Approved client portal access for ${user.email}` });
 }
 
+function isClientPortalAccount(user: { requestedRoleKey?: string | null; roles: { role: { key: string } }[] }): boolean {
+  const keys = user.roles.map((row) => row.role.key);
+  if (keys.some((key) => key !== CLIENT_SIGNUP_ROLE)) return false;
+  return user.requestedRoleKey === CLIENT_SIGNUP_ROLE || keys.includes(CLIENT_SIGNUP_ROLE);
+}
+
+export async function deleteClientPortalAccount(actor: Principal, userId: string) {
+  assertAdmin(actor);
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: { include: { role: true } } } });
+  if (!user || user.deletedAt) throw new OfficeError("Client portal account not found", 404);
+  if (!isClientPortalAccount(user)) throw new OfficeError("Only a client portal account can be deleted here", 403);
+  await prisma.clientPortalAccess.deleteMany({ where: { userId } });
+  await prisma.user.delete({ where: { id: userId } });
+  await writeAudit({
+    userId: actor.id,
+    action: "DELETE",
+    entity: "User",
+    entityId: userId,
+    summary: `Deleted client portal account ${user.email}`,
+    before: { email: user.email, requestedRoleKey: user.requestedRoleKey, active: user.active, portalSuspended: user.portalSuspended },
+  });
+}
+
 export async function rejectClientPortal(actor: Principal, userId: string) {
   assertAdmin(actor);
   const user = await prisma.user.findUnique({ where: { id: userId } });

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
 import { CopyPortalLink } from "@/components/copy-portal-link";
 import { isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -40,6 +41,7 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
   const [people, choices] = await Promise.all([listClientPortalUsers(), portalScopeChoices()]);
   const pending = people.filter((person) => !person.active && !person.portalSuspended && !(person.signupRejectReason || "").trim());
   const approved = people.filter((person) => person.roles.some((row) => row.role.key === "CLIENT"));
+  const rejected = people.filter((person) => Boolean((person.signupRejectReason || "").trim()) && !person.roles.some((row) => row.role.key === "CLIENT"));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -72,6 +74,11 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
               <input type="hidden" name="userId" value={person.id} />
               <button className="btn secondary" type="submit">Reject</button>
             </form>
+            <ConfirmForm action="/api/admin/client-portal" subject={person.email}>
+              <input type="hidden" name="action" value="delete" />
+              <input type="hidden" name="userId" value={person.id} />
+              <button className="btn danger" type="submit" value="Delete">Delete</button>
+            </ConfirmForm>
           </article>
         ))}
       </section>
@@ -97,9 +104,29 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
                 <input type="hidden" name="userId" value={person.id} />
                 <button className="btn secondary" type="submit">{person.portalSuspended ? "Restore access" : "Suspend access"}</button>
               </form>
+              <ConfirmForm action="/api/admin/client-portal" subject={person.email}>
+                <input type="hidden" name="action" value="delete" />
+                <input type="hidden" name="userId" value={person.id} />
+                <button className="btn danger" type="submit" value="Delete">Delete</button>
+              </ConfirmForm>
             </article>
           );
         })}
+      </section>
+      <section className="section">
+        <h2>Rejected requests</h2>
+        {rejected.length === 0 ? <p className="muted">No rejected client portal requests.</p> : null}
+        {rejected.map((person) => (
+          <article key={person.id} className="section">
+            <h3>{person.name} <span className="pill red">Rejected</span></h3>
+            <p>{person.email}</p>
+            <ConfirmForm action="/api/admin/client-portal" subject={person.email}>
+              <input type="hidden" name="action" value="delete" />
+              <input type="hidden" name="userId" value={person.id} />
+              <button className="btn danger" type="submit" value="Delete">Delete</button>
+            </ConfirmForm>
+          </article>
+        ))}
       </section>
     </>
   );

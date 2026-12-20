@@ -25,6 +25,11 @@ vi.mock("@/lib/prisma", () => ({
           portalAccess: access.filter((item) => item.userId === row.id),
         };
       }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = users.get(where.id);
+        users.delete(where.id);
+        return row;
+      }),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const row = users.get(where.id)!;
         const next = { ...row, ...data, sessionVersion: data.sessionVersion ? Number(row.sessionVersion || 0) + 1 : row.sessionVersion };
@@ -57,7 +62,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { makePrincipal } from "@/lib/permissions";
-import { approveClientPortal, listClientRelease, signupClient } from "@/server/client-portal";
+import { approveClientPortal, deleteClientPortalAccount, listClientRelease, signupClient } from "@/server/client-portal";
 
 describe("client portal store", () => {
   beforeEach(() => {
@@ -121,5 +126,36 @@ describe("client portal store", () => {
     const rows = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), {});
     expect(rows.map((row) => row.container)).toEqual(["PORTALAAA1"]);
     expect(JSON.stringify(rows)).not.toMatch(/amount|margin|password|note/i);
+  });
+
+  it("lets an admin delete pending, active, suspended, and rejected client accounts and reuse the email", async () => {
+    const admin = makePrincipal(["OWNER"], { id: "admin-1" });
+    const superAdmin = makePrincipal(["SUPER_ADMIN"], { id: "admin-2" });
+    for (const [email, state] of [
+      ["pending@example.com", { active: false }],
+      ["active@example.com", { active: true, roles: [{ roleId: "role-client" }] }],
+      ["suspended@example.com", { active: false, portalSuspended: true, roles: [{ roleId: "role-client" }] }],
+      ["rejected@example.com", { active: false, signupRejectReason: "Rejected" }],
+    ] as const) {
+      users.set(email, { id: email, email, name: email, requestedRoleKey: "CLIENT", sessionVersion: 1, roles: [], ...state });
+    }
+    await deleteClientPortalAccount(admin, "pending@example.com");
+    await deleteClientPortalAccount(superAdmin, "active@example.com");
+    await deleteClientPortalAccount(admin, "suspended@example.com");
+    await deleteClientPortalAccount(admin, "rejected@example.com");
+    expect(users.size).toBe(0);
+
+    await signupClient({ name: "Again", email: "pending@example.com", password: "portal-pass", company: "Northline" });
+    expect([...users.values()].some((user) => user.email === "pending@example.com")).toBe(true);
+  });
+
+  it("refuses delete from a non-admin or a client, and refuses a staff account", async () => {
+    users.set("staff-1", { id: "staff-1", email: "staff@cargokingexp.co.ke", requestedRoleKey: "UPDATES", roles: [{ roleId: "UPDATES" }], active: true });
+    users.set("client-1", { id: "client-1", email: "client@example.com", requestedRoleKey: "CLIENT", roles: [{ roleId: "role-client" }], active: true, sessionVersion: 3 });
+    await expect(deleteClientPortalAccount(makePrincipal(["UPDATES"], { id: "staff-1" }), "client-1")).rejects.toMatchObject({ status: 403 });
+    await expect(deleteClientPortalAccount(makePrincipal(["CLIENT"], { id: "client-1" }), "client-1")).rejects.toMatchObject({ status: 403 });
+    await expect(deleteClientPortalAccount(makePrincipal(["OWNER"], { id: "admin-1" }), "staff-1")).rejects.toMatchObject({ status: 403 });
+    expect(users.has("staff-1")).toBe(true);
+    expect(users.has("client-1")).toBe(true);
   });
 });
