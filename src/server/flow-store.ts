@@ -1258,6 +1258,7 @@ export async function listPeople() {
     roles: user.roles.map((row) => row.role.key),
     updatesEditor: user.updatesEditor,
     requestedRoleOther: user.requestedRoleOther,
+    requestedRoleKey: user.requestedRoleKey || "",
     requestedClients: user.requestedClients || "",
     clients: user.clientAssignments.map((row) => ({ module: row.module, clientKey: row.clientKey })),
   }));

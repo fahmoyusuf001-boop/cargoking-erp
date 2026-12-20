@@ -125,6 +125,8 @@ model User {
   requestedRoleKey   String?
   requestedRoleOther String?
   requestedClients   String?
+  clientRequestNote  String?
+  portalSuspended    Boolean        @default(false)
   sessionVersion     Int            @default(0)
   entryAlertSeenAt   DateTime?
   updatesEditor      Boolean        @default(false)
@@ -133,6 +135,7 @@ model User {
   createdAt          DateTime       @default(now())
   roles        UserRole[]
   clientAssignments ClientAssignment[]
+  portalAccess      ClientPortalAccess[]
   allocated    BillOfLading[] @relation("Allocated")
   auditLogs    AuditLog[]
   passwordResets PasswordResetToken[]
@@ -233,6 +236,20 @@ model UserRole {
   @@id([userId, roleId])
 }
 
+model ClientPortalAccess {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  consigneeId String?
+  consignee   Consignee? @relation(fields: [consigneeId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([consigneeId])
+}
+
 model Client {
   id              String         @id @default(cuid())
   name            String
@@ -248,6 +265,7 @@ model Client {
   statements      Statement[]
   rateCards       RateCard[]
   addonRules      AddonRule[]
+  portalAccess    ClientPortalAccess[]
 }
 
 model Consignee {
@@ -258,6 +276,7 @@ model Consignee {
   bls        BillOfLading[]
   rateCards  RateCard[]
   addonRules AddonRule[]
+  portalAccess ClientPortalAccess[]
 }
 
 model Destination {

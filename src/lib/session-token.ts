@@ -14,10 +14,10 @@ function secret() {
   return new TextEncoder().encode(value);
 }
 
-export async function signSession(userId: string, sessionVersion?: number) {
+export async function signSession(userId: string, sessionVersion?: number, portal?: "client") {
   const version = sessionVersion ?? 0;
   const issued = Math.floor(Date.now() / 1000);
-  return new SignJWT({ uid: userId, sv: version })
+  return new SignJWT({ uid: userId, sv: version, ...(portal ? { portal } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt(issued)
     .setExpirationTime(issued + SESSION_SECONDS)
@@ -71,12 +71,12 @@ export async function readShareToken(token: string): Promise<{ uid: string; src:
   }
 }
 
-export async function readToken(token: string): Promise<{ uid: string; sv: number } | null> {
+export async function readToken(token: string): Promise<{ uid: string; sv: number; portal?: string } | null> {
   try {
     const { payload } = await jwtVerify(token, secret());
     const uid = String(payload.uid || "");
     if (!uid) return null;
-    return { uid, sv: typeof payload.sv === "number" ? payload.sv : 0 };
+    return { uid, sv: typeof payload.sv === "number" ? payload.sv : 0, portal: typeof payload.portal === "string" ? payload.portal : undefined };
   } catch {
     return null;
   }

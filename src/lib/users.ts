@@ -10,5 +10,9 @@ export async function findUserByEmail(email: string) {
 }
 
 export async function countPendingAccounts(): Promise<number> {
-  return prisma.user.count({ where: { active: false, signupRejectReason: null, deletedAt: null } });
+  return prisma.user.count({ where: { active: false, signupRejectReason: null, deletedAt: null, NOT: { requestedRoleKey: "CLIENT" } } });
+}
+
+export async function countPendingClientRequests(): Promise<number> {
+  return prisma.user.count({ where: { active: false, portalSuspended: false, signupRejectReason: null, deletedAt: null, requestedRoleKey: "CLIENT" } });
 }

@@ -8,6 +8,7 @@ import { dashboardFor } from "@/server/flow-store";
 export default async function DashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (user.roleKeys.includes("CLIENT")) redirect("/client");
   const alerts = await dashboardFor(user);
   const groups = new Map<string, typeof alerts>();
   for (const alert of alerts) {

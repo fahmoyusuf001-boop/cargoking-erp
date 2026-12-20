@@ -11,7 +11,8 @@ import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading } from "@/server/field-loading";
 import { countPendingChargeCorrections } from "@/server/charge-correction";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
-import { countPendingAccounts } from "@/lib/users";
+import { countPendingAccounts, countPendingClientRequests } from "@/lib/users";
+import { isClientUser } from "@/lib/client-portal";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (session.status === "expired") redirect(SESSION_EXPIRED_PATH);
   if (session.status !== "ok") redirect("/login");
   const user = session.user;
-  const [pendingAccounts, deleteRequests, doAlerts, fieldWaiting, corrections] = await Promise.all([
+  if (isClientUser(user) && path && !path.startsWith("/client")) redirect("/client");
+  const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
+    isAdmin(user) ? countPendingClientRequests() : Promise.resolve(0),
     isSuperAdmin(user) ? countPendingDeleteRequests() : Promise.resolve(0),
     seesDoEntryAlert(user) ? countUnseenDoEntryAlerts(user) : Promise.resolve(0),
     canConfirmFieldLoading(user) ? countPendingFieldLoading() : Promise.resolve(0),
@@ -35,6 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
   const links = officeLinks(user).map((link) => {
     if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
+    if (link.href === "/admin/client-portal") return { ...link, count: pendingClients };
     if (link.href === "/accounting") return { ...link, count: corrections };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
     if (link.href === "/delivery" && doAlerts > 0) return { ...link, count: doAlerts };
@@ -74,7 +78,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="top">
           <MobileMenu />
           <img className="header-mark" src="/brand/mark.png" alt="" />
-          <ModuleSearch home={isAdmin(user) || isSuperAdmin(user) ? "/search" : can(user, "DELIVERY", "view") ? "/delivery" : can(user, "CLEARING", "edit") ? "/updates" : can(user, "ACCOUNTS", "view") ? "/accounting" : can(user, "EMPTY", "view") ? "/empty" : can(user, "TRANSPORT", "view") ? "/transport" : "/"} />
+          {isClientUser(user) ? null : <ModuleSearch home={isAdmin(user) || isSuperAdmin(user) ? "/search" : can(user, "DELIVERY", "view") ? "/delivery" : can(user, "CLEARING", "edit") ? "/updates" : can(user, "ACCOUNTS", "view") ? "/accounting" : can(user, "EMPTY", "view") ? "/empty" : can(user, "TRANSPORT", "view") ? "/transport" : "/"} />}
         </header>
         <div className="content">{children}</div>
       </div>

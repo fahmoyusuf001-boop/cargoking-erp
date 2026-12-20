@@ -189,7 +189,16 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .auth-input input:focus, .auth-card label.field input:focus, .auth-card label.field select:focus { outline: none; border-color: #1f7ed6; box-shadow: 0 0 0 4px rgba(31, 126, 214, 0.14); }
 .auth-card .btn, .auth-submit { min-height: 48px; width: 100%; justify-content: center; border-radius: 12px; font-size: 16px; transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
 .auth-card .btn:hover, .auth-submit:hover { background: #0b2444; transform: translateY(-1px); box-shadow: 0 12px 28px rgba(7, 20, 38, 0.28); text-decoration: none; }
-.auth-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; font-weight: 650; }
+.auth-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 14px; font-weight: 650; flex-wrap: wrap; }
+.portal-stats { grid-template-columns: repeat(5, 1fr); margin-bottom: 16px; }
+.portal-cards { display: grid; gap: 12px; }
+.portal-card-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.portal-steps { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 10px 0 0; list-style: none; }
+.portal-steps li { border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px; font-size: 12px; color: var(--muted); }
+.portal-steps li.done { background: var(--green-bg); color: var(--green); border-color: transparent; }
+.portal-steps li.current { background: var(--amber-bg); color: var(--amber); border-color: transparent; font-weight: 700; }
+.portal-checks { display: flex; flex-wrap: wrap; gap: 6px 12px; max-height: 180px; overflow: auto; margin-bottom: 8px; }
+.portal-scope p { margin: 8px 0 4px; font-weight: 700; }
 .auth-links a { color: var(--navy); }
 .auth-screen .page-footer { position: relative; z-index: 1; color: rgba(244, 247, 251, 0.92); text-shadow: 0 1px 2px rgba(5, 14, 32, 0.45); }
 .login { flex: 1; display: grid; grid-template-columns: 1.1fr 0.9fr; background: var(--paper); }

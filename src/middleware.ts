@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SESSION_COOKIE, SESSION_EXPIRED_PATH, classifyToken } from "@/lib/session-token";
+import { SESSION_COOKIE, SESSION_EXPIRED_PATH, classifyToken, readToken } from "@/lib/session-token";
+import { clientPortalPathAllowed } from "@/lib/client-portal";
 
-const OPEN = [/^\/login$/, /^\/signup$/, /^\/forgot-password$/, /^\/reset-password$/, /^\/healthz$/, /^\/api\/auth\//, /^\/brand\//, /^\/icon/, /^\/icons\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/offline\.html$/];
+const OPEN = [/^\/login$/, /^\/signup$/, /^\/client-signup$/, /^\/forgot-password$/, /^\/reset-password$/, /^\/healthz$/, /^\/api\/auth\//, /^\/api\/client-signup$/, /^\/brand\//, /^\/icon/, /^\/icons\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/offline\.html$/];
 
 function pass(req: NextRequest) {
   const headers = new Headers(req.headers);
@@ -30,7 +31,17 @@ export async function middleware(req: NextRequest) {
     return authRedirect(req, "/login");
   }
   const kind = await classifyToken(token);
-  if (kind === "ok") return pass(req);
+  if (kind === "ok") {
+    const claims = await readToken(token);
+    if (claims?.portal === "client" && !clientPortalPathAllowed(path) && !open) {
+      if (path.startsWith("/api/")) return NextResponse.json({ error: "Client portal only" }, { status: 403 });
+      const url = req.nextUrl.clone();
+      url.pathname = "/client";
+      url.search = "";
+      return NextResponse.redirect(url, 303);
+    }
+    return pass(req);
+  }
   if (open || path.startsWith("/api/")) {
     const res = pass(req);
     res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0, sameSite: "lax" });

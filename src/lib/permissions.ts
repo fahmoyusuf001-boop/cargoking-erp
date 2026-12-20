@@ -134,6 +134,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "Duty calculator, loose cargo and customs checks. No other office module.",
     grants: {},
   },
+  {
+    key: "CLIENT",
+    name: "Client",
+    description: "Read-only release status for the approved clients and consignees only.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -257,9 +263,9 @@ export function canEditTripRates(user: { email?: string | null; roleKeys?: strin
   return canPayTransport(user);
 }
 
-/** Every signed-in person can open Field Loading. */
+/** Every signed-in staff person can open Field Loading. Client portal accounts cannot. */
 export function canSeeFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
-  return Boolean(user);
+  return Boolean(user) && !user?.roleKeys?.includes("CLIENT");
 }
 
 /** Same gate as the Delivery Order page, plus Admin and Super Admin. */
@@ -299,6 +305,12 @@ export function canConfirmVesselArrival(user: { email?: string | null; roleKeys?
 export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {
+  if (user.roleKeys.includes("CLIENT")) {
+    return [
+      { href: "/client", label: "Release Status", exact: true },
+      { href: "/client/password", label: "Password", exact: true },
+    ];
+  }
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
@@ -312,6 +324,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
     links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
     links.push({ href: "/admin", label: "Users", exact: true });
+    links.push({ href: "/admin/client-portal", label: "Client Portal", exact: true });
     links.push({ href: "/admin/depots", label: "Depots", exact: true });
     links.push({ href: "/admin/sms", label: "SMS outbox", exact: true });
     links.push({ href: "/admin/alerts", label: "Alert emails", exact: true });

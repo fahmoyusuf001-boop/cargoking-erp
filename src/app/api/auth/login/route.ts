@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { sessionCookie, signSession } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 import { PENDING_LOGIN_MESSAGE, REJECTED_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
+import { CLIENT_PENDING_MESSAGE, CLIENT_SIGNUP_ROLE, CLIENT_SUSPENDED_MESSAGE } from "@/lib/client-portal";
 import { findUserByEmail } from "@/lib/users";
 import { readFields, relativeRedirect, respond } from "@/lib/http";
 
@@ -17,10 +18,15 @@ export async function POST(req: Request) {
   if ((user.signupRejectReason || "").trim()) {
     return respond(req, 403, REJECTED_LOGIN_MESSAGE, "/login?error=rejected");
   }
-  if (!user.active) {
-    return respond(req, 403, PENDING_LOGIN_MESSAGE, "/login?error=pending");
+  if (user.portalSuspended) {
+    return respond(req, 403, CLIENT_SUSPENDED_MESSAGE, "/login?error=suspended");
   }
-  const token = await signSession(user.id, user.sessionVersion);
+  if (!user.active) {
+    const message = user.requestedRoleKey === CLIENT_SIGNUP_ROLE ? CLIENT_PENDING_MESSAGE : PENDING_LOGIN_MESSAGE;
+    return respond(req, 403, message, "/login?error=pending");
+  }
+  const client = user.requestedRoleKey === CLIENT_SIGNUP_ROLE;
+  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined);
   const cookie = sessionCookie(token);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });
   if ((req.headers.get("accept") || "").includes("application/json") || (req.headers.get("content-type") || "").includes("application/json")) {
@@ -28,7 +34,7 @@ export async function POST(req: Request) {
     res.cookies.set(cookie.name, cookie.value, cookie.options);
     return res;
   }
-  const res = relativeRedirect("/");
+  const res = relativeRedirect(client ? "/client" : "/");
   res.cookies.set(cookie.name, cookie.value, cookie.options);
   return res;
 }

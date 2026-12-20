@@ -14,7 +14,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   if (!isAdmin(user)) redirect("/");
   const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
-  const waiting = (await listPeople()).filter((person) => isWaitingSignup(person));
+  const waiting = (await listPeople()).filter((person) => isWaitingSignup(person) && person.requestedRoleKey !== "CLIENT");
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (

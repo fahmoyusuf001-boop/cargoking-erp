@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { writeAudit } from "@/lib/audit";
 import { PENDING_LOGIN_MESSAGE, REJECTED_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
+import { CLIENT_PENDING_MESSAGE, CLIENT_SIGNUP_ROLE, CLIENT_SUSPENDED_MESSAGE } from "@/lib/client-portal";
 import { sessionCookie, signSession } from "@/lib/session";
 import { findUserByEmail } from "@/lib/users";
 
@@ -20,13 +21,17 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   if ((user.signupRejectReason || "").trim()) {
     return { error: REJECTED_LOGIN_MESSAGE, email };
   }
-  if (!user.active) {
-    return { error: PENDING_LOGIN_MESSAGE, email };
+  if (user.portalSuspended) {
+    return { error: CLIENT_SUSPENDED_MESSAGE, email };
   }
-  const token = await signSession(user.id, user.sessionVersion);
+  if (!user.active) {
+    return { error: user.requestedRoleKey === CLIENT_SIGNUP_ROLE ? CLIENT_PENDING_MESSAGE : PENDING_LOGIN_MESSAGE, email };
+  }
+  const client = user.requestedRoleKey === CLIENT_SIGNUP_ROLE;
+  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined);
   const cookie = sessionCookie(token);
   const jar = await cookies();
   jar.set(cookie.name, cookie.value, cookie.options);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });
-  redirect("/");
+  redirect(client ? "/client" : "/");
 }
