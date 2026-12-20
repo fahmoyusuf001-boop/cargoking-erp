@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_PENDING_MESSAGE,
@@ -18,6 +19,17 @@ describe("client portal", () => {
     ]);
     expect(clientSignupIssues({ name: "Amina", email: "amina@example.com", password: "longenough", company: "Northline" })).toEqual([]);
     expect(CLIENT_PENDING_MESSAGE).toContain("awaiting approval from Cargoking Express Limited");
+    const page = readFileSync("src/app/client-signup/page.tsx", "utf8");
+    expect(page).toContain("Client / Company name");
+    expect(page).toContain("e.g. Kaish, Orient, Summer");
+    expect(page).toContain("Submit your details below. Cargoking Express Limited will review and approve your account.");
+    expect(page).not.toContain("Consignees or shipments to follow");
+    expect(page).not.toContain("We do not show the client list");
+    expect(page).toContain("Request submitted");
+    expect(page).toContain("Thank you — your access request has been submitted.");
+    expect(page).toContain("Back to sign in");
+    const route = readFileSync("src/app/api/client-signup/route.ts", "utf8");
+    expect(route).toContain("/client-signup?submitted=1");
   });
 
   it("binds a file only to the approved client or consignee", () => {

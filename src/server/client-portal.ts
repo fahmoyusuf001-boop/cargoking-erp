@@ -41,7 +41,7 @@ export async function signupClient(input: { name: string; email: string; passwor
   if (issues.length) throw new OfficeError(issues[0]);
   const email = normalizeEmail(input.email);
   if (await findUserByEmail(email)) throw new OfficeError("That email is already registered");
-  const note = [input.company.trim(), (input.follow || "").trim()].filter(Boolean).join(" · ");
+  const note = [input.company.trim(), (input.follow || "").trim()].filter(Boolean).join(" · ") || null;
   await prisma.user.create({
     data: {
       email,

@@ -62,7 +62,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { makePrincipal } from "@/lib/permissions";
-import { approveClientPortal, deleteClientPortalAccount, listClientRelease, signupClient } from "@/server/client-portal";
+import { approveClientPortal, deleteClientPortalAccount, listClientRelease, signupClient, updateClientPortalScope } from "@/server/client-portal";
 
 describe("client portal store", () => {
   beforeEach(() => {
@@ -113,10 +113,12 @@ describe("client portal store", () => {
       },
     );
 
-    await signupClient({ name: "Portal Client", email: "portal@example.com", password: "portal-pass", company: "Northline", follow: "PORTALAAA1" });
+    await signupClient({ name: "Portal Client", email: "portal@example.com", password: "portal-pass", company: "Northline" });
     const pending = [...users.values()][0];
     expect(pending.active).toBe(false);
     expect(pending.requestedRoleKey).toBe("CLIENT");
+    expect(pending.requestedClients).toBe("Northline");
+    expect(pending.clientRequestNote).toBe("Northline");
 
     await approveClientPortal(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), ["client-a"], []);
     const approved = users.get(String(pending.id))!;
@@ -126,6 +128,11 @@ describe("client portal store", () => {
     const rows = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), {});
     expect(rows.map((row) => row.container)).toEqual(["PORTALAAA1"]);
     expect(JSON.stringify(rows)).not.toMatch(/amount|margin|password|note/i);
+
+    await updateClientPortalScope(makePrincipal(["OWNER"], { id: "admin-1" }), String(pending.id), [], ["consignee-b"]);
+    expect(access).toEqual([{ userId: pending.id, clientId: null, consigneeId: "consignee-b" }]);
+    const narrowed = await listClientRelease(makePrincipal(["CLIENT"], { id: String(pending.id) }), {});
+    expect(narrowed.map((row) => row.container)).toEqual(["PORTALBBB1"]);
   });
 
   it("lets an admin delete pending, active, suspended, and rejected client accounts and reuse the email", async () => {

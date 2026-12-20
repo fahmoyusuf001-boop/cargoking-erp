@@ -27,5 +27,6 @@ export async function POST(req: Request) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     throw error;
   }
-  return respond(req, 200, fields.action === "delete" ? "Client portal account deleted." : "Client portal account updated.", back);
+  const message = fields.action === "delete" ? "Client portal account deleted." : fields.action === "scope" ? "Access saved." : "Client portal account updated.";
+  return respond(req, 200, message, back);
 }

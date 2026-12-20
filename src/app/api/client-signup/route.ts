@@ -13,11 +13,11 @@ export async function POST(req: Request) {
       password: fields.password || "",
       phone: fields.phone || "",
       company: fields.company || "",
-      follow: fields.follow || "",
+      follow: fields.follow || fields.requestedScopeNote || "",
     });
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, "/client-signup");
     throw error;
   }
-  return respond(req, 200, "Request received. Your account is awaiting approval from Cargoking Express Limited.", "/login?pending=client");
+  return respond(req, 200, "Request submitted", "/client-signup?submitted=1");
 }

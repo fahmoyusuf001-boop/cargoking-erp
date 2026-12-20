@@ -61,7 +61,7 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
           <article key={person.id} className="section">
             <h3>{person.name}</h3>
             <p>{person.email}{person.phone ? ` · ${person.phone}` : ""}</p>
-            <p>{person.clientRequestNote || person.requestedClients || "No company note"}</p>
+            <p><b>Client / Company name:</b> {person.requestedClients || person.clientRequestNote || "Not given"}</p>
             <p className="muted">Requested {person.createdAt.toISOString().slice(0, 16).replace("T", " ")}</p>
             <form action="/api/admin/client-portal" method="post">
               <input type="hidden" name="action" value="approve" />
@@ -92,12 +92,13 @@ export default async function ClientPortalAdminPage({ searchParams }: { searchPa
             <article key={person.id} className="section">
               <h3>{person.name} {person.portalSuspended ? <span className="pill red">Suspended</span> : <span className="pill green">Active</span>}</h3>
               <p>{person.email}</p>
-              <p className="muted">{person.portalAccess.map((row) => row.client?.name || row.consignee?.name).filter(Boolean).join(", ") || "No scope"}</p>
+              <p><b>Client / Company name:</b> {person.requestedClients || person.clientRequestNote || "Not given"}</p>
+              <p className="muted">Current access: {person.portalAccess.map((row) => row.client?.name || row.consignee?.name).filter(Boolean).join(", ") || "No scope"}</p>
               <form action="/api/admin/client-portal" method="post">
                 <input type="hidden" name="action" value="scope" />
                 <input type="hidden" name="userId" value={person.id} />
                 <ScopeFields clients={choices.clients} consignees={choices.consignees} selectedClients={selectedClients} selectedConsignees={selectedConsignees} />
-                <button className="btn" type="submit">Save scope</button>
+                <button className="btn" type="submit">Save access</button>
               </form>
               <form action="/api/admin/client-portal" method="post">
                 <input type="hidden" name="action" value={person.portalSuspended ? "restore" : "suspend"} />
