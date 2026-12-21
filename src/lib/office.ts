@@ -679,18 +679,34 @@ export function doRecordTab(input: { doPaid: boolean; issued: boolean }): "statu
   return null;
 }
 
-export type DoCurrentStatus = "D.O Lodged" | "D.O Lodged, No Telex" | "NOT LODGED";
+export type DoCurrentStatus = "D.O Lodged" | "D.O Lodged, No Telex" | "NOT LODGED" | "NOT LODGED, No Telex";
 
 /**
  * Latest D.O lodging and telex state for a file still on D.O Status.
  * Lodged comes from DoRecord.lodged. Telex is released only when DoRecord.telexConfirmed is true.
- * A lodged file with telex No, or with telex not yet answered, is "D.O Lodged, No Telex".
- * A file that is not lodged is "NOT LODGED", whether telex is Yes, No, or unanswered.
+ * Telex No or unanswered is "No Telex". A legacy lodged row stays "D.O Lodged, No Telex".
  */
 export function doCurrentStatus(input: { lodged?: boolean | null; telexConfirmed?: boolean | null }): DoCurrentStatus {
-  if (!input.lodged) return "NOT LODGED";
-  if (input.telexConfirmed === true) return "D.O Lodged";
-  return "D.O Lodged, No Telex";
+  const telexYes = input.telexConfirmed === true;
+  if (input.lodged) return telexYes ? "D.O Lodged" : "D.O Lodged, No Telex";
+  return telexYes ? "NOT LODGED" : "NOT LODGED, No Telex";
+}
+
+/** Deposit is pending when Container deposit needed is Yes and the depositproof attachment is missing. */
+export function depositPending(input: { depositNeeded?: boolean | null; hasDepositProof?: boolean | null }): boolean {
+  return input.depositNeeded === true && !input.hasDepositProof;
+}
+
+export function doLodgedIssues(input: { lodged?: boolean; previouslyLodged?: boolean; telex?: TelexAnswer | null }): string[] {
+  if (input.lodged && input.telex !== "yes" && !input.previouslyLodged) return ["DO Lodged stays off until telex is Yes."];
+  return [];
+}
+
+export function doIssuedBlockers(input: { telex?: TelexAnswer | null; depositNeeded?: boolean; hasDepositProof?: boolean }): string[] {
+  const issues: string[] = [];
+  if (input.telex !== "yes") issues.push(input.telex === "no" ? "DO Issued cannot be saved while telex is No" : "DO Issued stays off until telex is Yes.");
+  if (input.depositNeeded && !input.hasDepositProof) issues.push("DO Issued stays off until the container deposit attachment is uploaded.");
+  return issues;
 }
 
 /** Match a delivery-order search against the client, the BL, or a container number. */
@@ -864,6 +880,10 @@ export function doStatusIssues(input: {
   telexConfirmedBy?: string | null;
   telexAskedWho?: string | null;
   telexFollowUpId?: string | null;
+  lodged?: boolean;
+  previouslyLodged?: boolean;
+  depositNeeded?: boolean;
+  hasDepositProof?: boolean;
 }): string[] {
   const issues: string[] = [];
   const telex = input.telex === "yes" || input.telex === "no" ? input.telex : "";
@@ -875,7 +895,8 @@ export function doStatusIssues(input: {
   if (telex === "yes" && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required");
   if (telex === "no" && !input.telexAskedWho?.trim()) issues.push("Asked who? is required");
   if (telex === "no" && !input.telexFollowUpId?.trim()) issues.push("Who is following up is required");
-  if (input.issued && telex === "no") issues.push("DO Issued cannot be saved while telex is No");
+  issues.push(...doLodgedIssues({ lodged: input.lodged, previouslyLodged: input.previouslyLodged, telex }));
+  if (input.issued) issues.push(...doIssuedBlockers({ telex, depositNeeded: input.depositNeeded, hasDepositProof: input.hasDepositProof }));
   if (input.issued && telex === "yes") {
     if (!input.doExpiry) issues.push("DO Expiry Date is required");
     if (!input.guaranteeExpiry) issues.push("Guarantee Expiry Date is required");

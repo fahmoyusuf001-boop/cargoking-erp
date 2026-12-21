@@ -241,6 +241,8 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       lodgedByName: bl.doRecord?.lodgedByName || "",
       lodgedAt: bl.doRecord?.lodgedAt ?? null,
       telexConfirmed: bl.doRecord?.telexConfirmed ?? null,
+      depositNeeded: bl.doRecord?.containerDepositNeeded === true,
+      hasDepositProof: bl.attachments.some((file) => file.slotKey === "depositproof" && !file.superseded && !file.missingNote),
       telexBy: bl.doRecord?.telexConfirmedBy || "",
       telexAt: bl.doRecord?.telexAt ?? null,
       doExpiry: isoDate(bl.doRecord?.doExpiry),
@@ -610,10 +612,20 @@ export async function saveDoStatus(
   if (!bl) throw new OfficeError("BL not found", 404);
   if (!bl.doRecord?.paid) throw new OfficeError("D.O status opens after the payment is recorded");
   const hasGuarantee = Boolean(await currentSlot(bl.id, GUARANTEE_SLOT));
-  const issues = doStatusIssues({ ...input, paid: false, hasGuarantee, hasPop: true, paidAt: "" });
+  const proof = input.depositAnswer === "yes" ? await currentSlot(bl.id, "depositproof") : null;
+  const hasDepositProof = Boolean(proof && !proof.missingNote);
+  const issues = doStatusIssues({
+    ...input,
+    paid: false,
+    hasGuarantee,
+    hasPop: true,
+    paidAt: "",
+    previouslyLodged: Boolean(bl.doRecord?.lodged),
+    depositNeeded: input.depositAnswer === "yes",
+    hasDepositProof,
+  });
   if (issues.length) throw new OfficeError(issues[0]);
   if (input.depositAnswer !== undefined) {
-    const proof = input.depositAnswer === "yes" ? await currentSlot(bl.id, "depositproof") : null;
     const depositIssues = depositStatusIssues({
       answer: input.depositAnswer === "yes" || input.depositAnswer === "no" ? input.depositAnswer : "",
       shippingLine: input.depositShippingLine,
@@ -621,7 +633,8 @@ export async function saveDoStatus(
       currency: input.depositCurrency,
       approvedBy: input.depositApprovedBy,
       paidOn: input.depositPaidOn,
-      hasProof: Boolean(proof && !proof.missingNote),
+      hasProof: hasDepositProof,
+      requireProof: false,
     });
     if (depositIssues.length) throw new OfficeError(depositIssues[0]);
   }
@@ -667,6 +680,7 @@ export async function saveDoStatus(
       currency: input.depositCurrency,
       approvedBy: input.depositApprovedBy,
       paidOn: input.depositPaidOn,
+      requireProof: false,
     });
   }
   if (yes) {

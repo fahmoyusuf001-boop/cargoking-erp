@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { DepositFields, depositFormIssues } from "@/components/deposit-fields";
 import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
-import { GUARANTEE_SLOT, doStatusIssues, type TelexAnswer } from "@/lib/office";
+import { GUARANTEE_SLOT, doIssuedBlockers, doStatusIssues, type TelexAnswer } from "@/lib/office";
 import type { DepositAnswer } from "@/lib/deposits";
 
 export function DoStatusForm({
@@ -61,24 +61,29 @@ export function DoStatusForm({
   hasDepositProof?: boolean;
 }) {
   const [answer, setAnswer] = useState<TelexAnswer>(telex);
-  const [open, setOpen] = useState(issued && telex !== "no");
+  const [lodgedOn, setLodgedOn] = useState(lodged);
+  const [depositChoice, setDepositChoice] = useState(depositAnswer);
+  const [open, setOpen] = useState(issued && telex === "yes" && !(depositAnswer === "yes" && !hasDepositProof));
   const [ask, setAsk] = useState(false);
   const [error, setError] = useState("");
   const [depositProof, setDepositProof] = useState(hasDepositProof);
   const formRef = useRef<HTMLFormElement>(null);
   const followDefault = followUpId || currentUserId;
+  const lodgedLocked = answer !== "yes" && !lodgedOn;
+  const issuedBlockers = doIssuedBlockers({ telex: answer, depositNeeded: depositChoice === "yes", hasDepositProof: depositProof });
+  const issuedLocked = issuedBlockers.length > 0;
   if (readOnly) {
     return (
       <div className="grid">
-        <p>DO Lodged: {lodged ? "Yes" : "No"}</p>
-        {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
         <p>Telex released: {telex === "yes" ? "Yes" : telex === "no" ? "No" : "Not answered"}</p>
         {telex === "yes" ? <p>Confirmed by {telexBy || "—"}</p> : null}
         {telex === "no" ? <p>Asked who? {askedWho || "—"}</p> : null}
         {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
+        <p>Container deposit needed: {depositAnswer === "yes" ? "Yes" : depositAnswer === "no" ? "No" : "Not answered"}</p>
+        <p>DO Lodged: {lodged ? "Yes" : "No"}</p>
+        {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
         <p>DO Issued: {issued ? "Yes" : "No"}</p>
         <p>Guarantee number {guaranteeNumber || "—"} · Depot {guaranteeDepot || "—"}</p>
-        <p>Container deposit needed: {depositAnswer === "yes" ? "Yes" : depositAnswer === "no" ? "No" : "Not answered"}</p>
       </div>
     );
   }
@@ -94,18 +99,22 @@ export function DoStatusForm({
         event.preventDefault();
         const data = new FormData(formRef.current || undefined);
         const telexNow = String(data.get("telexAnswer") || "") as TelexAnswer;
-        const issuedNow = answer !== "no" && data.get("issued") === "on";
+        const issuedNow = data.get("issued") === "on";
         const issues = doStatusIssues({
           telex: telexNow === "yes" || telexNow === "no" ? telexNow : "",
           telexConfirmedBy: String(data.get("telexConfirmedBy") || ""),
           telexAskedWho: String(data.get("telexAskedWho") || ""),
           telexFollowUpId: String(data.get("telexFollowUpId") || ""),
+          lodged: data.get("lodged") === "on",
+          previouslyLodged: lodged,
           issued: issuedNow,
           doExpiry: String(data.get("doExpiry") || ""),
           guaranteeExpiry: String(data.get("guaranteeExpiry") || ""),
           hasGuarantee,
+          depositNeeded: data.get("depositAnswer") === "yes",
+          hasDepositProof: depositProof,
         });
-        const depositIssues = depositFormIssues(data, depositProof);
+        const depositIssues = depositFormIssues(data, depositProof, false);
         if (issues.length || depositIssues.length) {
           setError(issues[0] || depositIssues[0]);
           return;
@@ -115,12 +124,10 @@ export function DoStatusForm({
       }}
     >
       <input type="hidden" name="blId" value={blId} />
-      <label><input type="checkbox" name="lodged" defaultChecked={lodged} /> DO Lodged</label>
-      {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
       <fieldset className="choice">
         <legend>Telex released</legend>
         <label><input type="radio" name="telexAnswer" value="yes" checked={answer === "yes"} onChange={() => setAnswer("yes")} /> Yes</label>
-        <label><input type="radio" name="telexAnswer" value="no" checked={answer === "no"} onChange={() => { setAnswer("no"); setOpen(false); }} /> No</label>
+        <label><input type="radio" name="telexAnswer" value="no" checked={answer === "no"} onChange={() => { setAnswer("no"); setOpen(false); if (!lodged) setLodgedOn(false); }} /> No</label>
       </fieldset>
       {answer === "yes" ? <label className="field">Confirmed by<input name="telexConfirmedBy" defaultValue={telexBy} required /></label> : null}
       {answer === "no" ? (
@@ -135,22 +142,6 @@ export function DoStatusForm({
         </>
       ) : null}
       {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
-      <label><input type="checkbox" name="issued" checked={open} disabled={answer === "no"} onChange={(event) => setOpen(event.target.checked)} /> DO Issued</label>
-      {answer === "no" ? <p className="muted">DO Issued stays off until telex is Yes.</p> : null}
-      {stamps.issued ? <p className="muted">{stamps.issued}</p> : null}
-      <label className="field">Guarantee number<input name="guaranteeNumber" defaultValue={guaranteeNumber} /></label>
-      <label className="field">Guarantee depot<input name="guaranteeDepot" defaultValue={guaranteeDepot} /></label>
-      {open && answer !== "no" ? (
-        <>
-          <label className="field">DO Expiry Date<input type="date" name="doExpiry" required defaultValue={doExpiry} /></label>
-          <label className="field">Guarantee Expiry Date<input type="date" name="guaranteeExpiry" required defaultValue={guaranteeExpiry} /></label>
-          <UploadSlot blId={blId} slot={GUARANTEE_SLOT} label="Guarantee document (required)" back={`/delivery/${blId}?tab=status`} />
-          {!hasGuarantee ? <p className="flash bad">Guarantee document is required</p> : null}
-        </>
-      ) : null}
-      {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
-        <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>} v{file.version}{file.superseded ? " replaced" : ""}</div>
-      ))}
       <DepositFields
         blId={blId}
         answer={depositAnswer}
@@ -162,8 +153,29 @@ export function DoStatusForm({
         today={today}
         hasProof={hasDepositProof}
         proof={files.find((file) => file.slotKey === "depositproof" && !file.superseded && !file.missingNote) || null}
+        proofHint="Upload the container deposit attachment before DO Issued."
+        onAnswer={(next) => { setDepositChoice(next); if (next === "yes" && !depositProof) setOpen(false); }}
         onProof={setDepositProof}
       />
+      <label><input type="checkbox" name="lodged" checked={lodgedOn} disabled={lodgedLocked} onChange={(event) => setLodgedOn(event.target.checked)} /> DO Lodged</label>
+      {lodgedLocked ? <p className="muted">DO Lodged stays off until telex is Yes.</p> : null}
+      {stamps.lodged ? <p className="muted">{stamps.lodged}</p> : null}
+      <label><input type="checkbox" name="issued" checked={open && !issuedLocked} disabled={issuedLocked} onChange={(event) => setOpen(event.target.checked)} /> DO Issued</label>
+      {issuedBlockers.map((line) => <p key={line} className="muted">{line}</p>)}
+      {stamps.issued ? <p className="muted">{stamps.issued}</p> : null}
+      <label className="field">Guarantee number<input name="guaranteeNumber" defaultValue={guaranteeNumber} /></label>
+      <label className="field">Guarantee depot<input name="guaranteeDepot" defaultValue={guaranteeDepot} /></label>
+      {open && !issuedLocked ? (
+        <>
+          <label className="field">DO Expiry Date<input type="date" name="doExpiry" required defaultValue={doExpiry} /></label>
+          <label className="field">Guarantee Expiry Date<input type="date" name="guaranteeExpiry" required defaultValue={guaranteeExpiry} /></label>
+          <UploadSlot blId={blId} slot={GUARANTEE_SLOT} label="Guarantee document (required)" back={`/delivery/${blId}?tab=status`} />
+          {!hasGuarantee ? <p className="flash bad">Guarantee document is required</p> : null}
+        </>
+      ) : null}
+      {files.filter((file) => file.slotKey === GUARANTEE_SLOT).map((file) => (
+        <div key={file.id}>{file.missingNote ? <span className="warn">{file.missingNote}</span> : <DocLink href={`/api/attachments/${file.id}`}>{file.fileName}</DocLink>} v{file.version}{file.superseded ? " replaced" : ""}</div>
+      ))}
       {error ? <p className="flash bad" role="alert">{error}</p> : null}
       <button className="btn" type="submit">Save DO status</button>
       {ask ? (

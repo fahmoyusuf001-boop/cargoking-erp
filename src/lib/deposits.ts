@@ -54,6 +54,7 @@ export function depositStatusIssues(input: {
   approvedBy?: string | null;
   paidOn?: string | null;
   hasProof?: boolean;
+  requireProof?: boolean;
 }): string[] {
   if (input.answer !== "yes" && input.answer !== "no") return ["Choose Yes or No for container deposit needed"];
   if (input.answer === "no") return [];
@@ -65,7 +66,7 @@ export function depositStatusIssues(input: {
   if (!DEPOSIT_CURRENCIES.includes(currency as DepositCurrency)) issues.push("Choose a currency");
   if (!input.approvedBy?.trim()) issues.push("Approved by is required");
   if (!input.paidOn?.trim()) issues.push("Date paid is required");
-  if (!input.hasProof) issues.push("Proof of deposit paid is required");
+  if (input.requireProof !== false && !input.hasProof) issues.push("Proof of deposit paid is required");
   return issues;
 }
 

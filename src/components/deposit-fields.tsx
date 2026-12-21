@@ -18,6 +18,8 @@ export function DepositFields({
   proof,
   readOnly = false,
   onProof,
+  onAnswer,
+  proofHint,
 }: {
   blId: string;
   answer: DepositAnswer;
@@ -31,6 +33,8 @@ export function DepositFields({
   proof?: { id: string; fileName: string } | null;
   readOnly?: boolean;
   onProof?: (ready: boolean) => void;
+  onAnswer?: (answer: DepositAnswer) => void;
+  proofHint?: string;
 }) {
   const [choice, setChoice] = useState<DepositAnswer>(answer);
   const [proofReady, setProofReady] = useState(hasProof);
@@ -47,8 +51,8 @@ export function DepositFields({
     <div className="grid">
       <fieldset className="choice">
         <legend>Container deposit needed</legend>
-        <label><input type="radio" name="depositAnswer" value="yes" checked={choice === "yes"} onChange={() => setChoice("yes")} /> Yes</label>
-        <label><input type="radio" name="depositAnswer" value="no" checked={choice === "no"} onChange={() => setChoice("no")} /> No</label>
+        <label><input type="radio" name="depositAnswer" value="yes" checked={choice === "yes"} onChange={() => { setChoice("yes"); onAnswer?.("yes"); }} /> Yes</label>
+        <label><input type="radio" name="depositAnswer" value="no" checked={choice === "no"} onChange={() => { setChoice("no"); onAnswer?.("no"); }} /> No</label>
       </fieldset>
       {choice === "yes" ? (
         <>
@@ -62,14 +66,14 @@ export function DepositFields({
           <label className="field">Approved by<input name="depositApprovedBy" defaultValue={approvedBy} required /></label>
           <label className="field">Date paid<input type="date" name="depositPaidOn" defaultValue={paidOn || today} required /></label>
           <UploadSlot blId={blId} slot={DEPOSIT_PROOF_SLOT} label="Proof of deposit paid (required)" initial={proof} onStored={() => { setProofReady(true); onProof?.(true); }} />
-          {!proofReady ? <p className="flash bad">Proof of deposit paid is required</p> : null}
+          {!proofReady ? <p className="flash bad">{proofHint || "Proof of deposit paid is required"}</p> : null}
         </>
       ) : null}
     </div>
   );
 }
 
-export function depositFormIssues(data: FormData, hasProof: boolean): string[] {
+export function depositFormIssues(data: FormData, hasProof: boolean, requireProof = true): string[] {
   const answer = String(data.get("depositAnswer") || "") as DepositAnswer;
   return depositStatusIssues({
     answer: answer === "yes" || answer === "no" ? answer : "",
@@ -79,5 +83,6 @@ export function depositFormIssues(data: FormData, hasProof: boolean): string[] {
     approvedBy: String(data.get("depositApprovedBy") || ""),
     paidOn: String(data.get("depositPaidOn") || ""),
     hasProof: answer === "yes" ? hasProof || Boolean(data.get("depositProofReady")) : true,
+    requireProof,
   });
 }

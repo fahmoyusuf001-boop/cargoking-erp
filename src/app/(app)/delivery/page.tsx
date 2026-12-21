@@ -7,7 +7,7 @@ import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { EstDate } from "@/components/est-date";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, daysWaitedTone, doCurrentStatus, matchesDoSearch } from "@/lib/office";
+import { daysWaited, daysWaitedTone, depositPending, doCurrentStatus, matchesDoSearch } from "@/lib/office";
 import { fieldConsigneeName } from "@/lib/field-loading";
 import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
@@ -216,7 +216,13 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                   <td className="do-current-status">
                     {(() => {
                       const current = doCurrentStatus({ lodged: row.lodged, telexConfirmed: row.telexConfirmed });
-                      return current === "D.O Lodged, No Telex" ? <span className="do-status-missing">{current}</span> : current;
+                      const missingTelex = current.endsWith("No Telex");
+                      return (
+                        <>
+                          {missingTelex ? <span className="do-status-missing">{current}</span> : current}
+                          {depositPending({ depositNeeded: row.depositNeeded, hasDepositProof: row.hasDepositProof }) ? <div className="pill amber">Deposit Pending</div> : null}
+                        </>
+                      );
                     })()}
                   </td>
                 ) : null}

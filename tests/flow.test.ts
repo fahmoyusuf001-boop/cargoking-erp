@@ -8,7 +8,10 @@ import {
   clientIssues,
   containerReturned,
   dashboardAlerts,
+  depositPending,
   doCurrentStatus,
+  doIssuedBlockers,
+  doLodgedIssues,
   doStatusIssues,
   telexAnswerOf,
   telexDaysPending,
@@ -127,11 +130,44 @@ describe("delivery payments", () => {
     expect(doCurrentStatus({ lodged: true, telexConfirmed: false })).toBe("D.O Lodged, No Telex");
     expect(doCurrentStatus({ lodged: true, telexConfirmed: null })).toBe("D.O Lodged, No Telex");
     expect(doCurrentStatus({ lodged: false, telexConfirmed: true })).toBe("NOT LODGED");
-    expect(doCurrentStatus({ lodged: false, telexConfirmed: false })).toBe("NOT LODGED");
-    expect(doCurrentStatus({ lodged: false, telexConfirmed: null })).toBe("NOT LODGED");
+    expect(doCurrentStatus({ lodged: false, telexConfirmed: false })).toBe("NOT LODGED, No Telex");
+    expect(doCurrentStatus({ lodged: false, telexConfirmed: null })).toBe("NOT LODGED, No Telex");
+    expect(depositPending({ depositNeeded: true, hasDepositProof: false })).toBe(true);
+    expect(depositPending({ depositNeeded: true, hasDepositProof: true })).toBe(false);
+    expect(depositPending({ depositNeeded: false, hasDepositProof: false })).toBe(false);
     const page = readFileSync("src/app/(app)/delivery/page.tsx", "utf8");
     expect(page).toContain('<th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th>');
     expect(page).toContain("do-status-missing");
+    expect(page).toContain("Deposit Pending");
+  });
+
+  it("blocks DO Lodged and DO Issued until telex is Yes and the deposit proof is attached", () => {
+    expect(doLodgedIssues({ lodged: true, telex: "no" })).toEqual(["DO Lodged stays off until telex is Yes."]);
+    expect(doLodgedIssues({ lodged: true, previouslyLodged: true, telex: "no" })).toEqual([]);
+    expect(doLodgedIssues({ lodged: true, telex: "yes" })).toEqual([]);
+    expect(doIssuedBlockers({ telex: "no", depositNeeded: false, hasDepositProof: false })).toEqual(["DO Issued cannot be saved while telex is No"]);
+    expect(doIssuedBlockers({ telex: "", depositNeeded: false, hasDepositProof: true })).toEqual(["DO Issued stays off until telex is Yes."]);
+    expect(doIssuedBlockers({ telex: "yes", depositNeeded: true, hasDepositProof: false })).toEqual(["DO Issued stays off until the container deposit attachment is uploaded."]);
+    expect(doIssuedBlockers({ telex: "yes", depositNeeded: true, hasDepositProof: true })).toEqual([]);
+    expect(doStatusIssues({ issued: true, lodged: true, doExpiry: "2026-12-20", guaranteeExpiry: "2026-12-28", hasGuarantee: true, telex: "yes", telexConfirmedBy: "Halima", depositNeeded: true, hasDepositProof: false }).join(" ")).toMatch(/deposit attachment/);
+    expect(doStatusIssues({ lodged: true, hasGuarantee: false, telex: "no", telexAskedWho: "Line desk", telexFollowUpId: "user-1" }).join(" ")).toMatch(/DO Lodged stays off/);
+    expect(doStatusIssues({ lodged: true, previouslyLodged: true, hasGuarantee: false, telex: "no", telexAskedWho: "Line desk", telexFollowUpId: "user-1" })).toEqual([]);
+    const form = readFileSync("src/components/do-status-form.tsx", "utf8");
+    const editable = form.slice(form.indexOf("<form"));
+    const telexAt = editable.indexOf("Telex released");
+    const depositAt = editable.indexOf("<DepositFields");
+    const lodgedAt = editable.indexOf("> DO Lodged</label>");
+    const issuedAt = editable.indexOf("> DO Issued</label>");
+    const guaranteeAt = editable.indexOf("Guarantee number");
+    expect(telexAt).toBeGreaterThan(-1);
+    expect(depositAt).toBeGreaterThan(telexAt);
+    expect(lodgedAt).toBeGreaterThan(depositAt);
+    expect(issuedAt).toBeGreaterThan(lodgedAt);
+    expect(guaranteeAt).toBeGreaterThan(issuedAt);
+    expect(form).toContain("DO Lodged stays off until telex is Yes.");
+    const server = readFileSync("src/server/flow-store.ts", "utf8");
+    expect(server).toContain('slotKey === "depositproof"');
+    expect(server).toContain("previouslyLodged: Boolean(bl.doRecord?.lodged)");
   });
 });
 

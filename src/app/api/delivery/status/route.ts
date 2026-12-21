@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       telexConfirmedBy: fields.telexConfirmedBy || "",
       telexAskedWho: fields.telexAskedWho || "",
       telexFollowUpId: fields.telexFollowUpId || "",
-      issued: telex === "yes" && fields.issued === "on",
+      issued: fields.issued === "on",
       doExpiry: fields.doExpiry || "",
       guaranteeExpiry: fields.guaranteeExpiry || "",
       guaranteeNumber: fields.guaranteeNumber || "",

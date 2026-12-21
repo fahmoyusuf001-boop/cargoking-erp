@@ -36,11 +36,11 @@ async function currentProof(blId: string, slot: string) {
 export async function applyContainerDeposit(
   actor: { id: string; name: string },
   blId: string,
-  input: { answer: DepositAnswer; shippingLine?: string; amount?: string; currency?: string; approvedBy?: string; paidOn?: string },
+  input: { answer: DepositAnswer; shippingLine?: string; amount?: string; currency?: string; approvedBy?: string; paidOn?: string; requireProof?: boolean },
 ) {
   const answer = input.answer === "yes" || input.answer === "no" ? input.answer : "";
   const proof = answer === "yes" ? await currentProof(blId, DEPOSIT_PROOF_SLOT) : null;
-  const issues = depositStatusIssues({ ...input, answer, hasProof: Boolean(proof) });
+  const issues = depositStatusIssues({ ...input, answer, hasProof: Boolean(proof), requireProof: input.requireProof });
   if (issues.length) throw new OfficeError(issues[0]);
   if (answer !== "yes" && answer !== "no") throw new OfficeError("Choose Yes or No for container deposit needed");
   const record = await prisma.doRecord.findUnique({ where: { blId } });
