@@ -22,6 +22,8 @@ import {
   doInvoiceSlot,
   doStatusIssues,
   telexDaysPending,
+  telexFollowUpText,
+  matchTelexFollowUp,
   earliestDate,
   shippingLineFromBl,
   emptyClock,
@@ -327,7 +329,7 @@ export async function listTelexPending(user: Principal) {
     consignee: row.bl.consignee.name,
     shippingLine: row.bl.shippingLine?.name || "—",
     askedWho: row.telexAskedWho || "—",
-    followUp: row.telexFollowUp?.name || "—",
+    followUp: telexFollowUpText({ name: row.telexFollowUpName, userName: row.telexFollowUp?.name, stored: row.telexFollowUpId }) || "—",
     days: telexDaysPending(row.telexNoAt, today),
     note: last.get(row.blId) || "—",
   }));
@@ -605,7 +607,7 @@ export async function recordExtraPaid(actor: { id: string; name: string }, payme
 export async function saveDoStatus(
   actor: { id: string; name: string },
   blId: string,
-  input: { paid: boolean; paidAt?: string; lodged: boolean; telex: "yes" | "no" | ""; telexConfirmedBy: string; telexAskedWho?: string; telexFollowUpId?: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string; depositAnswer?: "yes" | "no" | ""; depositShippingLine?: string; depositAmount?: string; depositCurrency?: string; depositApprovedBy?: string; depositPaidOn?: string },
+  input: { paid: boolean; paidAt?: string; lodged: boolean; telex: "yes" | "no" | ""; telexConfirmedBy: string; telexAskedWho?: string; telexFollowUpId?: string; telexFollowUp?: string; issued: boolean; doExpiry: string; guaranteeExpiry: string; guaranteeNumber?: string; guaranteeDepot?: string; depositAnswer?: "yes" | "no" | ""; depositShippingLine?: string; depositAmount?: string; depositCurrency?: string; depositApprovedBy?: string; depositPaidOn?: string },
 ) {
   await requireFile(actor.id, blId, "DELIVERY");
   const bl = await loadBl(blId);
@@ -638,8 +640,10 @@ export async function saveDoStatus(
     });
     if (depositIssues.length) throw new OfficeError(depositIssues[0]);
   }
-  const followUp = input.telex === "no" ? await prisma.user.findFirst({ where: { id: input.telexFollowUpId || "", active: true, deletedAt: null }, select: { id: true, name: true } }) : null;
-  if (input.telex === "no" && !followUp) throw new OfficeError("Who is following up is required");
+  const typedFollowUp = (input.telexFollowUp || input.telexFollowUpId || "").trim();
+  if (input.telex === "no" && !typedFollowUp) throw new OfficeError("Who is following up is required");
+  const followUsers = input.telex === "no" ? await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true } }) : [];
+  const followUp = input.telex === "no" ? matchTelexFollowUp(typedFollowUp, followUsers) : { name: "", userId: null };
   const previous = bl.doRecord;
   const now = new Date();
   const keep = (on: boolean, was: boolean, at: Date | null | undefined, name: string | null | undefined) => {
@@ -661,7 +665,8 @@ export async function saveDoStatus(
     telexConfirmedBy: yes ? confirmedBy : null,
     telexAt: yes ? (previous?.telexConfirmed === true ? previous?.telexAt ?? now : now) : null,
     telexAskedWho: no ? asked : null,
-    telexFollowUpId: no ? followUp?.id ?? null : null,
+    telexFollowUpId: no ? followUp.userId : null,
+    telexFollowUpName: no ? followUp.name : null,
     telexNoAt: no ? (previous?.telexConfirmed === false ? previous?.telexNoAt ?? now : now) : null,
     issued: Boolean(input.issued && yes),
     issuedAt: issued.at,
@@ -688,15 +693,15 @@ export async function saveDoStatus(
   }
   const telexLine = yes
     ? `Telex: YES confirmed by ${confirmedBy}`
-    : `Telex: NO, asked ${asked}, follow-up ${followUp?.name || "—"} by ${actor.name}`;
+    : `Telex: NO, asked ${asked}, follow-up ${followUp.name || "—"} by ${actor.name}`;
   const previousLine = previous?.telexConfirmed === true
     ? `Telex: YES confirmed by ${previous.telexConfirmedBy || ""}`
     : previous?.telexConfirmed === false
-      ? `Telex: NO, asked ${previous.telexAskedWho || ""}, follow-up ${previous.telexFollowUpId || ""} by`
+      ? `Telex: NO, asked ${previous.telexAskedWho || ""}, follow-up ${previous.telexFollowUpName || previous.telexFollowUpId || ""} by`
       : "";
   const changes: string[] = [];
   if (Boolean(previous?.lodged) !== input.lodged) changes.push(`DO Lodged ${input.lodged ? "ticked" : "cleared"}`);
-  if (!previousLine || previous?.telexConfirmed !== data.telexConfirmed || (previous.telexConfirmedBy || "") !== (data.telexConfirmedBy || "") || (previous.telexAskedWho || "") !== (data.telexAskedWho || "") || (previous.telexFollowUpId || "") !== (data.telexFollowUpId || "")) changes.push(telexLine);
+  if (!previousLine || previous?.telexConfirmed !== data.telexConfirmed || (previous.telexConfirmedBy || "") !== (data.telexConfirmedBy || "") || (previous.telexAskedWho || "") !== (data.telexAskedWho || "") || (previous.telexFollowUpName || previous.telexFollowUpId || "") !== (data.telexFollowUpName || data.telexFollowUpId || "")) changes.push(telexLine);
   if (Boolean(previous?.issued) !== data.issued) changes.push(`DO Issued ${data.issued ? "ticked" : "cleared"}`);
   await audit(actor.id, bl.id, "UPDATE", changes.length ? changes.join("; ") : `DO status saved by ${actor.name}`, false, {
     before: previous,

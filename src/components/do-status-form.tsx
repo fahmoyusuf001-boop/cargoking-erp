@@ -13,9 +13,7 @@ export function DoStatusForm({
   telex,
   telexBy,
   askedWho = "",
-  followUpId = "",
-  currentUserId,
-  people,
+  followUp = "",
   issued,
   doExpiry,
   guaranteeExpiry,
@@ -39,9 +37,7 @@ export function DoStatusForm({
   telex: TelexAnswer;
   telexBy: string;
   askedWho?: string;
-  followUpId?: string;
-  currentUserId: string;
-  people: { id: string; name: string }[];
+  followUp?: string;
   issued: boolean;
   doExpiry: string;
   guaranteeExpiry: string;
@@ -68,7 +64,6 @@ export function DoStatusForm({
   const [error, setError] = useState("");
   const [depositProof, setDepositProof] = useState(hasDepositProof);
   const formRef = useRef<HTMLFormElement>(null);
-  const followDefault = followUpId || currentUserId;
   const lodgedLocked = answer !== "yes" && !lodgedOn;
   const issuedBlockers = doIssuedBlockers({ telex: answer, depositNeeded: depositChoice === "yes", hasDepositProof: depositProof });
   const issuedLocked = issuedBlockers.length > 0;
@@ -78,6 +73,7 @@ export function DoStatusForm({
         <p>Telex released: {telex === "yes" ? "Yes" : telex === "no" ? "No" : "Not answered"}</p>
         {telex === "yes" ? <p>Confirmed by {telexBy || "—"}</p> : null}
         {telex === "no" ? <p>Asked who? {askedWho || "—"}</p> : null}
+        {telex === "no" ? <p>Who is following up? {followUp || "—"}</p> : null}
         {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}
         <p>Container deposit needed: {depositAnswer === "yes" ? "Yes" : depositAnswer === "no" ? "No" : "Not answered"}</p>
         <p>DO Lodged: {lodged ? "Yes" : "No"}</p>
@@ -104,7 +100,7 @@ export function DoStatusForm({
           telex: telexNow === "yes" || telexNow === "no" ? telexNow : "",
           telexConfirmedBy: String(data.get("telexConfirmedBy") || ""),
           telexAskedWho: String(data.get("telexAskedWho") || ""),
-          telexFollowUpId: String(data.get("telexFollowUpId") || ""),
+          telexFollowUp: String(data.get("telexFollowUp") || ""),
           lodged: data.get("lodged") === "on",
           previouslyLodged: lodged,
           issued: issuedNow,
@@ -132,13 +128,8 @@ export function DoStatusForm({
       {answer === "yes" ? <label className="field">Confirmed by<input name="telexConfirmedBy" defaultValue={telexBy} required /></label> : null}
       {answer === "no" ? (
         <>
-          <label className="field">Asked who?<input name="telexAskedWho" defaultValue={askedWho} required /></label>
-          <label className="field">Who is following up
-            <select name="telexFollowUpId" defaultValue={followDefault} required>
-              <option value="">Choose a person</option>
-              {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </select>
-          </label>
+          <label className="field">Asked who?<input type="text" name="telexAskedWho" defaultValue={askedWho} required /></label>
+          <label className="field">Who is following up?<input type="text" name="telexFollowUp" defaultValue={followUp} required /></label>
         </>
       ) : null}
       {stamps.telex ? <p className="muted">{stamps.telex}</p> : null}

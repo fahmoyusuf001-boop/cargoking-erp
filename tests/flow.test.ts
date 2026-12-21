@@ -13,8 +13,10 @@ import {
   doIssuedBlockers,
   doLodgedIssues,
   doStatusIssues,
+  matchTelexFollowUp,
   telexAnswerOf,
   telexDaysPending,
+  telexFollowUpText,
   telexReminderOpen,
   emptyClock,
   expiryState,
@@ -115,6 +117,19 @@ describe("delivery payments", () => {
     expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "" })[0]).toMatch(/Yes or No/);
     expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "no" }).join(" ")).toMatch(/Asked who/);
     expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "no", telexAskedWho: "Agent" }).join(" ")).toMatch(/following up/);
+    expect(doStatusIssues({ issued: false, doExpiry: "", guaranteeExpiry: "", hasGuarantee: false, telex: "no", telexAskedWho: "Agent", telexFollowUp: "Night desk" })).toEqual([]);
+    expect(telexFollowUpText({ stored: "user-1", userName: "Halima" })).toBe("Halima");
+    expect(telexFollowUpText({ name: "Night desk", stored: "user-1", userName: "Halima" })).toBe("Night desk");
+    expect(matchTelexFollowUp("Night desk", [{ id: "user-1", name: "Halima" }])).toEqual({ name: "Night desk", userId: null });
+    expect(matchTelexFollowUp("user-1", [{ id: "user-1", name: "Halima" }])).toEqual({ name: "Halima", userId: "user-1" });
+    expect(matchTelexFollowUp("Halima", [{ id: "user-1", name: "Halima" }])).toEqual({ name: "Halima", userId: "user-1" });
+    const form = readFileSync("src/components/do-status-form.tsx", "utf8");
+    expect(form).toContain('Asked who?<input type="text" name="telexAskedWho"');
+    expect(form).toContain('Who is following up?<input type="text" name="telexFollowUp"');
+    expect(form).not.toContain("<select name=\"telexFollowUpId\"");
+    const save = readFileSync("src/server/flow-store.ts", "utf8");
+    expect(save).toContain("telexFollowUpName: no ? followUp.name : null");
+    expect(save).toContain("matchTelexFollowUp(typedFollowUp, followUsers)");
     expect(doStatusIssues({ paid: true, hasPop: false, paidAt: "", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" }).join(" ")).toMatch(/Proof of payment/);
     expect(doStatusIssues({ paid: true, hasPop: true, paidAt: "2026-12-10T20:20", hasGuarantee: false, telex: "yes", telexConfirmedBy: "Halima" })).toEqual([]);
     expect(telexAnswerOf(true)).toBe("yes");

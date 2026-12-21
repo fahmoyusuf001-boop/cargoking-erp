@@ -14,7 +14,7 @@ import { depositAnswerOf } from "@/lib/deposits";
 import { prisma } from "@/lib/prisma";
 import { ExtraCharges } from "@/components/extra-charges";
 import { ChargeCorrectionForm } from "@/components/charge-correction-form";
-import { GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, toKsh } from "@/lib/office";
+import { GUARANTEE_SLOT, chargeLabel, doInvoiceSlot, POP_SLOT, telexFollowUpText, toKsh } from "@/lib/office";
 import { deliveryClock, scoreDo } from "@/lib/do-performance";
 import { telexAnswerOf } from "@/lib/office";
 import { canDecideChargeCorrection, canRequestChargeCorrection } from "@/lib/charge-correction";
@@ -38,8 +38,11 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
   const showPayForm = editable && (!payment || payment.status === "DRAFT" || payment.status === "REJECTED");
   const showRecord = editable && payment?.status === "APPROVED" && !row.doRecord?.paid;
   const showStatus = Boolean(row.doRecord?.paid);
-  const people = showStatus ? await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
   const telex = telexAnswerOf(row.doRecord?.telexConfirmed);
+  const followUpUser = showStatus && row.doRecord?.telexFollowUpId
+    ? await prisma.user.findUnique({ where: { id: row.doRecord.telexFollowUpId }, select: { name: true } })
+    : null;
+  const followUp = telexFollowUpText({ name: row.doRecord?.telexFollowUpName, userName: followUpUser?.name, stored: row.doRecord?.telexFollowUpId });
   const deposit = showStatus ? await prisma.containerDeposit.findUnique({ where: { blId: row.id } }) : null;
   const depositProof = row.files.find((file) => file.slotKey === "depositproof" && !file.superseded && !file.missingNote) || null;
   const depositProps = {
@@ -222,9 +225,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
             telex={telex}
             telexBy={row.doRecord?.telexConfirmedBy ?? ""}
             askedWho={row.doRecord?.telexAskedWho ?? ""}
-            followUpId={row.doRecord?.telexFollowUpId ?? ""}
-            currentUserId={user.id}
-            people={people}
+            followUp={followUp}
             issued={Boolean(row.doRecord?.issued)}
             doExpiry={row.doExpiry ?? ""}
             guaranteeExpiry={row.guaranteeExpiry ?? ""}

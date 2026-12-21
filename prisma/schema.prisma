@@ -1185,6 +1185,7 @@ model DoRecord {
   telexAskedWho    String?
   telexFollowUpId  String?
   telexFollowUp    User?        @relation("TelexFollowUp", fields: [telexFollowUpId], references: [id], onDelete: SetNull)
+  telexFollowUpName String?
   telexNoAt        DateTime?
   issued           Boolean      @default(false)
   issuedAt         DateTime?

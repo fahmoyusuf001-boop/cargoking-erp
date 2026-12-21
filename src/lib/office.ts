@@ -868,6 +868,22 @@ export function telexDaysPending(markedNoAt: Date | string | null | undefined, t
   return Math.max(0, daysBetween(day, today));
 }
 
+/** Show a saved follow-up as a readable name. Older rows stored a user id. */
+export function telexFollowUpText(input: { name?: string | null; userName?: string | null; stored?: string | null }): string {
+  return (input.name || "").trim() || (input.userName || "").trim() || (input.stored || "").trim();
+}
+
+/** Keep a typed follow-up name. Bind a user id only when the text matches one active user. */
+export function matchTelexFollowUp(typed: string, users: { id: string; name: string }[]): { name: string; userId: string | null } {
+  const name = typed.trim();
+  if (!name) return { name: "", userId: null };
+  const byId = users.find((user) => user.id === name);
+  if (byId) return { name: byId.name, userId: byId.id };
+  const byName = users.filter((user) => user.name.trim().toLowerCase() === name.toLowerCase());
+  if (byName.length === 1) return { name, userId: byName[0].id };
+  return { name, userId: null };
+}
+
 export function doStatusIssues(input: {
   paid?: boolean;
   paidAt?: string | null;
@@ -880,6 +896,7 @@ export function doStatusIssues(input: {
   telexConfirmedBy?: string | null;
   telexAskedWho?: string | null;
   telexFollowUpId?: string | null;
+  telexFollowUp?: string | null;
   lodged?: boolean;
   previouslyLodged?: boolean;
   depositNeeded?: boolean;
@@ -894,7 +911,7 @@ export function doStatusIssues(input: {
   if (!telex) issues.push("Choose Yes or No for telex release");
   if (telex === "yes" && !input.telexConfirmedBy?.trim()) issues.push("Confirmed by is required");
   if (telex === "no" && !input.telexAskedWho?.trim()) issues.push("Asked who? is required");
-  if (telex === "no" && !input.telexFollowUpId?.trim()) issues.push("Who is following up is required");
+  if (telex === "no" && !(input.telexFollowUp || input.telexFollowUpId || "").trim()) issues.push("Who is following up is required");
   issues.push(...doLodgedIssues({ lodged: input.lodged, previouslyLodged: input.previouslyLodged, telex }));
   if (input.issued) issues.push(...doIssuedBlockers({ telex, depositNeeded: input.depositNeeded, hasDepositProof: input.hasDepositProof }));
   if (input.issued && telex === "yes") {

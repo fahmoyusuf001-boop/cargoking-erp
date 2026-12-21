@@ -19,6 +19,7 @@ export async function POST(req: Request) {
       telex,
       telexConfirmedBy: fields.telexConfirmedBy || "",
       telexAskedWho: fields.telexAskedWho || "",
+      telexFollowUp: fields.telexFollowUp || fields.telexFollowUpId || "",
       telexFollowUpId: fields.telexFollowUpId || "",
       issued: fields.issued === "on",
       doExpiry: fields.doExpiry || "",
