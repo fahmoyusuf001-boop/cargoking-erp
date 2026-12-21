@@ -679,6 +679,20 @@ export function doRecordTab(input: { doPaid: boolean; issued: boolean }): "statu
   return null;
 }
 
+export type DoCurrentStatus = "D.O Lodged" | "D.O Lodged, No Telex" | "NOT LODGED";
+
+/**
+ * Latest D.O lodging and telex state for a file still on D.O Status.
+ * Lodged comes from DoRecord.lodged. Telex is released only when DoRecord.telexConfirmed is true.
+ * A lodged file with telex No, or with telex not yet answered, is "D.O Lodged, No Telex".
+ * A file that is not lodged is "NOT LODGED", whether telex is Yes, No, or unanswered.
+ */
+export function doCurrentStatus(input: { lodged?: boolean | null; telexConfirmed?: boolean | null }): DoCurrentStatus {
+  if (!input.lodged) return "NOT LODGED";
+  if (input.telexConfirmed === true) return "D.O Lodged";
+  return "D.O Lodged, No Telex";
+}
+
 /** Match a delivery-order search against the client, the BL, or a container number. */
 export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel: string; consigneeName?: string; containers?: { number: string }[] }): boolean {
   const needle = q.trim().toLowerCase();

@@ -7,7 +7,7 @@ import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { EstDate } from "@/components/est-date";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, daysWaitedTone, matchesDoSearch } from "@/lib/office";
+import { daysWaited, daysWaitedTone, doCurrentStatus, matchesDoSearch } from "@/lib/office";
 import { fieldConsigneeName } from "@/lib/field-loading";
 import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
@@ -194,9 +194,10 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         </section>
       ) : (
       <section className="section">
+        <div className="table-scroll">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>BL</th><th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
@@ -211,6 +212,14 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                     <div key={extra.id} className="pill amber">ADDITIONAL · {extra.label} · {extra.currency} {extra.amount.toLocaleString("en-KE")}</div>
                   ))}
                 </td>
+                {tab === "status" ? (
+                  <td className="do-current-status">
+                    {(() => {
+                      const current = doCurrentStatus({ lodged: row.lodged, telexConfirmed: row.telexConfirmed });
+                      return current === "D.O Lodged, No Telex" ? <span className="do-status-missing">{current}</span> : current;
+                    })()}
+                  </td>
+                ) : null}
                 <td>{row.entryNumber ? <>{row.entryNumber}{row.entryRegisteredAt ? <small style={{ display: "block" }}>{formatNairobiDateTime(row.entryRegisteredAt)}</small> : null}</> : "—"}</td>
                 <td>
                   {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}
@@ -254,6 +263,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
             ))}
           </tbody>
         </table>
+        </div>
         {visible.length === 0 ? <p className="muted">Nothing in this list.</p> : null}
         {tab === "rejected" ? visible.filter((row) => row.rejectReason).map((row) => (
           <p key={`${row.id}-reason`}><b>{row.blNumber}:</b> {row.rejectReason}</p>

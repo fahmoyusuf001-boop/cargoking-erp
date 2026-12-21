@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   afterRedo,
@@ -7,6 +8,7 @@ import {
   clientIssues,
   containerReturned,
   dashboardAlerts,
+  doCurrentStatus,
   doStatusIssues,
   telexAnswerOf,
   telexDaysPending,
@@ -118,6 +120,18 @@ describe("delivery payments", () => {
     expect(telexDaysPending(new Date("2026-12-12T12:00:00.000Z"), "2026-12-14")).toBe(2);
     expect(telexReminderOpen(new Date("2026-12-14T05:59:00.000Z"))).toBe(false);
     expect(telexReminderOpen(new Date("2026-12-14T06:00:00.000Z"))).toBe(true);
+  });
+
+  it("shows the latest D.O lodging and telex state", () => {
+    expect(doCurrentStatus({ lodged: true, telexConfirmed: true })).toBe("D.O Lodged");
+    expect(doCurrentStatus({ lodged: true, telexConfirmed: false })).toBe("D.O Lodged, No Telex");
+    expect(doCurrentStatus({ lodged: true, telexConfirmed: null })).toBe("D.O Lodged, No Telex");
+    expect(doCurrentStatus({ lodged: false, telexConfirmed: true })).toBe("NOT LODGED");
+    expect(doCurrentStatus({ lodged: false, telexConfirmed: false })).toBe("NOT LODGED");
+    expect(doCurrentStatus({ lodged: false, telexConfirmed: null })).toBe("NOT LODGED");
+    const page = readFileSync("src/app/(app)/delivery/page.tsx", "utf8");
+    expect(page).toContain('<th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th>');
+    expect(page).toContain("do-status-missing");
   });
 });
 
