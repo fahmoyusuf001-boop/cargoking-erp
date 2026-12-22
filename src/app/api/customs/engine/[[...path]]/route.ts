@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { canUseCustoms, isAdmin } from "@/lib/permissions";
+import { rowsFromCrossCheck, rowsFromDutyJob, rowsFromIdf } from "@/lib/previous-capture";
 import { getCurrentUser } from "@/lib/session";
 import { dutyFetch } from "@/server/duty-host";
+import { rememberPreviousRows } from "@/server/previous-values";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +15,25 @@ async function proxy(req: Request, path: string[]) {
   const admin = isAdmin(user) || isSuperAdmin(user);
   const adminOnly = req.method === "POST" && joined === "current_rates";
   if (adminOnly && !admin) return NextResponse.json({ error: "Only an admin can change current rates" }, { status: 403 });
-  const upstream = await dutyFetch(`/api/${joined}`, req, user.name, admin);
+  const raw = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.from(await req.arrayBuffer());
+  const upstream = await dutyFetch(`/api/${joined}`, req, user.name, admin, raw);
   const body = new Uint8Array(await upstream.arrayBuffer());
+  if (upstream.ok && req.method === "POST" && raw) {
+    try {
+      const text = new TextDecoder().decode(body);
+      if (joined === "jobs") {
+        const job = JSON.parse(raw.toString("utf8")) as { id?: string };
+        const saved = JSON.parse(text) as { id?: string };
+        await rememberPreviousRows(rowsFromDutyJob({ ...job, id: saved.id || job.id }));
+      } else if (joined === "crosscheck") {
+        await rememberPreviousRows(rowsFromCrossCheck(JSON.parse(text)));
+      } else if (joined === "idf") {
+        await rememberPreviousRows(rowsFromIdf(JSON.parse(text)));
+      }
+    } catch (error) {
+      console.warn("Previous values auto-save failed.", error instanceof Error ? error.message : error);
+    }
+  }
   const headers = new Headers();
   const type = upstream.headers.get("content-type");
   if (type) headers.set("content-type", type);

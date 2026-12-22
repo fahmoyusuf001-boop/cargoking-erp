@@ -19,5 +19,21 @@ export async function POST(req: Request) {
   const rows = (sheet?.getSheetValues() || []).filter(Array.isArray).map((row) => (row as unknown[]).slice(1));
   const imported = linesFromSheet(rows);
   const check = crossCheckLines({ ...DEFAULT_DUTY_PARAMS, fx: Number(form.get("fx")) || 130, freight: Number(form.get("freight")) || 0 }, imported);
+  try {
+    const { rowsFromCrossCheck } = await import("@/lib/previous-capture");
+    const { rememberPreviousRows } = await import("@/server/previous-values");
+    await rememberPreviousRows(rowsFromCrossCheck({
+      file: file.name,
+      sheet_total: check.sheetTotal,
+      lines: check.lines.map((line, index) => ({
+        no: index + 1,
+        desc: line.desc,
+        hs: line.hs,
+        inputs: { desc: line.desc, hs: line.hs, qty: line.qty, gw: line.gw, fob: line.fob, duty: line.duty, exc_rate: line.excRate },
+      })),
+    }));
+  } catch (error) {
+    console.warn("Previous values auto-save failed.", error instanceof Error ? error.message : error);
+  }
   return NextResponse.json({ check });
 }

@@ -29,7 +29,7 @@ export function startDutyHost() {
   child.on("exit", () => { child = null; });
 }
 
-export async function dutyFetch(pathname: string, req: Request, userName: string, admin = false) {
+export async function dutyFetch(pathname: string, req: Request, userName: string, admin = false, body?: Buffer) {
   startDutyHost();
   const url = new URL(req.url);
   const target = `http://127.0.0.1:${DUTY_PORT}${pathname}${url.search}`;
@@ -40,6 +40,6 @@ export async function dutyFetch(pathname: string, req: Request, userName: string
   headers.set("X-Duty-User", userName.slice(0, 24));
   if (admin) headers.set("X-Duty-Admin", "1");
   const init: RequestInit = { method: req.method, headers };
-  if (req.method !== "GET" && req.method !== "HEAD") init.body = Buffer.from(await req.arrayBuffer());
+  if (req.method !== "GET" && req.method !== "HEAD") init.body = (body ?? Buffer.from(await req.arrayBuffer())) as BodyInit;
   return fetch(target, init);
 }

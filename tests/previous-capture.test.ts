@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { rowsFromCrossCheck, rowsFromDutyJob, rowsFromIdf, rowsFromJson } from "../src/lib/previous-capture";
+
+const saved: Record<string, unknown>[] = [];
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+    previousValue: {
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => {
+        const index = saved.findIndex((row) => row.rowId === create.rowId);
+        if (index >= 0) saved[index] = { ...saved[index], ...create };
+        else saved.push(create);
+        return create;
+      }),
+    },
+  },
+}));
+
+describe("previous value capture", () => {
+  beforeEach(() => {
+    saved.length = 0;
+  });
+
+  it("builds deterministic duty calculator rows and skips blank lines", () => {
+    const job = {
+      id: "JOB1",
+      header: { consignee: "KAISH", supplier: "MILL", bl: "BL99", containers: "2X40FT", date: "2026-12-01" },
+      params: { fx: 130, freight: 100, vat: 0.16 },
+      lines: [
+        { desc: "", hs: "", qty: 0, gw: 0, fob: 0, duty: 0.25 },
+        { desc: "TOTAL", hs: "72107000", qty: 1, gw: 10, fob: 5, duty: 0.25 },
+        { desc: "steel coil", hs: "72107000", qty: 2, gw: 1000, fob: 500, duty: 0.25, exc_rate: 0 },
+      ],
+    };
+    const first = rowsFromDutyJob(job);
+    const second = rowsFromDutyJob(job);
+    expect(first).toHaveLength(1);
+    expect(first[0].rowId).toBe(second[0].rowId);
+    expect(first[0].rowId).toBe("ERP-ACD-JOB1-3-72107000");
+    expect(first[0].kind).toBe("ACD");
+    expect(first[0].sourceLabel).toBe("ERP Duty Calculator");
+    expect(first[0].importDutyPct).toBe(25);
+    expect(first[0].searchText).toContain("steel coil");
+    expect(first[0].searchText).toContain("kaish");
+    expect(first[0].searchText).toContain("bl99");
+    expect(JSON.stringify(first)).not.toMatch(/pdf|xlsx|image\/|base64/i);
+  });
+
+  it("builds cross check and IDF rows with stable ids", () => {
+    const cross = rowsFromCrossCheck({
+      file: "sheet.xlsx",
+      header: { bl: "BL77", consignee: "AYG", supplier: "SELLER" },
+      sheet_total: 1200,
+      lines: [
+        { no: 1, desc: "POLYESTER FIBER", hs: "55032000", inputs: { qty: 1, gw: 20, fob: 10, duty: 0, exc_rate: 0 }, cells: [{ key: "cv_usd", sheet: 12 }, { key: "total", sheet: 40 }] },
+        { no: 2, desc: "", hs: "", inputs: {} },
+      ],
+    });
+    expect(cross).toHaveLength(1);
+    expect(cross[0].rowId).toBe("ERP-CC-BL77-1-55032000");
+    expect(cross[0].sourceLabel).toBe("ERP Cross Check ACD");
+    expect(cross[0].customsValueUsd).toBe(12);
+    expect(rowsFromCrossCheck({ file: "sheet.xlsx", header: { bl: "BL77" }, lines: [{ no: 1, desc: "POLYESTER FIBER", hs: "55032000", inputs: { duty: 0 } }] })[0].rowId).toBe(cross[0].rowId);
+
+    const idf = rowsFromIdf({
+      idf: { idf_no: "26NBO123", importer: "KAISH", seller: "MILL" },
+      items: [{ no: 1, desc: "CHEMICAL FIBRE STAPLE", hs: "55129900", qty: 4, net: 80, fob: 40 }],
+    });
+    expect(idf[0].kind).toBe("IDF");
+    expect(idf[0].rowId).toBe("ERP-IDF-26NBO123-1-55129900");
+    expect(idf[0].idfNo).toBe("26NBO123");
+    expect(idf[0].consignee).toBe("KAISH");
+    expect(idf[0].supplier).toBe("MILL");
+    expect(idf[0].sourceLabel).toBe("ERP Confirm IDF Duty");
+    expect(idf[0].searchText).toContain("26nbo123");
+  });
+
+  it("upserts the same row id in place and stores no document bytes", async () => {
+    const { savePreviousRows } = await import("../src/server/previous-values");
+    const rows = rowsFromDutyJob({
+      id: "JOB2",
+      header: { consignee: "KAISH", bl: "BL1" },
+      lines: [{ desc: "steel coil", hs: "72107000", qty: 1, gw: 100, fob: 50, duty: 0.25 }],
+    });
+    await savePreviousRows(rows);
+    await savePreviousRows(rows.map((row) => ({ ...row, description: "steel coil updated", searchText: "steel coil updated" })));
+    expect(saved).toHaveLength(1);
+    expect(saved[0].description).toBe("steel coil updated");
+    expect(Object.keys(saved[0]).some((key) => /file|pdf|blob|bytes|document/i.test(key))).toBe(false);
+  });
+
+  it("accepts structured JSON rows and ignores file-like payloads", () => {
+    const rows = rowsFromJson({
+      rows: [
+        { rowId: "WA1", kind: "ACD", description: "polyester fiber", hsCode: "55032000", consignee: "KAISH", supplier: "MILL", reference: "BL5" },
+        { rowId: "WA2", description: "", hsCode: "55032000" },
+        { file: "invoice.pdf", bytes: "AAAA" },
+      ],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].rowId).toBe("WA1");
+    expect(rows[0].searchText).toContain("polyester fiber");
+  });
+});

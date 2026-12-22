@@ -86,6 +86,15 @@ export async function savePreviousRows(rows: PreviousRow[]): Promise<number> {
   return rows.length;
 }
 
+export async function rememberPreviousRows(rows: PreviousRow[]): Promise<void> {
+  if (!rows.length) return;
+  try {
+    await savePreviousRows(rows);
+  } catch (error) {
+    console.warn("Previous values auto-save failed.", error instanceof Error ? error.message : error);
+  }
+}
+
 export function rowsFromCsv(text: string): PreviousRow[] {
   const records = parseCsv(text);
   if (!records.length) return [];

@@ -23,6 +23,13 @@ export async function POST(req: Request) {
     const { stdout } = await run("pdftotext", ["-layout", target, "-"], { timeout: 20000, maxBuffer: 8_000_000 });
     const parsed = parseIdfText(stdout);
     if (!parsed) return NextResponse.json({ error: "This PDF is not a KRA Import Declaration Form" }, { status: 400 });
+    try {
+      const { rowsFromIdf } = await import("@/lib/previous-capture");
+      const { rememberPreviousRows } = await import("@/server/previous-values");
+      await rememberPreviousRows(rowsFromIdf({ idfNo: parsed.idfNo, lines: parsed.lines }));
+    } catch (error) {
+      console.warn("Previous values auto-save failed.", error instanceof Error ? error.message : error);
+    }
     return NextResponse.json({ fx: parsed.fx, lines: parsed.lines, note: `IDF ${parsed.idfNo || "read"}. Type the freight. The form does not set it.` });
   } finally {
     await unlink(target).catch(() => undefined);
