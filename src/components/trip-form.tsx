@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { addDays } from "@/lib/dates";
 import Link from "next/link";
-import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, destinationSuggestions, isNairobiDestination, normaliseContainer, ownTruck, rateOverridden, type DestinationCharge } from "@/lib/transport";
+import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, normaliseContainer, rateOverridden } from "@/lib/transport";
 
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
 
-export function TripForm({ trucks, containers, charges, rates, canAddRate }: { trucks: Truck[]; containers: Box[]; charges: DestinationCharge[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean }) {
+export function TripForm({ trucks, containers, rates, canAddRate }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean }) {
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState("");
   const [destination, setDestination] = useState("");
@@ -16,11 +16,8 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
   const [loading, setLoading] = useState("");
   const [fieldWarn, setFieldWarn] = useState("");
   const [fuel, setFuel] = useState(false);
-  const [extra, setExtra] = useState("");
   const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
   const box = containers.find((item) => item.number === normaliseContainer(container));
-  const nairobi = !destination || isNairobiDestination(destination);
-  const ideas = useMemo(() => destinationSuggestions(charges, destination, box?.client || ""), [charges, destination, box?.client]);
   const containerError = container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
   const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
   const due = loading ? addDays(loading, 14) : "";
@@ -38,7 +35,6 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
     }, 400);
     return () => clearTimeout(handle);
   }, [container, plate, loading]);
-  const own = truck ? ownTruck(truck.company) : false;
   const listed = rates.find((rate) => cityKey(rate.name) === cityKey(destination));
   const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
   return (
@@ -68,30 +64,12 @@ export function TripForm({ trucks, containers, charges, rates, canAddRate }: { t
         <input name="destination" required list="destinations" value={destination} onChange={(event) => {
           const value = event.target.value;
           setDestination(value);
-          setExtra("");
           const rate = rates.find((item) => cityKey(item.name) === cityKey(value));
           if (rate?.amount && rate.amount > 0) setBase(String(rate.amount));
         }} />
       </label>
       <datalist id="destinations">{rates.map((item) => <option key={item.name} value={item.name} />)}</datalist>
       {canAddRate ? <p><Link href="/transport/rates">Add a destination</Link></p> : null}
-      {!nairobi ? (
-        <>
-          <div>
-            <p>Previous charges for {destination}</p>
-            {ideas.rows.length ? ideas.rows.slice(0, 6).map((row, index) => <p key={`${row.container}-${index}`}>{row.client} · {row.container} · KSh {row.amount.toLocaleString("en-KE")}</p>) : <p className="muted">No earlier charge for this destination.</p>}
-          </div>
-          <label className="field">Extra transport (KES)
-            <input name="extraTransport" inputMode="decimal" required value={extra || (ideas.prefill ?? "")} onChange={(event) => setExtra(event.target.value)} />
-          </label>
-          {own ? <p>Cargoking Express Ltd trucks are not paid back.</p> : (
-            <label className="field">Payable to transporter (KES)
-              <input name="transporterExtra" inputMode="decimal" defaultValue={extra || ideas.prefill || ""} key={`pay-${extra || ideas.prefill || ""}`} />
-            </label>
-          )}
-          <label><input type="checkbox" name="extraConfirmed" value="yes" required /> I confirm this extra transport charge</label>
-        </>
-      ) : null}
       <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required value={base} onChange={(event) => setBase(event.target.value)} /></label>
       {listed?.amount && listed.amount > 0 ? <p className="muted">{overridden ? `Overridden. Current rate is KSh ${listed.amount.toLocaleString("en-KE")}` : "Using the current rate"}</p> : null}
       <label>Fuel paid on behalf

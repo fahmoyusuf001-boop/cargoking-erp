@@ -11,7 +11,6 @@ import {
   CONTAINER_DUPLICATE,
   CONTAINER_MISSING,
   DEFAULT_DROP_DAYS,
-  EXTRA_CONFIRM,
   TRUCK_MISSING,
   TRUCK_OPEN,
   cityKey,
@@ -41,7 +40,6 @@ import {
   returnProgress,
   smsDue,
   transportGapMessage,
-  type DestinationCharge,
 } from "@/lib/transport";
 import { OfficeError } from "@/server/office-store";
 import { saveUpload } from "@/server/stored-files";
@@ -190,22 +188,10 @@ async function containerCatalog() {
 }
 
 export async function tripFormData() {
-  const [trucks, destinations, catalog] = await Promise.all([
+  const [trucks, catalog] = await Promise.all([
     prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true }, select: { id: true } } }, orderBy: { registration: "asc" } }),
-    prisma.trip.findMany({
-      where: { extraTransport: { gt: 0 } },
-      include: { bl: true, container: true },
-      orderBy: { loadingDate: "desc" },
-      take: 200,
-    }),
     containerCatalog(),
   ]);
-  const charges: DestinationCharge[] = destinations.map((trip) => ({
-    client: clientLabel(trip.bl.officeClient, trip.bl.officeClientOther),
-    destination: trip.destinationName,
-    amount: num(trip.extraTransport),
-    container: trip.container?.number || "",
-  }));
   return {
     trucks: trucks.map((truck) => ({
       id: truck.id,
@@ -219,8 +205,6 @@ export async function tripFormData() {
       driverIdNo: truck.driver?.idNumber || "",
       driverLicence: truck.driver?.licenceNo || "",
     })),
-    charges,
-    destinations: [...new Set(destinations.map((trip) => trip.destinationName))].sort(),
     rates: (await prisma.tripRate.findMany({ where: { active: true }, orderBy: { name: "asc" } })).map((rate) => ({
       name: rate.name,
       amount: rate.amount == null ? null : num(rate.amount),
@@ -254,17 +238,14 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   const listedAmount = listed?.amount == null ? null : num(listed.amount);
   const overridden = rateOverridden(listedAmount, base);
   const nairobi = isNairobiDestination(destination);
-  const extra = nairobi ? 0 : num(input.extraTransport);
-  if (!nairobi && input.extraConfirmed !== "yes") throw new OfficeError(EXTRA_CONFIRM);
-  if (!nairobi && !(extra >= 0)) throw new OfficeError("Extra transport is required when the destination is not Nairobi");
+  const extra = 0;
   const fuelPaid = input.fuelPaid === "yes";
   const litres = fuelPaid ? num(input.fuelLitres) : 0;
   const price = fuelPaid ? num(input.fuelPrice) : 0;
   const receipt = fuelPaid ? text(input, "fuelReceipt") : "";
   if (fuelPaid && (!(litres > 0) || !(price > 0) || !receipt)) throw new OfficeError("Litres, price per litre and the receipt number are required when fuel is paid");
   const fuel = fuelCharge(litres, price);
-  const own = ownTruck(truck.ownerCompany) || truck.ownFleet;
-  const payable = own || nairobi ? 0 : num(input.transporterExtra || String(extra));
+  const payable = 0;
   const driver = text(input, "driverName")
     ? await prisma.driver.create({
         data: {
@@ -288,14 +269,14 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
       baseRate: base,
       baseRateOverridden: overridden,
       extraTransport: extra,
-      transporterExtra: own ? 0 : payable,
+      transporterExtra: payable,
       fuelPaid,
       fuelLitres: fuelPaid ? litres : null,
       fuelPrice: fuelPaid ? price : null,
       fuelReceipt: receipt || null,
       fuelTotal: fuel,
       paymentDue: day(paymentDueDate(loading)),
-      extraConfirmed: nairobi || input.extraConfirmed === "yes",
+      extraConfirmed: true,
       netOwed: netOwed({ base, extra, fuel }),
       open: true,
       recordedAt: new Date(),

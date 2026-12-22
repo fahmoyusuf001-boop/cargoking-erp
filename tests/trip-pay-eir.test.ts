@@ -100,6 +100,31 @@ describe("trip payment EIR block and amount edits", () => {
     expect(prisma.trip.create).toHaveBeenCalled();
   });
 
+  it("records an outside-Nairobi trip from the current rate with no extra transport", async () => {
+    vi.mocked(prisma.container.findMany).mockResolvedValue([{
+      id: "box3",
+      blId: "bl3",
+      number: "MSKU7654321",
+      size: "40FT",
+      bl: { blNumber: "BL3", consignee: { name: "KAISH" }, officeClient: "KAISH", officeClientOther: null, containers: [{ id: "box3" }], trips: [] },
+    }] as never);
+    vi.mocked(prisma.trip.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.truck.findFirst).mockResolvedValue({ id: "truck1", registration: "KAA1", ownerCompany: "OTHER", ownFleet: false, driverId: null, trips: [] } as never);
+    vi.mocked(prisma.tripRate.findFirst).mockResolvedValue({ amount: 220000 } as never);
+    vi.mocked(prisma.trip.create).mockResolvedValue({ id: "trip3" } as never);
+    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Meru", baseRate: "220000", extraTransport: "9000" });
+    expect(prisma.trip.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        destinationName: "Meru",
+        baseRate: 220000,
+        extraTransport: 0,
+        transporterExtra: 0,
+        extraConfirmed: true,
+        netOwed: 220000,
+      }),
+    });
+  });
+
   it("keeps a closed unpaid trip on Monthly trips and still blocks payment until the EIR is attached", async () => {
     const closed = {
       ...unpaidTrip,
