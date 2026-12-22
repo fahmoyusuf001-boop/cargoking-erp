@@ -414,6 +414,8 @@ def create_app(data_dir, port=8765):
             lines = []
             for item in parsed["items"]:
                 line = to_line({"desc": item.get("desc"), "hs": item.get("hs"), "qty": item.get("qty"), "gw": item.get("gw") or 0, "cbm": item.get("cbm") or 0, "amount": item.get("amount") or 0})
+                if item.get("qty") in (None, ""):
+                    line["qty"] = ""
                 if item.get("gw") in (None, ""):
                     line["gw"] = ""
                 if item.get("sqm") not in (None, ""):
@@ -421,9 +423,14 @@ def create_app(data_dir, port=8765):
                 lines.append(line)
             gw_total = sum(num(line.get("gw")) for line in lines)
             amount = sum(num(line.get("fob")) for line in lines)
+            freight = parsed.get("freight")
             note = "PDF packing list" if parsed["kind"] == "packing" else "PDF invoice: weights left blank where the invoice has none"
+            notes = [note]
+            if freight:
+                notes.append(f"Freight USD {freight:g} filled from the invoice")
             return jsonify(saved=os.path.basename(path), file=f.filename if f else os.path.basename(path), sheets=[{"name": "PDF", "n_items": len(lines)}],
-                           notes=[note], totals={"gw": gw_total, "cbm": sum(num(line.get("cbm")) for line in lines), "amount": amount},
+                           notes=notes, freight=freight, totals={"gw": gw_total, "cbm": sum(num(line.get("cbm")) for line in lines), "amount": amount,
+                                                                "fob": parsed.get("total_fob"), "cfr": parsed.get("total_cfr"), "freight": freight},
                            containers=[], lines=lines, chosen={"name": "PDF", "ok": True, "warnings": [], "n_items": len(lines)})
         try:
             r = import_packing_list(path, store.maps, sheet, override)

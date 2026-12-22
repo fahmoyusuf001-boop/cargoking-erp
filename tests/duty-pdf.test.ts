@@ -141,6 +141,108 @@ print(json.dumps({
     expect(result.total_freight).toBe(300);
   });
 
+  it("reads only the goods table on a cluttered proforma invoice and fills freight", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "duty-invoice-"));
+    const file = path.join(dir, "cluttered-proforma.pdf");
+    const script = `
+from reportlab.pdfgen import canvas
+import sys
+c = canvas.Canvas(sys.argv[1], pagesize=(612, 792))
+y = 760
+def line(text, x=36):
+    global y
+    c.drawString(x, y, text)
+    y -= 14
+for text in [
+    "EXAMPLE POLYMERS PRIVATE LIMITED",
+    "SURVEY NO. 370/1 (2), KACHIGAM, NANI DAMAN-396210 INDIA",
+    "PROFORMA INVOICE",
+    "Exporter: EXAMPLE POLYMERS PVT. LTD.    Invoice No MPR U3 220/26-27 Dtd.21.12.2026",
+    "Consignee: SAMPLE INDUSTRIES LIMITED, MOMBASA, MOI AVENUE",
+    "PIN : P000000000X    TEL. NO.: 9000000000",
+    "Payment : 30% ADVANCE USD 21600.00 AND REMAINING 70%",
+    "USD 50400.00 AGAINST BL",
+    "Vessel BY SEA    Port of Loading NHAVA SHEVA /INDIA",
+    "Port of Discharge MOMBASA, KENYA",
+]:
+    line(text)
+y -= 8
+c.drawString(36, y, "Marks & Nos")
+c.drawString(150, y, "Description of Goods")
+c.drawString(360, y, "Quantity")
+c.drawString(450, y, "Rate")
+c.drawString(520, y, "Amount")
+y -= 14
+c.drawString(70, y, "(1040 BAGS)")
+c.drawString(360, y, "Net. Wt/Kgs")
+c.drawString(450, y, "USD")
+c.drawString(530, y, "USD")
+y -= 16
+c.drawString(36, y, "MADE IN INDIA")
+c.drawString(150, y, "MASTERBATCH")
+c.drawString(300, y, "H.S.CODE")
+y -= 14
+c.drawString(150, y, "3206.19.00")
+y -= 16
+rows = [
+    ("1", "KP RTN BLUE SPL 1% (ROB BLUE LANCEE188)", "14000", "2.85", "39900.00"),
+    ("2", "CHOCOLATE BROWN 2005 1% KP", "4000", "2.45", "9800.00"),
+    ("3", "OIL LIBYA GREY", "4000", "2.95", "11800.00"),
+    ("4", "ORANGE S", "4000", "2.00", "8000.00"),
+]
+for no, desc, wt, rate, amount in rows:
+    c.drawString(120, y, no)
+    c.drawString(150, y, desc)
+    c.drawString(370, y, wt)
+    c.drawString(455, y, rate)
+    c.drawString(520, y, amount)
+    y -= 14
+y -= 10
+c.drawString(430, y, "TOTAL FOB")
+c.drawString(520, y, "69500.00")
+y -= 14
+c.drawString(400, y, "ADD: FREIGHT(MOMBASA)")
+c.drawString(520, y, "2500.00")
+y -= 14
+c.drawString(430, y, "TOTAL CFR")
+c.drawString(520, y, "72000.00")
+y -= 16
+for text in [
+    "NET WEIGHT: 26000.000 KGS",
+    "GROSS WEIGHT : 26093.600 KGS",
+    "CONTAINER : 1 X 20 FT",
+    "Bank details for Remittance are as hereunder:",
+    "USD account No. 100200300 with Example Bank, No 1, Wall Street",
+    "FED ABA 021000018 CHIPS UID 402260",
+    "Account No. 700800900 With EXAMPLE ROAD Branch",
+    "ADDRESS: EXAMPLE TOWERS, MUMBAI - 400092",
+]:
+    line(text)
+c.save()
+`;
+    execFileSync("python3", ["-c", script, file]);
+    const result = importPdf(file);
+    expect(result.status).toBe(200);
+    expect(result.body.lines).toHaveLength(4);
+    expect(result.body.lines.map((line: { desc: string }) => line.desc)).toEqual([
+      "KP RTN BLUE SPL 1% (ROB BLUE LANCEE188)",
+      "CHOCOLATE BROWN 2005 1% KP",
+      "OIL LIBYA GREY",
+      "ORANGE S",
+    ]);
+    expect(result.body.lines.map((line: { hs: string }) => line.hs)).toEqual(["32061900", "32061900", "32061900", "32061900"]);
+    expect(result.body.lines.map((line: { gw: number }) => line.gw)).toEqual([14000, 4000, 4000, 4000]);
+    expect(result.body.lines.map((line: { fob: number }) => line.fob)).toEqual([39900, 9800, 11800, 8000]);
+    expect(result.body.lines.every((line: { qty: number | string }) => line.qty === "")).toBe(true);
+    expect(result.body.freight).toBe(2500);
+    expect(result.body.totals.fob).toBe(69500);
+    expect(result.body.totals.cfr).toBe(72000);
+    const blob = JSON.stringify(result.body.lines);
+    expect(blob).not.toMatch(/SURVEY|PIN|BANK|NHAVA|396210|21600|50400|KACHIGAM/i);
+    const app = execFileSync("python3", ["-c", "print(open('vendor/dutycalc/app/dutycalc/static/app.js').read())"], { encoding: "utf8" });
+    expect(app).toContain("job.params.freight = Number(imp.freight)");
+  });
+
   it("no longer tells staff that packing lists must be Excel files", () => {
     const html = execFileSync("python3", ["-c", "print(open('vendor/dutycalc/app/dutycalc/static/index.html').read())"], { encoding: "utf8" });
     const server = execFileSync("python3", ["-c", "print(open('vendor/dutycalc/app/dutycalc/server.py').read())"], { encoding: "utf8" });
