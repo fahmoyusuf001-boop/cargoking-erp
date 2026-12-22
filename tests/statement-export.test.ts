@@ -87,6 +87,7 @@ describe("statement PDFs", () => {
       clientLabel: "KAISH",
       consigneeName: "DEMO Consignee",
       blNumber: "DEMOBL-OPEN",
+      containers: [{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }],
       goodsDescription: "DEMO GOODS",
       draft,
       extras: [],
@@ -96,13 +97,17 @@ describe("statement PDFs", () => {
     expect(text).toContain("CARGOKING EXPRESS LIMITED");
     expect(text).toContain("loving memory");
     expect(text).toContain("Client: KAISH");
+    expect(text).toContain("DEMOBL-OPEN 1X20FT + 2X40FT");
+    expect(text).toContain("Consignee: DEMO Consignee");
     expect(text).toContain("Period: 2026-12-01 to 2026-12-31");
     expect(text).toContain("Page 1 of 1");
     expect(text).not.toMatch(/Power Beyond Cargo/);
     const charges = await letterheadChargesPdf({
       blNumber: "DEMOBL-OPEN",
       client: "KAISH",
+      consignee: "DEMO Consignee",
       containers: "40 DEMO",
+      containerBadge: "1X40FT",
       goodsDescription: "DEMO GOODS",
       date: "2026-12-04",
       lines: [],
@@ -110,6 +115,8 @@ describe("statement PDFs", () => {
     writeFileSync("/tmp/statement-charges.pdf", charges);
     const chargesText = execFileSync("pdftotext", ["-layout", "/tmp/statement-charges.pdf", "-"], { encoding: "utf8" });
     expect(chargesText).toContain("Statement");
+    expect(chargesText).toContain("DEMOBL-OPEN 1X40FT");
+    expect(chargesText).toContain("Consignee: DEMO Consignee");
     expect(chargesText).toContain("loving memory");
     expect(chargesText).not.toMatch(/Power Beyond Cargo/);
   });

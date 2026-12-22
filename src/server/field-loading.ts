@@ -4,6 +4,7 @@ import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { containerSummary as containerSizeBadge } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -45,6 +46,7 @@ export type FieldFollowUp = {
 export type FieldQueueRow = {
   id: string;
   blNumber: string;
+  containerBadge: string;
   client: string;
   consignee: string;
   containers: string[];
@@ -78,7 +80,7 @@ const include = {
   client: { select: { name: true } },
   consignee: { select: { name: true } },
   shippingLine: { select: { name: true } },
-  containers: { select: { number: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
+  containers: { select: { number: true, size: true, containerType: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
   fieldLoadings: { include: { confirmedBy: { select: { name: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
@@ -103,7 +105,7 @@ function toRow(bl: {
   client: { name: string };
   consignee: { name: string };
   shippingLine: { name: string } | null;
-  containers: { number: string; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
+  containers: { number: string; size?: string | null; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
   fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null }[] }[];
@@ -133,6 +135,7 @@ function toRow(bl: {
   return {
     id: bl.id,
     blNumber: displayBlNumber(bl.blNumber),
+    containerBadge: containerSizeBadge(bl.containers),
     client: fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name }),
     consignee: fieldConsigneeName(bl.consignee.name),
     containers: openNumbers,

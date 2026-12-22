@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { createContext, useContext, useState } from "react";
+import { BlMark } from "@/components/bl-mark";
 
 type ContainerLine = { number: string; sizeType: string; discharge: string; gateIn: string };
 
@@ -16,12 +17,12 @@ export function UpdatesAccordion({ children }: { children: React.ReactNode }) {
   return <Accordion.Provider value={{ openId, toggle }}>{children}</Accordion.Provider>;
 }
 
-export function BlToggle({ id, blNumber }: { id: string; blNumber: string }) {
+export function BlToggle({ id, blNumber, containers }: { id: string; blNumber: string; containers?: { size?: string | null; kind?: string | null }[] }) {
   const { openId, toggle } = useContext(Accordion);
   const open = openId === id;
   return (
     <button type="button" className="linkish" aria-expanded={open} onClick={() => toggle(id)}>
-      {blNumber}
+      <BlMark blNumber={blNumber} containers={containers} />
     </button>
   );
 }

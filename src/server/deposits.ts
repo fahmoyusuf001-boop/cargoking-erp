@@ -13,6 +13,7 @@ import {
   shortAmount,
   type DepositAnswer,
 } from "@/lib/deposits";
+import { containerSummary } from "@/lib/office";
 import { clientLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { canRefundDeposits, canSeeDeposits, type Principal } from "@/lib/permissions";
@@ -182,6 +183,7 @@ export type DepositListRow = {
   id: string;
   blId: string;
   blNumber: string;
+  containerBadge: string;
   client: string;
   consignee: string;
   shippingLine: string;
@@ -214,7 +216,7 @@ export async function listContainerDeposits(user: Principal, refunded: boolean):
   const rows = await prisma.containerDeposit.findMany({
     where: { refunded, bl: access },
     include: {
-      bl: { include: { containers: { select: { number: true } }, consignee: { select: { name: true } } } },
+      bl: { include: { containers: { select: { number: true, size: true, containerType: true } }, consignee: { select: { name: true } } } },
       enteredBy: { select: { name: true } },
       refundedBy: { select: { name: true } },
     },
@@ -237,6 +239,7 @@ export async function listContainerDeposits(user: Principal, refunded: boolean):
       id: row.id,
       blId: row.blId,
       blNumber: row.bl.blNumber,
+      containerBadge: containerSummary(row.bl.containers),
       client: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
       consignee: row.bl.consignee.name,
       shippingLine: row.shippingLine,

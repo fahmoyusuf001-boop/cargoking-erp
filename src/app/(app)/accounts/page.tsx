@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatMoney } from "@/lib/money";
+import { containerSummary } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { accountsSummary, filesFor } from "@/server/queries";
@@ -37,7 +38,7 @@ export default async function AccountsHome() {
           <tbody>
             {files.map((file) => (
               <tr key={file.summary.id}>
-                <td><Link href={`/bls/${file.summary.id}`}>{file.summary.blNumber}</Link></td>
+                <td><Link href={`/bls/${file.summary.id}`}>{file.summary.blNumber}{file.full.containers.length ? ` ${containerSummary(file.full.containers)}` : ""}</Link></td>
                 <td>{file.summary.consigneeName}</td>
                 <td className="num">{formatMoney(file.full.profit.billed)}</td>
                 <td className="num">{formatMoney(file.full.profit.spent)}</td>

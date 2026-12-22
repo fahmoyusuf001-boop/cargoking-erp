@@ -96,7 +96,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
       <div className="page-head">
         <div>
           <p className="label">Delivery Order · {row.clientLabel}</p>
-          <h1>{row.blNumber} {row.urgent ? <span className="pill red">Urgent</span> : null}</h1>
+          <h1>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""} {row.urgent ? <span className="pill red">Urgent</span> : null}</h1>
           <p>{row.consigneeName} · {row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</p>
           {row.tag ? <p className={`pill ${row.tag.startsWith("DANGEROUS") ? "red" : "amber"}`}>{row.tag}</p> : null}
           {row.openTop ? <p className="pill red">OPEN TOP</p> : null}

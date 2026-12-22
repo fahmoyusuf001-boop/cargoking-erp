@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
-import { daysWaited, storageHoldLabel } from "@/lib/office";
+import { blWithContainers, daysWaited, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 import { updatesReportPdf, type ReportRow } from "@/lib/updates-report-pdf";
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
       received: formatDisplayDate(row.dateReceived),
       consignee: row.consigneeName,
       client: row.clientLabel || "—",
-      bl: row.blNumber,
+      bl: blWithContainers(row.blNumber, row.containers),
       goods: row.goodsDescription || "Not set",
       vessel: [row.vessel, row.voyage].filter(Boolean).join(" / ") || "—",
       cargo: row.cargoType === "LOOSE" ? `LOOSE CARGO · ${row.summary}` : row.summary,

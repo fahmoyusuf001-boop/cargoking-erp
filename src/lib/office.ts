@@ -234,17 +234,43 @@ export function buildContainerLines(count: number, size: ContainerSize, kind: Co
   return Array.from({ length: n }, () => ({ size, number: "", kind }));
 }
 
-export function containerSummary(lines: { size: string }[]): string {
+export function normalizeContainerSize(size: string | null | undefined, kind?: string | null): string {
+  const raw = (size || "").toUpperCase().replace(/['′`\s_-]/g, "");
+  const type = (kind || "").toUpperCase().replace(/[\s_-]+/g, "");
+  const highCube = /HC|HQ|HIGHCUBE/.test(raw) || type === "HIGHCUBE" || type === "HC" || type === "HQ";
+  if (!raw) return highCube ? "40HC" : "";
+  if (raw.startsWith("20") || raw.includes("20FT") || raw === "20") return highCube ? "20HC" : "20FT";
+  if (raw.startsWith("40") || raw.includes("40FT") || raw === "40") return highCube ? "40HC" : "40FT";
+  return raw;
+}
+
+export function containerSummary(lines: { size?: string | null; kind?: string | null; containerType?: string | null }[] | null | undefined): string {
+  if (!lines?.length) return "";
   const counts = new Map<string, number>();
+  let unknown = 0;
   for (const line of lines) {
-    const size = (line.size || "").toUpperCase();
-    if (!size) continue;
+    const size = normalizeContainerSize(line.size, line.kind || line.containerType);
+    if (!size) {
+      unknown += 1;
+      continue;
+    }
     counts.set(size, (counts.get(size) ?? 0) + 1);
   }
-  return [...counts.entries()]
+  if (counts.size === 0) return `${lines.length} CONT`;
+  const parts = [...counts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([size, n]) => `${n}X${size}`)
-    .join(", ");
+    .map(([size, n]) => `${n}X${size}`);
+  if (unknown) parts.push(`${unknown} CONT`);
+  return parts.join(" + ");
+}
+
+/** BL number with the container count and size, e.g. `12345678 6X40FT`. */
+export function blWithContainers(
+  blNumber: string,
+  lines: { size?: string | null; kind?: string | null; containerType?: string | null }[] | null | undefined,
+): string {
+  const badge = containerSummary(lines || []);
+  return badge ? `${blNumber} ${badge}` : blNumber;
 }
 
 const ISO_CONTAINER = /^[A-Z]{4}\d{7}$/;
@@ -1112,6 +1138,8 @@ export function chargeLinesForStatement(
     gateInDate: string | null;
     entryNumber: string;
     blNumber: string;
+    consigneeName?: string | null;
+    containers?: { size?: string | null; containerType?: string | null }[];
     goodsDescription?: string | null;
     draft: AccountingDraft;
     extras: { label?: string; ksh: number; invoiceRef?: string; sideBySide?: string }[];
@@ -1121,11 +1149,13 @@ export function chargeLinesForStatement(
   const money = accountingBreakdown(row.draft);
   const reference = row.entryNumber.trim() || row.blNumber;
   const goods = row.goodsDescription === undefined ? "" : ` · ${goodsLabel(row.goodsDescription)}`;
+  const shown = blWithContainers(row.blNumber, row.containers);
+  const who = row.consigneeName ? ` · ${row.consigneeName}` : "";
   const charges: ChargeSource[] = money.lines.map((line) => ({
     date: row.gateInDate,
     reference,
     blNumber: row.blNumber,
-    description: `${row.blNumber} · ${line.label}${goods}`,
+    description: `${shown}${who} · ${line.label}${goods}`,
     debit: line.ksh > 0 ? line.ksh : 0,
     credit: line.ksh < 0 ? round2(-line.ksh) : 0,
   }));
@@ -1135,7 +1165,7 @@ export function chargeLinesForStatement(
       date: row.gateInDate,
       reference,
       blNumber: row.blNumber,
-      description: `${row.blNumber} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
+      description: `${shown}${who} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
       debit: extra.ksh > 0 ? extra.ksh : 0,
       credit: extra.ksh < 0 ? round2(-extra.ksh) : 0,
     });

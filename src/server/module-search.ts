@@ -28,7 +28,7 @@ export async function findShipment(user: Principal, query: string): Promise<Ship
   const rows = await prisma.billOfLading.findMany({
     where: { AND: [{ id: { in: ids.map((row) => row.id) } }, access] },
     include: {
-      containers: { select: { number: true, dischargeDate: true, gatedInDate: true } },
+      containers: { select: { number: true, size: true, containerType: true, dischargeDate: true, gatedInDate: true } },
       doRecord: true,
       payments: { where: { kind: "DO" }, orderBy: { submittedAt: "desc" } },
       trips: { select: { id: true }, take: 1 },

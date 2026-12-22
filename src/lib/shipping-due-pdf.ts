@@ -53,7 +53,7 @@ export function shippingDuePdf(input: {
         String(index + 1),
         line.consignee,
         line.client,
-        line.blNumber,
+        line.containerBadge ? `${line.blNumber} ${line.containerBadge}` : line.blNumber,
         line.goods,
         line.shippingLine,
         line.containersLabel,

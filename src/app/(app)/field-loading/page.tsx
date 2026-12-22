@@ -126,7 +126,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 const latest = row.followUps[0];
                 return (
                   <tr key={row.id} className={loadingLate(row.waitingSince ? daysSinceDo(row.waitingSince, today) : null) ? "priority" : undefined}>
-                    <td>{row.blNumber}</td>
+                    <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                     <td>{row.client}</td>
                     <td>{row.consignee}</td>
                     <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
@@ -198,7 +198,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
             <tbody>
               {shown.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.blNumber}</td>
+                  <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
@@ -244,7 +244,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
             <tbody>
               {shown.map((row) => (
                 <tr key={row.id} className={row.late ? "entry-alert" : undefined}>
-                  <td>{row.blNumber}</td>
+                  <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>

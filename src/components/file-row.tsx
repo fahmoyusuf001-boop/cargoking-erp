@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { FullBl } from "@/lib/bl-view";
 import { formatDisplayDate } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 
 export function FileRow({
   item,
@@ -25,7 +26,7 @@ export function FileRow({
     <Link className={`file ${colour}`} href={`/bls/${item.summary.id}`}>
       <span className="stripe" />
       <span>
-        <strong>{item.summary.blNumber}</strong>
+        <strong>{item.summary.blNumber}{item.full.containers.length ? ` ${containerSummary(item.full.containers)}` : ""}</strong>
         <span className="muted"> · {item.summary.consigneeName}</span>
         <br />
         <small>

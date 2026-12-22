@@ -1,5 +1,5 @@
 import { isoDate, nairobiToday } from "@/lib/dates";
-import { clientLabel } from "@/lib/office";
+import { clientLabel, containerSummary } from "@/lib/office";
 import type { Principal } from "@/lib/permissions";
 import {
   delayDays,
@@ -30,7 +30,7 @@ export async function openTripsForPlate(query: string) {
   if (!needle) return [];
   const trips = await prisma.trip.findMany({
     where: { open: true, truckId: { not: null } },
-    include: { truck: true, container: true, bl: true },
+    include: { truck: true, container: true, bl: { include: { containers: { select: { size: true, containerType: true } } } } },
     orderBy: { loadingDate: "desc" },
   });
   return trips
@@ -41,6 +41,7 @@ export async function openTripsForPlate(query: string) {
       container: trip.container?.number || "—",
       client: clientLabel(trip.bl.officeClient, trip.bl.officeClientOther),
       blNumber: trip.bl.blNumber,
+      containerBadge: containerSummary(trip.bl.containers || []),
       loaded: isoDate(trip.loadingDate) || "—",
       destination: trip.destinationName,
       owner: trip.truck?.transporterName || trip.truck?.ownerCompany || "—",

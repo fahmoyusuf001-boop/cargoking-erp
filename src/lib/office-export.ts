@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
-import { accountingBreakdown, phaseLabel, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
+import { accountingBreakdown, blWithContainers, phaseLabel, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
 import type { AccountingRow, UpdateRow } from "@/server/office-store";
 
 function ksh(amount: number): string {
@@ -17,7 +17,7 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
     row.dateReceived ?? "",
     row.consigneeName,
     row.clientLabel,
-    row.blNumber,
+    blWithContainers(row.blNumber, row.containers),
     row.goodsDescription || "Not set",
     row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
     row.summary,
@@ -42,7 +42,7 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
       row.dateReceived ?? "",
       row.consigneeName,
       row.clientLabel,
-      row.blNumber,
+      blWithContainers(row.blNumber, row.containers),
       row.goodsDescription || "Not set",
       row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED",
       row.summary,
@@ -141,6 +141,7 @@ export function statementMatrix(rows: {
   clientLabel: string;
   consigneeName: string;
   blNumber: string;
+  containers?: { size?: string | null; containerType?: string | null }[];
   goodsDescription?: string;
   draft: AccountingRow["draft"];
   extras: { ksh: number }[];
@@ -153,8 +154,8 @@ export function statementMatrix(rows: {
       row.gateInDate ?? "",
       row.entryNumber,
       row.clientLabel,
-      row.consigneeName,
-      row.blNumber,
+      row.consigneeName || "—",
+      blWithContainers(row.blNumber, row.containers),
       row.goodsDescription || "Not set",
       row.gateInDate ?? "",
       row.draft.portCfs,
@@ -193,7 +194,7 @@ export function cleanStatementPdf(consignee: string, from: string | null, to: st
   for (const row of rows) {
     const money = accountingBreakdown(row.draft);
     grand += money.totalKsh;
-    doc.font("Helvetica-Bold").fontSize(12).text(row.blNumber);
+    doc.font("Helvetica-Bold").fontSize(12).text(blWithContainers(row.blNumber, row.containers));
     doc.font("Helvetica").fontSize(10).text(`${row.consigneeName} · ${row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · ${row.summary}`);
     doc.text(`ETA ${row.eta ?? "—"} · Gate in ${row.gateInDate ?? "—"} · ${row.draft.destination}`);
     doc.moveDown(0.4);
@@ -255,6 +256,7 @@ type LetterheadRow = {
   clientLabel: string;
   consigneeName: string;
   blNumber: string;
+  containers?: { size?: string | null; containerType?: string | null }[];
   goodsDescription?: string;
   vessel?: string;
   voyage?: string;
@@ -309,9 +311,9 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
       ...extraLines,
     ];
     room(48 + lines.length * 13);
-    page.drawText(row.blNumber, { x: SIDE, y, size: 11, font: bold, color: navy });
+    page.drawText(blWithContainers(row.blNumber, row.containers).slice(0, 90), { x: SIDE, y, size: 11, font: bold, color: navy });
     y -= 13;
-    const meta = `${row.clientLabel} · ${row.consigneeName} · ${row.goodsDescription || "Not set"} · ${row.vessel || "Vessel not set"} ${row.voyage || ""} · ${row.shippingLine || "Line not set"} · Discharge ${row.dischargeDate || "—"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
+    const meta = `Consignee: ${row.consigneeName || "—"} · ${row.clientLabel} · ${row.goodsDescription || "Not set"} · ${row.vessel || "Vessel not set"} ${row.voyage || ""} · ${row.shippingLine || "Line not set"} · Discharge ${row.dischargeDate || "—"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
     page.drawText(meta.slice(0, 95), { x: SIDE, y, size: 8.5, font, color: muted });
     y -= 15;
     for (const line of lines) {
@@ -385,7 +387,9 @@ export async function plainStatementXlsx(input: {
 export async function letterheadChargesPdf(input: {
   blNumber: string;
   client: string;
+  consignee?: string | null;
   containers: string;
+  containerBadge?: string | null;
   goodsDescription?: string | null;
   date: string;
   lines: ChargeSource[];
@@ -397,7 +401,7 @@ export async function letterheadChargesPdf(input: {
   const ink = rgb(0.09, 0.13, 0.18);
   const ledger = statementLedger(input.lines);
   const heading: StatementHeading = {
-    title: `Statement — ${input.blNumber}`,
+    title: `Statement — ${input.blNumber}${input.containerBadge ? ` ${input.containerBadge}` : ""}`,
     client: input.client,
     period: input.date || "—",
   };
@@ -414,7 +418,9 @@ export async function letterheadChargesPdf(input: {
     if (y - need < FOOTER) nextPage();
   };
   room(56);
-  page.drawText(`BL: ${input.blNumber}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
+  page.drawText(`BL: ${input.blNumber}${input.containerBadge ? ` ${input.containerBadge}` : ""}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`Consignee: ${(input.consignee || "—").slice(0, 80)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Description of Goods: ${(input.goodsDescription || "Not set").slice(0, 90)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;

@@ -27,7 +27,7 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
       <div className="page-head">
         <div>
           <p className="label">Empty Return</p>
-          <h1>{row.consignee} BL {row.blNumber}</h1>
+          <h1>{row.consignee} BL {row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</h1>
           <p>{row.client} · {row.shippingLine} · {row.progress}</p>
         </div>
         <Link className="btn secondary" href="/empty">Back</Link>

@@ -1,6 +1,7 @@
 import { DoPerformanceMark } from "@/components/do-performance-mark";
 import { DocLink } from "@/components/file-link";
 import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import type { DoScore } from "@/lib/do-performance";
 
 export type IssuedFile = { id: string; fileName: string };
@@ -58,7 +59,7 @@ export function IssuedDoRecord({ record, mark }: { record: IssuedDoView; mark?: 
     : "—";
   return (
     <article className="section" id={`do-card-${record.blNumber}`}>
-      <h2>{record.blNumber}</h2>
+      <h2>{record.blNumber}{record.containers.length ? ` ${containerSummary(record.containers)}` : ""}</h2>
       {mark ? <DoPerformanceMark score={mark} /> : null}
       <div className="kvs">
         <span>Client</span><b>{record.client || "—"}</b>

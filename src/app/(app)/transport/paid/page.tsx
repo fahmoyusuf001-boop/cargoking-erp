@@ -52,7 +52,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
                 <td>{row.truckLabel}</td>
                 <td>{row.container}</td>
                 <td>{row.emptyReturn}</td>
-                <td>{row.blNumber}</td>
+                <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                 <td>{row.client}</td>
                 <td>{row.owner}</td>
                 <td>{row.destination}</td>

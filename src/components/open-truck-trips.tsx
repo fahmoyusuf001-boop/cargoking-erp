@@ -1,4 +1,4 @@
-export function OpenTruckTrips({ trips, canClose, back }: { trips: { id: string; plate: string; container: string; client: string; blNumber: string; loaded: string; destination: string; owner: string }[]; canClose: boolean; back: string }) {
+export function OpenTruckTrips({ trips, canClose, back }: { trips: { id: string; plate: string; container: string; client: string; blNumber: string; containerBadge?: string; loaded: string; destination: string; owner: string }[]; canClose: boolean; back: string }) {
   if (!trips.length) return null;
   return (
     <section className="section">
@@ -12,7 +12,7 @@ export function OpenTruckTrips({ trips, canClose, back }: { trips: { id: string;
               <td>{trip.plate}</td>
               <td>{trip.container}</td>
               <td>{trip.client}</td>
-              <td>{trip.blNumber}</td>
+              <td>{trip.blNumber}{trip.containerBadge ? ` ${trip.containerBadge}` : ""}</td>
               <td>{trip.loaded}</td>
               <td>{trip.destination}</td>
               <td>{trip.owner}</td>

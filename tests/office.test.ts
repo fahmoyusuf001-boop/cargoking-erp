@@ -21,6 +21,7 @@ import {
   amountOrZero,
   buildContainerLines,
   containerSummary,
+  blWithContainers,
   daysWaited,
   daysWaitedTone,
   dischargeCountIssue,
@@ -108,7 +109,15 @@ describe("container lines", () => {
   });
 
   it("summarises mixed sizes", () => {
-    expect(containerSummary([{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }])).toBe("1X20FT, 2X40FT");
+    expect(containerSummary([{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }])).toBe("1X20FT + 2X40FT");
+    expect(containerSummary([{ size: "40'" }, { size: "40ft" }, { size: "40" }])).toBe("3X40FT");
+    expect(containerSummary([{ size: "20" }])).toBe("1X20FT");
+    expect(containerSummary([{ size: "40FT", containerType: "HIGH_CUBE" }, { size: "40HQ" }])).toBe("2X40HC");
+    expect(containerSummary([{ size: "" }, { size: "" }, { size: "" }])).toBe("3 CONT");
+    expect(containerSummary([])).toBe("");
+    expect(blWithContainers("12345678", [{ size: "40FT" }, { size: "40" }, { size: "40ft" }, { size: "40'" }, { size: "40FT" }, { size: "40FT" }])).toBe("12345678 6X40FT");
+    expect(blWithContainers("123456", [{ size: "20FT" }])).toBe("123456 1X20FT");
+    expect(blWithContainers("LOOSE1", [])).toBe("LOOSE1");
   });
 
   it("warns on a non-ISO container number and still allows it", () => {

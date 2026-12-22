@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
 import { isoDate } from "@/lib/dates";
-import { clientLabel, POP_SLOT, STATEMENT_CLIENTS } from "@/lib/office";
+import { clientLabel, containerSummary, POP_SLOT, STATEMENT_CLIENTS } from "@/lib/office";
 import { displayBlNumber } from "@/lib/field-loading";
 import { isAdmin } from "@/lib/permissions";
 import type { Principal } from "@/lib/permissions";
@@ -23,6 +23,7 @@ import {
 export type ClientReleaseRow = {
   id: string;
   blNumber: string;
+  containerBadge: string;
   client: string;
   consignee: string;
   container: string;
@@ -204,7 +205,7 @@ export async function listClientRelease(user: Principal, query: { q?: string; fi
       officeEntryNumber: true,
       client: { select: { name: true } },
       consignee: { select: { name: true } },
-      containers: { select: { number: true, dischargeDate: true }, orderBy: { number: "asc" } },
+      containers: { select: { number: true, size: true, containerType: true, dischargeDate: true }, orderBy: { number: "asc" } },
       doRecord: { select: { paid: true, issued: true } },
       payments: { where: { kind: "DO" }, select: { status: true }, orderBy: { createdAt: "desc" }, take: 1 },
       attachments: { where: { slotKey: POP_SLOT, superseded: false, missingNote: null }, select: { id: true }, take: 1 },
@@ -238,6 +239,7 @@ export async function listClientRelease(user: Principal, query: { q?: string; fi
       const row: ClientReleaseRow = {
         id: `${file.id}:${container.number}`,
         blNumber: displayBlNumber(file.blNumber),
+        containerBadge: containerSummary(file.containers),
         client: clientLabel(file.officeClient, file.officeClientOther) || file.client.name,
         consignee: file.consignee.name,
         container: container.number,

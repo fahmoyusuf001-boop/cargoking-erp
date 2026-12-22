@@ -8,6 +8,7 @@ export type PayableTrip = {
   date: string;
   container: string;
   blNumber: string;
+  containerBadge?: string;
   client: string;
   destination: string;
   truckLabel: string;
@@ -97,7 +98,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
                     </>
                   )}
                 </td>
-                <td>{row.blNumber}</td>
+                <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                 <td>{row.client}</td>
                 <td>{row.destination}</td>
                 <td>

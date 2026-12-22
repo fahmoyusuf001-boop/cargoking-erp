@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatDisplayDate, isoDate } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -10,7 +11,7 @@ export default async function FacilitationPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (!can(user, "ACCOUNTS", "view") && !user.roleKeys.includes("OWNER")) redirect("/");
-  const rows = await prisma.facilitationEntry.findMany({ include: { bl: true }, orderBy: { paidAt: "desc" } });
+  const rows = await prisma.facilitationEntry.findMany({ include: { bl: { include: { containers: { select: { size: true, containerType: true } } } } }, orderBy: { paidAt: "desc" } });
   const names = new Map((await prisma.user.findMany()).map((person) => [person.id, person.name]));
   return (
     <>
@@ -22,7 +23,7 @@ export default async function FacilitationPage() {
             {rows.map((row) => (
               <tr key={row.id}>
                 <td>{formatDisplayDate(isoDate(row.paidAt))}</td>
-                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
+                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}{containerSummary(row.bl.containers) ? ` ${containerSummary(row.bl.containers)}` : ""}</Link></td>
                 <td>{row.paidTo}</td>
                 <td>{names.get(row.paidById) || "Staff"}</td>
                 <td>{row.stage}</td>

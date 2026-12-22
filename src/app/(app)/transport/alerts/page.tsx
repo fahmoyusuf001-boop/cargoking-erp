@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { TransportTabs } from "@/components/transport-tabs";
 import { formatNairobiStamp } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { transportAlerts } from "@/server/transport-store";
@@ -19,7 +20,7 @@ export default async function TransportAlertsPage() {
           {alerts.map((alert) => (
             <tr key={alert.id}>
               <td>{formatNairobiStamp(alert.createdAt)}</td>
-              <td>{alert.bl?.blNumber || "—"}</td>
+              <td>{alert.bl ? `${alert.bl.blNumber}${containerSummary(alert.bl.containers) ? ` ${containerSummary(alert.bl.containers)}` : ""}` : "—"}</td>
               <td>{alert.message}</td>
               <td><span className={`pill ${alert.status === "OPEN" ? "amber" : "green"}`}>{alert.status === "OPEN" ? "Open" : "Resolved"}</span></td>
               <td>

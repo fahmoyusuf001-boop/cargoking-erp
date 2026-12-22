@@ -33,7 +33,9 @@ export async function GET(req: Request) {
     const buffer = await letterheadChargesPdf({
       blNumber: row.blNumber,
       client: row.clientLabel,
+      consignee: row.consigneeName,
       containers,
+      containerBadge: row.containerBadge,
       goodsDescription: row.goodsDescription,
       date: day,
       lines,

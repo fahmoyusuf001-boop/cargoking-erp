@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { formatDisplayDate, isoDate } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -10,7 +11,7 @@ export default async function GuaranteesPage() {
   const user = (await getCurrentUser())!;
   if (!can(user, "GUARANTEES", "view") && !can(user, "ACCOUNTS", "view")) redirect("/");
   const accounts = can(user, "ACCOUNTS", "view");
-  const rows = await prisma.guarantee.findMany({ include: { container: true, bl: true }, orderBy: { expiryDate: "asc" } });
+  const rows = await prisma.guarantee.findMany({ include: { container: true, bl: { include: { containers: { select: { size: true, containerType: true } } } } }, orderBy: { expiryDate: "asc" } });
   return (
     <>
       <div className="page-head"><div><p className="label">Containerised cargo only</p><h1>Empties and guarantees</h1></div></div>
@@ -24,7 +25,7 @@ export default async function GuaranteesPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
+                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}{containerSummary(row.bl.containers) ? ` ${containerSummary(row.bl.containers)}` : ""}</Link></td>
                 <td>{row.container.number}</td>
                 <td>{row.depot || "—"}</td>
                 <td>{row.dropStatus}</td>

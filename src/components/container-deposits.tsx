@@ -92,7 +92,7 @@ export async function ContainerDeposits({
           <tbody>
             {shown.map((row) => (
               <tr key={row.id} className={row.blId === pin ? "pin" : undefined}>
-                <td><Link href={fileHref(row)}>{row.blNumber}</Link></td>
+                <td><Link href={fileHref(row)}>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</Link></td>
                 <td>{base === "/delivery" ? fieldConsigneeName(row.consignee) : row.client}</td>
                 <td>{row.shippingLine}</td>
                 <td>{row.containers || "—"}</td>

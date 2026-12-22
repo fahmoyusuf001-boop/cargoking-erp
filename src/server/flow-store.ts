@@ -11,6 +11,7 @@ import { TRANSPORT_PAY, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, s
 import { tripStatementLines } from "@/server/transport-store";
 import { findUserByEmail } from "@/lib/users";
 import {
+  blWithContainers,
   afterRedo,
   allContainersReturned,
   amountOrZero,
@@ -18,6 +19,7 @@ import {
   chargeLabel,
   clientLabel,
   containerReturned,
+  containerSummary,
   dashboardAlerts,
   doInvoiceSlot,
   doStatusIssues,
@@ -215,6 +217,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
     return {
       id: bl.id,
       blNumber: bl.blNumber,
+      containerBadge: containerSummary(bl.containers),
       consigneeName: bl.consignee.name,
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
@@ -313,7 +316,7 @@ export async function listTelexPending(user: Principal) {
   const access = await officeAccessWhere(user, "DELIVERY");
   const rows = await prisma.doRecord.findMany({
     where: { telexConfirmed: false, bl: access },
-    include: { bl: { include: { consignee: true, shippingLine: true } }, telexFollowUp: { select: { name: true } } },
+    include: { bl: { include: { consignee: true, shippingLine: true, containers: { select: { size: true, containerType: true } } } }, telexFollowUp: { select: { name: true } } },
     orderBy: { telexNoAt: "asc" },
   });
   const ids = rows.map((row) => row.blId);
@@ -325,6 +328,7 @@ export async function listTelexPending(user: Principal) {
   return rows.map((row) => ({
     id: row.blId,
     blNumber: row.bl.blNumber,
+    containerBadge: containerSummary(row.bl.containers),
     client: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
     consignee: row.bl.consignee.name,
     shippingLine: row.bl.shippingLine?.name || "—",
@@ -390,6 +394,7 @@ export async function getDelivery(user: Principal, id: string) {
   return {
     id: bl.id,
     blNumber: bl.blNumber,
+    containerBadge: containerSummary(bl.containers),
     consigneeName: bl.consignee.name,
     clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
     cargoType: cargoOf(bl.cargoType),
@@ -726,7 +731,7 @@ export async function listApprovals() {
   const settings = await getSettings();
   const rows = await prisma.paymentRequest.findMany({
     where: { status: "PENDING" },
-    include: { bl: { include: { consignee: true, attachments: { where: { superseded: false } } } } },
+    include: { bl: { include: { consignee: true, containers: { select: { size: true, containerType: true } }, attachments: { where: { superseded: false } } } } },
     orderBy: { submittedAt: "asc" },
   });
   const open = await openPaymentBls();
@@ -737,6 +742,7 @@ export async function listApprovals() {
       id: row.id,
       blId: row.blId,
       blNumber: row.bl.blNumber,
+      containerBadge: containerSummary(row.bl.containers),
       clientLabel: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
       label: chargeLabel(row.kind, row.chargeType, row.description),
       additional: row.additional || row.kind === "EXTRA",
@@ -904,6 +910,8 @@ export async function listStatements(user?: Principal) {
     mapped.push({
       id: bl.id,
       blNumber: bl.blNumber,
+      containerBadge: containerSummary(bl.containers),
+      containers: bl.containers.map((container) => ({ size: container.size, containerType: container.containerType })),
       goodsDescription: (bl.goodsDescription || "").trim(),
       consigneeName: bl.consignee.name,
       clientKey: bl.officeClient ?? "",
@@ -1073,6 +1081,7 @@ export async function listEmpty(user: Principal, tab: "open" | "confirmed") {
     return {
       id: bl.id,
       blNumber: bl.blNumber,
+      containerBadge: containerSummary(bl.containers),
       consigneeName: bl.consignee.name,
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       gateInDate: gateIn,
@@ -1148,7 +1157,7 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
         dischargeDate: null,
         containers: { none: { OR: [{ gatedInDate: { not: null } }, { dischargeDate: { not: null } }] } },
       },
-      select: { id: true, blNumber: true, eta: true },
+      select: { id: true, blNumber: true, eta: true, containers: { select: { size: true, containerType: true } } },
     }),
     listDelivery(user, "pending"),
     listApprovals(),
@@ -1158,33 +1167,33 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
     expiryAlerts(),
     prisma.billOfLading.findMany({
       where: { containers: { some: { containerType: "REEFER" } } },
-      select: { id: true, blNumber: true, payments: { where: { kind: "PLUGGING" }, select: { amount: true } } },
+      select: { id: true, blNumber: true, containers: { select: { size: true, containerType: true } }, payments: { where: { kind: "PLUGGING" }, select: { amount: true } } },
     }),
     prisma.officeAlert.findMany({ where: { userId: user.id, kind: "TELEX_PENDING", status: "OPEN" }, take: 20, orderBy: { createdAt: "desc" } }),
   ]);
   const items = dashboardAlerts(user.roleKeys, {
     today,
-    urgentPayments: delivery.rows.filter((row) => row.urgent).map((row) => ({ id: row.id, blNumber: row.blNumber })),
-    rejected: rejected.rows.map((row) => ({ id: row.id, blNumber: row.blNumber })),
-    pendingApprovals: approvals.map((row) => ({ id: row.blId, blNumber: row.blNumber, label: row.label })),
-    missingCfs: statements.rows.filter((row) => !row.complete).map((row) => ({ id: row.id, blNumber: row.blNumber })),
+    urgentPayments: delivery.rows.filter((row) => row.urgent).map((row) => ({ id: row.id, blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber })),
+    rejected: rejected.rows.map((row) => ({ id: row.id, blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber })),
+    pendingApprovals: approvals.map((row) => ({ id: row.blId, blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber, label: row.label })),
+    missingCfs: statements.rows.filter((row) => !row.complete).map((row) => ({ id: row.id, blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber })),
     emptyAlerts: empties.rows
       .filter((row) => row.clock.due || row.clock.overdue || row.containers.some((container) => container.missing.length))
       .map((row) => ({
         id: row.id,
-        blNumber: row.blNumber,
+        blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber,
         detail: row.clock.overdue ? `${row.clock.detentionDays} detention day(s)` : row.clock.due ? `${row.clock.daysLeft} day(s) left` : "Return fields are missing",
       })),
     expiryAlerts: expiries,
     pluggingAlerts: reefers
       .filter((bl) => !bl.payments.some((row) => num(row.amount) > 0))
-      .map((bl) => ({ id: bl.id, blNumber: bl.blNumber, detail: "Reefer plugging charge not recorded yet" })),
+      .map((bl) => ({ id: bl.id, blNumber: blWithContainers(bl.blNumber, bl.containers), detail: "Reefer plugging charge not recorded yet" })),
     incompletePrevious: statements.rows
       .filter((row) => row.monthKey === previousMonthKey(today) && !row.complete)
-      .map((row) => ({ id: row.id, blNumber: row.blNumber })),
+      .map((row) => ({ id: row.id, blNumber: row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber })),
     etasDue: updates
       .filter((row) => isoDate(row.eta)! <= today)
-      .map((row) => ({ id: row.id, blNumber: row.blNumber })),
+      .map((row) => ({ id: row.id, blNumber: blWithContainers(row.blNumber, row.containers) })),
   });
   for (const note of telexNotes) {
     items.push({ tone: "amber", title: "Telex pending", detail: note.message, href: note.blId ? `/delivery/${note.blId}?tab=status` : "/delivery?tab=telex" });
@@ -1196,14 +1205,15 @@ export async function expiryAlerts() {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({
     where: { doRecord: { isNot: null }, payments: { some: { kind: "DO", status: "APPROVED" } } },
-    include: { doRecord: true },
+    include: { doRecord: true, containers: { select: { size: true, containerType: true } } },
   });
   return rows.flatMap((bl) => {
     const items: { id: string; blNumber: string; detail: string }[] = [];
     const doState = expiryState(isoDate(bl.doRecord?.doExpiry), today);
     const guarantee = expiryState(isoDate(bl.doRecord?.guaranteeExpiry), today);
-    if (doState === "soon" || doState === "overdue") items.push({ id: bl.id, blNumber: bl.blNumber, detail: `DO expiry ${doState}` });
-    if (guarantee === "soon" || guarantee === "overdue") items.push({ id: bl.id, blNumber: bl.blNumber, detail: `Guarantee expiry ${guarantee}` });
+    const shown = blWithContainers(bl.blNumber, bl.containers);
+    if (doState === "soon" || doState === "overdue") items.push({ id: bl.id, blNumber: shown, detail: `DO expiry ${doState}` });
+    if (guarantee === "soon" || guarantee === "overdue") items.push({ id: bl.id, blNumber: shown, detail: `Guarantee expiry ${guarantee}` });
     return items;
   });
 }

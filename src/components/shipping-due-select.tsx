@@ -11,6 +11,7 @@ export type ShippingDueRow = {
   consignee: string;
   client: string;
   blNumber: string;
+  containerBadge?: string;
   entry: string;
   shippingLine: string;
   containersLabel: string;
@@ -115,7 +116,7 @@ export function ShippingDueSelect({
                 <td>{index + 1}</td>
                 <td>{row.consignee}</td>
                 <td>{row.client}</td>
-                <td>{row.blNumber}</td>
+                <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                 <td>{row.entry}</td>
                 <td>{row.shippingLine}</td>
                 <td>{row.containersLabel}</td>

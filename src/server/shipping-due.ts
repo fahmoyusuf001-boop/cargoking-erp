@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { formatDisplayDate, formatNairobiStamp, isoDate, nairobiToday } from "@/lib/dates";
-import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, dangerousTag, extraPopSlot, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays, showsInProcessedPayments } from "@/lib/office";
+import { POP_SLOT, amountMismatch, chargeLabel, clientLabel, containerSummary, dangerousTag, extraPopSlot, hasOpenTop, normalizeContainerKind, plugLabel, reeferPlugDays, showsInProcessedPayments } from "@/lib/office";
 import { can, isAdmin, type Principal } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { dueSettlement, dueTotals, nextScdNumber, pickDueLines, shippingClearedLines, shippingDueLines, type DueChargeInput, type DueLine } from "@/lib/shipping-due";
@@ -48,6 +48,7 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
     consignee: row.bl.consignee.name,
     client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
     blNumber: row.bl.blNumber,
+    containerBadge: containerSummary(row.bl.containers),
     goods: [
       (row.bl.goodsDescription || "").trim() || "Not set",
       dangerousTag(row.bl.dangerousCargo, row.bl.imdgClass) || "",
@@ -98,7 +99,7 @@ export async function listShippingDue(onDate: string | null): Promise<{ lines: D
 export async function listProcessedPayments() {
   const rows = await prisma.paymentRequest.findMany({
     where: { NOT: { status: "VOID" }, OR: [{ kind: "DO", bl: { doRecord: { is: { paid: true } } } }, { paidAmount: { not: null } }] },
-    include: { bl: { include: { consignee: true, doRecord: true, attachments: { where: { superseded: false } } } } },
+    include: { bl: { include: { consignee: true, containers: { select: { size: true, containerType: true } }, doRecord: true, attachments: { where: { superseded: false } } } } },
     orderBy: { paidAt: "desc" },
   });
   return rows.flatMap((row) => {
@@ -118,6 +119,7 @@ export async function listProcessedPayments() {
     return [{
       id: row.id,
       blNumber: row.bl.blNumber,
+      containerBadge: containerSummary(row.bl.containers),
       consignee: row.bl.consignee.name,
       client: clientLabel(row.bl.officeClient, row.bl.officeClientOther) || "—",
       additional: row.additional || row.kind === "EXTRA",

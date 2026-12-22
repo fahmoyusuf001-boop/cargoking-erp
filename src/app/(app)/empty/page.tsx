@@ -62,7 +62,7 @@ export default async function EmptyPage({ searchParams }: { searchParams: Promis
                 <td>{board.openAlerts.has(row.id) ? <span title="This file has an empty-return alert. check Alerts tab">⚠️</span> : null}</td>
                 <td>{row.client}</td>
                 <td>{fieldConsigneeName(row.consignee)}</td>
-                <td><Link href={`/empty/${row.id}`}>{row.blNumber}</Link></td>
+                <td><Link href={`/empty/${row.id}`}>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</Link></td>
                 <td>{row.shippingLine}</td>
                 <td>{row.progress}</td>
                 <td>{row.guaranteeExpiry ? <span className={`pill ${row.tone}`}>{formatDisplayDate(row.guaranteeExpiry)}</span> : "—"}</td>

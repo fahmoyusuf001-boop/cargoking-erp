@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DocLink } from "@/components/file-link";
 import { formatNairobiStamp } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { getCurrentUser } from "@/lib/session";
@@ -11,7 +12,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   const q = ((await searchParams).q || "").trim();
   const rows = await prisma.attachment.findMany({
     where: q ? { OR: [{ fileName: { contains: q, mode: "insensitive" } }, { slotKey: { contains: q, mode: "insensitive" } }, { bl: { blNumber: { contains: q, mode: "insensitive" } } }] } : {},
-    include: { bl: true },
+    include: { bl: { include: { containers: { select: { size: true, containerType: true } } } } },
     orderBy: { uploadedAt: "desc" },
     take: 80,
   });
@@ -33,7 +34,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             {visible.map((row) => (
               <tr key={row.id}>
                 <td>{row.missingNote ? <span className="warn">{row.missingNote}</span> : <DocLink href={`/api/attachments/${row.id}`}>{row.fileName}</DocLink>}{row.superseded ? " (older)" : ""}</td>
-                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}</Link></td>
+                <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}{containerSummary(row.bl.containers) ? ` ${containerSummary(row.bl.containers)}` : ""}</Link></td>
                 <td>{row.slotKey}</td>
                 <td>v{row.version}</td>
                 <td>{formatNairobiStamp(row.uploadedAt)}</td>

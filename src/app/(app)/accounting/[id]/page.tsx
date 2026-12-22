@@ -33,7 +33,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
       <div className="page-head">
         <div>
           <p className="label">Statement · {row.monthKey} · {row.clientLabel}</p>
-          <h1>{row.blNumber}</h1>
+          <h1>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</h1>
         </div>
         <div className="row">
           <Link className="btn secondary" href="/accounting?tab=statements">Back</Link>

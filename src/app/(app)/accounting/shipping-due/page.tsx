@@ -102,7 +102,7 @@ export default async function ShippingDuePage({ searchParams }: { searchParams: 
             <tbody>
               {processed.map((row) => (
                 <tr key={row.id} className={row.mismatch ? "priority" : undefined}>
-                  <td>{row.blNumber}{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
+                  <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}{row.additional ? <div className="pill amber">ADDITIONAL</div> : null}</td>
                   <td>{row.client}</td>
                   <td>{row.label}{row.mismatch ? <div className="pill red">Mismatch {row.currency} {row.paid.toLocaleString("en-KE")} paid vs {row.approved.toLocaleString("en-KE")} approved ({row.difference > 0 ? "+" : ""}{row.difference.toLocaleString("en-KE")})</div> : null}</td>
                   <td>{row.currency} {row.requested.toLocaleString("en-KE")}</td>

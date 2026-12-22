@@ -109,7 +109,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <td>{row.consigneeName}</td>
       <td>{row.clientLabel || "—"}</td>
       <td>
-        <BlToggle id={row.id} blNumber={row.blNumber} />
+        <BlToggle id={row.id} blNumber={row.blNumber} containers={row.containers} />
         {(() => {
           const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther);
           return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"} title={flag.text}>{flag.label}</span> : null;

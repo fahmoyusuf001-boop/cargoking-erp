@@ -64,7 +64,7 @@ export default async function ClientReleasePage({ searchParams }: { searchParams
           <article key={row.id} className="section portal-card">
             <div className="portal-card-head">
               <div>
-                <p className="label">{row.blNumber}</p>
+                <p className="label">{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</p>
                 <h2>{row.container}</h2>
                 <p className="muted">{row.consignee} · {row.client}</p>
               </div>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DocLink } from "@/components/file-link";
 import { parseMonthQuery } from "@/lib/dates";
+import { containerSummary } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
@@ -28,7 +29,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       </div>
       {rows.map((row) => (
         <section className="section" key={row.id}>
-          <h2>{row.blNumber} · {row.consignee} · {row.client}</h2>
+          <h2>{row.blNumber}{row.containers.length ? ` ${containerSummary(row.containers)}` : ""} · {row.consignee} · {row.client}</h2>
           <p>
             {transport ? <Link href={`/transport/month?bl=${encodeURIComponent(row.blNumber)}`}>Trip record</Link> : null}
             {empty ? <> {transport ? "· " : null}<Link href={`/empty/${row.id}`}>Empty return</Link></> : null}

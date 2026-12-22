@@ -34,7 +34,7 @@ export default async function CorrectionsPage({ searchParams }: { searchParams: 
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.blNumber}<div className="muted">{row.consignee}</div></td>
+                <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}<div className="muted">{row.consignee}</div></td>
                 <td><span className="pill amber">{row.action === "VOID" ? "VOID" : "EDIT"}</span> {row.label} · {row.currency}</td>
                 <td>{row.requestedByName}<div className="muted">{formatNairobiDateTime(row.requestedAt)}</div></td>
                 <td>{row.diffs.map((diff) => <div key={diff.field}>{diff.field}: {diff.from} → {diff.to}</div>)}</td>

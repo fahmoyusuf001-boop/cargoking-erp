@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
+import { BlMark } from "@/components/bl-mark";
 import { CorrectionBanner } from "@/components/correction-banner";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
@@ -58,7 +59,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
             <tbody>
               {approvals.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.blNumber}</td>
+                  <td><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></td>
                   <td>{row.clientLabel}</td>
                   <td>{row.additional ? <span className="pill amber">ADDITIONAL</span> : null} {row.doPayment ? "DO payment" : row.label}{row.duplicate ? <div className="pill red">Possible double payment</div> : null}</td>
                   <td>{row.currency} {row.amount.toLocaleString("en-KE")} · KSH {row.ksh.toLocaleString("en-KE")}</td>
@@ -122,7 +123,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
           {reminder.length ? (
             <section className="section">
               <h2>Previous month still incomplete</h2>
-              {reminder.map((row) => <p key={row.id}><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link> · {row.clientLabel}</p>)}
+              {reminder.map((row) => <p key={row.id}><Link href={`/accounting/${row.id}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link> · {row.clientLabel}</p>)}
             </section>
           ) : null}
           {months.map((month) => {
@@ -158,7 +159,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                       <DocLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</DocLink>
                     </div>
                     <table>
-                      <thead><tr><th>Gate in</th><th>BL</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
+                      <thead><tr><th>Gate in</th><th>BL</th><th>Consignee</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
                       <tbody>
                         {inMonth.filter((row) => row.clientLabel === client).map((row) => {
                           const money = accountingBreakdown(row.draft);
@@ -166,7 +167,8 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                           return (
                             <tr key={row.id} className={row.complete ? undefined : "priority"}>
                               <td>{formatDisplayDate(row.gateInDate)}</td>
-                              <td><Link href={`/accounting/${row.id}`}>{row.blNumber}</Link>{row.vessel ? <div>{row.vessel}{row.voyage ? ` / ${row.voyage}` : ""} · {row.shippingLine || "Line not set"}</div> : null}</td>
+                              <td><Link href={`/accounting/${row.id}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link>{row.vessel ? <div>{row.vessel}{row.voyage ? ` / ${row.voyage}` : ""} · {row.shippingLine || "Line not set"}</div> : null}</td>
+                              <td>{row.consigneeName || "—"}</td>
                               <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}</td>
                               <td>{row.entryNumber || "—"}</td>
                               <td>

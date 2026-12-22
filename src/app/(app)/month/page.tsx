@@ -3,6 +3,7 @@ import { FileRow } from "@/components/file-row";
 import { SheetLink } from "@/components/file-link";
 import { formatMonthLabel, nairobiToday, parseMonthQuery, shiftMonth } from "@/lib/dates";
 import { formatContainerQty, formatMoney } from "@/lib/money";
+import { containerSummary } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { compareUrgency } from "@/lib/urgency";
 import { getCurrentUser } from "@/lib/session";
@@ -70,7 +71,7 @@ export default async function MonthPage({ searchParams }: { searchParams: Promis
           <tbody>
             {sorted.map((row) => (
               <tr key={row.summary.id}>
-                <td><Link href={`/bls/${row.summary.id}`}>{row.summary.blNumber}</Link></td>
+                <td><Link href={`/bls/${row.summary.id}`}>{row.summary.blNumber}{row.full.containers.length ? ` ${containerSummary(row.full.containers)}` : ""}</Link></td>
                 <td>{row.summary.consigneeName}</td>
                 <td>{formatContainerQty(row.full.cargoType, row.full.containers.map((container) => container.size))}</td>
                 <td>{row.summary.stageLabel}</td>

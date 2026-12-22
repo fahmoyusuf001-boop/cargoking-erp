@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BlMark } from "@/components/bl-mark";
 import { ClearDoEntryAlert } from "@/components/clear-do-alert";
 import { ShippingLineEdit } from "@/components/shipping-line-edit";
 import { Tabs } from "@/components/tabs";
@@ -136,7 +137,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
             <tbody>
               {telexRows.map((row) => (
                 <tr key={row.id} className={row.id === pin ? "pin" : undefined}>
-                  <td><Link href={`/delivery/${row.id}?tab=status`}>{row.blNumber}</Link></td>
+                  <td><Link href={`/delivery/${row.id}?tab=status`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link></td>
                   <td>{fieldConsigneeName(row.consignee)}</td>
                   <td>{row.shippingLine}</td>
                   <td>{row.askedWho}</td>
@@ -206,7 +207,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 <td>{fieldConsigneeName(row.consigneeName)}</td>
                 <td>
-                  <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}>{row.blNumber}</Link>
+                  <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link>
                   {row.additional ? <div className="pill amber">ADDITIONAL</div> : null}
                   {row.unpaidExtras.map((extra) => (
                     <div key={extra.id} className="pill amber">ADDITIONAL · {extra.label} · {extra.currency} {extra.amount.toLocaleString("en-KE")}</div>
@@ -272,7 +273,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         </div>
         {visible.length === 0 ? <p className="muted">Nothing in this list.</p> : null}
         {tab === "rejected" ? visible.filter((row) => row.rejectReason).map((row) => (
-          <p key={`${row.id}-reason`}><b>{row.blNumber}:</b> {row.rejectReason}</p>
+          <p key={`${row.id}-reason`}><b><BlMark blNumber={row.blNumber} badge={row.containerBadge} />:</b> {row.rejectReason}</p>
         )) : null}
       </section>
       )}

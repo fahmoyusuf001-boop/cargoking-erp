@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SheetLink } from "@/components/file-link";
 import { isSuperAdmin } from "@/lib/account-guards";
+import { containerSummary } from "@/lib/office";
 import { isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { LOST_UPLOAD_MESSAGE } from "@/server/stored-files";
@@ -12,7 +13,7 @@ export default async function MissingAttachmentsPage() {
   if (!isAdmin(user)) redirect("/");
   const rows = await prisma.attachment.findMany({
     where: { missingNote: { not: null } },
-    include: { bl: { select: { blNumber: true } } },
+    include: { bl: { select: { blNumber: true, containers: { select: { size: true, containerType: true } } } } },
     orderBy: { uploadedAt: "desc" },
   });
   return (
@@ -31,7 +32,7 @@ export default async function MissingAttachmentsPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td><Link href={`/files/${row.blId}/audit`}>{row.bl.blNumber}</Link></td>
+                <td><Link href={`/files/${row.blId}/audit`}>{row.bl.blNumber}{containerSummary(row.bl.containers) ? ` ${containerSummary(row.bl.containers)}` : ""}</Link></td>
                 <td>{row.fileName}</td>
                 <td>{row.slotKey}</td>
                 <td>v{row.version}</td>

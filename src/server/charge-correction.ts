@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { containerSummary } from "@/lib/office";
 import {
   applyChargeFields,
   canDecideChargeCorrection,
@@ -225,7 +226,7 @@ export async function listPendingChargeCorrections() {
   const rows = await prisma.chargeCorrection.findMany({
     where: { status: "PENDING" },
     orderBy: { requestedAt: "asc" },
-    include: { payment: true, bl: { select: { blNumber: true, consignee: { select: { name: true } } } } },
+    include: { payment: true, bl: { select: { blNumber: true, consignee: { select: { name: true } }, containers: { select: { size: true, containerType: true } } } } },
   });
   return rows.map((row) => {
     const before = readSnapshot(row.before) ?? snapshotOf(row.payment);
@@ -236,6 +237,7 @@ export async function listPendingChargeCorrections() {
       paymentId: row.paymentId,
       blId: row.blId,
       blNumber: row.bl.blNumber,
+      containerBadge: containerSummary(row.bl.containers),
       consignee: row.bl.consignee.name,
       action,
       reason: row.reason,

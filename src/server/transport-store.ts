@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isoDate, nairobiToday } from "@/lib/dates";
-import { clientLabel, containerReturned, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
+import { clientLabel, containerReturned, containerSummary, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { TRANSPORT_PAY, canEditTripRates, canPayTransport, isAdmin, type Principal } from "@/lib/permissions";
 import { requestRecordDeletion } from "@/server/record-delete";
@@ -180,6 +180,7 @@ async function containerCatalog() {
       size: container.size,
       blId: container.blId,
       blNumber: container.bl.blNumber,
+      containerBadge: containerSummary(container.bl.containers),
       consignee: container.bl.consignee.name,
       client: clientLabel(container.bl.officeClient, container.bl.officeClientOther),
       total: container.bl.containers.length,
@@ -374,7 +375,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
   const to = new Date(`${key}-${String(last).padStart(2, "0")}T23:59:59.999Z`);
   const trips = await prisma.trip.findMany({
     where: { loadingDate: { gte: from, lte: to } },
-    include: { bl: { include: { consignee: true } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } }, batch: true } } },
+    include: { bl: { include: { consignee: true, containers: { select: { size: true, containerType: true } } } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } }, batch: true } } },
     orderBy: { loadingDate: "asc" },
   });
   const eirSlots = trips.map((trip) => trip.containerId).filter((id): id is string => Boolean(id)).map((id) => eirSlot(id));
@@ -401,6 +402,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       due: isoDate(trip.paymentDue),
       container: trip.container?.number || "—",
       blNumber: trip.bl.blNumber,
+      containerBadge: containerSummary(trip.bl.containers || []),
       blId: trip.blId,
       client: clientLabel(trip.bl.officeClient, trip.bl.officeClientOther),
       consignee: trip.bl.consignee.name,
@@ -697,7 +699,7 @@ export async function syncTransportAlerts() {
 
 export async function transportAlerts() {
   await syncTransportAlerts();
-  return prisma.officeAlert.findMany({ where: { module: "TRANSPORT" }, include: { bl: true }, orderBy: { createdAt: "desc" } });
+  return prisma.officeAlert.findMany({ where: { module: "TRANSPORT" }, include: { bl: { include: { containers: { select: { size: true, containerType: true } } } } }, orderBy: { createdAt: "desc" } });
 }
 
 export async function resolveAlert(actor: Principal, id: string, module: "TRANSPORT" | "EMPTY") {
@@ -795,6 +797,7 @@ export async function emptyBoard(actor: Principal) {
     return {
       id: bl.id,
       blNumber: bl.blNumber,
+      containerBadge: containerSummary(bl.containers),
       client: clientLabel(bl.officeClient, bl.officeClientOther),
       consignee: bl.consignee.name,
       shippingLine: bl.shippingLine?.name || "—",

@@ -7,6 +7,7 @@ import { EntryNumberField } from "@/components/entry-number-field";
 import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { arrivalLabel } from "@/lib/vessel-arrival";
+import { containerSummary } from "@/lib/office";
 import { can, canConfirmVesselArrival, canOverrideReady } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { STAGES } from "@/lib/stages";
@@ -57,7 +58,7 @@ export default async function BlPage({
         <div className="cover">
           <div>
             <p className="label">{view.etaMonth ? formatMonthLabel(view.etaMonth) : "No ETA"} · {view.fileType}</p>
-            <h1>{view.blNumber}</h1>
+            <h1>{view.blNumber}{view.containers?.length ? ` ${containerSummary(view.containers.map((container) => ({ size: container.size, kind: container.type })))}` : ""}</h1>
             <p>{view.clientName} pays · {view.consigneeName} is the consignee</p>
             <p className="muted" style={{ marginTop: 6 }}>{view.stageLabel} · {view.cargoType} · {view.shippingLine || "Shipping line not set"} · {view.vessel || "Vessel not set"}</p>
             <div className="steps" style={{ marginTop: 10 }}>
