@@ -442,8 +442,18 @@ def create_app(data_dir, port=8765):
             if it.get("note"):
                 ln["note"] = it["note"]
             lines.append(ln)
+        from .hscheck import description_warning
+        warnings = []
+        for i, it in enumerate(d["items"]):
+            note = description_warning(it.get("desc"), it.get("hs"))
+            it["hs_warning"] = note or ""
+            if note:
+                warnings.append({"line": it.get("no") or i + 1, "desc": it.get("desc") or "", "hs": it.get("hs") or "", "msg": note})
+        verdict = ("IDF items read, with HS description warning" + ("s" if len(warnings) > 1 else "") + " to confirm"
+                   if warnings else "IDF items read. No HS description warnings.")
         return {"kind": "idf", "file": orig, "idf": d["header"], "items": d["items"], "lines": lines, "totals": d["totals"],
-                "unreadable": d["unreadable"], "notes": d["notes"], "sum_checks": d["sum_checks"]}
+                "unreadable": d["unreadable"], "notes": d["notes"], "sum_checks": d["sum_checks"],
+                "hs_warnings": warnings, "headline": verdict, "headline_level": "warn" if warnings else "ok"}
 
     @app.post("/api/idf")
     def api_idf():
@@ -454,6 +464,8 @@ def create_app(data_dir, port=8765):
         f.save(path)
         try:
             r = idf_response(path, f.filename)
+            if r:
+                json.dump(r, open(os.path.join(data_dir, "idf-last.json"), "w", encoding="utf-8"), ensure_ascii=False, default=str)
         except Exception as e:
             return jsonify(error=f"Could not read this PDF: {e}"), 400
         if not r:
@@ -653,13 +665,27 @@ def create_app(data_dir, port=8765):
             abort(404)
         return json.load(open(p, encoding="utf-8"))
 
+    @app.get("/api/idf/export")
+    def api_idf_export():
+        from .ccreport import idf_xlsx, idf_pdf
+        path = os.path.join(data_dir, "idf-last.json")
+        if not os.path.exists(path):
+            return jsonify(error="Upload an IDF first"), 404
+        rep = json.load(open(path, encoding="utf-8"))
+        fmt = request.args.get("fmt", "pdf")
+        name = "CONFIRM IDF DUTY - " + ("HS TO CONFIRM" if rep.get("hs_warnings") else "NO HS WARNING") + ("." + ("xlsx" if fmt == "xlsx" else "pdf"))
+        out = os.path.join(data_dir, "output", name)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        (idf_xlsx if fmt == "xlsx" else idf_pdf)(rep, out)
+        return send_from_directory(os.path.join(data_dir, "output"), name, as_attachment=True)
+
     @app.get("/api/crosscheck/<cid>/export")
     def api_cc_export(cid):
         from .ccreport import to_xlsx, to_pdf
         rep = _cc_load(cid)
         fmt = request.args.get("fmt", "pdf")
         stem = re.sub(r"[^\w .-]+", "", os.path.splitext(rep["file"])[0])[:60].strip() or "sheet"
-        name = f"CROSS CHECK ACD {stem} - {('WRONG RATES' if (rep.get('rates') or {}).get('n_wrong') else 'RATES TO CONFIRM' if (rep.get('rates') or {}).get('n_check') else 'ALL MATCH' if rep['all_match'] else 'DIFFERENCES')}." + ("xlsx" if fmt == "xlsx" else "pdf")
+        name = f"CROSS CHECK ACD {stem} - {('WRONG RATES' if (rep.get('rates') or {}).get('n_wrong') else 'RATES TO CONFIRM' if (rep.get('rates') or {}).get('n_check') else 'HS TO CONFIRM' if rep.get('hs_warnings') else 'ALL MATCH' if rep['all_match'] else 'DIFFERENCES')}." + ("xlsx" if fmt == "xlsx" else "pdf")
         out = os.path.join(data_dir, "output", name)
         (to_xlsx if fmt == "xlsx" else to_pdf)(rep, out)
         return send_from_directory(os.path.join(data_dir, "output"), name, as_attachment=True)

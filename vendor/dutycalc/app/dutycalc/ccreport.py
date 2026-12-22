@@ -16,11 +16,11 @@ def _rows(rep):
     R = rep.get("rates")
     if R:
         tag = {"wrong": "WRONG RATE", "check": "TO CONFIRM", "ok": "OK"}
-        rr = [[str(x["line"]), x["desc"][:40] + (" (specific-duty item)" if x["spec_item"] else ""), x["hs"], tag[x["level"]],
+        rr = [[str(x["line"]), x["desc"][:40] + (" (specific-duty item)" if x["spec_item"] else ""), x["hs"], tag[x["level"]] + (" · CHECK HS" if x.get("hs_warning") else ""),
                x["sheet_duty_text"] + (f" → {x['exp_duty_text']}" if x["duty_ok"] is False else " ✔" if x["exp_duty_text"] else " (no expected rate)"),
                x["sheet_exc_text"] + (f" → {x['exp_exc_text']}" if x["exc_ok"] is False else " ✔" if x["exp_exc_text"] else ""),
                f"{x['sheet_total']:,.2f}", f"{x['exp_total']:,.2f}", f"{x['diff']:+,.2f}",
-               x["duty_src"] + (f" · Excise: {x['exc_src']}" if x["exc_src"] else "")] for x in R["rows"]]
+               x["duty_src"] + (f" · Excise: {x['exc_src']}" if x["exc_src"] else "") + (f" · {x['hs_warning']}" if x.get("hs_warning") else "")] for x in R["rows"]]
         rr.append(["", "TOTAL", "", "", "", "", f"{R['sheet_total']:,.2f}", f"{R['corrected_total']:,.2f}", f"{R['difference']:+,.2f}",
                    "Corrected = the sheet recalculated with the expected rates (same FX, freight, weights, values)"])
         if R.get("fx_note"):
@@ -141,3 +141,55 @@ def to_pdf(rep, path):
     doc.build(el)
     from .pdfout import add_letterhead
     add_letterhead(path)                        # v1.3.2 official letterhead
+
+
+def _idf_rows(rep):
+    rows = []
+    for item in rep.get("items") or []:
+        rows.append([str(item.get("no") or ""), item.get("desc") or "", item.get("hs") or "",
+                     "CHECK HS" if item.get("hs_warning") else "OK", item.get("hs_warning") or ""])
+    return rows
+
+
+def idf_xlsx(rep, path):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Confirm IDF Duty"
+    warn = bool(rep.get("hs_warnings"))
+    ws["A1"] = "VERDICT: " + (rep.get("headline") or "")
+    ws["A1"].font = Font(bold=True, size=14, color="7A4B00" if warn else "006100")
+    ws["A1"].fill = PatternFill("solid", fgColor="FFEB9C" if warn else "C6EFCE")
+    ws["A2"] = f"CONFIRM IDF DUTY of {rep.get('file') or ''} · read-only: HS codes, rates and totals were not changed"
+    for col, head in enumerate(["Item", "Description", "HS", "Result", "HS description warning"], 1):
+        ws.cell(4, col, head).font = Font(bold=True)
+    for r, row in enumerate(_idf_rows(rep), 5):
+        for c, value in enumerate(row, 1):
+            ws.cell(r, c, value)
+    wb.save(path)
+
+
+def idf_pdf(rep, path):
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from xml.sax.saxutils import escape
+    st = getSampleStyleSheet()
+    small = st["BodyText"].clone("idf", fontSize=8, leading=10)
+    warn = bool(rep.get("hs_warnings"))
+    doc = SimpleDocTemplate(path, pagesize=landscape(A4), leftMargin=18, rightMargin=18, topMargin=18, bottomMargin=18,
+                            title="Confirm IDF Duty")
+    title = st["Title"].clone("idfv", fontSize=14, textColor=colors.HexColor("#7A4B00" if warn else "#006100"),
+                              backColor=colors.HexColor("#FFEB9C" if warn else "#C6EFCE"), borderPadding=6)
+    data = [["Item", "Description", "HS", "Result", "HS description warning"]]
+    data += [[Paragraph(escape(str(x)), small) for x in row] for row in _idf_rows(rep)]
+    table = Table(data, repeatRows=1)
+    table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2")),
+                               ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    doc.build([Paragraph(escape("VERDICT: " + (rep.get("headline") or "")), title), Spacer(1, 8),
+               Paragraph(escape(f"CONFIRM IDF DUTY of {rep.get('file') or ''}. HS codes, rates and totals were not changed."), small),
+               Spacer(1, 8), table])
+    from .pdfout import add_letterhead
+    add_letterhead(path)

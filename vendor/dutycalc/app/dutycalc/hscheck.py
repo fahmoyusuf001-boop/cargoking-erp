@@ -176,6 +176,65 @@ def _head_fits(desc, hs, suggestions=()):
     return bool(re.search(r"\b" + re.escape(stem), text))
 
 
+def _fibre_form(desc):
+    """Raw staple fibre, woven fabric, or neither. Fabric words win over a fibre mention."""
+    d = desc or ""
+    if re.search(r"\b(woven|fabrics?|cloth|textiles?)\b", d, re.I):
+        return "fabric"
+    if re.search(r"\b(yarns?|threads?)\b", d, re.I):
+        return "yarn"
+    if re.search(r"\b(fibres?|fibers?)\b", d, re.I) and re.search(r"\b(staple|fibres?|fibers?)\b", d, re.I):
+        return "staple"
+    return None
+
+
+def _tariff_form(hs):
+    code = re.sub(r"\D", "", hs or "")
+    if len(code) < 4:
+        return None
+    heading = code[:4]
+    if heading in {"5512", "5513", "5514", "5515", "5516"}:
+        return "fabric"
+    if heading in {"5503", "5504", "5506", "5507"}:
+        return "staple"
+    text = heading_text(heading)[1] or ""
+    if re.search(r"woven fabrics", text, re.I):
+        return "fabric"
+    if re.search(r"staple fibres", text, re.I) and not re.search(r"woven", text, re.I):
+        return "staple"
+    return None
+
+
+def _fibre_mismatch(desc, hs):
+    form = _fibre_form(desc)
+    tariff = _tariff_form(hs)
+    if form == "staple" and tariff == "fabric":
+        sugg = "55032000" if re.search(r"polyester", desc or "", re.I) else "5503 / 5504"
+        return ("warn", "raw staple fibre, not woven fabric", sugg)
+    if form == "fabric" and tariff == "staple":
+        return ("warn", "woven fabric, not raw staple fibre", "5512")
+    return None
+
+
+def description_warning(desc, hs):
+    """Non-blocking HS-vs-description warning text, or None. Never changes the HS code."""
+    hit = check_description(desc, hs)
+    if not hit or hit[0] not in ("warn", "error"):
+        return None
+    code = re.sub(r"\D", "", hs or "")
+    heading = heading_text(code[:4])[1] or "an unknown heading"
+    guess = guess_from_desc(desc)
+    looks = guess[0] if guess else (hit[1] if "looks like" not in (hit[1] or "") else "a different tariff heading")
+    fibre = _fibre_mismatch(desc, hs)
+    if fibre:
+        looks = fibre[1]
+    sugg = hit[2] or ""
+    alt = f" Suggested HS {sugg} (TO CONFIRM)." if sugg else " TO CONFIRM."
+    return (f"HS {code or hs} may not be the right code for '{(desc or '').strip()}'. "
+            f"HS {code[:4]} covers \"{heading[:110]}\". "
+            f"The description looks like {looks}.{alt}")
+
+
 def check_description(desc, hs):
     """Return (level, message, suggestion) or None."""
     d = (desc or "").strip()
@@ -184,6 +243,12 @@ def check_description(desc, hs):
         return None
     if GENERIC.match(d):
         return ("info", f"Description '{d}' is very general; KRA may ask what the goods are.", None)
+    fibre = _fibre_mismatch(d, hs)
+    if fibre:
+        h4 = heading_text(hs[:4])[1] or "an unknown heading"
+        h4 = h4 if len(h4) <= 90 else h4[:87] + "..."
+        return ("warn", f"HS {hs[:4]} does not apply to '{d}' — {hs[:4]} is \"{h4}\". "
+                        f"'{d}' looks like {fibre[1]}. Confirm.", fibre[2])
     matched = []
     for pat, allowed, sugg, label in RULES:
         if re.search(pat, d, re.I):
@@ -207,6 +272,12 @@ def check_description(desc, hs):
 
 def guess_from_desc(desc):
     """(label, suggestion) from the keyword rules, or None."""
+    fibre = _fibre_form(desc)
+    if fibre == "staple":
+        sugg = "55032000" if re.search(r"polyester", desc or "", re.I) else "5503 / 5504"
+        return "raw staple fibre", sugg
+    if fibre == "fabric":
+        return "woven fabric", "5512"
     for pat, allowed, sugg, label in RULES:
         if re.search(pat, desc or "", re.I):
             return label, DEFAULT_CODE.get(label) or sugg

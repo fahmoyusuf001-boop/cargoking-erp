@@ -515,12 +515,33 @@ def cross_check(path, store=None, run_checks=None, online=False, cache_path=None
                         + "; ".join(_li(r) for r in chk) + f". {corr}")
         elif has and not parts:
             headline = "ALL MATCH – arithmetic and rates (every line uses the expected rate for its HS code)"
+    hs_warnings = []
+    from . import hscheck
+    for i, line in enumerate(lines):
+        note = hscheck.description_warning(line.get("desc"), line.get("hs"))
+        if not note:
+            continue
+        hs_warnings.append({"line": i + 1, "desc": line.get("desc") or "", "hs": line.get("hs") or "", "msg": note})
+        if rates_rev and i < len(rates_rev["rows"]):
+            rates_rev["rows"][i]["hs_warning"] = note
+        flags.append({"level": "warn", "line": i + 1, "code": "hs_desc", "msg": note, "suggestion": "TO CONFIRM"})
+    if hs_warnings and rates_rev is not None:
+        rates_rev["n_hs"] = len(hs_warnings)
+        if has and not parts and not rates_rev.get("n_wrong") and not rates_rev.get("n_check"):
+            level = "warn"
+            headline = (f"Arithmetic and rates match, with {len(hs_warnings)} HS description warning"
+                        f"{'s' if len(hs_warnings) > 1 else ''} to confirm: "
+                        + "; ".join(f"line {w['line']} {(w['desc'] or w['hs'])[:32]}" for w in hs_warnings[:4]))
+        elif "HS description" not in headline:
+            headline += (f" · {len(hs_warnings)} HS description warning"
+                         f"{'s' if len(hs_warnings) > 1 else ''} to confirm")
     return {"file": orig_name or os.path.basename(path), "source": sheet["source"], "sheet": sheet["sheet"], "verdict": verdict,
             "headline": headline, "headline_level": level, "rates": rates_rev,
             "all_match": has and not parts, "params": sheet["params"], "header": sheet["header"], "notes": sheet["notes"],
             "sheet_reason": sheet_reason, "lines": out_lines, "totals": totals, "unreadable": unread,
             "notes_rows": sheet["notes_rows"], "typed_other": sheet["typed_other"], "flags": flags,
             "app_total": T["total"], "sheet_total": P.get("grand_total"), "currency": sheet.get("currency") or "USD", "n_typed_lines": len(typed_lines),
+            "hs_warnings": hs_warnings,
             "job_copy": {"header": dict(sheet["header"]), "params": dict(sheet["params"]),
                          "lines": [{k: l.get(k) for k in INPUT_KEYS + ["fob_mode"]} for l in lines],
                          "confirmations": {}, "note": f"Copied exactly from Cross Check ACD of {os.path.basename(path)}"}}

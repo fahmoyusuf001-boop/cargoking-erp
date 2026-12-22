@@ -608,11 +608,17 @@ function applyIdf(r) {
     ["Incoterm", h.incoterm], ["Currency / FX", (h.currency || "") + " " + (h.fx ?? "")], ["FOB Value", h.fob_total != null ? f2(h.fob_total) : ""],
     ["Freight", h.freight != null ? f2(h.freight) : "blank"], ["Insurance", h.insurance != null ? f2(h.insurance) : "blank"], ["Supply / discharge", (h.country_supply || "") + " → " + (h.port_discharge || "")], ["UCR", h.ucr]];
   $("#idfHead").innerHTML = kv.map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v || "")}`).join(" · ");
+  const idfWarn = r.hs_warnings || [];
+  const idfLevel = r.headline_level || (idfWarn.length ? "warn" : "ok");
+  $("#idfVerdict").className = "verdict " + idfLevel;
+  $("#idfVerdict").textContent = (idfLevel === "warn" ? "⚠ " : "✔ ") + (r.headline || (idfWarn.length ? "HS description warning(s) to confirm" : "IDF items read. No HS description warnings."));
+  $("#idfPdf").href = "/api/idf/export?fmt=pdf".replace("/api/", "/api/customs/engine/");
+  $("#idfXlsx").href = "/api/idf/export?fmt=xlsx".replace("/api/", "/api/customs/engine/");
   const fobOk = h.fob_total == null || Math.abs(r.totals.fob - h.fob_total) < 0.005;
-  $("#idfItems").innerHTML = "<tr><th>Item</th><th>Description (cleaned)</th><th>Origin</th><th>HS</th><th>Net mass kg (used as GW)</th><th>Qty</th><th>Unit</th><th>FOB</th></tr>" +
-    r.items.map(i => `<tr><td>${i.no}</td><td>${esc(i.desc)}</td><td>${esc(i.origin)}</td><td>${esc(i.hs)}</td><td class="n">${f2(i.net)}</td><td class="n">${i.qty}</td><td>${esc(i.unit)}</td><td class="n">${f2(i.fob)}</td></tr>`).join("") +
-    r.unreadable.map(u => `<tr class="diff"><td>${u.no || "?"}</td><td colspan="7"><b>NOT READ</b> – ${esc(u.why)}${u.text ? " — <code>" + esc(u.text.slice(0, 140)) + "</code>" : ""}</td></tr>`).join("") +
-    `<tr class="${fobOk ? "" : "diff"}"><td></td><td><b>TOTAL</b></td><td></td><td></td><td class="n"><b>${f2(r.totals.net)}</b></td><td></td><td></td><td class="n"><b>${f2(r.totals.fob)}</b>${fobOk ? " ✔ = IDF FOB" : " ✖ IDF says " + f2(h.fob_total)}</td></tr>`;
+  $("#idfItems").innerHTML = "<tr><th>Item</th><th>Description (cleaned)</th><th>Origin</th><th>HS</th><th>Net mass kg (used as GW)</th><th>Qty</th><th>Unit</th><th>FOB</th><th>HS check</th></tr>" +
+    r.items.map(i => `<tr class="${i.hs_warning ? "check" : ""}"><td>${i.no}</td><td>${esc(i.desc)}</td><td>${esc(i.origin)}</td><td>${esc(i.hs)}</td><td class="n">${f2(i.net)}</td><td class="n">${i.qty}</td><td>${esc(i.unit)}</td><td class="n">${f2(i.fob)}</td><td>${i.hs_warning ? `<span class="tag check">CHECK HS</span><div class="hint">${esc(i.hs_warning)}</div>` : "OK"}</td></tr>`).join("") +
+    r.unreadable.map(u => `<tr class="diff"><td>${u.no || "?"}</td><td colspan="8"><b>NOT READ</b> – ${esc(u.why)}${u.text ? " — <code>" + esc(u.text.slice(0, 140)) + "</code>" : ""}</td></tr>`).join("") +
+    `<tr class="${fobOk ? "" : "diff"}"><td></td><td><b>TOTAL</b></td><td></td><td></td><td class="n"><b>${f2(r.totals.net)}</b></td><td></td><td></td><td class="n"><b>${f2(r.totals.fob)}</b>${fobOk ? " ✔ = IDF FOB" : " ✖ IDF says " + f2(h.fob_total)}</td><td></td></tr>`;
   $("#idfNotes").innerHTML = [...r.sum_checks.map(m => `<p class="cm warn">${esc(m)}</p>`), ...r.notes.map(m => `<p class="cm info">${esc(m)}</p>`)].join("");
   idfFreightHint();
 }
@@ -672,8 +678,8 @@ function paintCCRates() {
     `<table class="cc" id="ccRatesTable"><tr><th>Line</th><th>Description</th><th>HS</th><th>Result</th><th>Import duty<br><small>sheet → expected</small></th><th>Excise<br><small>sheet → expected</small></th><th>Line taxes on the sheet (KES)</th><th>Corrected (KES)</th><th>Difference</th><th>Expected rate from</th></tr>`;
   for (const x of R.rows) {
     const dBad = x.duty_ok === false, eBad = x.exc_ok === false;
-    h += `<tr class="${x.level === "ok" ? "" : x.level}"><td>${x.line}</td><td>${esc(x.desc.slice(0, 40))}${x.spec_item ? " <small>(specific-duty item)</small>" : ""}</td><td>${esc(x.hs)}</td>` +
-      `<td><span class="tag ${x.level}">${tag[x.level]}</span></td>` +
+    h += `<tr class="${x.hs_warning ? "check" : (x.level === "ok" ? "" : x.level)}"><td>${x.line}</td><td>${esc(x.desc.slice(0, 40))}${x.spec_item ? " <small>(specific-duty item)</small>" : ""}</td><td>${esc(x.hs)}</td>` +
+      `<td><span class="tag ${x.level}">${tag[x.level]}</span>${x.hs_warning ? ` <span class="tag check">CHECK HS</span><div class="hint">${esc(x.hs_warning)}</div>` : ""}</td>` +
       `<td class="${dBad ? "bad" : ""}">${esc(x.sheet_duty_text)}${x.exp_duty_text ? (dBad ? ` → <b>${esc(x.exp_duty_text)}</b>` : " ✔") : " (no expected rate)"}</td>` +
       `<td class="${eBad ? "bad" : ""}">${esc(x.sheet_exc_text)}${x.exp_exc_text ? (eBad ? ` → <b>${esc(x.exp_exc_text)}</b>` : " ✔") : ""}</td>` +
       `<td class="n">${f2(x.sheet_total)}</td><td class="n">${f2(x.exp_total)}</td><td class="n ${Math.abs(x.diff) > 0.5 ? "bad" : ""}">${x.diff > 0 ? "+" : ""}${f2(x.diff)}</td>` +

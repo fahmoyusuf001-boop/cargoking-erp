@@ -185,10 +185,12 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, gl
                 ap = {"hs": code}
                 sl = f"Use {code}" + (f" ({c2['desc'][:40]})" if c2 else "")
                 entered = hscheck.heading_text(hs[:4])[1] or "an unknown heading"
+                looks = hscheck.guess_from_desc(desc)[0] if hscheck.guess_from_desc(desc) else "a different tariff heading"
+                shown = sugg if ("/" in str(sugg)) else code
                 msg = (f"HS {hs} may not be the right code for '{desc}'. "
                        f"HS {hs[:4]} covers \"{entered[:90]}\". "
-                       f"The description looks like {hscheck.guess_from_desc(desc)[0] if hscheck.guess_from_desc(desc) else 'a different tariff heading'}. "
-                       f"Suggested HS {code}" + (f" ({c2['heading'][:60]}: {c2['desc'][:40]})" if c2 else "") + ". You can edit the HS code.")
+                       f"The description looks like {looks}. "
+                       f"Suggested HS {shown} (TO CONFIRM)" + (f" ({c2['heading'][:60]}: {c2['desc'][:40]})" if c2 and "/" not in str(sugg) else "") + ". You can edit the HS code.")
         if online and len(hs) >= 4:
             txt = hscheck.online_heading(hs[:4], cache_path)
             if txt:
