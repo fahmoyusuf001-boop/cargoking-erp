@@ -50,6 +50,7 @@ def calc(params, lines):
     p.update({k: num(v) for k, v in (params or {}).items() if k in DEFAULT_PARAMS})
     fx, freight = p["fx"], p["freight"]
     total_gw = sum(num(l.get("gw")) for l in lines if num(l.get("gw")) > 0)
+    total_fob = sum(fob_of(l) for l in lines if fob_of(l) > 0)
     out = []
     tot = {k: 0.0 for k in ("qty", "gw", "cbm", "fob", "freight", "cv_usd", "cv_kes", "tonnes",
                             "spec_kes", "adval", "duty", "excise", "vat", "idf", "mss", "eip", "total")}
@@ -60,7 +61,12 @@ def calc(params, lines):
         Q, R = num(l.get("exc_rate")), num(l.get("exc_amt"))
         S = (l.get("basis") or "kg")
         X = num(l.get("eip"))
-        H = 0.0 if E == 0 or total_gw == 0 else E / total_gw * freight
+        if total_gw > 0:
+            H = 0.0 if E == 0 else E / total_gw * freight
+        elif total_fob > 0 and G > 0:
+            H = G / total_fob * freight
+        else:
+            H = 0.0
         I = 0.0 if G == 0 else G + H
         J = 0.0 if I == 0 else I * fx
         K = 0.0 if E == 0 else E / 1000

@@ -366,7 +366,7 @@ async function runCalc() {
     if (e.message !== "login") { $("#checkState").textContent = "Calculation failed: " + e.message + " – retrying"; setTimeout(() => scheduleCalc(0), 3000); }
   }
 }
-const FR_MSG = "Enter the FREIGHT (USD) in B7 first – duty is not calculated until freight is specified (type 0 if there is truly no freight).";
+const FR_MSG = "Enter the FREIGHT (USD) in B7 first. Freight is required and cannot be blank or zero.";
 function paint(r) {
   const frEl = $("[data-p=freight]"); if (frEl) frEl.classList.toggle("need", !!r.freight_missing);
   if (r.freight_missing) {                      // AYG: freight must always be specified before any duty calculation
@@ -478,7 +478,8 @@ async function doImport(fd) {
       if (!job.header.container_count && imp.containers.length) job.header.container_count = imp.containers.length;
       if (!job.header.supplier) job.header.supplier = imp.file.replace(/\.[^.]+$/, "");
       loadForm(); renderGrid(); scheduleCalc(0);
-      $("#impStatus").textContent = `${imp.file}: ${imp.lines.length} lines · GW ${f2(imp.totals.gw)} kg · CBM ${f3(imp.totals.cbm)} · invoice USD ${f2(imp.totals.amount)}`;
+      const weightNote = imp.totals.gw ? `GW ${f2(imp.totals.gw)} kg` : "GW blank";
+      $("#impStatus").textContent = `${imp.file}: ${imp.lines.length} lines · ${weightNote} · CBM ${f3(imp.totals.cbm)} · invoice USD ${f2(imp.totals.amount)}`;
     }
     $("#impPanel").classList.remove("hidden");
     $("#sheetSel").innerHTML = imp.sheets.map(s => `<option ${imp.chosen && s.name === imp.chosen.name ? "selected" : ""}>${esc(s.name)}</option>`).join("");

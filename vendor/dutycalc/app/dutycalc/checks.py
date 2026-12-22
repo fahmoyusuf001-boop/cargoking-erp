@@ -46,7 +46,7 @@ def suggest_code(desc, prefix, store):
     return (others or codes)[-1]
 
 
-def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None):
+def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, global_spec=0):
     out = []
     n = i + 1
     desc = (l.get("desc") or "").strip()
@@ -138,8 +138,11 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None):
             f"SPECIFIC amount only (the % is ignored).")
     if ea > 0 and (l.get("basis") or "kg").lower() == "unit" and qty == 0:
         add("warn", "excise_unit_qty0", "excise basis is 'unit' but Qty is 0, so excise = 0. Enter the quantity.")
-    if gw <= 0 and (desc or hs):
-        add("warn", "gw_missing", "gross weight is 0: freight share, tonnes, specific duty and MSS will be 0.")
+    weight_duty = duty > 0 and (spec > 0 or num(global_spec) > 0)
+    if spec > 0 or (ea > 0 and (l.get("basis") or "kg").lower() != "unit"):
+        weight_duty = True
+    if gw <= 0 and (desc or hs) and weight_duty:
+        add("warn", "gw_missing", "weight is required: this line has a weight-based specific duty, and GW (kg) is blank.")
     if fob_of(l) <= 0 and (desc or hs):
         add("warn", "fob_missing", "FOB is 0, so CV and all taxes for this line are 0. Choose invoice FOB, USD/kg × GW or USD/unit × Qty.")
     if l.get("fob_mode") == "perkg" and mem and mem.get("last_usd_per_kg") and num(l.get("fob_rate")) and \
@@ -295,7 +298,7 @@ def run_checks(job, store, online=False, cache_path=None):
     except Exception:
         _rl, _fx = [], None
     for i, l in enumerate(lines):
-        comments += line_checks(i, l, store, online, cache_path, _rl[i] if i < len(_rl) else None, _fx)
+        comments += line_checks(i, l, store, online, cache_path, _rl[i] if i < len(_rl) else None, _fx, (job.get("params") or {}).get("global_spec"))
     comments = _group(comments)
     vat = num(job.get("params", {}).get("vat", 0.16))
     solar = [i + 1 for i, l in enumerate(lines) if re.match(r"(854143|854142|850760|850450|850440)", str(l.get("hs") or ""))
@@ -336,12 +339,11 @@ def run_checks(job, store, online=False, cache_path=None):
     # freight blank (B7 = 0) while lines have FOB: open check (B7 is never filled automatically)
     params = job.get("params", {})
     from .containers import parse as _cparse
-    if (num(params.get("freight")) == 0 and any(num(l.get("fob")) or num(l.get("fob_rate")) for l in lines)
-            and not _cparse((job.get("header") or {}).get("containers"))):
-        extra = " The IDF has no container size." if job.get("idf") else ""
+    freight_raw = params.get("freight")
+    freight_blank = freight_raw is None or str(freight_raw).strip() == "" or num(freight_raw) == 0
+    if freight_blank:
         comments.append({"id": _cid("freight_blank"), "line": None, "level": "warn", "code": "freight_blank",
-                         "msg": f"Freight (B7) is blank: enter freight (USD) in B7, or the container size (e.g. 2x40) in Shipment details "
-                                f"to see the expected freight.{extra} Duty is not calculated while B7 is blank; if there is truly no freight, type 0 in B7 (and confirm this check).",
+                         "msg": "Freight (B7) is required. Enter the freight in USD. Duty is not calculated while freight is blank or zero.",
                          "apply": None, "apply_label": None})
     conf = job.get("confirmations", {})
     for c in comments:

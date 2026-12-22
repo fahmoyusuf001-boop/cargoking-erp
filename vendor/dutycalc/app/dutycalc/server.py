@@ -212,7 +212,8 @@ def create_app(data_dir, port=8765):
         p = job.get("params") or {}
         if (job.get("params_f") or {}).get("freight"):
             return False
-        return p.get("freight") is None or str(p.get("freight")).strip() == ""
+        raw = p.get("freight")
+        return raw is None or str(raw).strip() == "" or num(raw) == 0
 
     @app.get("/api/defaults")
     def defaults():
@@ -404,7 +405,26 @@ def create_app(data_dir, port=8765):
                 return jsonify(error=f"Could not read this PDF: {e}"), 400
             if r:
                 return jsonify(r)
-            return jsonify(error="This PDF is not an IDF. Packing lists must be Excel files; finished duty sheets go to Cross Check ACD."), 400
+            from .pdfdocs import parse_pdf_document
+            parsed = parse_pdf_document(path)
+            if parsed["kind"] == "duty_sheet":
+                return jsonify(error="This PDF is a finished duty sheet. Finished duty sheets go to Cross Check ACD."), 400
+            if not parsed["items"]:
+                return jsonify(error="Could not read item lines from this PDF. Upload a packing list or invoice PDF, or an Excel packing list. Finished duty sheets go to Cross Check ACD."), 400
+            lines = []
+            for item in parsed["items"]:
+                line = to_line({"desc": item.get("desc"), "hs": item.get("hs"), "qty": item.get("qty"), "gw": item.get("gw") or 0, "cbm": item.get("cbm") or 0, "amount": item.get("amount") or 0})
+                if item.get("gw") in (None, ""):
+                    line["gw"] = ""
+                if item.get("sqm") not in (None, ""):
+                    line["sqm"] = item["sqm"]
+                lines.append(line)
+            gw_total = sum(num(line.get("gw")) for line in lines)
+            amount = sum(num(line.get("fob")) for line in lines)
+            note = "PDF packing list" if parsed["kind"] == "packing" else "PDF invoice: weights left blank where the invoice has none"
+            return jsonify(saved=os.path.basename(path), file=f.filename if f else os.path.basename(path), sheets=[{"name": "PDF", "n_items": len(lines)}],
+                           notes=[note], totals={"gw": gw_total, "cbm": sum(num(line.get("cbm")) for line in lines), "amount": amount},
+                           containers=[], lines=lines, chosen={"name": "PDF", "ok": True, "warnings": [], "n_items": len(lines)})
         try:
             r = import_packing_list(path, store.maps, sheet, override)
         except Exception as e:
@@ -468,8 +488,7 @@ def create_app(data_dir, port=8765):
         body = request.json or {}
         from .formula import resolve_job, formula_checks
         if freight_missing(body.get("job", {})):
-            return jsonify(error="Enter the FREIGHT (USD) in B7 first – duty is not calculated until freight is specified "
-                                 "(type 0 if there is truly no freight)."), 400
+            return jsonify(error="Enter the FREIGHT (USD) in B7 first. Freight is required and cannot be blank or zero."), 400
         job, _, ferr = resolve_job(body.get("job", {}))
         lines = job.get("lines", [])
         res = calc(job.get("params", {}), lines)
@@ -752,8 +771,7 @@ def create_app(data_dir, port=8765):
         from .formula import resolve_job
         body = request.json or {}
         if freight_missing(body.get("job", {})):
-            return jsonify(error="Enter the FREIGHT (USD) in B7 first – duty is not calculated until freight is specified "
-                                 "(type 0 if there is truly no freight)."), 400
+            return jsonify(error="Enter the FREIGHT (USD) in B7 first. Freight is required and cannot be blank or zero."), 400
         job, _, ferr = resolve_job(body.get("job", {}))
         res = calc(job.get("params", {}), job.get("lines", []))
         d = from_dutycalc(job, res)
