@@ -154,7 +154,11 @@ function readDom() {
   $$("#grid [data-i][data-k]").forEach(el => {
     const i = +el.dataset.i, k = el.dataset.k, l = job.lines[i];
     if (!l) return;
-    if (k === "hs") l.hs = el.value.replace(/\s/g, "");
+    if (k === "hs") {
+      const next = el.value.replace(/\s/g, "");
+      if (l.hs_suggested && next !== String(l.hs || "")) { l.hs_suggested = false; l.hs_reason = ""; }
+      l.hs = next;
+    }
     else if (TEXT_KEYS.has(k)) l[k] = el.value;
     else {
       l._f = l._f || {};
@@ -288,7 +292,7 @@ function rowHtml(l, i) {
     : `<td class="in fobc"><select data-i="${i}" data-k="fob_mode">${fobOpts(l.fob_mode)}</select>${numInput(i, "fob", l.fob, l)}</td>`;
   return `<tr data-row="${i}"><td><input type="checkbox" class="sel" data-i="${i}"></td><td>${i + 1}<span id="bd${i}"></span></td>
   <td class="in desc"><input data-i="${i}" data-k="desc" value="${esc(l.desc)}" title="${esc(l.desc_cn || "")}"></td>
-  <td class="in hs" id="hs${i}"><input data-i="${i}" data-k="hs" value="${esc(l.hs)}" autocomplete="off" title="${l.hs_supplier ? "Supplier HS: " + esc(l.hs_supplier) : ""}"></td>
+  <td class="in hs" id="hs${i}"><input data-i="${i}" data-k="hs" value="${esc(l.hs)}" autocomplete="off" title="${l.hs_suggested ? esc(l.hs_reason || "Suggested HS code. You can edit it.") : (l.hs_supplier ? "Supplier HS: " + esc(l.hs_supplier) : "")}">${l.hs_suggested ? `<small class="hs-sug" title="${esc(l.hs_reason || "")}">suggested</small>` : ""}</td>
   <td class="in">${numInput(i, "qty", l.qty, l)}</td><td class="in" id="gw${i}">${numInput(i, "gw", l.gw, l)}</td><td class="in">${numInput(i, "cbm", l.cbm, l)}</td><td class="in" id="sqmc${i}">${numInput(i, "sqm", l.sqm, l, 'style="width:62px"')}</td>${fobCell}
   ${["freight", "cv_usd", "cv_kes", "tonnes"].map(k => `<td class="calc c" id="${k}${i}"></td>`).join("")}
   <td class="in" id="dutyc${i}">${numInput(i, "duty", l.duty, l, 'list="dutyList" style="width:62px"')}</td>
@@ -360,7 +364,18 @@ async function runCalc() {
   try {
     const r = await post("/api/calc", {job});
     if (seq !== calcSeq) return;
-    last = r; if (r.freight_rates) { rates = r.freight_rates; } applyResolved(r.resolved); persist(); paint(r); syncContainers();
+    last = r; if (r.freight_rates) { rates = r.freight_rates; } applyResolved(r.resolved);
+    let filled = false;
+    (r.suggestions || []).forEach((sug, i) => {
+      const line = job.lines[i];
+      if (!line || !sug || !sug.confident || String(line.hs || "").trim()) return;
+      line.hs = sug.hs; line.hs_suggested = true; line.hs_reason = sug.reason || "";
+      if (sug.duty !== null && sug.duty !== undefined) line.duty = sug.duty;
+      if (sug.spec !== null && sug.spec !== undefined) line.spec = sug.spec;
+      filled = true;
+    });
+    if (filled) { persist(); renderGrid(); scheduleCalc(0); return; }
+    persist(); paint(r); syncContainers();
     if (r.online !== undefined && status.online !== r.online) { status.online = r.online; showNet(status); }
   } catch (e) {
     if (e.message !== "login") { $("#checkState").textContent = "Calculation failed: " + e.message + " – retrying"; setTimeout(() => scheduleCalc(0), 3000); }

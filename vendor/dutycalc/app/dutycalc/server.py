@@ -251,8 +251,16 @@ def create_app(data_dir, port=8765):
         comments = formula_checks(job, ferr) + run_checks(job, store, bool(use_online), online_cache)
         resolved["errors"] = ferr
         info = [hs_info(l.get("hs")) for l in job.get("lines", [])]
+        from .checks import suggest_hs
+        suggestions = []
+        for line in job.get("lines", []):
+            hs_now = re.sub(r"\D", "", str(line.get("hs") or ""))
+            if not hs_now and (line.get("desc") or "").strip():
+                suggestions.append(suggest_hs(line.get("desc"), store))
+            else:
+                suggestions.append(None)
         return jsonify(res=res, comments=comments, hs=info, online=bool(use_online), freight_rates=rates_of(store.settings),
-                       resolved=resolved, freight_missing=fr_missing)
+                       resolved=resolved, freight_missing=fr_missing, suggestions=suggestions)
 
     @app.get("/api/hs/<code>")
     def api_hs(code):
@@ -323,8 +331,15 @@ def create_app(data_dir, port=8765):
             if not hs and len(raw) >= 6:
                 hit = store.find_by_desc(it.get("desc") or "", raw[:6]) or suggest_code(it.get("desc") or "", raw[:4], store)
                 hs = hit if hit and hit.startswith(raw[:6]) else next((c for c in sorted(cet()) if c.startswith(raw[:6])), raw[:8])
+        suggested = False
+        reason = ""
         if not hs and it.get("desc"):
-            hs = store.find_by_desc(it.get("desc")) or ""
+            from .checks import suggest_hs
+            sug = suggest_hs(it.get("desc"), store)
+            if sug.get("confident"):
+                hs = sug["hs"]
+                suggested = True
+                reason = sug.get("reason") or ""
         m = store.summary(hs) if len(hs) == 8 else None
         ce = cet_line(hs) if len(hs) == 8 else None
         cur = store.current(hs) if len(hs) == 8 else None
@@ -338,7 +353,8 @@ def create_app(data_dir, port=8765):
                 "spec": m["spec"] if m else ((ce or {}).get("spec") or 0),
                 "exc_rate": m["exc_rate"] if m else 0, "exc_amt": m["exc_amt"] if m else 0,
                 "basis": m["basis"] if m else "kg", "eip": 0,
-                "rate_source": "past sheets" if m else ("EAC CET" if ce else "default")}
+                "rate_source": "past sheets" if m else ("EAC CET" if ce else "default"),
+                "hs_suggested": suggested, "hs_reason": reason}
         # current rates win over the CET 2022 book and over past-sheet rates
         if cur and cur.get("has_duty"):
             line["duty"], line["spec"], line["rate_source"] = cur["duty"], cur.get("spec") or 0, "current rate"

@@ -14,6 +14,89 @@ def _pct(x):
     return f"{x * 100:g}%"
 
 
+def _rate_bits(hs, store):
+    cur = store.current(hs) if store is not None and hasattr(store, "current") and len(hs) == 8 else None
+    ce = cet_line(hs) if len(hs) == 8 else None
+    if cur and cur.get("has_duty"):
+        duty, spec = cur.get("duty"), cur.get("spec") or 0
+        rate = f"{_pct(duty)}" + (f" + USD {spec:g}/t" if spec else "")
+    elif ce:
+        duty, spec, rate = ce.get("pct"), ce.get("spec") or 0, ce.get("rate_text") or ""
+    else:
+        duty, spec, rate = None, 0, ""
+    heading = (ce or {}).get("heading") or ""
+    tariff = (ce or {}).get("desc") or ""
+    return {"duty": duty, "spec": spec, "rate": rate, "heading": heading, "tariff": tariff}
+
+
+def _words(text):
+    return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower())} - {
+        "other", "with", "from", "that", "this", "than", "into", "kind", "used"}
+
+
+def suggest_hs(desc, store=None):
+    """Suggest one Kenya/EAC HS code from the description.
+
+    A code is confident only when a tariff keyword, a close past-sheet description,
+    or a clear CET wording match points at one 8-digit line. Vague descriptions stay blank.
+    """
+    desc = (desc or "").strip()
+    blank = {"hs": "", "confident": False, "reason": "", "candidates": [], "duty": None, "spec": 0}
+    if len(desc) < 3:
+        return blank
+    if hscheck.GENERIC.match(desc):
+        blank["reason"] = f"'{desc}' is too general to choose one HS code. Type the HS code, or a more specific description."
+        return blank
+
+    def finish(code, reason, source):
+        bits = _rate_bits(code, store)
+        detail = reason
+        if bits["heading"] or bits["tariff"]:
+            detail += f". {code} covers {bits['heading'][:70]}: {bits['tariff'][:40]}".rstrip(": ")
+        if bits["rate"]:
+            detail += f" Duty {bits['rate']}."
+        return {"hs": code, "confident": True, "reason": detail, "candidates": [code], "source": source,
+                "duty": bits["duty"], "spec": bits["spec"], "rate": bits["rate"]}
+
+    guess = hscheck.guess_from_desc(desc)
+    if guess:
+        code = suggest_code(desc, guess[1], store)
+        if code and len(re.sub(r"\D", "", code)) == 8:
+            return finish(code, f"the description looks like {guess[0]}", "keyword")
+
+    words = _words(desc)
+    if store is not None and len(words) >= 2:
+        best = None
+        for hs, entry in getattr(store, "mem", {}).items():
+            hit = hscheck.check_description(desc, hs)
+            if hit and hit[0] in ("warn", "error"):
+                continue
+            for obs in entry.get("obs", []):
+                score = len(words & _words(obs.get("desc", "")))
+                if score >= 2 and (best is None or score > best[0]):
+                    best = (score, hs, obs.get("desc", ""))
+        if best:
+            return finish(best[1], f"past ACD sheets use this code for a similar description ({best[2][:40]})", "memory")
+
+    if len(words) >= 2:
+        from .memory import cet
+        scored = []
+        for code, entry in cet().items():
+            score = len(words & _words((entry.get("d") or "") + " " + (entry.get("h") or "")))
+            if score >= 2:
+                scored.append((score, code))
+        scored.sort(reverse=True)
+        if scored and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+            return finish(scored[0][1], "the EAC CET tariff wording matches this description", "cet")
+        if scored:
+            blank["candidates"] = [code for _, code in scored[:3]]
+            blank["reason"] = "Several HS codes match this description: " + ", ".join(blank["candidates"]) + ". Choose one."
+            return blank
+
+    blank["reason"] = "No single HS code is clear from this description. Type the HS code, or add a more specific description."
+    return blank
+
+
 def suggest_code(desc, prefix, store):
     """Best 8-digit code under a heading prefix (e.g. '7013'): memory first, then CET 'Other' line."""
     raw = re.sub(r"\D", "", prefix.split("/")[0].split("–")[0])
@@ -68,16 +151,26 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, gl
         ap = {"hs": hs[:8]} if lvl == "warn" and len(hs) > 8 and hs.isdigit() else None
         sl = f"Use {hs[:8]}" if ap else None
         if not hs and desc:
-            g = hscheck.guess_from_desc(desc)
-            if g:
-                code, src = suggest_code(desc, g[1], store), f"description (looks like {g[0]})"
-            else:
-                code, src = (store.find_by_desc(desc) if store else None), "past sheets with a similar description"
-            if code:
-                c2 = cet_line(code)
-                msg += f" Suggested from {src}: {code}" + (f" ({c2['heading'][:60]}: {c2['desc'][:40]})" if c2 else "") + "."
-                ap, sl = {"hs": code}, f"Use {code}"
+            sug = suggest_hs(desc, store)
+            if sug["confident"]:
+                msg += f" Suggested HS {sug['hs']} because {sug['reason']} You can edit this HS code."
+                ap, sl = {"hs": sug["hs"]}, f"Use {sug['hs']}"
+                if sug.get("duty") is not None:
+                    ap["duty"] = sug["duty"]
+                    ap["spec"] = sug.get("spec") or 0
+            elif sug["reason"]:
+                msg += " " + sug["reason"]
+        elif hs and desc:
+            sug = suggest_hs(desc, store)
+            if sug["confident"] and sug["hs"] != hs[:8]:
+                msg += f" Suggested HS {sug['hs']} because {sug['reason']}"
+                ap = ap or {"hs": sug["hs"]}
+                sl = sl or f"Use {sug['hs']}"
         add(lvl, "hs_format", msg, ap, sl)
+    elif l.get("hs_suggested") and hs and desc:
+        sug = suggest_hs(desc, store)
+        if sug["confident"] and sug["hs"] == hs[:8]:
+            add("info", "hs_suggested", f"HS {hs} was suggested because {sug['reason']} You can edit it.", None, None)
     ce = cet_line(hs) if len(hs) == 8 and hs.isdigit() else None
     if len(hs) == 8 and hs.isdigit() and not ce:
         add("warn", "hs_not_in_cet", f"HS {hs} is not a tariff line in the EAC CET 2022. Check the last digits.")
@@ -91,7 +184,11 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, gl
                 c2 = cet_line(code)
                 ap = {"hs": code}
                 sl = f"Use {code}" + (f" ({c2['desc'][:40]})" if c2 else "")
-                msg = msg[:-len("Confirm.")] + f"Confirm (suggest {code}" + (f" – {(c2['heading'][:60] + ': ' + c2['desc'][:40]) if c2 else ''}" ) + ")."
+                entered = hscheck.heading_text(hs[:4])[1] or "an unknown heading"
+                msg = (f"HS {hs} may not be the right code for '{desc}'. "
+                       f"HS {hs[:4]} covers \"{entered[:90]}\". "
+                       f"The description looks like {hscheck.guess_from_desc(desc)[0] if hscheck.guess_from_desc(desc) else 'a different tariff heading'}. "
+                       f"Suggested HS {code}" + (f" ({c2['heading'][:60]}: {c2['desc'][:40]})" if c2 else "") + ". You can edit the HS code.")
         if online and len(hs) >= 4:
             txt = hscheck.online_heading(hs[:4], cache_path)
             if txt:
