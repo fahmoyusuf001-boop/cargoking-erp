@@ -7,6 +7,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     previousValue: {
+      findMany: vi.fn(async () => saved.map((row) => ({ ...row }))),
       upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => {
         const index = saved.findIndex((row) => row.rowId === create.rowId);
         if (index >= 0) saved[index] = { ...saved[index], ...create };
@@ -88,6 +89,35 @@ describe("previous value capture", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0].description).toBe("steel coil updated");
     expect(Object.keys(saved[0]).some((key) => /file|pdf|blob|bytes|document/i.test(key))).toBe(false);
+  });
+
+  it("drops HS description mismatches and skips a repeated record under a new row id", async () => {
+    const { savePreviousRows } = await import("../src/server/previous-values");
+    const { rowsFromJson } = await import("../src/lib/previous-capture");
+    const mismatched = rowsFromJson({
+      rows: [{ rowId: "BAD1", kind: "ACD", description: "Chemical staple fiber", hsCode: "55129900", reference: "BL-BAD", fobUsd: 40, grossKg: 80, importDutyPct: 25 }],
+    });
+    const dropped = await savePreviousRows(mismatched);
+    expect(dropped.saved).toBe(0);
+    expect(dropped.skippedMismatch).toBe(1);
+    expect(saved).toHaveLength(0);
+
+    const valid = rowsFromJson({
+      rows: [{ rowId: "GOOD1", kind: "ACD", description: "POLYESTER FIBER", hsCode: "55032000", reference: "BL-OK", fobUsd: 10, grossKg: 20, importDutyPct: 0, sourceLabel: "first.xlsx" }],
+    });
+    const written = await savePreviousRows(valid);
+    expect(written.saved).toBe(1);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].hsCode).toBe("55032000");
+
+    const repeat = rowsFromJson({
+      rows: [{ rowId: "GOOD2", kind: "ACD", description: "polyester fiber", hsCode: "5503.20.00", reference: "BL-OK", fobUsd: 10, grossKg: 20, importDutyPct: 0, sourceLabel: "second-file.xlsx" }],
+    });
+    const skipped = await savePreviousRows(repeat);
+    expect(skipped.saved).toBe(0);
+    expect(skipped.skippedDuplicate).toBe(1);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].rowId).toBe("GOOD1");
   });
 
   it("accepts structured JSON rows and ignores file-like payloads", () => {

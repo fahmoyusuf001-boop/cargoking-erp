@@ -3,7 +3,7 @@ import { join } from "path";
 import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { canImportPreviousValues, canSeePreviousValues } from "../src/lib/permissions";
-import { acdRow, idfRow, matchesPreviousQuery, parseCsv, summarisePrevious, type PreviousRow } from "../src/lib/previous-values";
+import { acdRow, idfRow, matchesPreviousQuery, parseCsv, previousContentKey, summarisePrevious, type PreviousRow } from "../src/lib/previous-values";
 
 const row = (over: Partial<PreviousRow> = {}): PreviousRow => ({
   rowId: "PV1",
@@ -67,6 +67,14 @@ describe("previous values", () => {
     expect(acd).toHaveLength(1692);
     expect(idf).toHaveLength(130);
     expect(acd.filter((item) => matchesPreviousQuery(item!, "steel roll")).length).toBeGreaterThan(40);
+  });
+
+  it("treats the same kind, HS, description and reference as one record", () => {
+    const left = previousContentKey(row({ reference: "BL-OK", description: "POLYESTER FIBER", hsCode: "55032000" }));
+    const right = previousContentKey(row({ rowId: "OTHER", reference: "bl ok", description: "polyester fiber", hsCode: "5503.20.00", sourceLabel: "other.xlsx" }));
+    expect(left).toBe(right);
+    expect(previousContentKey(row({ reference: "", idfNo: "", description: "steel roll", hsCode: "72107000", fobUsd: 500, grossKg: 1000, importDutyPct: 25 })))
+      .toBe(previousContentKey(row({ rowId: "PV2", reference: "", idfNo: "", description: "Steel Roll", hsCode: "72107000", fobUsd: 500, grossKg: 1000, importDutyPct: 25 })));
   });
 
   it("lets Customs, Accounts, the DO desk and admins look, and only an admin import", () => {

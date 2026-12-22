@@ -1,6 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { isoDate } from "@/lib/dates";
-import { acdRow, idfRow, parseCsv, type PreviousKind, type PreviousRow } from "@/lib/previous-values";
+import { acdRow, idfRow, parseCsv, previousContentKey, type PreviousKind, type PreviousRow } from "@/lib/previous-values";
+import { hsDescriptionMismatches } from "@/server/hs-mismatch";
+
+export type PreviousSaveResult = {
+  saved: number;
+  skippedMismatch: number;
+  skippedDuplicate: number;
+};
 
 function fromDb(row: {
   rowId: string;
@@ -44,10 +51,51 @@ export async function loadPrevious(kind: PreviousKind): Promise<PreviousRow[]> {
   return rows.map(fromDb);
 }
 
-export async function savePreviousRows(rows: PreviousRow[]): Promise<number> {
+export async function savePreviousRows(rows: PreviousRow[]): Promise<PreviousSaveResult> {
+  const result: PreviousSaveResult = { saved: 0, skippedMismatch: 0, skippedDuplicate: 0 };
+  if (!rows.length) return result;
+  const mismatches = await hsDescriptionMismatches(rows);
+  const accepted: PreviousRow[] = [];
+  rows.forEach((row, index) => {
+    if (mismatches[index]) result.skippedMismatch += 1;
+    else accepted.push(row);
+  });
+  if (!accepted.length) return result;
+
+  const existing = await prisma.previousValue.findMany({
+    select: {
+      rowId: true,
+      kind: true,
+      hsCode: true,
+      description: true,
+      reference: true,
+      idfNo: true,
+      fobUsd: true,
+      grossKg: true,
+      netKg: true,
+      importDutyPct: true,
+    },
+  });
+  const seenKeys = new Map<string, string>();
+  for (const row of existing) seenKeys.set(previousContentKey({ ...row, kind: row.kind === "IDF" ? "IDF" : "ACD" }), row.rowId);
+
+  const write: PreviousRow[] = [];
+  for (const row of accepted) {
+    const key = previousContentKey(row);
+    const owner = seenKeys.get(key);
+    if (owner && owner !== row.rowId) {
+      result.skippedDuplicate += 1;
+      continue;
+    }
+    seenKeys.set(key, row.rowId);
+    const queued = write.findIndex((item) => item.rowId === row.rowId);
+    if (queued >= 0) write[queued] = row;
+    else write.push(row);
+  }
+
   const chunkSize = 40;
-  for (let index = 0; index < rows.length; index += chunkSize) {
-    const chunk = rows.slice(index, index + chunkSize);
+  for (let index = 0; index < write.length; index += chunkSize) {
+    const chunk = write.slice(index, index + chunkSize);
     await prisma.$transaction(chunk.map((row) => {
       const record = {
         rowId: row.rowId,
@@ -83,7 +131,8 @@ export async function savePreviousRows(rows: PreviousRow[]): Promise<number> {
       return prisma.previousValue.upsert({ where: { rowId }, create: record, update: rest });
     }));
   }
-  return rows.length;
+  result.saved = write.length;
+  return result;
 }
 
 export async function rememberPreviousRows(rows: PreviousRow[]): Promise<void> {

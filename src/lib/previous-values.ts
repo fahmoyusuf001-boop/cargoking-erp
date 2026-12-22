@@ -248,3 +248,18 @@ export function sortPrevious(rows: PreviousRow[], sort: PreviousSort, dir: "asc"
 export function parsePreviousSort(value: string | undefined): PreviousSort {
   return PREVIOUS_SORTS.includes(value as PreviousSort) ? (value as PreviousSort) : "date";
 }
+
+function normalizedText(value: string | null | undefined): string {
+  return (value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Same shipment line even when the filename or row id differs. */
+export function previousContentKey(row: Pick<PreviousRow, "kind" | "hsCode" | "description" | "reference" | "idfNo" | "fobUsd" | "grossKg" | "netKg" | "importDutyPct">): string {
+  const kind = row.kind === "IDF" ? "IDF" : "ACD";
+  const hs = (row.hsCode || "").replace(/\D/g, "");
+  const description = normalizedText(row.description);
+  const reference = normalizedText(row.reference || row.idfNo);
+  if (reference) return [kind, hs, description, reference].join("|");
+  const kg = row.grossKg ?? row.netKg ?? "";
+  return [kind, hs, description, row.fobUsd ?? "", kg, row.importDutyPct ?? ""].join("|");
+}

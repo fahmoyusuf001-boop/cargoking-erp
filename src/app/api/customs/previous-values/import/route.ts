@@ -12,8 +12,8 @@ export async function POST(req: Request) {
   if (type.includes("application/json")) {
     const rows = rowsFromJson(await req.json());
     if (!rows.length) return NextResponse.json({ error: "No structured rows found" }, { status: 400 });
-    const count = await savePreviousRows(rows);
-    return NextResponse.json({ ok: true, count });
+    const result = await savePreviousRows(rows);
+    return NextResponse.json({ ok: true, count: result.saved, skippedMismatch: result.skippedMismatch, skippedDuplicate: result.skippedDuplicate });
   }
   const form = await req.formData();
   const file = form.get("file");
@@ -21,7 +21,9 @@ export async function POST(req: Request) {
   const text = await file.text();
   const rows = rowsFromCsv(text);
   if (!rows.length) return relativeRedirect("/customs/previous-values?error=No%20rows%20found%20in%20that%20CSV", 303);
-  const count = await savePreviousRows(rows);
+  const result = await savePreviousRows(rows);
   const tab = rows[0].kind === "IDF" ? "&tab=idf" : "";
-  return relativeRedirect(`/customs/previous-values?ok=${encodeURIComponent(`${count} rows imported`)}${tab}`, 303);
+  const skipped = result.skippedMismatch + result.skippedDuplicate;
+  const message = skipped ? `${result.saved} rows imported, ${skipped} skipped` : `${result.saved} rows imported`;
+  return relativeRedirect(`/customs/previous-values?ok=${encodeURIComponent(message)}${tab}`, 303);
 }
