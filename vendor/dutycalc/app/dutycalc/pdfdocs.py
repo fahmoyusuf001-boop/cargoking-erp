@@ -215,7 +215,7 @@ def parse_goods_table(text):
     lines = (text or "").splitlines()
     header_at = next((i for i, line in enumerate(lines) if _is_header(line)), None)
     if header_at is None:
-        return {"items": [], "freight": None, "total_fob": None, "total_cfr": None}
+        return {"items": [], "freight": None, "total_fob": None, "total_cfr": None, "skipped": [], "missing_columns": []}
     unit_lines = []
     body_at = header_at + 1
     while body_at < len(lines) and len(unit_lines) < 2:
@@ -232,9 +232,11 @@ def parse_goods_table(text):
         break
     columns = _columns(lines[header_at], unit_lines)
     if not any(col["key"] == "desc" for col in columns) or not any(col["key"] in NUMERIC for col in columns):
-        return {"items": [], "freight": None, "total_fob": None, "total_cfr": None}
+        return {"items": [], "freight": None, "total_fob": None, "total_cfr": None, "skipped": [],
+                "missing_columns": ["Description", "FOB / Amount"]}
 
     items = []
+    skipped = []
     section_hs = ""
     end_at = len(lines)
     for index in range(body_at, len(lines)):
@@ -251,7 +253,10 @@ def parse_goods_table(text):
             # Section banner such as MASTERBATCH / H.S.CODE / 3206.19.00 applies to the rows below.
             section_hs = hs_here
             continue
+        commercial = any(_column_value(line, columns, key) not in (None, "") for key in ("qty", "nw", "gw", "rate", "amount"))
         if amount is None:
+            if commercial and desc:
+                skipped.append(re.sub(r"\s+", " ", line).strip()[:70])
             continue
         item = {
             "desc": desc,
@@ -265,8 +270,16 @@ def parse_goods_table(text):
         }
         if _valid_item(item):
             items.append(item)
+        elif commercial:
+            skipped.append((desc or re.sub(r"\s+", " ", line).strip())[:70])
     freight, total_fob, total_cfr = _footer_amounts(lines[header_at:end_at + 8])
-    return {"items": items, "freight": freight, "total_fob": total_fob, "total_cfr": total_cfr}
+    missing = []
+    if not any(col["key"] == "desc" for col in columns):
+        missing.append("Description")
+    if not any(col["key"] == "amount" for col in columns):
+        missing.append("FOB / Amount")
+    return {"items": items, "freight": freight, "total_fob": total_fob, "total_cfr": total_cfr,
+            "skipped": skipped, "missing_columns": missing}
 
 
 def parse_pdf_document(path):
@@ -276,8 +289,8 @@ def parse_pdf_document(path):
             texts.append(text)
     text = texts[0] if texts else ""
     if any(is_duty_sheet(candidate) for candidate in texts) or is_duty_sheet(text):
-        return {"kind": "duty_sheet", "text": text, "items": [], "freight": None}
-    parsed = {"items": [], "freight": None, "total_fob": None, "total_cfr": None}
+        return {"kind": "duty_sheet", "text": text, "items": [], "freight": None, "skipped": [], "missing_columns": []}
+    parsed = {"items": [], "freight": None, "total_fob": None, "total_cfr": None, "skipped": [], "missing_columns": []}
     for candidate in texts:
         attempt = parse_goods_table(candidate)
         if len(attempt["items"]) > len(parsed["items"]):

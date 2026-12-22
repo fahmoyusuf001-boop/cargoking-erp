@@ -17,6 +17,71 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 
 
+def _money(value):
+    return f"{float(value):,.2f}"
+
+
+def pdf_import_checks(parsed):
+    checks = []
+    text = parsed.get("text") or ""
+    if len(re.findall(r"[A-Za-z]", text)) < 20:
+        return ["This PDF looks like a scanned image, with little or no selectable text. Upload the Excel file or a PDF whose text can be selected."]
+    items = parsed.get("items") or []
+    if not items:
+        checks.append("No goods table or line items were found. Check that this is a packing list or invoice, then upload it again.")
+    missing = parsed.get("missing_columns") or []
+    if missing and items:
+        checks.append("These columns were missing or unclear: " + ", ".join(missing) + ". Check Description and FOB on each line.")
+    skipped = parsed.get("skipped") or []
+    if skipped:
+        shown = "; ".join(skipped[:3])
+        checks.append(f"{len(skipped)} goods row(s) were skipped because the description or amount could not be read"
+                      + (f": {shown}" if shown else "") + ". Check those rows on the file.")
+    bad = [item.get("desc") or "(no description)" for item in items
+           if not (item.get("desc") or "").strip() or (item.get("amount") or 0) <= 0]
+    if bad:
+        checks.append("Some imported lines have a missing description or a zero FOB: " + "; ".join(bad[:3]) + ".")
+    line_sum = sum(float(item.get("amount") or 0) for item in items)
+    printed = parsed.get("total_fob")
+    if printed is None and parsed.get("total_cfr") is not None and parsed.get("freight") is not None:
+        printed = float(parsed["total_cfr"]) - float(parsed["freight"])
+    if items and printed is not None and abs(line_sum - float(printed)) > 0.05:
+        diff = abs(line_sum - float(printed))
+        checks.append(f"Line FOB values add up to USD {_money(line_sum)}, but the document total is USD {_money(printed)} "
+                      f"(difference USD {_money(diff)}). A line may be missing or a column may have been misread.")
+    return checks
+
+
+def excel_import_checks(chosen, lines):
+    checks = []
+    if not chosen or not chosen.get("ok"):
+        return ["No goods table was found in the first rows. Check the column titles, or use Fix columns."]
+    has = chosen.get("has") or {}
+    missing = []
+    if not has.get("desc"):
+        missing.append("Description")
+    if not has.get("amount"):
+        missing.append("FOB / Amount")
+    if missing:
+        checks.append("These columns were missing or unclear: " + ", ".join(missing) + ". Check Description and FOB, or use Fix columns.")
+    if not lines:
+        checks.append("No goods rows were imported. Check the packing list and upload it again.")
+    unparsed = chosen.get("unparsed") or []
+    if unparsed:
+        checks.append(f"{len(unparsed)} goods row(s) were skipped because the description or amount could not be read: "
+                      + "; ".join(unparsed[:3]) + ". Check those rows on the file.")
+    bad = [line.get("desc") or "(no description)" for line in lines if not (line.get("desc") or "").strip() or num(line.get("fob")) <= 0]
+    if bad:
+        checks.append("Some imported lines have a missing description or a zero FOB: " + "; ".join(bad[:3]) + ".")
+    printed = chosen.get("printed_fob")
+    line_sum = sum(num(line.get("fob")) for line in lines)
+    if lines and printed is not None and abs(line_sum - float(printed)) > 0.05:
+        diff = abs(line_sum - float(printed))
+        checks.append(f"Line FOB values add up to USD {_money(line_sum)}, but the sheet total is USD {_money(printed)} "
+                      f"(difference USD {_money(diff)}). A line may be missing or a column may have been misread.")
+    return checks
+
+
 def lan_ips():
     ips = set()
     for target in ("8.8.8.8", "192.168.1.1", "10.255.255.255"):
@@ -425,8 +490,13 @@ def create_app(data_dir, port=8765):
             parsed = parse_pdf_document(path)
             if parsed["kind"] == "duty_sheet":
                 return jsonify(error="This PDF is a finished duty sheet. Finished duty sheets go to Cross Check ACD."), 400
+            checks = pdf_import_checks(parsed)
             if not parsed["items"]:
-                return jsonify(error="Could not read item lines from this PDF. Upload a packing list or invoice PDF, or an Excel packing list. Finished duty sheets go to Cross Check ACD."), 400
+                return jsonify(saved=os.path.basename(path), file=f.filename if f else os.path.basename(path),
+                               sheets=[{"name": "PDF", "n_items": 0}], notes=[], freight=None,
+                               totals={"gw": 0, "cbm": 0, "amount": 0}, containers=[], lines=[],
+                               import_checks=checks,
+                               chosen={"name": "PDF", "ok": False, "warnings": [], "n_items": 0})
             lines = []
             for item in parsed["items"]:
                 line = to_line({"desc": item.get("desc"), "hs": item.get("hs"), "qty": item.get("qty"), "gw": item.get("gw") or 0, "cbm": item.get("cbm") or 0, "amount": item.get("amount") or 0})
@@ -447,7 +517,8 @@ def create_app(data_dir, port=8765):
             return jsonify(saved=os.path.basename(path), file=f.filename if f else os.path.basename(path), sheets=[{"name": "PDF", "n_items": len(lines)}],
                            notes=notes, freight=freight, totals={"gw": gw_total, "cbm": sum(num(line.get("cbm")) for line in lines), "amount": amount,
                                                                 "fob": parsed.get("total_fob"), "cfr": parsed.get("total_cfr"), "freight": freight},
-                           containers=[], lines=lines, chosen={"name": "PDF", "ok": True, "warnings": [], "n_items": len(lines)})
+                           containers=[], lines=lines, import_checks=checks,
+                           chosen={"name": "PDF", "ok": True, "warnings": [], "n_items": len(lines)})
         try:
             r = import_packing_list(path, store.maps, sheet, override)
         except Exception as e:
@@ -456,6 +527,7 @@ def create_app(data_dir, port=8765):
         lines = [to_line(it) for it in (ch or {}).get("items", [])]
         return jsonify(saved=os.path.basename(path), file=r["file"], sheets=r["sheets"], notes=r["notes"],
                        totals=r["totals"], containers=r["containers"], lines=lines,
+                       import_checks=excel_import_checks(ch, lines),
                        chosen={k: ch.get(k) for k in ("name", "ok", "header_row", "two_row", "columns", "headers", "warnings",
                                                        "signature", "remembered", "skipped_rows", "n_items")} if ch else None)
 

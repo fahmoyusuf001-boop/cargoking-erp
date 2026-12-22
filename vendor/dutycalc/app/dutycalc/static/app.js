@@ -477,11 +477,20 @@ $("#splitBtn").onclick = () => { readDom();
 };
 
 // ---------- packing-list import
+function showImportCheck(checks) {
+  const box = $("#importCheck");
+  if (!checks.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<b>Please confirm or re-check on the packing list</b><ul>${checks.map(item => `<li>${esc(item)}</li>`).join("")}</ul>
+    <button type="button" id="importCheckHide">Dismiss</button>`;
+  $("#importCheckHide").onclick = () => { box.classList.add("hidden"); };
+}
 $("#plFile").onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append("file", f); await doImport(fd); };
 async function doImport(fd) {
   $("#impStatus").textContent = "Reading…";
   try {
     imp = await post("/api/import", fd);
+    showImportCheck(imp.import_checks || []);
     if (imp.kind === "idf") { applyIdf(imp); $("#impStatus").textContent = "This PDF is an IDF – loaded in Confirm IDF DUTY above."; $("#idfSection").scrollIntoView({behavior: "smooth"}); return; }
     if (!imp.lines.length) {
       $("#impStatus").textContent = `No item lines found on sheet "${(imp.chosen || {}).name || "?"}". Try another Sheet, or use Fix columns below (it is now open) to show where the table is.`;

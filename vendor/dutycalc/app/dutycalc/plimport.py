@@ -302,7 +302,7 @@ def extract_items(grid, hdr, cols):
     amt_t = (texts[cols["amount"]] if "amount" in cols else "") + " " + (texts[cols["unit_price"]] if "unit_price" in cols else "")
     wmult = 1000.0 if MT_RE.search(gw_t or nw_t) else 1.0
     currency = "RMB" if RMB_RE.search(amt_t) else "USD"
-    items, warnings, skipped = [], [], 0
+    items, warnings, skipped, unparsed = [], [], 0, []
     block_w = 0.0; block_n = 0
     containers = set()
 
@@ -357,6 +357,8 @@ def extract_items(grid, hdr, cols):
                 it["_cont"] = it.get("_cont", 0) + 1
             continue
         if not any(v is not None for v in vals.values()):
+            if desc and re.search(r"[A-Za-z\u4e00-\u9fff]", desc):
+                unparsed.append(desc[:70])
             continue
         hs = re.sub(r"\D", "", _s(g(row, "hs")).split(".")[0]) if g(row, "hs") is not None else ""
         it = {"desc": desc_en or desc_cn, "desc_cn": desc_cn if desc_en else "", "hs": hs,
@@ -366,6 +368,9 @@ def extract_items(grid, hdr, cols):
         it["_last_cbm"] = vals["cbm"]
         if it["amount"] is None and it["unit_price"] is not None and it["qty"]:
             it["amount"] = it["unit_price"] * it["qty"]
+        if it["amount"] is None or it["amount"] <= 0:
+            unparsed.append((desc or rowtxt)[:70])
+            continue
         items.append(it)
         block_w += (w or 0) * wmult
         block_n += 1
@@ -375,7 +380,7 @@ def extract_items(grid, hdr, cols):
             warnings.append(f"Row {it['row']} '{it['desc'][:30]}': {it.pop('_cont')} weight-only row(s) below were added to it.")
     if wmult == 1000:
         warnings.append("Weights in this sheet are in tonnes; converted to kg.")
-    return items, warnings, skipped, sorted(containers)
+    return items, warnings, skipped, sorted(containers), unparsed
 
 
 def _sheet_rank(name, summary):
@@ -399,6 +404,34 @@ def header_signature(texts):
     return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:16]
 
 
+def _printed_fob(grid, hdr, cols):
+    """Printed goods total from a TOTAL FOB row, or TOTAL CFR minus freight. None when the sheet prints no total."""
+    amount_col = cols.get("amount")
+    start = hdr["row"] + (2 if hdr["two_row"] else 1)
+    printed = cfr = freight = None
+    for row in grid[start:]:
+        text = " ".join(_s(v) for v in row if v not in (None, ""))
+        if not text:
+            continue
+        amount = _num(row[amount_col]) if amount_col is not None and amount_col < len(row) else None
+        if amount is None:
+            nums = [_num(v) for v in row]
+            nums = [n for n in nums if n is not None]
+            amount = nums[-1] if nums else None
+        upper = text.upper()
+        if re.search(r"TOTAL\s*FOB|FOB\s*TOTAL|合计|总价", upper) and amount is not None:
+            printed = amount
+        elif re.search(r"TOTAL\s*CFR|CFR\s*TOTAL", upper) and amount is not None:
+            cfr = amount
+        elif re.search(r"\bFREIGHT\b", upper) and amount is not None:
+            freight = amount
+        elif amount is not None and not re.search(r"[A-Za-z\u4e00-\u9fff]", text) and printed is None:
+            printed = amount
+    if printed is None and cfr is not None and freight is not None:
+        printed = cfr - freight
+    return printed
+
+
 def analyse_sheet(name, grid, override=None):
     hdr = None
     forced_note = None
@@ -419,7 +452,7 @@ def analyse_sheet(name, grid, override=None):
     cols = map_columns(grid, hdr)
     if override and override.get("columns"):
         cols = {k: int(v) for k, v in override["columns"].items() if v is not None and str(v) != ""}
-    items, warns, skipped, containers = extract_items(grid, hdr, cols)
+    items, warns, skipped, containers, unparsed = extract_items(grid, hdr, cols)
     has = {"desc": "desc_en" in cols or "desc_cn" in cols, "gw": "gw" in cols, "nw": "nw" in cols,
            "cbm": "cbm" in cols, "amount": "amount" in cols or "unit_price" in cols, "hs": "hs" in cols}
     start = hdr["row"] + (2 if hdr["two_row"] else 1)
@@ -430,7 +463,8 @@ def analyse_sheet(name, grid, override=None):
             headers.append({"col": c, "letter": _col_letter(c), "text": t, "samples": smp})
     summ = {"name": name, "ok": True, "header_row": hdr["row"], "two_row": hdr["two_row"], "columns": cols,
             "headers": headers, "items": items, "n_items": len(items), "has": has, "skipped_rows": skipped,
-            "warnings": warns, "containers": containers, "signature": header_signature(hdr["texts"])}
+            "warnings": warns, "containers": containers, "signature": header_signature(hdr["texts"]),
+            "unparsed": unparsed, "printed_fob": _printed_fob(grid, hdr, cols)}
     if not has["gw"] and has["nw"]:
         summ["warnings"].append("No gross-weight column found: net weight is used as GW. Check against the BL.")
         for it in items:
