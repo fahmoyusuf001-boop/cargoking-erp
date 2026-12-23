@@ -63,8 +63,14 @@ import {
   signupIssues,
   sortByUrgency,
   sortEntryFirst,
+  finalDestinationIssue,
+  normalizeTown,
   statementComplete,
+  statementContainerCount,
+  statementDestination,
   statementIssues,
+  transportRateFromTotal,
+  transportTotal,
   DEFAULT_USD_TO_KSH,
   sideBySide,
   toKsh,
@@ -851,10 +857,14 @@ async function monthState(monthKey: string) {
 }
 
 function draftFrom(
-  sheet: { portCfs: { toString(): string } | number; shippingAmount: { toString(): string } | number; shippingCurrency: string; kraFacilitation: { toString(): string } | number; operations: { toString(): string } | number; transportation: { toString(): string } | number; destination: string; extraTransport: { toString(): string } | number; extras?: { description: string; amount: { toString(): string } | number }[] } | null,
+  sheet: { portCfs: { toString(): string } | number; shippingAmount: { toString(): string } | number; shippingCurrency: string; kraFacilitation: { toString(): string } | number; operations: { toString(): string } | number; transportation: { toString(): string } | number; transportPerContainer?: { toString(): string } | number | null; containerCount?: number | null; destination: string; extraTransport: { toString(): string } | number; extras?: { description: string; amount: { toString(): string } | number }[] } | null,
   cargo: CargoChoice,
   fxRate = 135,
+  town?: string | null,
+  recordedCount?: number,
 ): AccountingDraft {
+  const containerCount = statementContainerCount(recordedCount ?? sheet?.containerCount);
+  const transportation = num(sheet?.transportation);
   return {
     cargoType: cargo,
     portCfs: num(sheet?.portCfs),
@@ -862,8 +872,10 @@ function draftFrom(
     shippingCurrency: sheet?.shippingCurrency === "USD" ? "USD" : "KSH",
     kraFacilitation: num(sheet?.kraFacilitation),
     operations: num(sheet?.operations),
-    transportation: num(sheet?.transportation),
-    destination: sheet?.destination || "NAIROBI",
+    transportation,
+    transportPerContainer: transportRateFromTotal(transportation, containerCount, sheet?.transportPerContainer == null ? null : num(sheet.transportPerContainer)),
+    containerCount,
+    destination: statementDestination(town, sheet?.destination),
     extraTransport: num(sheet?.extraTransport),
     other: (sheet?.extras ?? []).map((line) => ({ description: line.description, amount: num(line.amount) })),
     fxRate,
@@ -887,7 +899,7 @@ export async function listStatements(user?: Principal) {
     const gateIn = facts.gate || "";
     const monthKey = monthKeyFromDate(gateIn);
     const state = await monthState(monthKey);
-    const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh);
+    const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
     if (payment) {
       draft.shippingAmount = num(payment.amount);
       draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
@@ -941,7 +953,7 @@ export async function getStatement(id: string, actor: Principal) {
   if (!bl) return null;
   const settings = await getSettings();
   const payment = doPayment(bl)!;
-  const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh);
+  const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
   draft.shippingAmount = num(payment.amount);
   draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
   const monthKey = monthKeyFromDate(containerFacts(bl).gate);
@@ -1002,8 +1014,10 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
     shippingCurrency: payment.currency === "USD" ? "USD" : "KSH",
     kraFacilitation: amountOrZero(raw.kraFacilitation),
     operations: amountOrZero(raw.operations),
-    transportation: amountOrZero(raw.transportation),
-    destination: String(raw.destination ?? "NAIROBI"),
+    transportation: transportTotal(amountOrZero(raw.transportPerContainer ?? raw.transportation), bl.containers.length),
+    transportPerContainer: raw.transportPerContainer == null || raw.transportPerContainer === "" ? transportRateFromTotal(amountOrZero(raw.transportation), bl.containers.length) : amountOrZero(raw.transportPerContainer),
+    containerCount: statementContainerCount(bl.containers.length),
+    destination: normalizeTown(String(raw.destination ?? "")),
     extraTransport: amountOrZero(raw.extraTransport),
     other: otherRaw.map((line) => {
       const row = line as { description?: string; amount?: unknown };
@@ -1012,6 +1026,8 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
     fxRate: settings.usdToKsh,
   };
   const hasCfs = Boolean(await currentSlot(bl.id, "invoice:portCfs"));
+  const townProblem = finalDestinationIssue(draft.destination);
+  if (townProblem) throw new OfficeError(townProblem);
   const issues = statementIssues(draft, { portCfs: hasCfs });
   if (issues.length) throw new OfficeError(issues[0]);
   const extras = draft.other.filter((line) => line.description.trim());
@@ -1026,6 +1042,8 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
       kraFacilitation: draft.kraFacilitation,
       operations: draft.operations,
       transportation: draft.transportation,
+      transportPerContainer: draft.transportPerContainer ?? null,
+      containerCount: draft.containerCount ?? null,
       destination: draft.destination.trim().toUpperCase(),
       extraTransport: draft.destination.trim().toUpperCase() === "NAIROBI" ? 0 : draft.extraTransport,
       entryNumber: entryNumber || null,
@@ -1038,12 +1056,15 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
       kraFacilitation: draft.kraFacilitation,
       operations: draft.operations,
       transportation: draft.transportation,
+      transportPerContainer: draft.transportPerContainer ?? null,
+      containerCount: draft.containerCount ?? null,
       destination: draft.destination.trim().toUpperCase(),
       extraTransport: draft.destination.trim().toUpperCase() === "NAIROBI" ? 0 : draft.extraTransport,
       entryNumber: entryNumber || null,
       extras: { deleteMany: {}, create: extras.map((line, index) => ({ description: line.description.trim(), amount: line.amount, sort: index })) },
     },
   });
+  await prisma.billOfLading.update({ where: { id: bl.id }, data: { finalDestinationTown: draft.destination } });
   await audit(actor.id, bl.id, "UPDATE", `Saved statement${entryNumber ? `, entry ${entryNumber}` : ""}`, true);
 }
 

@@ -283,6 +283,40 @@ export function isoContainerWarning(value: string): string | null {
   return "Container numbers are usually 4 letters and 7 digits. You can still save this.";
 }
 
+export const FINAL_DESTINATION_TOWNS = ["ATHI RIVER", "NAIROBI", "MOMBASA", "KISUMU", "ELDORET", "NAKURU", "THIKA", "KAMPALA"] as const;
+
+export function normalizeTown(value: string | null | undefined): string {
+  return (value || "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function finalDestinationIssue(value: string | null | undefined): string | null {
+  if (!normalizeTown(value)) return "Final Destination Town is required";
+  return null;
+}
+
+/** Containers used for the statement rate. A BL with none recorded counts as 1 so the total stays a number. */
+export function statementContainerCount(recorded: number | null | undefined): number {
+  const count = Number(recorded);
+  if (!Number.isFinite(count) || count <= 0) return 1;
+  return Math.floor(count);
+}
+
+export function transportTotal(rate: number, recordedCount: number | null | undefined): number {
+  const amount = Number.isFinite(rate) ? rate : 0;
+  return Math.round(amount * statementContainerCount(recordedCount) * 100) / 100;
+}
+
+export function transportRateFromTotal(total: number, recordedCount: number | null | undefined, storedRate?: number | null): number {
+  if (storedRate != null && Number.isFinite(Number(storedRate))) return Math.round(Number(storedRate) * 100) / 100;
+  const count = statementContainerCount(recordedCount);
+  const amount = Number.isFinite(total) ? total : 0;
+  return Math.round((amount / count) * 100) / 100;
+}
+
+export function statementDestination(town: string | null | undefined, saved: string | null | undefined): string {
+  return normalizeTown(town) || normalizeTown(saved) || "NAIROBI";
+}
+
 export function goodsDescriptionIssue(value: string | null | undefined): string | null {
   const text = (value || "").trim();
   if (!text) return "Description of Goods is required";
@@ -505,6 +539,8 @@ export type AccountingDraft = {
   kraFacilitation: number;
   operations: number;
   transportation: number;
+  transportPerContainer?: number | null;
+  containerCount?: number | null;
   destination: string;
   extraTransport: number;
   other: { description: string; amount: number }[];
@@ -551,7 +587,15 @@ export function accountingBreakdown(draft: AccountingDraft): { lines: Accounting
     },
     { key: "kraFacilitation", label: "KRA FACILITATIONS", currency: "KSH", original: draft.kraFacilitation, ksh: toKsh(draft.kraFacilitation, "KSH", rate) },
     { key: "operations", label: "OPERATIONS", currency: "KSH", original: draft.operations, ksh: toKsh(draft.operations, "KSH", rate) },
-    { key: "transportation", label: "TRANSPORTATION", currency: "KSH", original: draft.transportation, ksh: toKsh(draft.transportation, "KSH", rate) },
+    {
+      key: "transportation",
+      label: draft.transportPerContainer != null && draft.containerCount
+        ? `TRANSPORTATION (${draft.containerCount} × KSH ${draft.transportPerContainer.toLocaleString("en-KE")} — ${normalizeTown(draft.destination) || "DESTINATION"})`
+        : "TRANSPORTATION",
+      currency: "KSH",
+      original: draft.transportation,
+      ksh: toKsh(draft.transportation, "KSH", rate),
+    },
   ];
   if (!isNairobi(draft.destination)) {
     fixed.push({
@@ -626,6 +670,7 @@ export const UPDATE_EXPORT_COLUMNS = [
   "Status",
   "Priority",
   "Station of Clearance",
+  "Final Destination Town",
 ] as const;
 
 export const ACCOUNTING_EXPORT_COLUMNS = [

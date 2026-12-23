@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatNairobiStamp } from "@/lib/dates";
-import { ACCOUNTING_FIELDS, accountingBreakdown, amountOrZero, invoiceSlot, isNairobi, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
+import { ACCOUNTING_FIELDS, FINAL_DESTINATION_TOWNS, accountingBreakdown, amountOrZero, invoiceSlot, isNairobi, statementContainerCount, transportTotal, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
 
 export function AccountingForm({
   id,
@@ -33,12 +33,14 @@ export function AccountingForm({
   const router = useRouter();
   const [shippingCurrency, setShippingCurrency] = useState<MoneyCurrency>(initial.shippingCurrency);
   const [destination, setDestination] = useState(initial.destination || "NAIROBI");
+  const containerCount = statementContainerCount(initial.containerCount);
+  const [perContainer, setPerContainer] = useState(String(initial.transportPerContainer ?? ""));
   const [other, setOther] = useState(initial.other.length ? initial.other.map((line) => ({ description: line.description, amount: String(line.amount) })) : [{ description: "", amount: "" }]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState(initial);
 
-  const live = useMemo(() => accountingBreakdown({ ...preview, shippingCurrency, destination, other: other.map((line) => ({ description: line.description, amount: amountOrZero(line.amount) })), fxRate }), [preview, shippingCurrency, destination, other, fxRate]);
+  const live = useMemo(() => accountingBreakdown({ ...preview, shippingCurrency, destination, transportPerContainer: amountOrZero(perContainer), containerCount, transportation: transportTotal(amountOrZero(perContainer), containerCount), other: other.map((line) => ({ description: line.description, amount: amountOrZero(line.amount) })), fxRate }), [preview, shippingCurrency, destination, other, fxRate, perContainer, containerCount]);
   const outside = !isNairobi(destination);
 
   return (
@@ -53,7 +55,9 @@ export function AccountingForm({
           shippingCurrency,
           kraFacilitation: form.get("kraFacilitation"),
           operations: form.get("operations"),
-          transportation: form.get("transportation"),
+          transportation: transportTotal(amountOrZero(perContainer), containerCount),
+          transportPerContainer: amountOrZero(perContainer),
+          containerCount,
           destination,
           extraTransport: outside ? form.get("extraTransport") : 0,
           other: other.map((line) => ({ description: line.description, amount: line.amount })),
@@ -80,11 +84,13 @@ export function AccountingForm({
         setPreview({
           cargoType,
           portCfs: amountOrZero(new FormData(form).get("portCfs")),
-          shippingAmount: amountOrZero(new FormData(form).get("shippingAmount")),
+          shippingAmount: shippingLocked ? initial.shippingAmount : amountOrZero(new FormData(form).get("shippingAmount")),
           shippingCurrency,
           kraFacilitation: amountOrZero(new FormData(form).get("kraFacilitation")),
           operations: amountOrZero(new FormData(form).get("operations")),
-          transportation: amountOrZero(new FormData(form).get("transportation")),
+          transportation: transportTotal(amountOrZero(perContainer), containerCount),
+          transportPerContainer: amountOrZero(perContainer),
+          containerCount,
           destination,
           extraTransport: amountOrZero(new FormData(form).get("extraTransport")),
           other: other.map((line) => ({ description: line.description, amount: amountOrZero(line.amount) })),
@@ -149,14 +155,24 @@ export function AccountingForm({
         </section>
       ) : null}
       <div className="form-grid">
-        {ACCOUNTING_FIELDS.filter((field) => !field.requiresAttachment).map((field) => (
+        {ACCOUNTING_FIELDS.filter((field) => !field.requiresAttachment && field.key !== "transportation").map((field) => (
           <label className="field" key={field.key}>
             {field.label}
             <input name={field.key} inputMode="decimal" defaultValue={String(initial[field.key as "kraFacilitation"] ?? 0)} />
           </label>
         ))}
-        <label className="field">DESTINATION
-          <input name="destination" value={destination} onChange={(event) => setDestination(event.target.value.toUpperCase())} />
+        <label className="field">Transportation per container (KSH)
+          <input name="transportPerContainer" inputMode="decimal" value={perContainer} onChange={(event) => setPerContainer(event.target.value)} />
+        </label>
+        <label className="field">Containers on BL
+          <input name="containerCount" readOnly value={String(containerCount)} />
+        </label>
+        <label className="field">Total Transportation (KSH)
+          <input name="transportation" readOnly value={transportTotal(amountOrZero(perContainer), containerCount).toLocaleString("en-KE")} />
+        </label>
+        <label className="field">DESTINATION / Final Destination Town
+          <input name="destination" required list="statement-destination-towns" placeholder="e.g. ATHI RIVER, NAIROBI, MOMBASA" value={destination} onChange={(event) => setDestination(event.target.value.toUpperCase())} />
+          <datalist id="statement-destination-towns">{FINAL_DESTINATION_TOWNS.map((item) => <option key={item} value={item} />)}</datalist>
         </label>
         {outside ? (
           <label className="field">EXTRA TRANSPORT (required)

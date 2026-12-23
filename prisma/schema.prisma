@@ -398,6 +398,7 @@ model BillOfLading {
   officeClientOther          String?
   clearanceStation           String    @default("CNT/PORT CLEARANCE")
   clearanceStationOther      String?
+  finalDestinationTown       String?
   entryStatus                String?
   officeEntryNumber          String?
   entryRegisteredAt          DateTime?
@@ -1058,6 +1059,8 @@ model AccountingSheet {
   kraFacilitation  Decimal  @default(0) @db.Decimal(18, 2)
   operations       Decimal  @default(0) @db.Decimal(18, 2)
   transportation   Decimal  @default(0) @db.Decimal(18, 2)
+  transportPerContainer Decimal? @db.Decimal(18, 2)
+  containerCount   Int?
   destination      String   @default("NAIROBI")
   extraTransport   Decimal  @default(0) @db.Decimal(18, 2)
   entryNumber      String?

@@ -9,7 +9,8 @@ import { blNumberFlag, containerSummary } from "@/lib/office";
 import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import { EstimatedDischargeNote } from "@/components/est-date";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { can, canConfirmVesselArrival, canEditUpdates } from "@/lib/permissions";
+import { DestinationTownForm } from "@/components/destination-town-form";
+import { can, canConfirmVesselArrival, canCorrectFinalDestination, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate } from "@/server/office-store";
@@ -35,6 +36,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
           <h1>{row.blNumber}{row.containers?.length ? ` ${containerSummary(row.containers)}` : ""} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>} {(() => { const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther); return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"} title={flag.text}>{flag.text}</span> : null; })()}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
+          <p>Final Destination Town: {row.finalDestinationTown || "—"}</p>
           <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
           {row.vesselArrival ? <p>{row.vesselArrival}</p> : <p className="muted">Vessel not confirmed arrived at Mombasa. Discharge and gate-in stay blank until it is.</p>}
           {canConfirmVesselArrival(user) ? (
@@ -112,6 +114,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
             clientOther: row.clientOther,
             clearanceStation: row.clearanceStation,
             clearanceStationOther: row.clearanceStationOther,
+            finalDestinationTown: row.finalDestinationTown,
           }}
         />
         </>
@@ -120,6 +123,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <p>Received {row.dateReceived || "—"} · ETA {row.eta || "—"} · Gate in {row.gateInDate || "—"}</p>
           <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
           <p>This login can view the file. The updates team records changes.</p>
+          {canCorrectFinalDestination(user) ? <DestinationTownForm blId={row.id} initial={row.finalDestinationTown || ""} /> : <p>Final Destination Town: {row.finalDestinationTown || "—"}</p>}
         </section>
       )}
       {row.discharged ? (

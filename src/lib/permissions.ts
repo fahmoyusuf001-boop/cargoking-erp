@@ -207,6 +207,13 @@ export function canEditUpdates(user: Principal | null | undefined): boolean {
   return user.updatesEditor === true;
 }
 
+/** Admin, the Updates team, and Accounts can correct Final Destination Town. */
+export function canCorrectFinalDestination(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (canEditUpdates(user)) return true;
+  return user.roleKeys.includes("UPDATES") || user.roleKeys.includes("ACCOUNTANT");
+}
+
 export function seesDoEntryAlert(user: Principal | null | undefined): boolean {
   if (!user) return false;
   return isSuperAdmin(user) || isAdmin(user) || user.roleKeys.includes("DELIVERY");

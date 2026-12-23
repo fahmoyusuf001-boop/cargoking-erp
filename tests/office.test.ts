@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, canEditUpdates, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
+import { can, canCorrectFinalDestination, canEditUpdates, makePrincipal, seesDoEntryAlert } from "../src/lib/permissions";
 import {
   chargeLinesForStatement,
   dangerousCargoIssue,
@@ -17,6 +17,12 @@ import {
   ACCOUNTING_FIELDS,
   UPDATE_EXPORT_COLUMNS,
   accountingBreakdown,
+  finalDestinationIssue,
+  normalizeTown,
+  statementContainerCount,
+  statementDestination,
+  transportRateFromTotal,
+  transportTotal,
   accountingIssues,
   amountOrZero,
   buildContainerLines,
@@ -60,7 +66,7 @@ describe("Updates stages", () => {
     expect(pendingEntryHeading("CNT/PORT CLEARANCE")).toBe("PENDING ENTRY CNT/PORT CLEARANCE");
     expect(pendingEntryHeading("MCT")).toBe("PENDING ENTRY MCT");
     expect(pendingEntryHeading("OTHER", "Kilindini")).toBe("PENDING ENTRY Kilindini");
-    expect(UPDATE_EXPORT_COLUMNS.at(-1)).toBe("Station of Clearance");
+    expect(UPDATE_EXPORT_COLUMNS.at(-1)).toBe("Final Destination Town");
     expect(daysWaited("2026-12-01", "2026-12-11")).toBe(10);
     expect(daysWaitedTone(2)).toBeNull();
     expect(daysWaitedTone(3)).toBe("amber");
@@ -97,6 +103,10 @@ describe("Updates stages", () => {
     expect(canEditUpdates(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
     expect(canEditUpdates(makePrincipal(["UPDATES"], { updatesEditor: true }))).toBe(true);
     expect(canEditUpdates(makePrincipal(["UPDATES"]))).toBe(false);
+    expect(canCorrectFinalDestination(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canCorrectFinalDestination(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canCorrectFinalDestination(makePrincipal(["UPDATES"]))).toBe(true);
+    expect(canCorrectFinalDestination(makePrincipal(["ACCOUNTANT"]))).toBe(true);
   });
 });
 
@@ -233,6 +243,22 @@ describe("accounting money", () => {
     expect(amountOrZero("")).toBe(0);
     expect(amountOrZero(null)).toBe(0);
     expect(amountOrZero("1,250.5")).toBe(1250.5);
+  });
+
+  it("requires a final destination town and totals transport from the per-container rate", () => {
+    expect(finalDestinationIssue("")).toMatch(/required/);
+    expect(normalizeTown("  athi   river ")).toBe("ATHI RIVER");
+    expect(statementContainerCount(19)).toBe(19);
+    expect(statementContainerCount(0)).toBe(1);
+    expect(transportTotal(120000, 19)).toBe(2280000);
+    expect(transportRateFromTotal(2280000, 19)).toBe(120000);
+    expect(transportRateFromTotal(1000, 19, null)).toBe(52.63);
+    expect(statementDestination("ATHI RIVER", "NAIROBI")).toBe("ATHI RIVER");
+    expect(statementDestination("", "NAKURU")).toBe("NAKURU");
+    expect(statementDestination("MOMBASA", "ATHI RIVER")).toBe("MOMBASA");
+    const priced = accountingBreakdown({ ...base, transportation: 2280000, transportPerContainer: 120000, containerCount: 19, destination: "ATHI RIVER" });
+    expect(priced.lines.find((line) => line.key === "transportation")?.label).toContain("19 × KSH 120,000");
+    expect(priced.totalKsh).toBe(13500 + 2280000 + 500 + 200);
   });
 
   it("requires port/CFS for loose cargo and extra transport outside Nairobi", () => {

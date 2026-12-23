@@ -24,6 +24,11 @@ import {
   filePhase,
   clearanceIssues,
   clearanceLabel,
+  finalDestinationIssue,
+  normalizeTown,
+  statementContainerCount,
+  statementDestination,
+  transportRateFromTotal,
   updatesStage,
   isPriority,
   dangerousCargoIssue,
@@ -43,7 +48,7 @@ import {
 } from "@/lib/office";
 import { getSettings } from "@/server/queries";
 import { officeAccessWhere, viewerPrincipal, visibleFileId } from "@/server/client-access";
-import { canEditUpdates, permissionsFor, type Principal } from "@/lib/permissions";
+import { canCorrectFinalDestination, canEditUpdates, permissionsFor, type Principal } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 
 export class OfficeError extends Error {
@@ -123,6 +128,7 @@ type BlWithBits = {
   entryStation?: string | null;
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
+  finalDestinationTown?: string | null;
   consignee: { name: string };
   containers: { id: string; number: string; size: string; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
   accounting: null | {
@@ -132,6 +138,8 @@ type BlWithBits = {
     kraFacilitation: { toString(): string } | number;
     operations: { toString(): string } | number;
     transportation: { toString(): string } | number;
+    transportPerContainer?: { toString(): string } | number | null;
+    containerCount?: number | null;
     destination: string;
     extraTransport: { toString(): string } | number;
     extras: { id: string; description: string; amount: { toString(): string } | number; sort: number }[];
@@ -182,6 +190,7 @@ export type UpdateRow = {
   clearanceStation: string;
   clearanceStationOther: string;
   clearanceLabel: string;
+  finalDestinationTown: string;
   dischargedCount: number;
   containerCount: number;
   storage: { daysLeft: number; overdue: boolean; tone: "green" | "amber" | "red" } | null;
@@ -309,6 +318,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     clearanceStation: bl.clearanceStation || "CNT/PORT CLEARANCE",
     clearanceStationOther: bl.clearanceStationOther ?? "",
     clearanceLabel: clearanceLabel(bl.clearanceStation, bl.clearanceStationOther),
+    finalDestinationTown: (bl.finalDestinationTown || "").trim(),
     dischargedCount,
     containerCount: containers.length,
     storage: storageGate ? storageClock(storageGate, today, freeDays) : null,
@@ -339,7 +349,9 @@ function toAccounting(bl: BlWithBits, today: string, fxRate: number, names: Map<
     kraFacilitation: num(sheet?.kraFacilitation) ?? 0,
     operations: num(sheet?.operations) ?? 0,
     transportation: num(sheet?.transportation) ?? 0,
-    destination: sheet?.destination || "NAIROBI",
+    destination: statementDestination(bl.finalDestinationTown, sheet?.destination),
+    transportPerContainer: transportRateFromTotal(num(sheet?.transportation) ?? 0, sheet?.containerCount ?? update.containerCount, sheet?.transportPerContainer == null ? null : num(sheet.transportPerContainer)),
+    containerCount: statementContainerCount(update.containerCount),
     extraTransport: num(sheet?.extraTransport) ?? 0,
     other: (sheet?.extras ?? []).map((line) => ({ description: line.description, amount: num(line.amount) ?? 0 })),
     fxRate,
@@ -391,6 +403,21 @@ async function principalOf(actorId: string): Promise<Principal> {
   if (!user) throw new OfficeError("Sign in required", 401);
   const roleKeys = user.roles.map((row) => row.role.key);
   return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor };
+}
+
+export async function saveFinalDestinationTown(actorId: string, blId: string, town: string) {
+  const actor = await principalOf(actorId);
+  if (!canCorrectFinalDestination(actor)) throw new OfficeError("Only Admin or the Updates team can correct Final Destination Town", 403);
+  if (!(await visibleFileId(actor, blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
+  const problem = finalDestinationIssue(town);
+  if (problem) throw new OfficeError(problem);
+  const next = normalizeTown(town);
+  const previous = await prisma.billOfLading.findUnique({ where: { id: blId }, select: { finalDestinationTown: true, closedAt: true } });
+  if (!previous) throw new OfficeError("BL not found", 404);
+  if (previous.closedAt) throw new OfficeError("This file is closed");
+  await prisma.billOfLading.update({ where: { id: blId }, data: { finalDestinationTown: next } });
+  await prisma.accountingSheet.updateMany({ where: { blId }, data: { destination: next } });
+  return { finalDestinationTown: next, previous: previous.finalDestinationTown || "" };
 }
 
 async function requireUpdatesEditor(actorId: string) {
@@ -515,6 +542,7 @@ export type FileInput = {
   cbm: number | null;
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
+  finalDestinationTown?: string | null;
 };
 
 /** Copy a container gate-in onto the file when Updates stored it only on the container lines. */
@@ -548,6 +576,9 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   const dangerous = input.dangerousCargo === "yes";
   if (!input.consigneeName.trim()) throw new OfficeError("Consignee name is required");
   if (!input.dateReceived) throw new OfficeError("Date received is required");
+  const townProblem = finalDestinationIssue(input.finalDestinationTown);
+  if (townProblem) throw new OfficeError(townProblem);
+  const finalDestinationTown = normalizeTown(input.finalDestinationTown);
   if (!input.eta) throw new OfficeError("ETA date is required");
   const clientProblem = clientIssues(input.client || "", input.clientOther || "");
   if (clientProblem.length) throw new OfficeError(clientProblem[0]);
@@ -625,6 +656,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     officeClientOther: input.client.trim().toUpperCase() === "OTHER" ? (input.clientOther || "").trim() : null,
     clearanceStation: station,
     clearanceStationOther: station === "OTHER" ? stationOther : null,
+    finalDestinationTown,
     dischargeStatus,
     dischargedCount: dischargeStatus === "DISCHARGED" ? dischargedCount : null,
     stage: storageGate || earliestDischarge ? ("ARRIVAL" as const) : ("DOCUMENTS" as const),

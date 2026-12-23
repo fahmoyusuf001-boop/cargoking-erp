@@ -30,6 +30,7 @@ export function updatesMatrix(rows: UpdateRow[]): (string | number)[][] {
     phaseLabel(row.phase),
     row.priority ? "PRIORITY" : "",
     row.clearanceLabel,
+    row.finalDestinationTown || "",
   ]);
   return [[...UPDATE_EXPORT_COLUMNS], ...body];
 }
@@ -53,6 +54,7 @@ export function accountingMatrix(rows: AccountingRow[]): (string | number)[][] {
       row.dischargeDate ?? "",
       row.gateInDate ?? "",
       phaseLabel(row.phase),
+      row.finalDestinationTown || "",
       row.draft.portCfs,
       row.draft.shippingAmount,
       row.draft.shippingCurrency,

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EstimatedDischargeNote } from "@/components/est-date";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, FINAL_DESTINATION_TOWNS, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, dischargeCountIssue, finalDestinationIssue, isStorageRiskKind, isoContainerWarning, normalizeTown, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import { ESTIMATED_DISCHARGE_NOTE, showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import type { FileFlag } from "@/lib/file-flags";
 
@@ -40,6 +40,7 @@ export function FileForm({
     clientOther?: string;
     clearanceStation?: string;
     clearanceStationOther?: string;
+    finalDestinationTown?: string | null;
   };
 }) {
   const router = useRouter();
@@ -56,6 +57,7 @@ export function FileForm({
   const [client, setClient] = useState(initial?.client || "");
   const [blNumber, setBlNumber] = useState(initial?.blNumber ?? "");
   const [consigneeName, setConsigneeName] = useState(initial?.consigneeName ?? "");
+  const [town, setTown] = useState(initial?.finalDestinationTown || "");
   const [station, setStation] = useState(initial?.clearanceStation || "CNT/PORT CLEARANCE");
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -106,12 +108,18 @@ export function FileForm({
           clientOther: String(form.get("clientOther") || ""),
           clearanceStation: station,
           clearanceStationOther: String(form.get("clearanceStationOther") || ""),
+          finalDestinationTown: normalizeTown(town),
           dangerousCargo: dangerous,
           imdgClass: String(form.get("imdgClass") || ""),
           unNumber: String(form.get("unNumber") || ""),
         };
         if (dangerous !== "yes" && dangerous !== "no") {
           setError("Dangerous cargo must be Yes or No");
+          return;
+        }
+        const townProblem = finalDestinationIssue(town);
+        if (townProblem) {
+          setError(townProblem);
           return;
         }
         const blProblem = blNumberIssue(String(form.get("blNumber") || ""), String(form.get("consigneeName") || ""), client, String(form.get("clientOther") || ""));
@@ -169,6 +177,10 @@ export function FileForm({
       <div className="form-grid">
         <label className="field">Date received<input type="date" name="dateReceived" required defaultValue={initial?.dateReceived ?? ""} /></label>
         <label className="field">Consignee name<input name="consigneeName" required value={consigneeName} onChange={(event) => setConsigneeName(event.target.value)} /></label>
+        <label className="field">Final Destination Town
+          <input name="finalDestinationTown" required list="final-destination-towns" placeholder="e.g. ATHI RIVER, NAIROBI, MOMBASA" value={town} onChange={(event) => setTown(event.target.value.toUpperCase())} />
+          <datalist id="final-destination-towns">{FINAL_DESTINATION_TOWNS.map((item) => <option key={item} value={item} />)}</datalist>
+        </label>
         <label className="field">BL number
           <input name="blNumber" required value={blNumber} onChange={(event) => setBlNumber(event.target.value)} />
           {(() => {
