@@ -1,13 +1,26 @@
 import { NextResponse } from "next/server";
+import { writeAudit } from "@/lib/audit";
 import { relativeRedirect } from "@/lib/http";
 import { comparisonsFromCsv, comparisonsFromImport } from "@/lib/acd-compare";
 import { canImportPreviousValues } from "@/lib/permissions";
+import { browserImportOriginAllowed, isValidPreviousValuesSyncKey } from "@/lib/previous-sync-key";
 import { getCurrentUser } from "@/lib/session";
 import { saveComparisons } from "@/server/acd-compare";
 
-export async function POST(req: Request) {
+async function authorize(req: Request) {
+  if (isValidPreviousValuesSyncKey(req)) return { sync: true as const, user: null };
   const user = await getCurrentUser();
-  if (!user || !canImportPreviousValues(user)) return NextResponse.json({ error: "Only an admin can import previous values" }, { status: 403 });
+  if (!user || !canImportPreviousValues(user)) return null;
+  if (!browserImportOriginAllowed(req)) return null;
+  return { sync: false as const, user };
+}
+
+export async function POST(req: Request) {
+  const auth = await authorize(req);
+  if (!auth) {
+    const user = await getCurrentUser();
+    return NextResponse.json({ error: user ? "Only an admin can import previous values" : "Sign in or send a valid sync key" }, { status: user ? 403 : 401 });
+  }
   const type = req.headers.get("content-type") || "";
   let inputs = [];
   if (type.includes("application/json")) {
@@ -22,11 +35,22 @@ export async function POST(req: Request) {
       : comparisonsFromCsv(text);
   }
   if (!inputs.length) {
-    if (type.includes("application/json")) return NextResponse.json({ error: "No comparison rows found" }, { status: 400 });
+    if (type.includes("application/json") || auth.sync) return NextResponse.json({ error: "No comparison rows found" }, { status: 400 });
     return relativeRedirect("/customs/previous-values?tab=compare&error=No%20comparison%20rows%20found", 303);
   }
   const result = await saveComparisons(inputs);
-  if (type.includes("application/json")) return NextResponse.json({ ok: true, ...result });
+  try {
+    await writeAudit({
+      userId: auth.sync ? null : auth.user?.id ?? null,
+      action: "IMPORT",
+      entity: "AcdComparison",
+      module: null,
+      summary: `${auth.sync ? "Automated Sync" : "Admin"} imported ${result.saved} ACD comparisons`,
+    });
+  } catch (error) {
+    console.warn("Comparison import audit failed.", error instanceof Error ? error.message : error);
+  }
+  if (type.includes("application/json") || auth.sync) return NextResponse.json({ ok: true, ...result, importedBy: auth.sync ? "Automated Sync" : auth.user?.name || "" });
   const skipped = result.skippedMismatch + result.skippedDuplicate;
   const message = skipped ? `${result.saved} comparisons imported, ${skipped} skipped` : `${result.saved} comparisons imported`;
   return relativeRedirect(`/customs/previous-values?tab=compare&ok=${encodeURIComponent(message)}`, 303);

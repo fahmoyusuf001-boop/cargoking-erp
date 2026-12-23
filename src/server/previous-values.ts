@@ -51,7 +51,7 @@ export async function loadPrevious(kind: PreviousKind): Promise<PreviousRow[]> {
   return rows.map(fromDb);
 }
 
-export async function savePreviousRows(rows: PreviousRow[]): Promise<PreviousSaveResult> {
+export async function savePreviousRows(rows: PreviousRow[], options?: { keepExisting?: boolean }): Promise<PreviousSaveResult> {
   const result: PreviousSaveResult = { saved: 0, skippedMismatch: 0, skippedDuplicate: 0 };
   if (!rows.length) return result;
   const mismatches = await hsDescriptionMismatches(rows);
@@ -79,8 +79,13 @@ export async function savePreviousRows(rows: PreviousRow[]): Promise<PreviousSav
   const seenKeys = new Map<string, string>();
   for (const row of existing) seenKeys.set(previousContentKey({ ...row, kind: row.kind === "IDF" ? "IDF" : "ACD" }), row.rowId);
 
+  const existingIds = new Set(existing.map((row) => row.rowId));
   const write: PreviousRow[] = [];
   for (const row of accepted) {
+    if (options?.keepExisting && existingIds.has(row.rowId)) {
+      result.skippedDuplicate += 1;
+      continue;
+    }
     const key = previousContentKey(row);
     const owner = seenKeys.get(key);
     if (owner && owner !== row.rowId) {
