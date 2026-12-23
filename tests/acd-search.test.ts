@@ -58,6 +58,19 @@ describe("ACD vs Original related search", () => {
     expect(searchPastAcd(rows, "STEEL").rows.map((row) => row.rowId)).toEqual(["steel"]);
   });
 
+  it("does not return unrelated rows when searching Sensiki or Pump", () => {
+    const rows = [
+      past({ rowId: "s1", reference: "SENSIKI-1X40-ZHK2026020", description: "PUMP", consignee: "" }),
+      past({ rowId: "bad1", reference: "OTHER", description: "HANDCARFT", hsCode: "42021200" }),
+      past({ rowId: "bad2", reference: "BAG FILE", description: "BAGS", hsCode: "42021200" }),
+      past({ rowId: "bad3", reference: "EDGE", description: "CUTTING EDGE", hsCode: "82089000" }),
+    ];
+    expect(searchPastAcd(rows, "Sensiki").rows.map((row) => row.rowId)).toEqual(["s1"]);
+    expect(searchPastAcd(rows, "Pump").rows.map((row) => row.rowId)).toEqual(["s1"]);
+    expect(searchPastAcd(rows, "SENSIKI 4X20FT").rows.map((row) => row.rowId)).toEqual(["s1"]);
+    expect(searchPastAcd(rows, "no-such-consignee").rows).toEqual([]);
+  });
+
   it("keeps an exact container match and does not widen it", () => {
     const comparison = buildComparison({
       consignee: "APO STEEL",

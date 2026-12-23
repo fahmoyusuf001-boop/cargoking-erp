@@ -1,3 +1,5 @@
+import { searchPreviousRows } from "@/lib/acd-search";
+
 export type PreviousKind = "ACD" | "IDF";
 
 export type PreviousRow = {
@@ -123,7 +125,7 @@ export function acdRow(record: Record<string, string>): PreviousRow | null {
     correctedHs: text(record.corrected_hs),
     correctedDutyPct: num(record.corrected_duty_pct),
     note: text(record.note),
-    consignee: text(record.consignee),
+    consignee: text(record.consignee || record.consignee_name || record.consigneename),
     supplier: text(record.supplier),
     idfNo: text(record.idf_no),
   };
@@ -159,27 +161,27 @@ export function idfRow(record: Record<string, string>): PreviousRow | null {
     correctedHs: text(record.corrected_hs),
     correctedDutyPct: null,
     note: text(record.note),
-    consignee: text(record.consignee),
+    consignee: text(record.consignee || record.consignee_name || record.consigneename),
     supplier: text(record.supplier),
     idfNo: text(record.idf_no),
   };
 }
 
-function digits(value: string): string {
-  return value.replace(/\D/g, "");
+const GENERIC_SOURCE = /^(acd|duty|idf|mix|replace|packinglist|template|xlsx|pdf|csv)$/i;
+
+/** Consignee stored on the row, or the leading name in the reference or source file. */
+export function displayConsignee(row: Pick<PreviousRow, "consignee" | "reference" | "sourceLabel">): string {
+  const stored = row.consignee.trim();
+  if (stored) return stored;
+  const source = `${row.reference} ${row.sourceLabel}`.replace(/\.[a-z0-9]+$/gi, " ");
+  const parts = source.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const name = parts.find((part) => /[A-Za-z]/.test(part) && !GENERIC_SOURCE.test(part) && !/^\d/.test(part) && !/^\d+x\d+/i.test(part));
+  return name ? name.toUpperCase() : "";
 }
 
-/** Every word must match the description, HS code, client, or reference. */
+/** Every meaningful word must match. Container sizes are ignored only when the full query matches nothing. */
 export function matchesPreviousQuery(row: PreviousRow, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = `${row.searchText} ${row.description}`.toLowerCase();
-  if (words.every((word) => hay.includes(word))) return true;
-  const wanted = digits(query);
-  const hs = `${digits(row.hsCode)}${digits(row.correctedHs)}`;
-  if (wanted && hs.includes(wanted)) return true;
-  const other = `${row.clientGroup} ${row.reference} ${row.consignee} ${row.supplier} ${row.idfNo}`.toLowerCase();
-  return words.every((word) => other.includes(word));
+  return searchPreviousRows([row], query).rows.length > 0;
 }
 
 export function summarisePrevious(rows: PreviousRow[]): PreviousSummary {

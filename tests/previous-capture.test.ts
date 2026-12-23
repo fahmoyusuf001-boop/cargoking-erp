@@ -123,7 +123,7 @@ describe("previous value capture", () => {
   it("accepts structured JSON rows and ignores file-like payloads", () => {
     const rows = rowsFromJson({
       rows: [
-        { rowId: "WA1", kind: "ACD", description: "polyester fiber", hsCode: "55032000", consignee: "KAISH", supplier: "MILL", reference: "BL5" },
+        { rowId: "WA1", kind: "ACD", description: "polyester fiber", hsCode: "55032000", consigneeName: "KAISH", supplier: "MILL", reference: "BL5" },
         { rowId: "WA2", description: "", hsCode: "55032000" },
         { file: "invoice.pdf", bytes: "AAAA" },
       ],
@@ -131,5 +131,6 @@ describe("previous value capture", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].rowId).toBe("WA1");
     expect(rows[0].searchText).toContain("polyester fiber");
+    expect(rows[0].consignee).toBe("KAISH");
   });
 });

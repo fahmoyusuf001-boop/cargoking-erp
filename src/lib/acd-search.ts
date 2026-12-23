@@ -36,8 +36,11 @@ export function relatedKeywordLabel(query: string): string {
 function tokenInHay(hay: string, token: string): boolean {
   if (hay.includes(token)) return true;
   if (token.length >= 4 && token.endsWith("s") && hay.includes(token.slice(0, -1))) return true;
-  const digits = token.replace(/\D/g, "");
-  return digits.length >= 4 && hay.replace(/\D/g, "").includes(digits);
+  if (!/[a-z]/.test(token)) {
+    const digits = token.replace(/\D/g, "");
+    return digits.length >= 4 && hay.replace(/\D/g, "").includes(digits);
+  }
+  return false;
 }
 
 export function matchesSearchText(haystack: string, tokens: string[]): boolean {
@@ -51,7 +54,8 @@ export function comparisonHaystack(row: AcdComparison): string {
 }
 
 export function pastAcdHaystack(row: PreviousRow): string {
-  return `${row.searchText} ${row.description} ${row.hsCode} ${row.correctedHs} ${row.clientGroup} ${row.reference} ${row.consignee} ${row.sourceLabel} ${row.containers}`;
+  const parsed = row.consignee.trim() || `${row.reference} ${row.sourceLabel}`.split(/[^A-Za-z0-9]+/).find((part) => /[A-Za-z]/.test(part) && !/^(acd|duty|idf|mix|replace)$/i.test(part) && !/^\d/.test(part)) || "";
+  return `${row.searchText} ${row.description} ${row.hsCode} ${row.correctedHs} ${row.clientGroup} ${row.reference} ${row.consignee} ${parsed} ${row.sourceLabel} ${row.containers}`;
 }
 
 function searchRows<T>(rows: T[], query: string, haystack: (row: T) => string): SearchHit<T> {
@@ -72,6 +76,10 @@ export function searchComparisons(rows: AcdComparison[], query: string): SearchH
 }
 
 export function searchPastAcd(rows: PreviousRow[], query: string): SearchHit<PreviousRow> {
+  return searchRows(rows, query, pastAcdHaystack);
+}
+
+export function searchPreviousRows(rows: PreviousRow[], query: string): SearchHit<PreviousRow> {
   return searchRows(rows, query, pastAcdHaystack);
 }
 

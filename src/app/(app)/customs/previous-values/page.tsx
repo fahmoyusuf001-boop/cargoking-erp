@@ -3,14 +3,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canImportPreviousValues, canSeePreviousValues } from "@/lib/permissions";
 import { formatDisplayDate } from "@/lib/dates";
-import { matchesPreviousQuery, parsePreviousSort, sortPrevious, summarisePrevious, type PreviousRow, type PreviousSort } from "@/lib/previous-values";
+import { displayConsignee, parsePreviousSort, sortPrevious, summarisePrevious, type PreviousRow, type PreviousSort } from "@/lib/previous-values";
 import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
 import type { HsAlarm } from "@/lib/hs-suggest";
 import { alarmForPrevious, loadHsIndex } from "@/server/hs-suggest";
 import { searchInModule } from "@/server/module-search";
 import { summariseComparisons, type AcdComparison } from "@/lib/acd-compare";
-import { relatedSearchNote, searchComparisons, searchPastAcd } from "@/lib/acd-search";
+import { relatedSearchNote, searchComparisons, searchPastAcd, searchPreviousRows } from "@/lib/acd-search";
 import { loadComparisons } from "@/server/acd-compare";
 import { loadPrevious } from "@/server/previous-values";
 import { PriceCheckButton } from "@/components/price-check-button";
@@ -30,7 +30,8 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
   const dir = query.dir === "asc" ? "asc" : "desc";
   const corpus = await loadHsIndex();
   const loaded = idf ? corpus.idf : corpus.acd;
-  const matched = sortPrevious(loaded.filter((row) => matchesPreviousQuery(row, q)), sort, dir);
+  const found = searchPreviousRows(loaded, q);
+  const matched = sortPrevious(found.rows, sort, dir);
   const alarmOf = new Map<string, HsAlarm>();
   for (const row of alerts ? matched : matched.slice(0, 200)) {
     const alarm = alarmForPrevious(corpus.index, row);
@@ -108,6 +109,8 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
         <div className="stat"><span>Most common HS</span><b>{summary.commonHs} {summary.commonDuty}</b></div>
         <div className="stat"><span>Dates</span><b>{summary.from} – {summary.to}</b></div>
       </section>
+      {found.related ? <p className="flash">{relatedSearchNote(q, false, true, found.keywords)}</p> : null}
+      {q && !listed.length ? <p className="muted">No Previous Values rows match {q}.</p> : null}
       <p className="muted">{summary.priced} rows with a usable FOB per kg. Rows tagged values not reliable are left out of that range. {listed.length > shown.length ? `Showing ${shown.length} of ${listed.length}. Export includes every match.` : ""}</p>
       {alerts ? <p className="muted">{listed.length} rows have an HS code that may not match the description. The flag is only a warning. Saved codes are not changed.</p> : <p className="muted">An amber note marks a past HS code that does not match similar descriptions, or sits in the wrong chapter. It does not change the saved row.</p>}
       <div className="table-scroll">
@@ -349,6 +352,7 @@ function AcdTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: Pre
         <tr>
           <th>{head("date", "Date")}</th>
           <th>{head("client", "Client")}</th>
+          <th>Consignee</th>
           <th>{head("description", "Description")}</th>
           <th>{head("hs", "HS code")}</th>
           <th>{head("duty", "Import duty %")}</th>
@@ -370,6 +374,7 @@ function AcdTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: Pre
           <tr key={row.rowId}>
             <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
             <td>{row.clientGroup || "—"}</td>
+            <td>{displayConsignee(row) || "—"}</td>
             <td>
               {row.description || "—"}
               {row.correctedHs ? <div><span className="pill green" title={row.note || "Customs Desk correction"}>Corrected: {row.correctedHs} {row.correctedDutyPct ?? "—"}%</span>{row.note ? <details><summary className="muted">Note</summary><p>{row.note}</p></details> : null}</div> : null}
@@ -402,6 +407,7 @@ function IdfTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: Pre
       <thead>
         <tr>
           <th>{head("date", "Date")}</th>
+          <th>{head("client", "Client")}</th>
           <th>Consignee</th>
           <th>Supplier</th>
           <th>{head("description", "Description")}</th>
@@ -416,7 +422,8 @@ function IdfTable({ rows, head, alarms }: { rows: PreviousRow[]; head: (key: Pre
         {rows.map((row) => (
           <tr key={row.rowId}>
             <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
-            <td>{row.consignee || "—"}</td>
+            <td>{row.clientGroup || "—"}</td>
+            <td>{displayConsignee(row) || "—"}</td>
             <td>{row.supplier || "—"}</td>
             <td>{row.description || "—"}<HsFlag alarm={alarms.get(row.rowId)} /></td>
             <td>{row.hsCode || "—"}</td>

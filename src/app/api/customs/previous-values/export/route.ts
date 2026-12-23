@@ -2,13 +2,14 @@ import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { canSeePreviousValues } from "@/lib/permissions";
-import { matchesPreviousQuery, parsePreviousSort, sortPrevious, type PreviousRow } from "@/lib/previous-values";
+import { searchPreviousRows } from "@/lib/acd-search";
+import { displayConsignee, parsePreviousSort, sortPrevious, type PreviousRow } from "@/lib/previous-values";
 import { loadPrevious } from "@/server/previous-values";
 
 const columns: { header: string; value: (row: PreviousRow) => string | number }[] = [
   { header: "Date", value: (row) => row.recordDate || "" },
   { header: "Client", value: (row) => row.clientGroup },
-  { header: "Consignee", value: (row) => row.consignee },
+  { header: "Consignee", value: (row) => displayConsignee(row) },
   { header: "Supplier", value: (row) => row.supplier },
   { header: "Description", value: (row) => row.description },
   { header: "HS code", value: (row) => row.hsCode },
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
   const kind = url.searchParams.get("tab") === "idf" ? "IDF" : "ACD";
   const sort = parsePreviousSort(url.searchParams.get("sort") || undefined);
   const dir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
-  const rows = sortPrevious((await loadPrevious(kind)).filter((row) => matchesPreviousQuery(row, q)), sort, dir);
+  const rows = sortPrevious(searchPreviousRows(await loadPrevious(kind), q).rows, sort, dir);
   const name = kind === "IDF" ? "Previous_values_IDF" : "Previous_values";
   if (url.searchParams.get("format") === "csv") {
     const lines = [columns.map((column) => column.header).join(",")];

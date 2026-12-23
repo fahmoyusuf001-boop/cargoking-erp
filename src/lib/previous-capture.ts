@@ -264,7 +264,7 @@ export function rowsFromJson(payload: unknown): PreviousRow[] {
       templatePayableKes: row.templatePayableKes == null && row.template_total_payable_kes == null ? null : dutyNum(row.templatePayableKes ?? row.template_total_payable_kes),
       containers: clean(row.containers),
       sourceLabel: clean(row.sourceLabel || row.source_label) || "JSON import",
-      consignee: clean(row.consignee),
+      consignee: clean(row.consignee || row.consigneeName || row.consignee_name),
       supplier: clean(row.supplier),
       idfNo: clean(row.idfNo || row.idf_no),
       note: clean(row.note),

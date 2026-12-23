@@ -3,7 +3,7 @@ import { join } from "path";
 import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { canImportPreviousValues, canSeePreviousValues } from "../src/lib/permissions";
-import { acdRow, idfRow, matchesPreviousQuery, parseCsv, previousContentKey, summarisePrevious, type PreviousRow } from "../src/lib/previous-values";
+import { acdRow, displayConsignee, idfRow, matchesPreviousQuery, parseCsv, previousContentKey, summarisePrevious, type PreviousRow } from "../src/lib/previous-values";
 
 const row = (over: Partial<PreviousRow> = {}): PreviousRow => ({
   rowId: "PV1",
@@ -45,6 +45,11 @@ describe("previous values", () => {
     expect(matchesPreviousQuery(sample, "7210.7000")).toBe(true);
     expect(matchesPreviousQuery(sample, "KAISH")).toBe(true);
     expect(matchesPreviousQuery(sample, "bazar")).toBe(true);
+    expect(matchesPreviousQuery(sample, "Sensiki")).toBe(false);
+    expect(matchesPreviousQuery(row({ description: "HANDCARFT", reference: "OTHER FILE", searchText: "handcarft" }), "Pump")).toBe(false);
+    expect(matchesPreviousQuery(row({ description: "BAGS", reference: "BAG FILE", hsCode: "42021200", searchText: "bags" }), "SENSIKI 4X20FT")).toBe(false);
+    expect(displayConsignee(row({ consignee: "", reference: "SENSIKI-1X40-ZHK2026020" }))).toBe("SENSIKI");
+    expect(displayConsignee(row({ consignee: "Athi Stores", reference: "SENSIKI" }))).toBe("Athi Stores");
   });
 
   it("keeps unreliable rows out of the FOB per kg range and shows a correction", () => {
