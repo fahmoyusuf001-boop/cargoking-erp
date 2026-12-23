@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import { matchesComparison } from "@/lib/acd-compare";
+import { searchComparisons } from "@/lib/acd-search";
 import { canSeePreviousValues } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { loadComparisons } from "@/server/acd-compare";
@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const q = url.searchParams.get("q") || "";
   const flagged = url.searchParams.get("flag") === "1";
-  const rows = (await loadComparisons()).filter((row) => matchesComparison(row, q) && (!flagged || row.steep));
+  const rows = searchComparisons(await loadComparisons(), q).rows.filter((row) => !flagged || row.steep);
   const header = ["Date", "Consignee", "Client", "Reference", "Description", "HS code", "Gross kg", "Original FOB USD", "Original FOB/kg", "Original duty KES", "ACD FOB USD", "ACD FOB/kg", "ACD duty KES", "Line reduction %", "Shipment FOB cut %", "Duty difference KES", "Flag"];
   const body = rows.flatMap((row) => row.lines.map((line) => [
     row.recordDate || "",

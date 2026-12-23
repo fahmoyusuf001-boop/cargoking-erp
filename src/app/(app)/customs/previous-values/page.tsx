@@ -9,8 +9,10 @@ import { SearchBanner } from "@/components/search-banner";
 import type { HsAlarm } from "@/lib/hs-suggest";
 import { alarmForPrevious, loadHsIndex } from "@/server/hs-suggest";
 import { searchInModule } from "@/server/module-search";
-import { matchesComparison, summariseComparisons, type AcdComparison } from "@/lib/acd-compare";
+import { summariseComparisons, type AcdComparison } from "@/lib/acd-compare";
+import { relatedSearchNote, searchComparisons, searchPastAcd } from "@/lib/acd-search";
 import { loadComparisons } from "@/server/acd-compare";
+import { loadPrevious } from "@/server/previous-values";
 import { PriceCheckButton } from "@/components/price-check-button";
 
 const money = (value: number | null, digits = 2) => (value == null ? "—" : value.toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
@@ -128,10 +130,14 @@ async function ComparePage({ query, notice, canImport }: { query: { q?: string; 
   const flagged = query.flag === "1";
   const scanOnly = query.scan === "1";
   const loaded = await loadComparisons();
-  const matched = loaded.filter((row) => matchesComparison(row, q));
+  const found = searchComparisons(loaded, q);
+  const matched = found.rows;
   const listed = matched.filter((row) => (!flagged || row.steep || Boolean(row.advisory) || row.estimated) && (!scanOnly || row.scannerRisk));
   const summary = summariseComparisons(listed);
   const shown = listed.slice(0, 200);
+  const past = q ? searchPastAcd(await loadPrevious("ACD"), q) : { rows: [] as PreviousRow[], related: false, keywords: [] as string[] };
+  const pastShown = past.rows.slice(0, 200);
+  const relatedNote = relatedSearchNote(q, found.related, past.related, found.related ? found.keywords : past.keywords);
   const flagHref = flagged
     ? `/customs/previous-values?tab=compare${q ? `&q=${encodeURIComponent(q)}` : ""}`
     : `/customs/previous-values?tab=compare&flag=1${q ? `&q=${encodeURIComponent(q)}` : ""}`;
@@ -173,9 +179,19 @@ async function ComparePage({ query, notice, canImport }: { query: { q?: string; 
         <div className="stat"><span>Flagged steep cuts</span><b>{summary.flagged}</b></div>
       </section>
       <p className="muted">Open a shipment to see which items were reduced. A steep cut is an FOB reduction of 30% or more, or an unusually low ACD FOB per kg. {listed.length > shown.length ? `Showing ${shown.length} of ${listed.length}. Export includes every match.` : ""}</p>
+      {relatedNote ? <p className="flash">{relatedNote}</p> : null}
       <div className="table-scroll">
         <CompareTable rows={shown} />
       </div>
+      {q ? (
+        <section className="section">
+          <h2>Related past ACD records (from Duty templates)</h2>
+          <p className="muted">{past.rows.length ? `${past.rows.length} past ACD line${past.rows.length === 1 ? "" : "s"} match this search.` : "No past ACD duty lines match this search."}{past.rows.length > pastShown.length ? ` Showing ${pastShown.length}.` : ""}</p>
+          <div className="table-scroll">
+            <PastAcdTable rows={pastShown} />
+          </div>
+        </section>
+      ) : null}
       {canImport ? (
         <form className="section" action="/api/customs/previous-values/comparisons/import" method="post" encType="multipart/form-data">
           <h2>Import comparisons</h2>
@@ -280,6 +296,41 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
               </td>
             </tr>
           </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function PastAcdTable({ rows }: { rows: PreviousRow[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Reference / source</th>
+          <th>Description</th>
+          <th>HS code</th>
+          <th>Gross kg</th>
+          <th>ACD FOB USD</th>
+          <th>FOB/kg</th>
+          <th>Import duty %</th>
+          <th>Line taxes KES</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.rowId}>
+            <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
+            <td>{row.reference || row.sourceLabel || "—"}<div className="muted">{row.clientGroup || row.consignee || ""}</div></td>
+            <td>{row.description || "—"}</td>
+            <td>{row.hsCode || "—"}</td>
+            <td className="num">{money(row.grossKg, 3)}</td>
+            <td className="num">{money(row.fobUsd)}</td>
+            <td className="num">{money(row.fobPerKgUsd, 4)}</td>
+            <td className="num">{money(row.correctedDutyPct ?? row.importDutyPct, 3)}</td>
+            <td className="num">{money(row.lineTaxesKes)}</td>
+          </tr>
         ))}
       </tbody>
     </table>

@@ -1,3 +1,4 @@
+import { comparisonHaystack, matchesSearchText, queryTokens } from "@/lib/acd-search";
 import { nairobiToday } from "@/lib/dates";
 import { calcDuty, dutyNum } from "@/lib/duty/engine";
 
@@ -123,11 +124,7 @@ export function comparisonContentKey(input: { consignee?: string; clientGroup?: 
 }
 
 export function matchesComparison(row: AcdComparison, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = `${row.searchText} ${row.consignee} ${row.clientGroup} ${row.reference} ${row.lines.map((line) => `${line.description} ${line.hsCode}`).join(" ")}`.toLowerCase();
-  const digits = hay.replace(/\D/g, "");
-  return words.every((word) => hay.includes(word) || (/\d/.test(word) && digits.includes(word.replace(/\D/g, ""))));
+  return matchesSearchText(comparisonHaystack(row), queryTokens(query));
 }
 
 export function summariseComparisons(rows: AcdComparison[]): CompareSummary {
