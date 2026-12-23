@@ -18,6 +18,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn() }));
+vi.mock("@/server/price-check", () => ({ adviseComparison: vi.fn(async () => undefined) }));
 vi.mock("@/server/acd-compare", async () => {
   const actual = await vi.importActual<typeof import("../src/server/acd-compare")>("../src/server/acd-compare");
   return { ...actual, saveComparisons: vi.fn(actual.saveComparisons) };

@@ -11,6 +11,7 @@ import { alarmForPrevious, loadHsIndex } from "@/server/hs-suggest";
 import { searchInModule } from "@/server/module-search";
 import { matchesComparison, summariseComparisons, type AcdComparison } from "@/lib/acd-compare";
 import { loadComparisons } from "@/server/acd-compare";
+import { PriceCheckButton } from "@/components/price-check-button";
 
 const money = (value: number | null, digits = 2) => (value == null ? "—" : value.toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 
@@ -127,7 +128,7 @@ async function ComparePage({ query, notice, canImport }: { query: { q?: string; 
   const flagged = query.flag === "1";
   const loaded = await loadComparisons();
   const matched = loaded.filter((row) => matchesComparison(row, q));
-  const listed = flagged ? matched.filter((row) => row.steep) : matched;
+  const listed = flagged ? matched.filter((row) => row.steep || Boolean(row.advisory) || row.estimated) : matched;
   const summary = summariseComparisons(listed);
   const shown = listed.slice(0, 200);
   const flagHref = flagged
@@ -212,19 +213,21 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
               <td>{row.consignee || "—"}</td>
               <td>{row.clientGroup || "—"}</td>
               <td>{row.reference || "—"}</td>
-              <td className="num">{money(row.originalFobUsd)}</td>
-              <td className="num">{money(row.originalDutyKes)}</td>
+              <td className="num">{row.estimated ? "No invoice" : money(row.originalFobUsd)}</td>
+              <td className="num">{row.estimated ? "—" : money(row.originalDutyKes)}</td>
               <td className="num">{money(row.acdFobUsd)}</td>
               <td className="num">{money(row.acdDutyKes)}</td>
               <td className="num">{money(row.fobCutUsd)}</td>
               <td className="num">{row.fobCutPct == null ? "—" : `${money(row.fobCutPct)}%`}</td>
               <td className="num">{money(row.dutyDiffKes)}</td>
-              <td>{row.steep ? <span className="pill amber" title={row.flagReason || "Steep cut"} style={{ whiteSpace: "nowrap" }}>Steep cut</span> : "—"}</td>
+              <td>{row.steep || row.advisory || row.estimated ? <span className="pill amber" title={row.flagReason || "Steep cut"} style={{ whiteSpace: "nowrap" }}>{row.estimated ? "Estimated" : "Steep cut"}</span> : "—"}</td>
             </tr>
+            {row.advisory ? <tr><td colSpan={12}><span className="pill amber note">{row.advisory}</span></td></tr> : null}
             <tr>
               <td colSpan={12}>
                 <details>
                   <summary>Line breakdown for {row.reference || row.consignee || "this shipment"}</summary>
+                  <p><PriceCheckButton comparisonId={row.id} /></p>
                   <table>
                     <thead>
                       <tr>
@@ -242,7 +245,8 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
                     </thead>
                     <tbody>
                       {row.lines.map((line) => (
-                        <tr key={line.id}>
+                        <Fragment key={line.id}>
+                        <tr>
                           <td>{line.description || "—"}</td>
                           <td>{line.hsCode || "—"}</td>
                           <td className="num">{money(line.grossKg, 3)}</td>
@@ -252,9 +256,19 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
                           <td className="num">{money(line.acdFobUsd)}</td>
                           <td className="num">{money(line.acdFobPerKg, 4)}</td>
                           <td className="num">{money(line.acdDutyKes)}</td>
-                          <td className="num">{line.reductionPct == null ? "—" : `${money(line.reductionPct)}%`}</td>
+                        <td className="num">{line.reductionPct == null ? "—" : `${money(line.reductionPct)}%`}</td>
+                      </tr>
+                      {line.advisory || line.benchmarkLow != null ? (
+                        <tr>
+                          <td colSpan={10}>
+                            {line.advisory ? <span className="pill amber note">{line.advisory}</span> : null}
+                            {line.benchmarkLow != null ? <div className="muted">Comparable price ${line.benchmarkLow.toFixed(2)}–${(line.benchmarkHigh ?? line.benchmarkLow).toFixed(2)}/kg ({line.benchmarkSource || "benchmark"}). Declared {line.acdFobPerKg == null ? "—" : `$${line.acdFobPerKg.toFixed(2)}/kg`}.</div> : null}
+                            {line.priceLinks ? <div className="muted">{line.priceLinks}</div> : null}
+                          </td>
                         </tr>
-                      ))}
+                      ) : null}
+                        </Fragment>
+                    ))}
                     </tbody>
                   </table>
                 </details>

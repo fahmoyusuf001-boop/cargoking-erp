@@ -40,6 +40,11 @@ export type AcdComparisonLine = {
   acdFobPerKg: number | null;
   acdDutyKes: number | null;
   reductionPct: number | null;
+  advisory?: string;
+  benchmarkLow?: number | null;
+  benchmarkHigh?: number | null;
+  benchmarkSource?: string;
+  priceLinks?: string;
 };
 
 export type AcdComparison = {
@@ -60,6 +65,8 @@ export type AcdComparison = {
   steep: boolean;
   flagReason: string;
   sourceLabel: string;
+  estimated: boolean;
+  advisory: string;
   lines: AcdComparisonLine[];
 };
 
@@ -124,7 +131,7 @@ export function summariseComparisons(rows: AcdComparison[]): CompareSummary {
     originalDutyKes: round(originalDutyKes),
     acdDutyKes: round(acdDutyKes),
     dutyDiffKes: round(originalDutyKes - acdDutyKes),
-    flagged: rows.filter((row) => row.steep).length,
+    flagged: rows.filter((row) => row.steep || Boolean(row.advisory) || row.estimated).length,
   };
 }
 
@@ -173,14 +180,15 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
       reductionPct,
     };
   });
-  const originalFobUsd = round(lines.reduce((sum, line) => sum + (line.originalFobUsd || 0), 0));
+  const estimated = lines.every((line) => line.originalFobUsd == null || !(line.originalFobUsd > 0));
+  const originalFobUsd = estimated ? null : round(lines.reduce((sum, line) => sum + (line.originalFobUsd || 0), 0));
   const acdFobUsd = round(lines.reduce((sum, line) => sum + (line.acdFobUsd || 0), 0));
-  if (!(originalFobUsd > 0) || !(acdFobUsd >= 0)) return null;
-  if (Math.abs(originalFobUsd - acdFobUsd) < 0.01) return null;
-  const originalDutyKes = round(lines.reduce((sum, line) => sum + (line.originalDutyKes || 0), 0));
+  if (!(acdFobUsd > 0)) return null;
+  if (!estimated && (!(originalFobUsd && originalFobUsd > 0) || Math.abs(originalFobUsd - acdFobUsd) < 0.01)) return null;
+  const originalDutyKes = estimated ? null : round(lines.reduce((sum, line) => sum + (line.originalDutyKes || 0), 0));
   const acdDutyKes = round(lines.reduce((sum, line) => sum + (line.acdDutyKes || 0), 0));
-  const fobCutUsd = round(originalFobUsd - acdFobUsd);
-  const fobCutPct = originalFobUsd > 0 ? round((fobCutUsd / originalFobUsd) * 100, 2) : null;
+  const fobCutUsd = estimated || originalFobUsd == null ? null : round(originalFobUsd - acdFobUsd);
+  const fobCutPct = !estimated && originalFobUsd && originalFobUsd > 0 && fobCutUsd != null ? round((fobCutUsd / originalFobUsd) * 100, 2) : null;
   const originalKg = lines.reduce((sum, line) => sum + (line.grossKg || 0), 0);
   const originalPerKg = perKg(originalFobUsd, originalKg);
   const acdPerKg = perKg(acdFobUsd, originalKg);
@@ -208,11 +216,13 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
     acdDutyKes,
     fobCutUsd,
     fobCutPct,
-    dutyDiffKes: round(originalDutyKes - acdDutyKes),
+    dutyDiffKes: estimated || originalDutyKes == null ? null : round(originalDutyKes - acdDutyKes),
     steep,
-    flagReason,
+    flagReason: estimated ? "No invoice / estimated" : flagReason,
     sourceLabel: clean(input.sourceLabel),
-    lines: lines.map((line) => ({ ...line, id: `${id}-${line.lineNo}` })),
+    estimated,
+    advisory: "",
+    lines: lines.map((line) => ({ ...line, id: `${id}-${line.lineNo}`, advisory: "", benchmarkLow: null, benchmarkHigh: null, benchmarkSource: "", priceLinks: "" })),
   };
 }
 
@@ -240,7 +250,7 @@ export function comparisonFromDutyJob(job: {
   const lines = (job.lines || []).flatMap((line, index) => {
     const original = dutyNum(line.invoice_fob);
     const acd = dutyNum(line.fob);
-    if (!(original > 0)) return [];
+    if (!(acd > 0) && !(original > 0)) return [];
     return [{
       lineNo: index + 1,
       description: clean(line.desc),
@@ -250,7 +260,7 @@ export function comparisonFromDutyJob(job: {
       duty: line.duty == null ? null : dutyNum(line.duty),
       spec: line.spec == null ? null : dutyNum(line.spec),
       excRate: line.exc_rate == null ? null : dutyNum(line.exc_rate),
-      originalFobUsd: original,
+      originalFobUsd: original > 0 ? original : null,
       acdFobUsd: acd,
     }];
   });
@@ -274,9 +284,9 @@ export function comparisonFromCrossCheck(report: {
   const originals = original?.lines || [];
   const lines = (report.lines || []).flatMap((line, index) => {
     const source = originals[index] || originals.find((item) => clean(item.hs).replace(/\D/g, "") === clean(line.hs).replace(/\D/g, "") && norm(clean(item.desc)) === norm(clean(line.desc)));
-    const invoice = source ? dutyNum(source.invoice_fob) || dutyNum(source.fob) : 0;
+    const invoice = source ? dutyNum(source.invoice_fob) : 0;
     const acd = dutyNum(line.inputs?.fob);
-    if (!(invoice > 0)) return [];
+    if (!(acd > 0) && !(invoice > 0)) return [];
     const dutyCell = line.cells?.find((cell) => cell.key === "total");
     return [{
       lineNo: line.no || index + 1,
@@ -287,7 +297,7 @@ export function comparisonFromCrossCheck(report: {
       duty: line.inputs?.duty == null ? null : dutyNum(line.inputs.duty),
       spec: line.inputs?.spec == null ? null : dutyNum(line.inputs.spec),
       excRate: line.inputs?.exc_rate == null ? null : dutyNum(line.inputs.exc_rate),
-      originalFobUsd: invoice,
+      originalFobUsd: invoice > 0 ? invoice : null,
       acdFobUsd: acd,
       acdDutyKes: dutyCell?.sheet ?? dutyCell?.app ?? null,
     }];

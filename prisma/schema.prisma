@@ -1389,6 +1389,8 @@ model AcdComparison {
   steep           Boolean             @default(false)
   flagReason      String              @default("")
   sourceLabel     String              @default("")
+  estimated       Boolean             @default(false)
+  advisory        String              @default("")
   lines           AcdComparisonLine[]
 
   @@index([recordDate])
@@ -1411,8 +1413,19 @@ model AcdComparisonLine {
   acdFobPerKg      Float?
   acdDutyKes       Float?
   reductionPct     Float?
+  advisory         String        @default("")
+  benchmarkLow     Float?
+  benchmarkHigh    Float?
+  benchmarkSource  String        @default("")
+  priceLinks       String        @default("")
 
   @@index([comparisonId])
+}
+
+model PriceLookupCache {
+  queryKey  String   @id
+  payload   Json
+  fetchedAt DateTime @default(now())
 }
 
 model GuaranteeDownload {

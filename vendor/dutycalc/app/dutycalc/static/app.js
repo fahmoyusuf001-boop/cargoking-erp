@@ -375,7 +375,7 @@ async function runCalc() {
       filled = true;
     });
     if (filled) { persist(); renderGrid(); scheduleCalc(0); return; }
-    persist(); paint(r); syncContainers();
+    persist(); paint(r); syncContainers(); advisePrices("calc");
     if (r.online !== undefined && status.online !== r.online) { status.online = r.online; showNet(status); }
   } catch (e) {
     if (e.message !== "login") { $("#checkState").textContent = "Calculation failed: " + e.message + " – retrying"; setTimeout(() => scheduleCalc(0), 3000); }
@@ -406,6 +406,27 @@ function paint(r) {
     ["GRAND TOTAL PAYABLE", "KES " + f2(T.total), "grand"], ["No. of Containers (D47)", cnt ? cnt : "— enter in Shipment details"], ["Payable per Container (D48)", cnt ? "KES " + f2(T.total / cnt) : "—"]];
   $("#summary").innerHTML = rows.map(([a, b, c]) => `<tr class="${c || ""}"><td>${a}</td><td>${b}</td></tr>`).join("");
   paintComments(r.comments);
+}
+let priceAdviceTimer = 0;
+function advisePrices(kind) {
+  clearTimeout(priceAdviceTimer);
+  priceAdviceTimer = setTimeout(async () => {
+    const lines = kind === "cross"
+      ? (cc && cc.lines || []).map(l => ({ description: l.desc || "", hsCode: l.hs || "", declaredPerKg: (+l.inputs?.gw > 0 ? (+l.inputs.fob || 0) / +l.inputs.gw : null) }))
+      : (job.lines || []).map(l => ({ description: l.desc || "", hsCode: l.hs || "", declaredPerKg: (+l.gw > 0 ? (+l.fob || 0) / +l.gw : null), originalPerKg: (+l.gw > 0 && +l.invoice_fob > 0 ? +l.invoice_fob / +l.gw : null) }));
+    const useful = lines.filter(l => l.description && l.declaredPerKg);
+    if (!useful.length) return;
+    try {
+      const res = await fetch("/api/customs/previous-values/price-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lines: useful, estimated: useful.every(l => !l.originalPerKg) }) });
+      const body = await res.json();
+      const notes = (body.results || []).map(r => r.advisory).filter(Boolean);
+      const box = kind === "cross" ? $("#ccNotes") : $("#comments");
+      if (!box || !notes.length) return;
+      const old = box.querySelector(".price-advice");
+      if (old) old.remove();
+      box.insertAdjacentHTML("afterbegin", `<div class="price-advice cm warn"><span class="lvl">CHECK</span>${notes.map(n => esc(n)).join("<br>")}</div>`);
+    } catch (e) {}
+  }, 1200);
 }
 function paintComments(cs) {
   $$("#grid td").forEach(td => td.classList.remove("flag-error", "flag-warn"));
@@ -638,7 +659,7 @@ $("#ccFile").onchange = async () => {
   $("#ccStatus").textContent = "Reading and recalculating " + f.name + "…"; $("#ccOut").classList.add("hidden");
   const fd = new FormData(); fd.append("file", f);
   try { readDom(); fd.append("original", JSON.stringify({ header: job.header, params: job.params, lines: job.lines })); } catch (e) {}
-  try { cc = await post("/api/crosscheck", fd); paintCC(); $("#ccStatus").textContent = "Checked " + cc.file + " (" + cc.source.toUpperCase() + ")."; }
+  try { cc = await post("/api/crosscheck", fd); paintCC(); advisePrices("cross"); $("#ccStatus").textContent = "Checked " + cc.file + " (" + cc.source.toUpperCase() + ")."; }
   catch (e) { $("#ccStatus").textContent = e.message; }
   $("#ccFile").value = "";
 };

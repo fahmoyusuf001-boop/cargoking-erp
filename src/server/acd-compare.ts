@@ -27,6 +27,8 @@ function fromDb(row: {
   steep: boolean;
   flagReason: string;
   sourceLabel: string;
+  estimated: boolean;
+  advisory: string;
   lines: {
     id: string;
     lineNo: number;
@@ -40,6 +42,11 @@ function fromDb(row: {
     acdFobPerKg: number | null;
     acdDutyKes: number | null;
     reductionPct: number | null;
+    advisory: string;
+    benchmarkLow: number | null;
+    benchmarkHigh: number | null;
+    benchmarkSource: string;
+    priceLinks: string;
   }[];
 }): AcdComparison {
   return {
@@ -95,6 +102,8 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
         steep: built.steep,
         flagReason: built.flagReason,
         sourceLabel: built.sourceLabel,
+        estimated: built.estimated,
+        advisory: built.advisory,
         lines: {
           create: built.lines.map((line) => ({
             id: line.id,
@@ -109,11 +118,22 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
             acdFobPerKg: line.acdFobPerKg,
             acdDutyKes: line.acdDutyKes,
             reductionPct: line.reductionPct,
+            advisory: line.advisory || "",
+            benchmarkLow: line.benchmarkLow ?? null,
+            benchmarkHigh: line.benchmarkHigh ?? null,
+            benchmarkSource: line.benchmarkSource || "",
+            priceLinks: line.priceLinks || "",
           })),
         },
       },
     });
     result.saved += 1;
+    try {
+      const { adviseComparison } = await import("@/server/price-check");
+      await adviseComparison(built.id, true);
+    } catch (error) {
+      console.warn("Price advisory failed.", error instanceof Error ? error.message : error);
+    }
   }
   return result;
 }
