@@ -1,0 +1,127 @@
+import { prisma } from "@/lib/prisma";
+import { isoDate } from "@/lib/dates";
+import { buildComparison, type AcdComparison, type CompareInput } from "@/lib/acd-compare";
+import { hsDescriptionMismatches } from "@/server/hs-mismatch";
+
+export type CompareSaveResult = {
+  saved: number;
+  skippedMismatch: number;
+  skippedDuplicate: number;
+};
+
+function fromDb(row: {
+  id: string;
+  contentKey: string;
+  recordDate: Date | null;
+  consignee: string;
+  clientGroup: string;
+  reference: string;
+  searchText: string;
+  originalFobUsd: number | null;
+  originalDutyKes: number | null;
+  acdFobUsd: number | null;
+  acdDutyKes: number | null;
+  fobCutUsd: number | null;
+  fobCutPct: number | null;
+  dutyDiffKes: number | null;
+  steep: boolean;
+  flagReason: string;
+  sourceLabel: string;
+  lines: {
+    id: string;
+    lineNo: number;
+    description: string;
+    hsCode: string;
+    grossKg: number | null;
+    originalFobUsd: number | null;
+    originalFobPerKg: number | null;
+    originalDutyKes: number | null;
+    acdFobUsd: number | null;
+    acdFobPerKg: number | null;
+    acdDutyKes: number | null;
+    reductionPct: number | null;
+  }[];
+}): AcdComparison {
+  return {
+    ...row,
+    recordDate: isoDate(row.recordDate),
+    lines: [...row.lines].sort((a, b) => a.lineNo - b.lineNo),
+  };
+}
+
+export async function loadComparisons(): Promise<AcdComparison[]> {
+  const rows = await prisma.acdComparison.findMany({
+    include: { lines: true },
+    orderBy: [{ recordDate: "desc" }, { id: "asc" }],
+  });
+  return rows.map(fromDb);
+}
+
+export async function saveComparisons(inputs: Array<CompareInput | AcdComparison | null>): Promise<CompareSaveResult> {
+  const result: CompareSaveResult = { saved: 0, skippedMismatch: 0, skippedDuplicate: 0 };
+  for (const input of inputs) {
+    if (!input) continue;
+    const mismatches = await hsDescriptionMismatches(input.lines.map((line) => ({ description: line.description, hsCode: line.hsCode })));
+    const lines = input.lines.filter((_, index) => {
+      if (mismatches[index]) {
+        result.skippedMismatch += 1;
+        return false;
+      }
+      return true;
+    });
+    const built = buildComparison({ ...input, lines });
+    if (!built) continue;
+    const existing = await prisma.acdComparison.findUnique({ where: { contentKey: built.contentKey }, select: { id: true } });
+    if (existing) {
+      result.skippedDuplicate += 1;
+      continue;
+    }
+    await prisma.acdComparison.create({
+      data: {
+        id: built.id,
+        contentKey: built.contentKey,
+        recordDate: built.recordDate ? new Date(`${built.recordDate}T12:00:00.000Z`) : null,
+        consignee: built.consignee,
+        clientGroup: built.clientGroup,
+        reference: built.reference,
+        searchText: built.searchText,
+        originalFobUsd: built.originalFobUsd,
+        originalDutyKes: built.originalDutyKes,
+        acdFobUsd: built.acdFobUsd,
+        acdDutyKes: built.acdDutyKes,
+        fobCutUsd: built.fobCutUsd,
+        fobCutPct: built.fobCutPct,
+        dutyDiffKes: built.dutyDiffKes,
+        steep: built.steep,
+        flagReason: built.flagReason,
+        sourceLabel: built.sourceLabel,
+        lines: {
+          create: built.lines.map((line) => ({
+            id: line.id,
+            lineNo: line.lineNo,
+            description: line.description,
+            hsCode: line.hsCode,
+            grossKg: line.grossKg,
+            originalFobUsd: line.originalFobUsd,
+            originalFobPerKg: line.originalFobPerKg,
+            originalDutyKes: line.originalDutyKes,
+            acdFobUsd: line.acdFobUsd,
+            acdFobPerKg: line.acdFobPerKg,
+            acdDutyKes: line.acdDutyKes,
+            reductionPct: line.reductionPct,
+          })),
+        },
+      },
+    });
+    result.saved += 1;
+  }
+  return result;
+}
+
+export async function rememberComparisons(inputs: Array<CompareInput | AcdComparison | null>): Promise<void> {
+  try {
+    await saveComparisons(inputs);
+  } catch (error) {
+    console.warn("ACD comparison auto-save failed.", error instanceof Error ? error.message : error);
+  }
+}

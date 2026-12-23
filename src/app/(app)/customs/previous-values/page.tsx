@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canImportPreviousValues, canSeePreviousValues } from "@/lib/permissions";
@@ -9,14 +9,17 @@ import { SearchBanner } from "@/components/search-banner";
 import type { HsAlarm } from "@/lib/hs-suggest";
 import { alarmForPrevious, loadHsIndex } from "@/server/hs-suggest";
 import { searchInModule } from "@/server/module-search";
+import { matchesComparison, summariseComparisons, type AcdComparison } from "@/lib/acd-compare";
+import { loadComparisons } from "@/server/acd-compare";
 
 const money = (value: number | null, digits = 2) => (value == null ? "—" : value.toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 
-export default async function PreviousValuesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; sort?: string; dir?: string; ok?: string; error?: string; find?: string; hs?: string }> }) {
+export default async function PreviousValuesPage({ searchParams }: { searchParams: Promise<{ q?: string; tab?: string; sort?: string; dir?: string; ok?: string; error?: string; find?: string; hs?: string; flag?: string }> }) {
   const user = await getCurrentUser();
   if (!user || !canSeePreviousValues(user)) redirect("/");
   const query = await searchParams;
   const notice = query.find ? await searchInModule(user, "customs", query.find) : null;
+  if (query.tab === "compare") return <ComparePage query={query} notice={notice} canImport={canImportPreviousValues(user)} />;
   const idf = query.tab === "idf";
   const alerts = query.hs === "1";
   const q = (query.q || "").trim();
@@ -81,6 +84,7 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
       <div className="tabs">
         <Link className={idf ? "tab" : "tab on"} href={tabHref(false)}>Duty templates</Link>
         <Link className={idf ? "tab on" : "tab"} href={tabHref(true)}>IDF records</Link>
+        <Link className="tab" href={q ? `/customs/previous-values?tab=compare&q=${encodeURIComponent(q)}` : "/customs/previous-values?tab=compare"}>ACD vs Original</Link>
       </div>
       <form className="search-line" action="/customs/previous-values" method="get">
         {idf ? <input type="hidden" name="tab" value="idf" /> : null}
@@ -115,6 +119,151 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
         </form>
       ) : null}
     </>
+  );
+}
+
+async function ComparePage({ query, notice, canImport }: { query: { q?: string; flag?: string; ok?: string; error?: string }; notice: Awaited<ReturnType<typeof searchInModule>> | null; canImport: boolean }) {
+  const q = (query.q || "").trim();
+  const flagged = query.flag === "1";
+  const loaded = await loadComparisons();
+  const matched = loaded.filter((row) => matchesComparison(row, q));
+  const listed = flagged ? matched.filter((row) => row.steep) : matched;
+  const summary = summariseComparisons(listed);
+  const shown = listed.slice(0, 200);
+  const flagHref = flagged
+    ? `/customs/previous-values?tab=compare${q ? `&q=${encodeURIComponent(q)}` : ""}`
+    : `/customs/previous-values?tab=compare&flag=1${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const exportBase = new URLSearchParams({ q, ...(flagged ? { flag: "1" } : {}) });
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <SearchBanner notice={notice} />
+      <div className="page-head">
+        <div>
+          <p className="label">Customs Desk</p>
+          <h1>Previous Values</h1>
+          <p>Compare the original invoice value and full duty with the ACD value and duty payable. Search a consignee, client, reference, HS code or description.</p>
+        </div>
+      </div>
+      <div className="tabs">
+        <Link className="tab" href="/customs/previous-values">Duty templates</Link>
+        <Link className="tab" href="/customs/previous-values?tab=idf">IDF records</Link>
+        <Link className="tab on" href="/customs/previous-values?tab=compare">ACD vs Original</Link>
+      </div>
+      <form className="search-line" action="/customs/previous-values" method="get">
+        <input type="hidden" name="tab" value="compare" />
+        {flagged ? <input type="hidden" name="flag" value="1" /> : null}
+        <label className="field" style={{ flex: 1 }}>Search
+          <input name="q" defaultValue={q} placeholder="APO 10X20FT, consignee, rail steel, 7216" />
+        </label>
+        <button className="btn" type="submit">Search</button>
+        <Link className={flagged ? "btn" : "btn secondary"} href={flagHref}>{flagged ? "All comparisons" : "Steep cuts"}</Link>
+        <a className="btn secondary" href={`/api/customs/previous-values/comparisons/export?${exportBase}&format=xlsx`}>Excel</a>
+        <a className="btn secondary" href={`/api/customs/previous-values/comparisons/export?${exportBase}&format=csv`}>CSV</a>
+      </form>
+      <section className="grid stats">
+        <div className="stat"><span>Comparisons recorded</span><b>{summary.count}</b></div>
+        <div className="stat"><span>Average FOB reduction</span><b>{summary.avgCutPct == null ? "—" : `${money(summary.avgCutPct)}%`}</b></div>
+        <div className="stat"><span>Original duty vs ACD duty</span><b>{money(summary.originalDutyKes)} / {money(summary.acdDutyKes)}</b></div>
+        <div className="stat"><span>Duty difference KES</span><b>{money(summary.dutyDiffKes)}</b></div>
+        <div className="stat"><span>Flagged steep cuts</span><b>{summary.flagged}</b></div>
+      </section>
+      <p className="muted">Open a shipment to see which items were reduced. A steep cut is an FOB reduction of 30% or more, or an unusually low ACD FOB per kg. {listed.length > shown.length ? `Showing ${shown.length} of ${listed.length}. Export includes every match.` : ""}</p>
+      <div className="table-scroll">
+        <CompareTable rows={shown} />
+      </div>
+      {canImport ? (
+        <form className="section" action="/api/customs/previous-values/comparisons/import" method="post" encType="multipart/form-data">
+          <h2>Import comparisons</h2>
+          <p className="muted">CSV or JSON of paired original invoice and ACD lines. A shipment already stored is left unchanged.</p>
+          <label className="field">File<input type="file" name="file" accept=".csv,.json,text/csv,application/json" required /></label>
+          <button className="btn" type="submit">Import</button>
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+function CompareTable({ rows }: { rows: AcdComparison[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Consignee</th>
+          <th>Client</th>
+          <th>Reference</th>
+          <th>Original FOB USD</th>
+          <th>Original full duty KES</th>
+          <th>ACD FOB USD</th>
+          <th>ACD duty payable KES</th>
+          <th>FOB cut USD</th>
+          <th>FOB cut %</th>
+          <th>Duty difference KES</th>
+          <th>Flag</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <Fragment key={row.id}>
+            <tr>
+              <td>{row.recordDate ? formatDisplayDate(row.recordDate) : "—"}</td>
+              <td>{row.consignee || "—"}</td>
+              <td>{row.clientGroup || "—"}</td>
+              <td>{row.reference || "—"}</td>
+              <td className="num">{money(row.originalFobUsd)}</td>
+              <td className="num">{money(row.originalDutyKes)}</td>
+              <td className="num">{money(row.acdFobUsd)}</td>
+              <td className="num">{money(row.acdDutyKes)}</td>
+              <td className="num">{money(row.fobCutUsd)}</td>
+              <td className="num">{row.fobCutPct == null ? "—" : `${money(row.fobCutPct)}%`}</td>
+              <td className="num">{money(row.dutyDiffKes)}</td>
+              <td>{row.steep ? <span className="pill amber" title={row.flagReason || "Steep cut"} style={{ whiteSpace: "nowrap" }}>Steep cut</span> : "—"}</td>
+            </tr>
+            <tr>
+              <td colSpan={12}>
+                <details>
+                  <summary>Line breakdown for {row.reference || row.consignee || "this shipment"}</summary>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Description</th>
+                        <th>HS code</th>
+                        <th>Gross kg</th>
+                        <th>Original FOB</th>
+                        <th>Original FOB/kg</th>
+                        <th>Original duty KES</th>
+                        <th>ACD FOB</th>
+                        <th>ACD FOB/kg</th>
+                        <th>ACD duty KES</th>
+                        <th>Reduction %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {row.lines.map((line) => (
+                        <tr key={line.id}>
+                          <td>{line.description || "—"}</td>
+                          <td>{line.hsCode || "—"}</td>
+                          <td className="num">{money(line.grossKg, 3)}</td>
+                          <td className="num">{money(line.originalFobUsd)}</td>
+                          <td className="num">{money(line.originalFobPerKg, 4)}</td>
+                          <td className="num">{money(line.originalDutyKes)}</td>
+                          <td className="num">{money(line.acdFobUsd)}</td>
+                          <td className="num">{money(line.acdFobPerKg, 4)}</td>
+                          <td className="num">{money(line.acdDutyKes)}</td>
+                          <td className="num">{line.reductionPct == null ? "—" : `${money(line.reductionPct)}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              </td>
+            </tr>
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

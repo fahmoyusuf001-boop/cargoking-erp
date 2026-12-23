@@ -637,6 +637,7 @@ $("#ccFile").onchange = async () => {
   const f = $("#ccFile").files[0]; if (!f) return;
   $("#ccStatus").textContent = "Reading and recalculating " + f.name + "…"; $("#ccOut").classList.add("hidden");
   const fd = new FormData(); fd.append("file", f);
+  try { readDom(); fd.append("original", JSON.stringify({ header: job.header, params: job.params, lines: job.lines })); } catch (e) {}
   try { cc = await post("/api/crosscheck", fd); paintCC(); $("#ccStatus").textContent = "Checked " + cc.file + " (" + cc.source.toUpperCase() + ")."; }
   catch (e) { $("#ccStatus").textContent = e.message; }
   $("#ccFile").value = "";

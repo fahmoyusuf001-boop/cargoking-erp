@@ -1371,6 +1371,50 @@ model PreviousValue {
   @@index([kind, recordDate])
 }
 
+model AcdComparison {
+  id              String              @id
+  contentKey      String              @unique
+  recordDate      DateTime?
+  consignee       String              @default("")
+  clientGroup     String              @default("")
+  reference       String              @default("")
+  searchText      String              @default("")
+  originalFobUsd  Float?
+  originalDutyKes Float?
+  acdFobUsd       Float?
+  acdDutyKes      Float?
+  fobCutUsd       Float?
+  fobCutPct       Float?
+  dutyDiffKes     Float?
+  steep           Boolean             @default(false)
+  flagReason      String              @default("")
+  sourceLabel     String              @default("")
+  lines           AcdComparisonLine[]
+
+  @@index([recordDate])
+  @@index([consignee])
+  @@index([reference])
+}
+
+model AcdComparisonLine {
+  id               String        @id
+  comparisonId     String
+  comparison       AcdComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  lineNo           Int
+  description      String        @default("")
+  hsCode           String        @default("")
+  grossKg          Float?
+  originalFobUsd   Float?
+  originalFobPerKg Float?
+  originalDutyKes  Float?
+  acdFobUsd        Float?
+  acdFobPerKg      Float?
+  acdDutyKes       Float?
+  reductionPct     Float?
+
+  @@index([comparisonId])
+}
+
 model GuaranteeDownload {
   id         String   @id @default(cuid())
   blId       String

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { canUseCustoms, isAdmin } from "@/lib/permissions";
+import { comparisonFromCrossCheck, comparisonFromDutyJob } from "@/lib/acd-compare";
 import { rowsFromCrossCheck, rowsFromDutyJob, rowsFromIdf } from "@/lib/previous-capture";
 import { getCurrentUser } from "@/lib/session";
+import { rememberComparisons } from "@/server/acd-compare";
 import { dutyFetch } from "@/server/duty-host";
 import { rememberPreviousRows } from "@/server/previous-values";
 
@@ -22,11 +24,22 @@ async function proxy(req: Request, path: string[]) {
     try {
       const text = new TextDecoder().decode(body);
       if (joined === "jobs") {
-        const job = JSON.parse(raw.toString("utf8")) as { id?: string };
+        const job = JSON.parse(raw.toString("utf8")) as Parameters<typeof comparisonFromDutyJob>[0];
         const saved = JSON.parse(text) as { id?: string };
-        await rememberPreviousRows(rowsFromDutyJob({ ...job, id: saved.id || job.id }));
+        const fullJob = { ...job, id: saved.id || job.id };
+        await rememberPreviousRows(rowsFromDutyJob(fullJob));
+        await rememberComparisons([comparisonFromDutyJob(fullJob)]);
       } else if (joined === "crosscheck") {
-        await rememberPreviousRows(rowsFromCrossCheck(JSON.parse(text)));
+        const report = JSON.parse(text);
+        await rememberPreviousRows(rowsFromCrossCheck(report));
+        const type = req.headers.get("content-type") || "";
+        let original: { header?: { consignee?: string }; lines?: { desc?: string; hs?: string; fob?: number; invoice_fob?: number }[] } | null = null;
+        if (type.includes("multipart/form-data")) {
+          const form = await new Request("http://local/crosscheck", { method: "POST", headers: { "content-type": type }, body: raw }).formData();
+          const packed = form.get("original");
+          if (typeof packed === "string" && packed.trim()) original = JSON.parse(packed);
+        }
+        await rememberComparisons([comparisonFromCrossCheck(report, original)]);
       } else if (joined === "idf") {
         await rememberPreviousRows(rowsFromIdf(JSON.parse(text)));
       }
