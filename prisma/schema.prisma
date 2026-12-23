@@ -1391,6 +1391,11 @@ model AcdComparison {
   sourceLabel     String              @default("")
   estimated       Boolean             @default(false)
   advisory        String              @default("")
+  missingDocsReason String            @default("")
+  missingDocsBy   String              @default("")
+  scannerRisk     Boolean             @default(false)
+  scannerRiskNote String              @default("")
+  checkNotes      String              @default("")
   lines           AcdComparisonLine[]
 
   @@index([recordDate])

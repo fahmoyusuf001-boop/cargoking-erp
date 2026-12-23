@@ -1,5 +1,5 @@
 /* Generated at build time. Cache name changes every deploy. */
-const CACHE = "ck-static-f5ea7b87e261";
+const CACHE = "ck-static-a304226dd379";
 const OFFLINE = "/offline.html";
 const shouldCache = function shouldCache(input){if(input.method!=="GET")return"bypass";if(input.mode==="navigate"||input.accept.includes("text/html"))return"navigate";if(input.pathname.startsWith("/api/")||input.pathname.startsWith("/_next/data/"))return"bypass";if(input.pathname==="/offline.html"||input.pathname.startsWith("/icons/")||input.pathname.startsWith("/_next/static/")||input.pathname==="/brand/logo.png"||input.pathname==="/brand/mark.png"){return"static"}return"bypass"};
 

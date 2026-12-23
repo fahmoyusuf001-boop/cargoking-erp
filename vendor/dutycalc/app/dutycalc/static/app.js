@@ -654,18 +654,39 @@ $("#idfFr").addEventListener("input", () => { const el = $("[data-p=freight]"); 
 $("#idfCnt").addEventListener("input", () => { const el = $("[data-h=containers]"); el.value = $("#idfCnt").value; scheduleCalc(350); setTimeout(idfFreightHint, 400); });
 document.addEventListener("input", e => { if (e.target.matches && e.target.matches("[data-p=freight],[data-h=containers]")) idfFreightHint(); }, true);
 $("#ccBtn").onclick = () => $("#ccSection").scrollIntoView({behavior: "smooth"});
-$("#ccFile").onchange = async () => {
-  const f = $("#ccFile").files[0]; if (!f) return;
+$("#ccFile").onchange = () => {
+  if ($("#ccFile").files[0]) $("#ccOriginals").classList.remove("hidden");
+};
+$("#ccPlFill").onclick = () => { $("#ccPlReason").value = "Not provided"; };
+$("#ccInvoiceFill").onclick = () => { $("#ccInvoiceReason").value = "Not provided"; };
+$("#ccProceed").onclick = () => {
+  $("#ccStatus").textContent = "Noted. Run Cross Check ACD when you are ready. A missing document does not stop the check.";
+};
+$("#ccRun").onclick = async () => {
+  const f = $("#ccFile").files[0];
+  const packing = $("#ccPacking").files[0];
+  const invoice = $("#ccInvoice").files[0];
+  if (!f) { $("#ccStatus").textContent = "Choose the finished ACD duty sheet."; return; }
+  $("#ccOriginals").classList.remove("hidden");
   $("#ccStatus").textContent = "Reading and recalculating " + f.name + "…"; $("#ccOut").classList.add("hidden");
   const fd = new FormData(); fd.append("file", f);
-  try { readDom(); fd.append("original", JSON.stringify({ header: job.header, params: job.params, lines: job.lines })); } catch (e) {}
+  if (packing) fd.append("packingList", packing);
+  if (invoice) fd.append("invoice", invoice);
+  if (!packing) fd.append("plReason", $("#ccPlReason").value.trim() || "Not provided");
+  if (!invoice) fd.append("invoiceReason", $("#ccInvoiceReason").value.trim() || "Not provided");
   try { cc = await post("/api/crosscheck", fd); paintCC(); advisePrices("cross"); $("#ccStatus").textContent = "Checked " + cc.file + " (" + cc.source.toUpperCase() + ")."; }
   catch (e) { $("#ccStatus").textContent = e.message; }
-  $("#ccFile").value = "";
 };
 const LVL = {error: "ERROR", warn: "CHECK", info: "NOTE", ok: "OK"};
 function paintCC() {
   const r = cc; $("#ccOut").classList.remove("hidden");
+  const scan = $("#ccScanner");
+  if (scan) {
+    const items = r.scanner_risk || [];
+    const notes = r.check_notes || [];
+    scan.classList.toggle("hidden", !items.length && !notes.length);
+    scan.innerHTML = (items.length || notes.length) ? `<div class="verdict warn"><b>Cross Check notes</b>${notes.length ? `<ul>${notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${items.length ? `<p><b>SCANNER RISK</b> These scanner-sensitive items are on the Original PL or Invoice and are not on the ACD sheet. A customs scanner check can pick out this kind of item.</p><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : "";
+  }
   const lv = r.headline_level || (r.all_match ? "ok" : "bad");
   const v = $("#ccVerdict"); v.className = "verdict " + lv;
   const icon = {ok: "✔", warn: "⚠", bad: "✖", info: "ℹ"}[lv] || "";

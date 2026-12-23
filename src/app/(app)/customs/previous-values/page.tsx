@@ -123,12 +123,13 @@ export default async function PreviousValuesPage({ searchParams }: { searchParam
   );
 }
 
-async function ComparePage({ query, notice, canImport }: { query: { q?: string; flag?: string; ok?: string; error?: string }; notice: Awaited<ReturnType<typeof searchInModule>> | null; canImport: boolean }) {
+async function ComparePage({ query, notice, canImport }: { query: { q?: string; flag?: string; scan?: string; ok?: string; error?: string }; notice: Awaited<ReturnType<typeof searchInModule>> | null; canImport: boolean }) {
   const q = (query.q || "").trim();
   const flagged = query.flag === "1";
+  const scanOnly = query.scan === "1";
   const loaded = await loadComparisons();
   const matched = loaded.filter((row) => matchesComparison(row, q));
-  const listed = flagged ? matched.filter((row) => row.steep || Boolean(row.advisory) || row.estimated) : matched;
+  const listed = matched.filter((row) => (!flagged || row.steep || Boolean(row.advisory) || row.estimated) && (!scanOnly || row.scannerRisk));
   const summary = summariseComparisons(listed);
   const shown = listed.slice(0, 200);
   const flagHref = flagged
@@ -160,6 +161,7 @@ async function ComparePage({ query, notice, canImport }: { query: { q?: string; 
         </label>
         <button className="btn" type="submit">Search</button>
         <Link className={flagged ? "btn" : "btn secondary"} href={flagHref}>{flagged ? "All comparisons" : "Steep cuts"}</Link>
+        <Link className={scanOnly ? "btn" : "btn secondary"} href={`/customs/previous-values?tab=compare&scan=1${q ? `&q=${encodeURIComponent(q)}` : ""}`}>{scanOnly ? "All comparisons" : "Scanner risk"}</Link>
         <a className="btn secondary" href={`/api/customs/previous-values/comparisons/export?${exportBase}&format=xlsx`}>Excel</a>
         <a className="btn secondary" href={`/api/customs/previous-values/comparisons/export?${exportBase}&format=csv`}>CSV</a>
       </form>
@@ -223,6 +225,9 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
               <td>{row.steep || row.advisory || row.estimated ? <span className="pill amber" title={row.flagReason || "Steep cut"} style={{ whiteSpace: "nowrap" }}>{row.estimated ? "Estimated" : "Steep cut"}</span> : "—"}</td>
             </tr>
             {row.advisory ? <tr><td colSpan={12}><span className="pill amber note">{row.advisory}</span></td></tr> : null}
+            {row.missingDocsReason ? <tr><td colSpan={12}>Original documents not available. Reason: {row.missingDocsReason}. Proceeded by {row.missingDocsBy || "—"}.</td></tr> : null}
+            {row.scannerRisk ? <tr><td colSpan={12}><span className="pill red">SCANNER RISK</span> {row.scannerRiskNote}</td></tr> : null}
+            {row.checkNotes ? <tr><td colSpan={12}>{row.checkNotes}</td></tr> : null}
             <tr>
               <td colSpan={12}>
                 <details>

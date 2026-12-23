@@ -25,6 +25,10 @@ export type CompareInput = {
   sourceLabel?: string;
   params?: { fx?: number; freight?: number; vat?: number; idf?: number; globalSpec?: number; mss?: number };
   lines: CompareLineInput[];
+  missingDocsReason?: string;
+  missingDocsBy?: string;
+  scannerRiskNote?: string;
+  checkNotes?: string;
 };
 
 export type AcdComparisonLine = {
@@ -67,6 +71,11 @@ export type AcdComparison = {
   sourceLabel: string;
   estimated: boolean;
   advisory: string;
+  missingDocsReason: string;
+  missingDocsBy: string;
+  scannerRisk: boolean;
+  scannerRiskNote: string;
+  checkNotes: string;
   lines: AcdComparisonLine[];
 };
 
@@ -123,8 +132,9 @@ export function matchesComparison(row: AcdComparison, query: string): boolean {
 
 export function summariseComparisons(rows: AcdComparison[]): CompareSummary {
   const cuts = rows.map((row) => row.fobCutPct).filter((value): value is number => value != null);
-  const originalDutyKes = rows.reduce((sum, row) => sum + (row.originalDutyKes || 0), 0);
-  const acdDutyKes = rows.reduce((sum, row) => sum + (row.acdDutyKes || 0), 0);
+  const invoiced = rows.filter((row) => !row.estimated && row.originalDutyKes != null);
+  const originalDutyKes = invoiced.reduce((sum, row) => sum + (row.originalDutyKes || 0), 0);
+  const acdDutyKes = invoiced.reduce((sum, row) => sum + (row.acdDutyKes || 0), 0);
   return {
     count: rows.length,
     avgCutPct: cuts.length ? round(cuts.reduce((sum, value) => sum + value, 0) / cuts.length, 2) : null,
@@ -162,7 +172,7 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
     const grossKg = line.grossKg == null ? null : dutyNum(line.grossKg);
     const originalFobUsd = line.originalFobUsd == null ? null : dutyNum(line.originalFobUsd);
     const acdFobUsd = line.acdFobUsd == null ? null : dutyNum(line.acdFobUsd);
-    const originalDutyKes = line.originalDutyKes ?? originalCalc.lines[index]?.total ?? null;
+    const originalDutyKes = originalFobUsd == null || !(originalFobUsd > 0) ? null : (line.originalDutyKes ?? originalCalc.lines[index]?.total ?? null);
     const acdDutyKes = line.acdDutyKes ?? acdCalc.lines[index]?.total ?? null;
     const reductionPct = originalFobUsd && originalFobUsd > 0 && acdFobUsd != null ? round(((originalFobUsd - acdFobUsd) / originalFobUsd) * 100, 2) : null;
     return {
@@ -222,6 +232,11 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
     sourceLabel: clean(input.sourceLabel),
     estimated,
     advisory: "",
+    missingDocsReason: clean(input.missingDocsReason),
+    missingDocsBy: clean(input.missingDocsBy),
+    scannerRisk: Boolean(clean(input.scannerRiskNote)),
+    scannerRiskNote: clean(input.scannerRiskNote),
+    checkNotes: clean(input.checkNotes),
     lines: lines.map((line) => ({ ...line, id: `${id}-${line.lineNo}`, advisory: "", benchmarkLow: null, benchmarkHigh: null, benchmarkSource: "", priceLinks: "" })),
   };
 }
@@ -279,7 +294,7 @@ export function comparisonFromCrossCheck(report: {
   header?: { consignee?: string; bl?: string; invoice?: string; containers?: string };
   params?: { fx?: number; freight?: number; vat?: number; idf?: number; global_spec?: number; mss?: number };
   lines?: { no?: number; desc?: string; hs?: string; inputs?: JobLine; cells?: { key: string; sheet?: number; app?: number }[] }[];
-}, original?: { header?: { consignee?: string; bl?: string; invoice?: string; containers?: string }; lines?: JobLine[] } | null, sourceLabel = "ERP Cross Check ACD"): AcdComparison | null {
+}, original?: { header?: { consignee?: string; bl?: string; invoice?: string; containers?: string }; lines?: JobLine[]; missingDocsReason?: string; missingDocsBy?: string; scannerRiskNote?: string; checkNotes?: string } | null, sourceLabel = "ERP Cross Check ACD"): AcdComparison | null {
   const header = report.header || original?.header || {};
   const originals = original?.lines || [];
   const lines = (report.lines || []).flatMap((line, index) => {
@@ -309,6 +324,10 @@ export function comparisonFromCrossCheck(report: {
     sourceLabel,
     params: { fx: report.params?.fx, freight: report.params?.freight, vat: report.params?.vat, idf: report.params?.idf, globalSpec: report.params?.global_spec, mss: report.params?.mss },
     lines,
+    missingDocsReason: original?.missingDocsReason,
+    missingDocsBy: original?.missingDocsBy,
+    scannerRiskNote: original?.scannerRiskNote,
+    checkNotes: original?.checkNotes,
   });
 }
 

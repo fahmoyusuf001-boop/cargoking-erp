@@ -29,6 +29,11 @@ function fromDb(row: {
   sourceLabel: string;
   estimated: boolean;
   advisory: string;
+  missingDocsReason: string;
+  missingDocsBy: string;
+  scannerRisk: boolean;
+  scannerRiskNote: string;
+  checkNotes: string;
   lines: {
     id: string;
     lineNo: number;
@@ -104,6 +109,11 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
         sourceLabel: built.sourceLabel,
         estimated: built.estimated,
         advisory: built.advisory,
+        missingDocsReason: built.missingDocsReason,
+        missingDocsBy: built.missingDocsBy,
+        scannerRisk: built.scannerRisk,
+        scannerRiskNote: built.scannerRiskNote,
+        checkNotes: built.checkNotes,
         lines: {
           create: built.lines.map((line) => ({
             id: line.id,
