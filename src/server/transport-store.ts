@@ -188,7 +188,7 @@ async function containerCatalog() {
 }
 
 export async function listUnrecordedTrips() {
-  const { unrecordedBl } = await import("@/lib/unrecorded-trips");
+  const { unrecordedBl, blDischargeDate, dischargedAfterCutoff } = await import("@/lib/unrecorded-trips");
   const { clientLabel } = await import("@/lib/office");
   const { isoDate } = await import("@/lib/dates");
   const bls = await prisma.billOfLading.findMany({
@@ -207,11 +207,17 @@ export async function listUnrecordedTrips() {
     orderBy: { blNumber: "asc" },
   });
   return bls.flatMap((bl) => {
+    const dischargeDate = blDischargeDate({
+      blDischargeDate: isoDate(bl.dischargeDate),
+      containerDischargeDates: bl.containers.map((container) => isoDate(container.dischargeDate)),
+    });
+    if (!dischargedAfterCutoff(dischargeDate) || !dischargeDate) return [];
     const row = unrecordedBl({
       id: bl.id,
       blNumber: bl.blNumber,
       client: clientLabel(bl.officeClient, bl.officeClientOther),
       consignee: bl.consignee.name,
+      dischargeDate,
       expectedCount: bl.accounting?.containerCount ?? null,
       containers: bl.containers.map((container) => ({ id: container.id, number: container.number, size: container.size })),
       trips: bl.trips.map((trip) => ({

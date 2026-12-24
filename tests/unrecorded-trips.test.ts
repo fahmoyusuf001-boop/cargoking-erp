@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { unrecordedBl, unrecordedMatches } from "../src/lib/unrecorded-trips";
+import {
+  blDischargeDate,
+  containerTripStatus,
+  dischargedAfterCutoff,
+  notRecordedContainers,
+  unrecordedBl,
+  unrecordedMatches,
+} from "../src/lib/unrecorded-trips";
 
 const containers = [
   { id: "c1", number: "MSKU1234567", size: "20FT" },
@@ -13,15 +20,21 @@ describe("unrecorded trips", () => {
       blNumber: "BL1",
       client: "KAISH",
       consignee: "SENSIKI",
+      dischargeDate: "2026-12-16",
       containers: [containers[0]],
       trips: [],
     });
     expect(open?.balance).toBe(1);
+    expect(open?.consignee).toBe("SENSIKI");
+    expect(open?.blNumber).toBe("BL1");
+    expect(containerTripStatus(false)).toBe("Not recorded");
+    expect(notRecordedContainers(open!).map((container) => container.number)).toEqual(["MSKU1234567"]);
     const done = unrecordedBl({
       id: "bl1",
       blNumber: "BL1",
       client: "KAISH",
       consignee: "SENSIKI",
+      dischargeDate: "2026-12-16",
       containers: [containers[0]],
       trips: [{ containerId: "c1", containerNumber: "MSKU1234567", truck: "KAA1", loadingDate: "2026-12-20" }],
     });
@@ -34,6 +47,7 @@ describe("unrecorded trips", () => {
       blNumber: "BL2",
       client: "KAISH",
       consignee: "SENSIKI",
+      dischargeDate: "2026-12-18",
       containers,
       trips: [{ containerId: null, containerNumber: "msku-1234567", truck: "KBB2", loadingDate: "2026-12-21" }],
     });
@@ -42,6 +56,9 @@ describe("unrecorded trips", () => {
     expect(partial?.balance).toBe(1);
     expect(partial?.containers.find((container) => container.id === "c1")?.recorded).toBe(true);
     expect(partial?.containers.find((container) => container.id === "c2")?.recorded).toBe(false);
+    expect(notRecordedContainers(partial!).map((container) => container.number)).toEqual(["MSKU 7654321"]);
+    expect(partial?.containers).toHaveLength(2);
+    expect(partial?.containers.find((container) => container.id === "c1")).toMatchObject({ recorded: true, truck: "KBB2", loadingDate: "2026-12-21" });
     expect(unrecordedMatches(partial!, "sensiki")).toBe(true);
     expect(unrecordedMatches(partial!, "MSKU7654321")).toBe(true);
     expect(unrecordedMatches(partial!, "OTHER")).toBe(false);
@@ -53,6 +70,7 @@ describe("unrecorded trips", () => {
       blNumber: "BL3",
       client: "ORIENT",
       consignee: "NO BOX",
+      dischargeDate: "2026-12-20",
       containers: [],
       trips: [],
     });
@@ -66,6 +84,7 @@ describe("unrecorded trips", () => {
       blNumber: "BL4",
       client: "KAISH",
       consignee: "COUNT ONLY",
+      dischargeDate: "2026-12-20",
       containers: [],
       expectedCount: 3,
       trips: [{ containerId: null, containerNumber: "", truck: "KAA9", loadingDate: "2026-12-22" }],
@@ -78,6 +97,7 @@ describe("unrecorded trips", () => {
       blNumber: "BL4",
       client: "KAISH",
       consignee: "COUNT ONLY",
+      dischargeDate: "2026-12-20",
       containers: [],
       expectedCount: 3,
       trips: [
@@ -87,5 +107,16 @@ describe("unrecorded trips", () => {
       ],
     });
     expect(done).toBeNull();
+  });
+
+  it("keeps only BLs discharged after 15 Dec 2026 and excludes a missing discharge date", () => {
+    expect(dischargedAfterCutoff("2026-12-15")).toBe(false);
+    expect(dischargedAfterCutoff("2026-12-16")).toBe(true);
+    expect(dischargedAfterCutoff("2026-12-14")).toBe(false);
+    expect(dischargedAfterCutoff(null)).toBe(false);
+    expect(dischargedAfterCutoff("")).toBe(false);
+    expect(blDischargeDate({ blDischargeDate: "2026-12-10", containerDischargeDates: ["2026-12-18", "2026-12-16"] })).toBe("2026-12-16");
+    expect(blDischargeDate({ blDischargeDate: "2026-12-20", containerDischargeDates: [null, null] })).toBe("2026-12-20");
+    expect(blDischargeDate({ blDischargeDate: null, containerDischargeDates: [] })).toBeNull();
   });
 });

@@ -21,12 +21,38 @@ export type UnrecordedBl = {
   blNumber: string;
   client: string;
   consignee: string;
+  dischargeDate: string;
   total: number;
   recorded: number;
   balance: number;
   note: string;
   containers: UnrecordedContainer[];
 };
+
+/** BLs discharged on this day or earlier stay off Unrecorded trips. */
+export const UNRECORDED_DISCHARGE_AFTER = "2026-12-15";
+
+export function containerTripStatus(recorded: boolean): "Recorded" | "Not recorded" {
+  return recorded ? "Recorded" : "Not recorded";
+}
+
+export function notRecordedContainers(row: Pick<UnrecordedBl, "containers">): UnrecordedContainer[] {
+  return row.containers.filter((container) => !container.recorded);
+}
+
+/** Same file discharge date Updates uses: earliest container date, otherwise the BL date. */
+export function blDischargeDate(input: {
+  blDischargeDate: string | null;
+  containerDischargeDates: (string | null)[];
+}): string | null {
+  const dates = input.containerDischargeDates.filter((date): date is string => Boolean(date)).sort();
+  return dates[0] || input.blDischargeDate || null;
+}
+
+/** Null or unset discharge dates are excluded: the BL cannot be shown as discharged after 15 Dec 2026. */
+export function dischargedAfterCutoff(dischargeDate: string | null | undefined): boolean {
+  return Boolean(dischargeDate && dischargeDate > UNRECORDED_DISCHARGE_AFTER);
+}
 
 export function tripMatchesContainer(trip: UnrecordedTrip, container: { id: string; number: string }): boolean {
   if (trip.containerId && trip.containerId === container.id) return true;
@@ -46,6 +72,7 @@ export function unrecordedBl(input: {
   blNumber: string;
   client: string;
   consignee: string;
+  dischargeDate: string;
   containers: { id: string; number: string; size: string }[];
   trips: UnrecordedTrip[];
   expectedCount?: number | null;
@@ -72,6 +99,7 @@ export function unrecordedBl(input: {
       blNumber: input.blNumber,
       client: input.client,
       consignee: input.consignee,
+      dischargeDate: input.dischargeDate,
       total,
       recorded,
       balance,
@@ -88,6 +116,7 @@ export function unrecordedBl(input: {
     blNumber: input.blNumber,
     client: input.client,
     consignee: input.consignee,
+    dischargeDate: input.dischargeDate,
     total,
     recorded,
     balance,
