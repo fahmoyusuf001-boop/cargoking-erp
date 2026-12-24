@@ -130,6 +130,46 @@ export function comparisonContentKey(input: { consignee?: string; clientGroup?: 
   return [who, lines].join("|");
 }
 
+/** Collapse filename punctuation, dates, and 7X40FT vs 7X40 so Cross Check and WhatsApp name the same shipment. */
+export function normalizedShipmentRef(reference: string | null | undefined): string {
+  return norm(String(reference || "").replace(/\.[a-z0-9]+$/i, ""))
+    .replace(/\b\d{1,2} \d{1,2} \d{2,4}\b/g, " ")
+    .replace(/\b(\d+)x(\d+)(?:ft)?\b/g, "$1x$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function lineFingerprint(lines: { description?: string; hsCode?: string; grossKg?: number | null; acdFobUsd?: number | null }[]): string {
+  return lines
+    .map((line) => `${norm(line.hsCode || "")}:${norm(line.description || "")}:${line.grossKg ?? ""}:${line.acdFobUsd ?? ""}`)
+    .sort()
+    .join("|");
+}
+
+function sameMoney(left: number | null | undefined, right: number | null | undefined): boolean {
+  if (left == null && right == null) return true;
+  if (left == null || right == null) return false;
+  return Math.abs(left - right) < 0.01;
+}
+
+export function sameComparisonShipment(
+  saved: { reference?: string; consignee?: string; clientGroup?: string; acdFobUsd?: number | null; acdDutyKes?: number | null; lines?: { description?: string; hsCode?: string; grossKg?: number | null; acdFobUsd?: number | null }[] },
+  incoming: { reference?: string; consignee?: string; clientGroup?: string; acdFobUsd?: number | null; acdDutyKes?: number | null; lines?: { description?: string; hsCode?: string; grossKg?: number | null; acdFobUsd?: number | null }[] },
+): boolean {
+  const savedRef = normalizedShipmentRef(saved.reference);
+  const incomingRef = normalizedShipmentRef(incoming.reference);
+  if (savedRef && incomingRef && savedRef === incomingRef) return true;
+  const savedWho = norm(saved.consignee || "");
+  const incomingWho = norm(incoming.consignee || "");
+  const savedClient = norm(saved.clientGroup || saved.consignee || "");
+  const incomingClient = norm(incoming.clientGroup || incoming.consignee || "");
+  if (!savedWho || savedWho !== incomingWho || savedClient !== incomingClient) return false;
+  if (!sameMoney(saved.acdFobUsd, incoming.acdFobUsd) || !sameMoney(saved.acdDutyKes, incoming.acdDutyKes)) return false;
+  const savedLines = lineFingerprint(saved.lines || []);
+  const incomingLines = lineFingerprint(incoming.lines || []);
+  return Boolean(savedLines && savedLines === incomingLines);
+}
+
 export function matchesComparison(row: AcdComparison, query: string): boolean {
   return matchesSearchText(comparisonHaystack(row), queryTokens(query));
 }

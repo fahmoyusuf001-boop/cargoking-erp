@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 
 const previous: Record<string, unknown>[] = [];
-const comparisons: { id: string; contentKey: string; reference: string; acdFobUsd: number; comment: string; searchText: string }[] = [];
+const comparisons: Record<string, unknown>[] = [];
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn(async () => null) }));
 vi.mock("@/server/price-check", () => ({ adviseComparison: vi.fn(async () => undefined) }));
@@ -21,15 +21,16 @@ vi.mock("@/lib/prisma", () => ({
     },
     acdComparison: {
       findUnique: vi.fn(async ({ where }: { where: { contentKey: string } }) => comparisons.find((row) => row.contentKey === where.contentKey) || null),
-      create: vi.fn(async ({ data }: { data: { id: string; contentKey: string; reference: string; acdFobUsd: number; comment: string; searchText: string } }) => {
-        comparisons.push({ id: data.id, contentKey: data.contentKey, reference: data.reference, acdFobUsd: data.acdFobUsd, comment: data.comment, searchText: data.searchText });
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> & { lines?: { create: unknown[] } } }) => {
+        comparisons.push({ ...data, lines: data.lines?.create || [] });
         return data;
       }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: { comment: string; searchText: string } }) => {
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const row = comparisons.find((item) => item.id === where.id);
         if (row) Object.assign(row, data);
         return row;
       }),
+      findMany: vi.fn(async () => comparisons.map((row) => ({ ...row, lines: Array.isArray(row.lines) ? row.lines : [] }))),
     },
   },
 }));
@@ -145,6 +146,63 @@ describe("previous values sync key", () => {
     const payload = await response.json() as { comments?: { comment: string }[] };
     expect(payload.comments?.[0]?.comment).toContain("Weights appear made up/split");
     expect(comparisons[0].comment).toContain("STEEL PIPE");
+  });
+
+  it("ignores a later WhatsApp import and a later Cross Check of a shipment already saved", async () => {
+    const { POST } = await import("../src/app/api/customs/previous-values/comparisons/import/route");
+    const { comparisonFromCrossCheck } = await import("../src/lib/acd-compare");
+    const { saveComparisons } = await import("../src/server/acd-compare");
+    const first = await POST(jsonRequest("/api/customs/previous-values/comparisons/import", {
+      comparisons: [{
+        consignee: "KINGTOP",
+        client: "KINGTOP",
+        reference: "KINGTOP-7X40-KNY-WH2026-007",
+        noInvoice: true,
+        lines: [
+          { description: "Angle steel", hsCode: "72169900", grossKg: 42000, acdFobUsd: 18000 },
+          { description: "Steel pipe", hsCode: "73049000", grossKg: 41840, acdFobUsd: 19000 },
+          { description: "Fabricated components", hsCode: "73089099", grossKg: 42000, acdFobUsd: 21000 },
+          { description: "Equipment accessories", hsCode: "84229000", grossKg: 42000, acdFobUsd: 22000 },
+        ],
+      }],
+    }, { "x-sync-key": KEY }));
+    expect(await first.json()).toMatchObject({ imported: 1, created: 1, skippedDuplicates: 0 });
+    const keptComment = String(comparisons[0].comment);
+    const keptReference = String(comparisons[0].reference);
+
+    const again = await POST(jsonRequest("/api/customs/previous-values/comparisons/import", {
+      comparisons: [{
+        consignee: "KINGTOP",
+        client: "KINGTOP",
+        reference: "KINGTOP 7X40FT 23.12.26 KNY-WH2026-007",
+        noInvoice: true,
+        comment: "later WhatsApp comment",
+        lines: [
+          { description: "Angle steel", hsCode: "72169900", grossKg: 42000, acdFobUsd: 1 },
+          { description: "Steel pipe", hsCode: "73049000", grossKg: 41840, acdFobUsd: 19000 },
+          { description: "Fabricated components", hsCode: "73089099", grossKg: 42000, acdFobUsd: 21000 },
+          { description: "Equipment accessories", hsCode: "84229000", grossKg: 42000, acdFobUsd: 22000 },
+        ],
+      }],
+    }, { "x-sync-key": KEY }));
+    expect(await again.json()).toMatchObject({ imported: 0, created: 0, skippedDuplicates: 1 });
+    expect(comparisons).toHaveLength(1);
+    expect(comparisons[0].comment).toBe(keptComment);
+    expect(comparisons[0].reference).toBe(keptReference);
+
+    const cross = comparisonFromCrossCheck({
+      file: "KINGTOP 7X40FT 23.12.26 KNY-WH2026-007.pdf",
+      lines: [
+        { no: 1, desc: "Angle steel", hs: "72169900", inputs: { gw: 42000, fob: 18000 } },
+        { no: 2, desc: "Steel pipe", hs: "73049000", inputs: { gw: 41840, fob: 19000 } },
+        { no: 3, desc: "Fabricated components", hs: "73089099", inputs: { gw: 42000, fob: 21000 } },
+        { no: 4, desc: "Equipment accessories", hs: "84229000", inputs: { gw: 42000, fob: 22000 } },
+      ],
+    }, { noInvoice: true, packingLines: [{ desc: "STEEL PIPE", gw: 167840 }] });
+    const crossSave = await saveComparisons([cross]);
+    expect(crossSave.skippedDuplicates).toBe(1);
+    expect(comparisons).toHaveLength(1);
+    expect(comparisons[0].comment).toBe(keptComment);
   });
 
   it("still lets an admin session import, and refuses a cross-site browser post", async () => {

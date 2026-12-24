@@ -50,7 +50,16 @@ export async function POST(req: Request) {
   } catch (error) {
     console.warn("Comparison import audit failed.", error instanceof Error ? error.message : error);
   }
-  if (type.includes("application/json") || auth.sync) return NextResponse.json({ ok: true, ...result, importedBy: auth.sync ? "Automated Sync" : auth.user?.name || "" });
+  if (type.includes("application/json") || auth.sync) {
+    return NextResponse.json({
+      ok: true,
+      ...result,
+      imported: result.saved,
+      created: result.saved,
+      skippedDuplicates: result.skippedDuplicate,
+      importedBy: auth.sync ? "Automated Sync" : auth.user?.name || "",
+    });
+  }
   const skipped = result.skippedMismatch + result.skippedDuplicate;
   const message = skipped ? `${result.saved} comparisons imported, ${skipped} skipped` : `${result.saved} comparisons imported`;
   return relativeRedirect(`/customs/previous-values?tab=compare&ok=${encodeURIComponent(message)}`, 303);
