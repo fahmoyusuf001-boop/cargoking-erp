@@ -110,15 +110,16 @@
   <div class="imp">
     <label>ACD duty sheet <input type="file" id="ccFile" accept=".xlsx,.xls,.xlsm,.pdf"></label>
     <div id="ccOriginals" class="hidden">
-      <p><b>Please upload Original PL and Original Invoice first</b></p>
+      <p><b>Upload the Original PL or the Original Invoice. One can be Not provided. Both cannot be missing.</b></p>
       <label>Original Packing List (PL) <input type="file" id="ccPacking" accept=".xlsx,.xls,.xlsm,.pdf"></label>
       <label>If the PL is not available <input id="ccPlReason" placeholder="Not provided"> <button type="button" id="ccPlFill">Not provided</button></label>
       <label>Original Commercial Invoice <input type="file" id="ccInvoice" accept=".xlsx,.xls,.xlsm,.pdf"></label>
       <label>If the invoice is not available <input id="ccInvoiceReason" placeholder="Not provided"> <button type="button" id="ccInvoiceFill">Not provided</button></label>
+      <p id="ccOriginalsMsg" class="err hidden"></p>
       <button type="button" id="ccProceed">Proceed</button>
     </div>
     <button type="button" id="ccRun">Run Cross Check ACD</button>
-    <span id="ccStatus" class="hint">Attach the finished ACD sheet. Then upload the Original PL and Original Invoice, or note which one was not provided. The check still runs, and any difference is shown as a warning.</span>
+    <span id="ccStatus" class="hint">Attach the finished ACD sheet. Then upload the Original PL or the Original Invoice. One can be Not provided. Both cannot be Not provided.</span>
   </div>
   <div id="ccScanner" class="hidden"></div>
   <div id="ccOut" class="hidden">

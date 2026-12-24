@@ -654,13 +654,33 @@ $("#idfFr").addEventListener("input", () => { const el = $("[data-p=freight]"); 
 $("#idfCnt").addEventListener("input", () => { const el = $("[data-h=containers]"); el.value = $("#idfCnt").value; scheduleCalc(350); setTimeout(idfFreightHint, 400); });
 document.addEventListener("input", e => { if (e.target.matches && e.target.matches("[data-p=freight],[data-h=containers]")) idfFreightHint(); }, true);
 $("#ccBtn").onclick = () => $("#ccSection").scrollIntoView({behavior: "smooth"});
+const CC_ORIGINALS_REQUIRED = "Either Original Packing List or Original Invoice must be provided — both cannot be Not provided.";
+function ccFileChosen(id) { const f = $(id).files[0]; return !!(f && f.size); }
+function syncCrossOriginals() {
+  const packing = ccFileChosen("#ccPacking");
+  const invoice = ccFileChosen("#ccInvoice");
+  $("#ccPlFill").disabled = !invoice;
+  $("#ccInvoiceFill").disabled = !packing;
+  $("#ccPlReason").disabled = !invoice;
+  $("#ccInvoiceReason").disabled = !packing;
+  const blocked = !packing && !invoice;
+  const msg = $("#ccOriginalsMsg");
+  if (msg) { msg.textContent = blocked ? CC_ORIGINALS_REQUIRED : ""; msg.classList.toggle("hidden", !blocked); }
+  $("#ccProceed").disabled = blocked;
+  if ($("#ccFile").files[0]) $("#ccRun").disabled = blocked;
+  return !blocked;
+}
 $("#ccFile").onchange = () => {
   if ($("#ccFile").files[0]) $("#ccOriginals").classList.remove("hidden");
+  syncCrossOriginals();
 };
-$("#ccPlFill").onclick = () => { $("#ccPlReason").value = "Not provided"; };
-$("#ccInvoiceFill").onclick = () => { $("#ccInvoiceReason").value = "Not provided"; };
+$("#ccPacking").onchange = () => { if (ccFileChosen("#ccPacking")) $("#ccPlReason").value = ""; syncCrossOriginals(); };
+$("#ccInvoice").onchange = () => { if (ccFileChosen("#ccInvoice")) $("#ccInvoiceReason").value = ""; syncCrossOriginals(); };
+$("#ccPlFill").onclick = () => { if (!ccFileChosen("#ccInvoice")) { syncCrossOriginals(); return; } $("#ccPlReason").value = "Not provided"; };
+$("#ccInvoiceFill").onclick = () => { if (!ccFileChosen("#ccPacking")) { syncCrossOriginals(); return; } $("#ccInvoiceReason").value = "Not provided"; };
 $("#ccProceed").onclick = () => {
-  $("#ccStatus").textContent = "Noted. Run Cross Check ACD when you are ready. A missing document does not stop the check.";
+  if (!syncCrossOriginals()) { $("#ccStatus").textContent = CC_ORIGINALS_REQUIRED; return; }
+  $("#ccStatus").textContent = "Noted. Run Cross Check ACD when you are ready. One original document can be Not provided.";
 };
 $("#ccRun").onclick = async () => {
   const f = $("#ccFile").files[0];
@@ -668,6 +688,7 @@ $("#ccRun").onclick = async () => {
   const invoice = $("#ccInvoice").files[0];
   if (!f) { $("#ccStatus").textContent = "Choose the finished ACD duty sheet."; return; }
   $("#ccOriginals").classList.remove("hidden");
+  if (!syncCrossOriginals()) { $("#ccStatus").textContent = CC_ORIGINALS_REQUIRED; return; }
   $("#ccStatus").textContent = "Reading and recalculating " + f.name + "…"; $("#ccOut").classList.add("hidden");
   const fd = new FormData(); fd.append("file", f);
   if (packing) fd.append("packingList", packing);

@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/session";
 import { rememberComparisons } from "@/server/acd-compare";
 import { dutyFetch } from "@/server/duty-host";
 import { rememberPreviousRows } from "@/server/previous-values";
+import { crossCheckOriginalsError } from "@/lib/crosscheck-originals";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ async function proxy(req: Request, path: string[]) {
   if (joined === "crosscheck" && req.method === "POST" && raw) {
     const type = req.headers.get("content-type") || "";
     crossForm = await new Request("http://local/crosscheck", { method: "POST", headers: { "content-type": type }, body: raw }).formData();
+    const originalsError = crossCheckOriginalsError(crossForm);
+    if (originalsError) return NextResponse.json({ error: originalsError }, { status: 400 });
   }
   let forwardReq = req;
   let upstreamBody = raw;
