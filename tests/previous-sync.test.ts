@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 
 const previous: Record<string, unknown>[] = [];
-const comparisons: { contentKey: string; reference: string; acdFobUsd: number }[] = [];
+const comparisons: { id: string; contentKey: string; reference: string; acdFobUsd: number; comment: string; searchText: string }[] = [];
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn(async () => null) }));
 vi.mock("@/server/price-check", () => ({ adviseComparison: vi.fn(async () => undefined) }));
@@ -21,9 +21,14 @@ vi.mock("@/lib/prisma", () => ({
     },
     acdComparison: {
       findUnique: vi.fn(async ({ where }: { where: { contentKey: string } }) => comparisons.find((row) => row.contentKey === where.contentKey) || null),
-      create: vi.fn(async ({ data }: { data: { contentKey: string; reference: string; acdFobUsd: number } }) => {
-        comparisons.push({ contentKey: data.contentKey, reference: data.reference, acdFobUsd: data.acdFobUsd });
+      create: vi.fn(async ({ data }: { data: { id: string; contentKey: string; reference: string; acdFobUsd: number; comment: string; searchText: string } }) => {
+        comparisons.push({ id: data.id, contentKey: data.contentKey, reference: data.reference, acdFobUsd: data.acdFobUsd, comment: data.comment, searchText: data.searchText });
         return data;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: { comment: string; searchText: string } }) => {
+        const row = comparisons.find((item) => item.id === where.id);
+        if (row) Object.assign(row, data);
+        return row;
       }),
     },
   },
@@ -117,6 +122,29 @@ describe("previous values sync key", () => {
     expect(await repeat.json()).toMatchObject({ saved: 0, skippedDuplicate: 1 });
     expect(comparisons).toHaveLength(1);
     expect(comparisons[0].acdFobUsd).toBe(1200);
+  });
+
+  it("accepts a packing-list comment on sync and returns it", async () => {
+    const { POST } = await import("../src/app/api/customs/previous-values/comparisons/import/route");
+    const body = {
+      comparisons: [{
+        consignee: "KINGTOP",
+        reference: "KINGTOP 7X40FT 23.12.26 KNY-WH2026-007",
+        noInvoice: true,
+        plLines: [{ description: "STEEL PIPE", grossKg: 167840 }],
+        lines: [
+          { description: "Angle steel", hsCode: "72169900", grossKg: 42000, acdFobUsd: 18000 },
+          { description: "Steel pipe", hsCode: "73049000", grossKg: 41840, acdFobUsd: 19000 },
+          { description: "Fabricated components", hsCode: "73089099", grossKg: 42000, acdFobUsd: 21000 },
+          { description: "Equipment accessories", hsCode: "84229000", grossKg: 42000, acdFobUsd: 22000 },
+        ],
+      }],
+    };
+    const response = await POST(jsonRequest("/api/customs/previous-values/comparisons/import", body, { "x-sync-key": KEY }));
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { comments?: { comment: string }[] };
+    expect(payload.comments?.[0]?.comment).toContain("Weights appear made up/split");
+    expect(comparisons[0].comment).toContain("STEEL PIPE");
   });
 
   it("still lets an admin session import, and refuses a cross-site browser post", async () => {

@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const q = url.searchParams.get("q") || "";
   const flagged = url.searchParams.get("flag") === "1";
   const rows = searchComparisons(await loadComparisons(), q).rows.filter((row) => !flagged || row.steep);
-  const header = ["Date", "Consignee", "Client", "Reference", "Description", "HS code", "Gross kg", "Original FOB USD", "Original FOB/kg", "Original duty KES", "ACD FOB USD", "ACD FOB/kg", "ACD duty KES", "Line reduction %", "Shipment FOB cut %", "Duty difference KES", "Flag"];
+  const header = ["Date", "Consignee", "Client", "Reference", "Description", "HS code", "Gross kg", "Original FOB USD", "Original FOB/kg", "Original duty KES", "ACD FOB USD", "ACD FOB/kg", "ACD duty KES", "Line reduction %", "Shipment FOB cut %", "Duty difference KES", "Flag", "Comment"];
   const body = rows.flatMap((row) => row.lines.map((line) => [
     row.recordDate || "",
     row.consignee,
@@ -31,6 +31,7 @@ export async function GET(req: Request) {
     row.fobCutPct ?? "",
     row.dutyDiffKes ?? "",
     row.steep ? row.flagReason || "Steep cut" : "",
+    row.comment || "",
   ]));
   if (url.searchParams.get("format") === "csv") {
     const csv = [header, ...body].map((line) => line.map((cell) => {

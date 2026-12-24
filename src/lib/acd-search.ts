@@ -50,7 +50,7 @@ export function matchesSearchText(haystack: string, tokens: string[]): boolean {
 }
 
 export function comparisonHaystack(row: AcdComparison): string {
-  return `${row.searchText} ${row.consignee} ${row.clientGroup} ${row.reference} ${row.lines.map((line) => `${line.description} ${line.hsCode}`).join(" ")}`;
+  return `${row.searchText} ${row.consignee} ${row.clientGroup} ${row.reference} ${row.comment || ""} ${row.lines.map((line) => `${line.description} ${line.hsCode}`).join(" ")}`;
 }
 
 export function pastAcdHaystack(row: PreviousRow): string {

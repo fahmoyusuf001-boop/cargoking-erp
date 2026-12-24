@@ -2,17 +2,44 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { buildComparison, comparisonFromCrossCheck, comparisonFromDutyJob, comparisonsFromImport, matchesComparison } from "../src/lib/acd-compare";
 
-const saved: { contentKey: string; consignee: string; reference: string; lines: unknown[] }[] = [];
+const saved: { id: string; contentKey: string; consignee: string; reference: string; comment: string; searchText: string; lines: unknown[] }[] = [];
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     acdComparison: {
       findUnique: vi.fn(async ({ where }: { where: { contentKey: string } }) => saved.find((row) => row.contentKey === where.contentKey) || null),
-      create: vi.fn(async ({ data }: { data: { contentKey: string; consignee: string; reference: string; lines: { create: unknown[] } } }) => {
-        saved.push({ contentKey: data.contentKey, consignee: data.consignee, reference: data.reference, lines: data.lines.create });
+      create: vi.fn(async ({ data }: { data: { id: string; contentKey: string; consignee: string; reference: string; comment: string; searchText: string; lines: { create: unknown[] } } }) => {
+        saved.push({ id: data.id, contentKey: data.contentKey, consignee: data.consignee, reference: data.reference, comment: data.comment, searchText: data.searchText, lines: data.lines.create });
         return data;
       }),
-      findMany: vi.fn(async () => []),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: { comment: string; searchText: string } }) => {
+        const row = saved.find((item) => item.id === where.id);
+        if (row) Object.assign(row, data);
+        return row;
+      }),
+      findMany: vi.fn(async () => saved.map((row) => ({
+        ...row,
+        recordDate: null,
+        clientGroup: row.consignee,
+        originalFobUsd: null,
+        originalDutyKes: null,
+        acdFobUsd: 80000,
+        acdDutyKes: 1000,
+        fobCutUsd: null,
+        fobCutPct: null,
+        dutyDiffKes: null,
+        steep: false,
+        flagReason: "No invoice / estimated",
+        sourceLabel: "ERP Cross Check ACD",
+        estimated: true,
+        advisory: "",
+        missingDocsReason: "",
+        missingDocsBy: "",
+        scannerRisk: false,
+        scannerRiskNote: "",
+        checkNotes: "",
+        lines: [{ id: `${row.id}-1`, lineNo: 1, description: "STEEL PIPE", hsCode: "73049000", grossKg: 167840, originalFobUsd: null, originalFobPerKg: null, originalDutyKes: null, acdFobUsd: 80000, acdFobPerKg: null, acdDutyKes: 1000, reductionPct: null, advisory: "", benchmarkLow: null, benchmarkHigh: null, benchmarkSource: "", priceLinks: "" }],
+      }))),
     },
   },
 }));
@@ -107,5 +134,35 @@ describe("ACD vs original", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ ok: true, saved: 1 });
     expect(comparisonsFromImport(body)).toHaveLength(1);
+  });
+
+  it("saves a Cross Check packing-list comparison and exports the comment", async () => {
+    const { comparisonFromCrossCheck } = await import("../src/lib/acd-compare");
+    const { saveComparisons } = await import("../src/server/acd-compare");
+    const row = comparisonFromCrossCheck({
+      file: "KINGTOP 7X40FT 23.12.26 KNY-WH2026-007.pdf",
+      lines: [
+        { no: 1, desc: "Angle steel", hs: "72169900", inputs: { gw: 42000, fob: 18000 } },
+        { no: 2, desc: "Steel pipe", hs: "73049000", inputs: { gw: 41840, fob: 19000 } },
+        { no: 3, desc: "Fabricated components", hs: "73089099", inputs: { gw: 42000, fob: 21000 } },
+        { no: 4, desc: "Equipment accessories", hs: "84229000", inputs: { gw: 42000, fob: 22000 } },
+      ],
+    }, {
+      noInvoice: true,
+      packingLines: [{ desc: "STEEL PIPE", gw: 167840 }],
+    });
+    const savedResult = await saveComparisons([row]);
+    expect(savedResult.saved).toBe(1);
+    expect(saved[0].comment).toContain("Weights appear made up/split");
+    expect(saved[0].reference).toContain("KINGTOP 7X40");
+
+    const { getCurrentUser } = await import("../src/lib/session");
+    vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["OWNER"]));
+    const { GET } = await import("../src/app/api/customs/previous-values/comparisons/export/route");
+    const csv = await GET(new Request("http://local/api/customs/previous-values/comparisons/export?format=csv&q=KINGTOP%207X40"));
+    expect(csv.status).toBe(200);
+    const text = await csv.text();
+    expect(text.split("\n")[0]).toContain("Comment");
+    expect(text).toContain("Weights appear made up/split");
   });
 });

@@ -1399,6 +1399,7 @@ model AcdComparison {
   scannerRisk     Boolean             @default(false)
   scannerRiskNote String              @default("")
   checkNotes      String              @default("")
+  comment         String              @default("")
   lines           AcdComparisonLine[]
 
   @@index([recordDate])

@@ -1,6 +1,7 @@
 import { comparisonHaystack, matchesSearchText, queryTokens } from "@/lib/acd-search";
 import { nairobiToday } from "@/lib/dates";
 import { calcDuty, dutyNum } from "@/lib/duty/engine";
+import { packingAcdComment, suppliedComment, type PackingLine } from "@/lib/pl-acd-comment";
 
 export type CompareLineInput = {
   lineNo?: number;
@@ -30,6 +31,11 @@ export type CompareInput = {
   missingDocsBy?: string;
   scannerRiskNote?: string;
   checkNotes?: string;
+  comment?: string;
+  plLines?: PackingLine[];
+  plTotalKg?: number | null;
+  acdTotalKg?: number | null;
+  noInvoice?: boolean;
 };
 
 export type AcdComparisonLine = {
@@ -77,6 +83,7 @@ export type AcdComparison = {
   scannerRisk: boolean;
   scannerRiskNote: string;
   checkNotes: string;
+  comment: string;
   lines: AcdComparisonLine[];
 };
 
@@ -190,8 +197,9 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
   const estimated = lines.every((line) => line.originalFobUsd == null || !(line.originalFobUsd > 0));
   const originalFobUsd = estimated ? null : round(lines.reduce((sum, line) => sum + (line.originalFobUsd || 0), 0));
   const acdFobUsd = round(lines.reduce((sum, line) => sum + (line.acdFobUsd || 0), 0));
-  if (!(acdFobUsd > 0)) return null;
-  if (!estimated && (!(originalFobUsd && originalFobUsd > 0) || Math.abs(originalFobUsd - acdFobUsd) < 0.01)) return null;
+  const hasPacking = Boolean(input.plLines?.length) || Number(input.plTotalKg) > 0 || Boolean(clean(input.comment));
+  if (!(acdFobUsd > 0) && !hasPacking) return null;
+  if (!estimated && (!(originalFobUsd && originalFobUsd > 0) || Math.abs(originalFobUsd - acdFobUsd) < 0.01) && !hasPacking) return null;
   const originalDutyKes = estimated ? null : round(lines.reduce((sum, line) => sum + (line.originalDutyKes || 0), 0));
   const acdDutyKes = round(lines.reduce((sum, line) => sum + (line.acdDutyKes || 0), 0));
   const fobCutUsd = estimated || originalFobUsd == null ? null : round(originalFobUsd - acdFobUsd);
@@ -209,6 +217,13 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
   const reference = clean(input.reference);
   const contentKey = comparisonContentKey({ consignee, clientGroup, reference, lines });
   const id = clean(input.id) || `CMP-${contentKey}`.slice(0, 180);
+  const comment = clean(input.comment) || packingAcdComment({
+    plLines: input.plLines,
+    acdLines: lines.map((line) => ({ description: line.description, grossKg: line.grossKg })),
+    plTotalKg: input.plTotalKg,
+    acdTotalKg: input.acdTotalKg,
+    noInvoice: Boolean(input.noInvoice) || estimated,
+  });
   return {
     id,
     contentKey,
@@ -216,7 +231,7 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
     consignee,
     clientGroup,
     reference,
-    searchText: [consignee, clientGroup, reference, ...lines.map((line) => `${line.description} ${line.hsCode}`)].join(" ").toLowerCase(),
+    searchText: [consignee, clientGroup, reference, comment, ...lines.map((line) => `${line.description} ${line.hsCode}`)].join(" ").toLowerCase(),
     originalFobUsd,
     originalDutyKes,
     acdFobUsd,
@@ -234,6 +249,7 @@ export function buildComparison(input: CompareInput): AcdComparison | null {
     scannerRisk: Boolean(clean(input.scannerRiskNote)),
     scannerRiskNote: clean(input.scannerRiskNote),
     checkNotes: clean(input.checkNotes),
+    comment,
     lines: lines.map((line) => ({ ...line, id: `${id}-${line.lineNo}`, advisory: "", benchmarkLow: null, benchmarkHigh: null, benchmarkSource: "", priceLinks: "" })),
   };
 }
@@ -287,18 +303,30 @@ export function comparisonFromDutyJob(job: {
   });
 }
 
+function fileStem(name: string): string {
+  return clean(name).replace(/\.[^.]+$/, "");
+}
+
+function consigneeFromFile(name: string): string {
+  const part = fileStem(name).split(/[^A-Za-z0-9]+/).find((item) => /[A-Za-z]/.test(item) && !/^\d/.test(item) && !/^\d+x\d+/i.test(item));
+  return part ? part.toUpperCase() : "";
+}
+
 export function comparisonFromCrossCheck(report: {
+  file?: string;
   header?: { consignee?: string; bl?: string; invoice?: string; containers?: string };
   params?: { fx?: number; freight?: number; vat?: number; idf?: number; global_spec?: number; mss?: number };
   lines?: { no?: number; desc?: string; hs?: string; inputs?: JobLine; cells?: { key: string; sheet?: number; app?: number }[] }[];
-}, original?: { header?: { consignee?: string; bl?: string; invoice?: string; containers?: string }; lines?: JobLine[]; missingDocsReason?: string; missingDocsBy?: string; scannerRiskNote?: string; checkNotes?: string } | null, sourceLabel = "ERP Cross Check ACD"): AcdComparison | null {
+}, original?: { header?: { consignee?: string; bl?: string; invoice?: string; containers?: string }; lines?: JobLine[]; packingLines?: JobLine[]; missingDocsReason?: string; missingDocsBy?: string; scannerRiskNote?: string; checkNotes?: string; noInvoice?: boolean } | null, sourceLabel = "ERP Cross Check ACD"): AcdComparison | null {
   const header = report.header || original?.header || {};
   const originals = original?.lines || [];
+  const packing = original?.packingLines || [];
   const lines = (report.lines || []).flatMap((line, index) => {
     const source = originals[index] || originals.find((item) => clean(item.hs).replace(/\D/g, "") === clean(line.hs).replace(/\D/g, "") && norm(clean(item.desc)) === norm(clean(line.desc)));
-    const invoice = source ? dutyNum(source.invoice_fob) : 0;
-    const acd = dutyNum(line.inputs?.fob);
-    if (!(acd > 0) && !(invoice > 0)) return [];
+    const invoice = original?.noInvoice ? 0 : (source ? dutyNum(source.invoice_fob) : 0);
+    const printedFob = line.cells?.find((cell) => cell.key === "fob");
+    const acd = dutyNum(line.inputs?.fob) || dutyNum(printedFob?.sheet ?? printedFob?.app);
+    if (!(acd > 0) && !(invoice > 0) && !packing.length) return [];
     const dutyCell = line.cells?.find((cell) => cell.key === "total");
     return [{
       lineNo: line.no || index + 1,
@@ -315,9 +343,9 @@ export function comparisonFromCrossCheck(report: {
     }];
   });
   return buildComparison({
-    consignee: clean(header.consignee) || clean(original?.header?.consignee),
-    clientGroup: clean(header.consignee),
-    reference: [clean(header.bl) || clean(header.invoice), clean(header.containers)].filter(Boolean).join(" "),
+    consignee: clean(header.consignee) || clean(original?.header?.consignee) || consigneeFromFile(report.file || ""),
+    clientGroup: clean(header.consignee) || consigneeFromFile(report.file || ""),
+    reference: [clean(header.bl) || clean(header.invoice), clean(header.containers)].filter(Boolean).join(" ") || fileStem(report.file || ""),
     sourceLabel,
     params: { fx: report.params?.fx, freight: report.params?.freight, vat: report.params?.vat, idf: report.params?.idf, globalSpec: report.params?.global_spec, mss: report.params?.mss },
     lines,
@@ -325,6 +353,8 @@ export function comparisonFromCrossCheck(report: {
     missingDocsBy: original?.missingDocsBy,
     scannerRiskNote: original?.scannerRiskNote,
     checkNotes: original?.checkNotes,
+    plLines: (original?.packingLines || []).map((line) => ({ description: clean(line.desc), grossKg: dutyNum(line.gw) || null })),
+    noInvoice: Boolean(original?.noInvoice) || originals.every((line) => !(dutyNum(line.invoice_fob) > 0)),
   });
 }
 
@@ -344,6 +374,11 @@ export function comparisonsFromImport(payload: unknown): CompareInput[] {
       clientGroup: clean(row.clientGroup || row.client),
       reference: clean(row.reference),
       sourceLabel: clean(row.sourceLabel) || "JSON import",
+      comment: suppliedComment(row),
+      plTotalKg: row.plTotalKg == null && row.packingTotalKg == null ? null : dutyNum(row.plTotalKg ?? row.packingTotalKg),
+      acdTotalKg: row.acdTotalKg == null ? null : dutyNum(row.acdTotalKg),
+      noInvoice: row.noInvoice === true || row.estimated === true,
+      plLines: packingLines(row.plLines || row.packingListLines || row.packingLines),
       lines: lines.flatMap((line) => {
         if (!line || typeof line !== "object") return [];
         const itemLine = line as Record<string, unknown>;
@@ -358,6 +393,21 @@ export function comparisonsFromImport(payload: unknown): CompareInput[] {
           duty: itemLine.duty == null ? null : dutyNum(itemLine.duty),
         }];
       }),
+    }];
+  });
+}
+
+function packingLines(value: unknown): PackingLine[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((line) => {
+    if (!line || typeof line !== "object") return [];
+    const item = line as Record<string, unknown>;
+    const description = clean(item.description || item.desc);
+    if (!description) return [];
+    return [{
+      description,
+      grossKg: item.grossKg == null && item.gw == null ? null : dutyNum(item.grossKg ?? item.gw),
+      undeclared: item.undeclared === true || /不报|not declared|undeclared/i.test(description),
     }];
   });
 }
@@ -378,6 +428,7 @@ export function comparisonsFromCsv(text: string): CompareInput[] {
       clientGroup: clean(record.client || record.client_group),
       reference,
       sourceLabel: "CSV import",
+      comment: clean(record.comment || record.pl_comment),
       lines: [],
     };
     group.lines.push({

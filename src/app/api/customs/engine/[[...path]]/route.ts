@@ -72,13 +72,15 @@ async function proxy(req: Request, path: string[]) {
         }
         report.check_notes = [...compared.notes, ...valueNotes];
         report.scanner_risk = compared.scanner;
-        const comparison = comparisonFromCrossCheck(report, {
+        const comparison = comparisonFromCrossCheck({ ...report, file: report.file || (crossForm?.get("file") instanceof File ? (crossForm.get("file") as File).name : "") }, {
           header: report.header,
           lines: invoiceMissing ? acdLines.map((line: { desc?: string; hs?: string; gw?: number; qty?: number; fob?: number }) => ({ desc: line.desc, hs: line.hs, gw: line.gw, qty: line.qty, fob: line.fob })) : invoiceLines.map((line) => ({ ...line, invoice_fob: line.fob })),
           missingDocsReason: reasons,
           missingDocsBy: reasons ? user.name : "",
           scannerRiskNote: compared.scanner.join(" "),
           checkNotes: [...compared.notes, ...valueNotes].join(" "),
+          packingLines,
+          noInvoice: invoiceMissing,
         });
         await rememberComparisons([comparison]);
         body = new TextEncoder().encode(JSON.stringify(report));

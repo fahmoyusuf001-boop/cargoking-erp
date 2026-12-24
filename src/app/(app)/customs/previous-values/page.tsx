@@ -154,7 +154,7 @@ async function ComparePage({ query, notice, canImport }: { query: { q?: string; 
         <div>
           <p className="label">Customs Desk</p>
           <h1>Previous Values</h1>
-          <p>Compare the original invoice value and full duty with the ACD value and duty payable. Search a consignee, client, reference, HS code or description.</p>
+          <p>Compare the original invoice value and full duty with the ACD value and duty payable. Search a consignee, client, reference, HS code, description or comment.</p>
         </div>
       </div>
       <div className="tabs">
@@ -224,6 +224,7 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
           <th>FOB cut %</th>
           <th>Duty difference KES</th>
           <th>Flag</th>
+          <th>Comment</th>
         </tr>
       </thead>
       <tbody>
@@ -242,15 +243,17 @@ function CompareTable({ rows }: { rows: AcdComparison[] }) {
               <td className="num">{row.fobCutPct == null ? "—" : `${money(row.fobCutPct)}%`}</td>
               <td className="num">{money(row.dutyDiffKes)}</td>
               <td>{row.steep || row.advisory || row.estimated ? <span className="pill amber" title={row.flagReason || "Steep cut"} style={{ whiteSpace: "nowrap" }}>{row.estimated ? "Estimated" : "Steep cut"}</span> : "—"}</td>
+              <td className="comment-cell">{row.comment || "—"}</td>
             </tr>
-            {row.advisory ? <tr><td colSpan={12}><span className="pill amber note">{row.advisory}</span></td></tr> : null}
-            {row.missingDocsReason ? <tr><td colSpan={12}>Original documents not available. Reason: {row.missingDocsReason}. Proceeded by {row.missingDocsBy || "—"}.</td></tr> : null}
-            {row.scannerRisk ? <tr><td colSpan={12}><span className="pill red">SCANNER RISK</span> {row.scannerRiskNote}</td></tr> : null}
-            {row.checkNotes ? <tr><td colSpan={12}>{row.checkNotes}</td></tr> : null}
+            {row.advisory ? <tr><td colSpan={13}><span className="pill amber note">{row.advisory}</span></td></tr> : null}
+            {row.missingDocsReason ? <tr><td colSpan={13}>Original documents not available. Reason: {row.missingDocsReason}. Proceeded by {row.missingDocsBy || "—"}.</td></tr> : null}
+            {row.scannerRisk ? <tr><td colSpan={13}><span className="pill red">SCANNER RISK</span> {row.scannerRiskNote}</td></tr> : null}
+            {row.checkNotes ? <tr><td colSpan={13}>{row.checkNotes}</td></tr> : null}
             <tr>
-              <td colSpan={12}>
+              <td colSpan={13}>
                 <details>
                   <summary>Line breakdown for {row.reference || row.consignee || "this shipment"}</summary>
+                  {row.comment ? <p className="comment-full">{row.comment}</p> : null}
                   <p><PriceCheckButton comparisonId={row.id} /></p>
                   <table>
                     <thead>

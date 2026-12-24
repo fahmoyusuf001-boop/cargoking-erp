@@ -7,6 +7,8 @@ export type CompareSaveResult = {
   saved: number;
   skippedMismatch: number;
   skippedDuplicate: number;
+  updatedComments: number;
+  comments: { reference: string; comment: string }[];
 };
 
 function fromDb(row: {
@@ -34,6 +36,7 @@ function fromDb(row: {
   scannerRisk: boolean;
   scannerRiskNote: string;
   checkNotes: string;
+  comment: string;
   lines: {
     id: string;
     lineNo: number;
@@ -70,10 +73,11 @@ export async function loadComparisons(): Promise<AcdComparison[]> {
 }
 
 export async function saveComparisons(inputs: Array<CompareInput | AcdComparison | null>): Promise<CompareSaveResult> {
-  const result: CompareSaveResult = { saved: 0, skippedMismatch: 0, skippedDuplicate: 0 };
+  const result: CompareSaveResult = { saved: 0, skippedMismatch: 0, skippedDuplicate: 0, updatedComments: 0, comments: [] };
   for (const input of inputs) {
     if (!input) continue;
-    const mismatches = await hsDescriptionMismatches(input.lines.map((line) => ({ description: line.description, hsCode: line.hsCode })));
+    const packingAudit = Boolean(("plLines" in input && input.plLines?.length) || ("comment" in input && input.comment));
+    const mismatches = packingAudit ? input.lines.map(() => false) : await hsDescriptionMismatches(input.lines.map((line) => ({ description: line.description, hsCode: line.hsCode })));
     const lines = input.lines.filter((_, index) => {
       if (mismatches[index]) {
         result.skippedMismatch += 1;
@@ -83,9 +87,19 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
     });
     const built = buildComparison({ ...input, lines });
     if (!built) continue;
-    const existing = await prisma.acdComparison.findUnique({ where: { contentKey: built.contentKey }, select: { id: true } });
+    const existing = await prisma.acdComparison.findUnique({ where: { contentKey: built.contentKey }, select: { id: true, comment: true, searchText: true } });
     if (existing) {
-      result.skippedDuplicate += 1;
+      if (built.comment && built.comment !== existing.comment) {
+        await prisma.acdComparison.update({
+          where: { id: existing.id },
+          data: { comment: built.comment, searchText: `${existing.searchText} ${built.comment}`.toLowerCase() },
+        });
+        result.updatedComments += 1;
+        result.comments.push({ reference: built.reference, comment: built.comment });
+      } else {
+        result.skippedDuplicate += 1;
+        if (existing.comment) result.comments.push({ reference: built.reference, comment: existing.comment });
+      }
       continue;
     }
     await prisma.acdComparison.create({
@@ -114,6 +128,7 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
         scannerRisk: built.scannerRisk,
         scannerRiskNote: built.scannerRiskNote,
         checkNotes: built.checkNotes,
+        comment: built.comment,
         lines: {
           create: built.lines.map((line) => ({
             id: line.id,
@@ -138,6 +153,7 @@ export async function saveComparisons(inputs: Array<CompareInput | AcdComparison
       },
     });
     result.saved += 1;
+    if (built.comment) result.comments.push({ reference: built.reference, comment: built.comment });
     try {
       const { adviseComparison } = await import("@/server/price-check");
       await adviseComparison(built.id, true);
