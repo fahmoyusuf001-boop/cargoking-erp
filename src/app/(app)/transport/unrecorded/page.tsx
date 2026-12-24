@@ -43,12 +43,12 @@ export default async function UnrecordedTripsPage({ searchParams }: { searchPara
               <tbody>
                 {row.containers.map((container) => (
                   <tr key={container.id}>
-                    <td>{container.number}</td>
-                    <td>{container.size}</td>
+                    <td>{container.number || "Number not listed"}</td>
+                    <td>{container.size || "—"}</td>
                     <td>{container.recorded ? <span className="pill green">Recorded</span> : <span className="pill amber">Pending</span>}</td>
                     <td>{container.truck || "—"}</td>
                     <td>{container.loadingDate ? formatDisplayDate(container.loadingDate) : "—"}</td>
-                    <td>{!container.recorded && canRecord ? <Link className="btn secondary" href={`/transport/trip?container=${encodeURIComponent(container.number)}`}>Record trip</Link> : null}</td>
+                    <td>{!container.recorded && container.number && canRecord ? <Link className="btn secondary" href={`/transport/trip?bl=${encodeURIComponent(row.blNumber)}&container=${encodeURIComponent(container.number)}`}>Record trip</Link> : null}</td>
                   </tr>
                 ))}
               </tbody>

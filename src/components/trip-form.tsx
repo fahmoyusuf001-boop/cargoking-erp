@@ -8,7 +8,7 @@ import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
 
-export function TripForm({ trucks, containers, rates, canAddRate, initialContainer = "" }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string }) {
+export function TripForm({ trucks, containers, rates, canAddRate, initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string; initialBl?: string }) {
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState(initialContainer);
   const [destination, setDestination] = useState("");
@@ -47,7 +47,7 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
         <input name="container" required value={container} onChange={(event) => setContainer(event.target.value)} autoCapitalize="characters" />
       </label>
       {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
-      {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : null}
+      {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
       <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
       <label className="field">Truck
         <input name="truck" required list="trucks" value={plate} onChange={(event) => setPlate(event.target.value)} />

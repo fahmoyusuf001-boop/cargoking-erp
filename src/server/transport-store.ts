@@ -200,6 +200,7 @@ export async function listUnrecordedTrips() {
     },
     include: {
       consignee: true,
+      accounting: { select: { containerCount: true } },
       containers: { orderBy: { number: "asc" } },
       trips: { include: { truck: true, container: true } },
     },
@@ -211,6 +212,7 @@ export async function listUnrecordedTrips() {
       blNumber: bl.blNumber,
       client: clientLabel(bl.officeClient, bl.officeClientOther),
       consignee: bl.consignee.name,
+      expectedCount: bl.accounting?.containerCount ?? null,
       containers: bl.containers.map((container) => ({ id: container.id, number: container.number, size: container.size })),
       trips: bl.trips.map((trip) => ({
         containerId: trip.containerId,

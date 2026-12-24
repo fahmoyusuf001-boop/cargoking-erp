@@ -59,4 +59,33 @@ describe("unrecorded trips", () => {
     expect(row?.note).toMatch(/No container numbers/);
     expect(row?.balance).toBe(1);
   });
+
+  it("compares a stored container count with recorded trips when numbers are not listed", () => {
+    const partial = unrecordedBl({
+      id: "bl4",
+      blNumber: "BL4",
+      client: "KAISH",
+      consignee: "COUNT ONLY",
+      containers: [],
+      expectedCount: 3,
+      trips: [{ containerId: null, containerNumber: "", truck: "KAA9", loadingDate: "2026-12-22" }],
+    });
+    expect(partial?.total).toBe(3);
+    expect(partial?.recorded).toBe(1);
+    expect(partial?.balance).toBe(2);
+    const done = unrecordedBl({
+      id: "bl4",
+      blNumber: "BL4",
+      client: "KAISH",
+      consignee: "COUNT ONLY",
+      containers: [],
+      expectedCount: 3,
+      trips: [
+        { containerId: null, containerNumber: "", truck: "KAA9", loadingDate: "2026-12-22" },
+        { containerId: null, containerNumber: "", truck: "KAB1", loadingDate: "2026-12-22" },
+        { containerId: null, containerNumber: "", truck: "KAB2", loadingDate: "2026-12-23" },
+      ],
+    });
+    expect(done).toBeNull();
+  });
 });

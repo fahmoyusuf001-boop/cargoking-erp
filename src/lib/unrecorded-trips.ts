@@ -35,6 +35,12 @@ export function tripMatchesContainer(trip: UnrecordedTrip, container: { id: stri
   return Boolean(left && right && left === right);
 }
 
+function expectedTotal(listed: number, expectedCount?: number | null): number {
+  const expected = Number(expectedCount);
+  if (Number.isFinite(expected) && expected > listed) return Math.floor(expected);
+  return listed;
+}
+
 export function unrecordedBl(input: {
   id: string;
   blNumber: string;
@@ -42,9 +48,10 @@ export function unrecordedBl(input: {
   consignee: string;
   containers: { id: string; number: string; size: string }[];
   trips: UnrecordedTrip[];
+  expectedCount?: number | null;
 }): UnrecordedBl | null {
   const containers = input.containers.map((container) => {
-    const trip = input.trips.find((item) => tripMatchesContainer(item, container));
+    const trip = normaliseContainer(container.number) ? input.trips.find((item) => tripMatchesContainer(item, container)) : undefined;
     return {
       id: container.id,
       number: container.number,
@@ -54,33 +61,37 @@ export function unrecordedBl(input: {
       loadingDate: trip?.loadingDate || null,
     };
   });
-  if (!containers.length) {
+  const named = containers.filter((container) => normaliseContainer(container.number));
+  if (!named.length) {
+    const total = expectedTotal(Math.max(containers.length, 1), input.expectedCount);
     const recorded = input.trips.length;
-    if (recorded > 0) return null;
+    const balance = total - recorded;
+    if (balance <= 0) return null;
     return {
       id: input.id,
       blNumber: input.blNumber,
       client: input.client,
       consignee: input.consignee,
-      total: 0,
-      recorded: 0,
-      balance: 1,
-      note: "No container numbers are listed on this BL yet. It stays here until a trip is recorded or the containers are added.",
-      containers: [],
+      total,
+      recorded,
+      balance,
+      note: `No container numbers are listed on this BL yet. ${total} container${total === 1 ? "" : "s"} expected, ${recorded} trip${recorded === 1 ? "" : "s"} recorded, ${balance} remaining.`,
+      containers,
     };
   }
-  const recorded = containers.filter((container) => container.recorded).length;
-  const balance = containers.length - recorded;
+  const recorded = named.filter((container) => container.recorded).length;
+  const total = expectedTotal(named.length, input.expectedCount);
+  const balance = total - recorded;
   if (balance <= 0) return null;
   return {
     id: input.id,
     blNumber: input.blNumber,
     client: input.client,
     consignee: input.consignee,
-    total: containers.length,
+    total,
     recorded,
     balance,
-    note: "",
+    note: total > named.length ? `${total - named.length} container${total - named.length === 1 ? "" : "s"} still have no container number.` : "",
     containers,
   };
 }
