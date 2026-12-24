@@ -20,7 +20,7 @@ export const OWNER_COMPANIES = [
 export type OwnerCompany = (typeof OWNER_COMPANIES)[number]["key"];
 
 export function normaliseContainer(value: string): string {
-  return value.replace(/\s+/g, "").toUpperCase();
+  return value.replace(/[\s-]+/g, "").toUpperCase();
 }
 
 export function containerShapeOk(value: string): boolean {

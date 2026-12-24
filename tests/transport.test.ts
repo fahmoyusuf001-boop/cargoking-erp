@@ -56,6 +56,7 @@ describe("transport and empty return", () => {
 
   it("checks the container shape, the 14-day due date and own-truck pay", () => {
     expect(normaliseContainer("msku 1234567")).toBe("MSKU1234567");
+    expect(normaliseContainer("msku-1234567")).toBe("MSKU1234567");
     expect(containerShapeOk("MSKU1234567")).toBe(true);
     expect(containerShapeOk("1234")).toBe(false);
     expect(CONTAINER_MISSING).toBe("Container not recorded on the system, kindly follow up with Updates team.");

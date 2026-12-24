@@ -8,9 +8,9 @@ import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
 
-export function TripForm({ trucks, containers, rates, canAddRate }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean }) {
+export function TripForm({ trucks, containers, rates, canAddRate, initialContainer = "" }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string }) {
   const [plate, setPlate] = useState("");
-  const [container, setContainer] = useState("");
+  const [container, setContainer] = useState(initialContainer);
   const [destination, setDestination] = useState("");
   const [base, setBase] = useState("");
   const [loading, setLoading] = useState("");

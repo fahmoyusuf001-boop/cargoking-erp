@@ -187,6 +187,46 @@ async function containerCatalog() {
   });
 }
 
+export async function listUnrecordedTrips() {
+  const { unrecordedBl } = await import("@/lib/unrecorded-trips");
+  const { clientLabel } = await import("@/lib/office");
+  const { isoDate } = await import("@/lib/dates");
+  const bls = await prisma.billOfLading.findMany({
+    where: {
+      OR: [
+        { doRecord: { is: { paid: true } } },
+        { payments: { some: { kind: "DO", status: "APPROVED" } } },
+      ],
+    },
+    include: {
+      consignee: true,
+      containers: { orderBy: { number: "asc" } },
+      trips: { include: { truck: true, container: true } },
+    },
+    orderBy: { blNumber: "asc" },
+  });
+  return bls.flatMap((bl) => {
+    const row = unrecordedBl({
+      id: bl.id,
+      blNumber: bl.blNumber,
+      client: clientLabel(bl.officeClient, bl.officeClientOther),
+      consignee: bl.consignee.name,
+      containers: bl.containers.map((container) => ({ id: container.id, number: container.number, size: container.size })),
+      trips: bl.trips.map((trip) => ({
+        containerId: trip.containerId,
+        containerNumber: trip.container?.number || "",
+        truck: trip.truck?.registration || "",
+        loadingDate: isoDate(trip.loadingDate),
+      })),
+    });
+    return row ? [row] : [];
+  });
+}
+
+export async function unrecordedTripCount() {
+  return (await listUnrecordedTrips()).length;
+}
+
 export async function tripFormData() {
   const [trucks, catalog] = await Promise.all([
     prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true }, select: { id: true } } }, orderBy: { registration: "asc" } }),
