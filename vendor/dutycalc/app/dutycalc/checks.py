@@ -233,10 +233,10 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, gl
     if spec > 0 and duty == 0:
         add("warn", "spec_ignored", "specific duty is ignored because Duty Rate % is 0 (template rule: specific only counts when % > 0).")
     if ea > 0 and er > 0:
-        add("info", "excise_both", f"both excise {_pct(er)} and specific {ea:g} {l.get('basis') or 'kg'} entered: the template uses the "
-            f"SPECIFIC amount only (the % is ignored).")
+        add("info", "excise_both", f"both excise {_pct(er)} and specific {ea:g} {l.get('basis') or 'kg'} entered: the calculator charges the "
+            f"higher of the ad valorem excise and the specific excise.")
     if ea > 0 and (l.get("basis") or "kg").lower() == "unit" and qty == 0:
-        add("warn", "excise_unit_qty0", "excise basis is 'unit' but Qty is 0, so excise = 0. Enter the quantity.")
+        add("warn", "excise_unit_qty0", "excise basis is 'UNIT' but Qty is 0, so the specific excise is 0. Enter the quantity.")
     weight_duty = duty > 0 and (spec > 0 or num(global_spec) > 0)
     if spec > 0 or (ea > 0 and (l.get("basis") or "kg").lower() != "unit"):
         weight_duty = True

@@ -80,11 +80,11 @@ def parse_text(t):
                 toks.append(x)
         seen_idx.append(idx)
         nonzero = [x for x in toks[1:] if NUMTOK.match(x) and _f(x) != 0]
-        if not any(x in ("kg", "unit") for x in toks):
+        if not any(str(x).strip().lower() in ("kg", "unit") for x in toks):
             if len(nonzero) >= 2:
                 unreadable.append({"no": idx, "text": raw.strip()[:200], "why": "the kg/unit column could not be found on this row"})
             continue
-        bi = max(i for i, x in enumerate(toks) if x in ("kg", "unit"))
+        bi = max(i for i, x in enumerate(toks) if str(x).strip().lower() in ("kg", "unit"))
         after, before = toks[bi + 1:], toks[:bi]
         try:
             exc, vat, idf, mss, eipr, eipa, tot = after[-7:]
@@ -140,7 +140,7 @@ def parse_text(t):
             continue
         line = {"no": idx, "desc": " ".join(words), "hs": hs, "qty": qty, "gw": gw, "cbm": vol,
                 "fob_mode": "manual", "fob": vals["fob"], "duty": vals["duty_rate"], "spec": vals["spec"],
-                "exc_rate": vals["exc_rate"], "exc_amt": vals["exc_amt"], "basis": toks[bi],
+                "exc_rate": vals["exc_rate"], "exc_amt": vals["exc_amt"], "basis": str(toks[bi]).strip().lower(),
                 "eip": vals["eip_rate"], "_printed": vals}
         if uncertain:
             unreadable.append({"no": idx, "text": raw.strip()[:200],

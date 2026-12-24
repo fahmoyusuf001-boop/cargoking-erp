@@ -3042,7 +3042,7 @@
    "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
    "effective": "2026-07-01",
    "expires": "",
-   "note": "Rate is 5% or KES 50 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 5% or KES 50 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3058,7 +3058,7 @@
    "source": "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157",
    "effective": "2026-07-01",
    "expires": "",
-   "note": "Rate is KES 200 per kg or 35%, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is KES 200 per kg or 35%, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3092,7 +3092,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 35% or KES 500 per m², whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 35% or KES 500 per m², whichever is higher. The calculator has no m² basis, so compare the per-m² amount by hand. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false,
    "sqm": {
     "label": "Glass",
@@ -3112,7 +3112,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 35% or KES 40 per kg, whichever is higher (pharmaceutical packaging bottles excluded). The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 35% or KES 40 per kg, whichever is higher (pharmaceutical packaging bottles excluded). When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3129,7 +3129,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 25% or KES 400 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 25% or KES 400 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3149,7 +3149,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 25% or KES 200 per kg, whichever is higher; the template uses KES 200/kg when the amount is entered. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 25% or KES 200 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3167,7 +3167,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 25% or KES 50 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 25% or KES 50 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3182,7 +3182,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 25% or KES 200 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 25% or KES 200 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {
@@ -3197,7 +3197,7 @@
    "source": "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)",
    "effective": "2025-07-01",
    "expires": "",
-   "note": "Rate is 25% or KES 500 per kg, whichever is higher. The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. Compare by hand.",
+   "note": "Rate is 25% or KES 500 per kg, whichever is higher. When both the excise % and the specific amount are entered, the calculator charges whichever is higher.",
    "confirm": false
   },
   {

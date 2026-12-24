@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { calcDuty } from "../src/lib/duty/engine";
 import { rowsFromCrossCheck, rowsFromDutyJob, rowsFromIdf, rowsFromJson } from "../src/lib/previous-capture";
 
 const saved: Record<string, unknown>[] = [];
@@ -46,6 +47,19 @@ describe("previous value capture", () => {
     expect(first[0].searchText).toContain("kaish");
     expect(first[0].searchText).toContain("bl99");
     expect(JSON.stringify(first)).not.toMatch(/pdf|xlsx|image\/|base64/i);
+  });
+
+  it("saves UNIT excise as rate times quantity, including VAT and the payable total", () => {
+    const line = { desc: "GLASS", hs: "70052900", qty: 200, gw: 5000, fob: 1000, duty: 0.25, exc_amt: 500, basis: "UNIT" };
+    const params = { fx: 130, freight: 3000, vat: 0.16, idf: 0.045, global_spec: 0, mss: 1.5 };
+    const unit = calcDuty({ fx: 130, freight: 3000, vat: 0.16, idf: 0.045, globalSpec: 0, mss: 1.5 }, [{ ...line, excAmt: 500 }]);
+    const weight = calcDuty({ fx: 130, freight: 3000, vat: 0.16, idf: 0.045, globalSpec: 0, mss: 1.5 }, [{ ...line, excAmt: 500, basis: "kg" }]);
+    const rows = rowsFromDutyJob({ id: "GLASS1", header: { consignee: "GLASS CO", bl: "GLASS1" }, params, lines: [line] });
+    expect(unit.lines[0].excise).toBe(100000);
+    expect(rows[0].lineTaxesKes).toBeCloseTo(unit.lines[0].total, 6);
+    expect(rows[0].templatePayableKes).toBeCloseTo(unit.totals.total, 6);
+    expect(rows[0].lineTaxesKes).not.toBeCloseTo(weight.lines[0].total, 2);
+    expect(unit.lines[0].vat).toBeCloseTo(0.16 * (unit.lines[0].cvKes + unit.lines[0].duty + 100000), 6);
   });
 
   it("builds cross check and IDF rows with stable ids", () => {

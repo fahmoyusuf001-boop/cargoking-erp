@@ -8,7 +8,7 @@ Row formulas (row r), taken from the template:
   N = IF(OR(L="",L=0),0, IF(OR(M="",M=0),B10,M)*K*B6)      specific duty KES
   O = IF(OR(L="",J=0),0, L*J)                              ad valorem KES
   P = IF(OR(L="",L=0),0, MAX(N,O))                         import duty
-  T = IF(J=0,0, IF(AND(R<>"",R>0), IF(LOWER(S)="unit",R*D,R*E), Q*(J+P)))  excise
+  T = IF(J=0,0, MAX(Q*(J+P), IF(R>0, IF(LOWER(S)="unit",R*D,R*E), 0)))  excise, higher of ad valorem and specific
   U = IF(J=0,0, B8*(J+P+T))                                VAT
   V = IF(J=0,0, B9*J)                                      IDF/RDL
   W = IF(OR(E="",E=0),0, B11*B6*K)                         MSS levy
@@ -16,6 +16,11 @@ Row formulas (row r), taken from the template:
   Z = P+T+U+V+W+Y                                          total
 """
 from dataclasses import dataclass, field, asdict
+
+
+def unit_basis(value):
+    """UNIT means specific excise is rate × quantity. Blank or any other basis stays weight (kg)."""
+    return str(value or "kg").strip().lower() == "unit"
 
 
 def num(v):
@@ -75,10 +80,9 @@ def calc(params, lines):
         P = 0.0 if L == 0 else max(N, O)
         if J == 0:
             T = 0.0
-        elif R > 0:
-            T = R * D if str(S).lower() == "unit" else R * E
         else:
-            T = Q * (J + P)
+            specific = (R * D if unit_basis(S) else R * E) if R > 0 else 0.0
+            T = max(Q * (J + P), specific)
         U = 0.0 if J == 0 else p["vat"] * (J + P + T)
         V = 0.0 if J == 0 else p["idf"] * J
         W = 0.0 if E == 0 else p["mss"] * fx * K

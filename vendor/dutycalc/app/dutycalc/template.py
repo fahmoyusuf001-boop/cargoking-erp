@@ -28,7 +28,7 @@ def item_formulas(r, last):
         "N": f'=IF(OR(L{r}="",L{r}=0),0,IF(OR(M{r}="",M{r}=0),$B$10,M{r})*K{r}*$B$6)',
         "O": f'=IF(OR(L{r}="",J{r}=0),0,L{r}*J{r})',
         "P": f'=IF(OR(L{r}="",L{r}=0),0,MAX(N{r},O{r}))',
-        "T": f'=IF(J{r}=0,0,IF(AND(R{r}<>"",R{r}>0),IF(LOWER(S{r})="unit",R{r}*D{r},R{r}*E{r}),Q{r}*(J{r}+P{r})))',
+        "T": f'=IF(J{r}=0,0,MAX(Q{r}*(J{r}+P{r}),IF(R{r}>0,IF(LOWER(S{r})="unit",R{r}*D{r},R{r}*E{r}),0)))',
         "U": f'=IF(J{r}=0,0,$B$8*(J{r}+P{r}+T{r}))',
         "V": f'=IF(J{r}=0,0,$B$9*J{r})',
         "W": f'=IF(OR(E{r}="",E{r}=0),0,$B$11*$B$6*K{r})',

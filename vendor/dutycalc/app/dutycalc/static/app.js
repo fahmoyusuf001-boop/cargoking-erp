@@ -300,7 +300,7 @@ function rowHtml(l, i) {
   ${["spec_kes", "adval", "duty_kes"].map(k => `<td class="calc ${k === "duty_kes" ? "" : "c"}" id="${k}${i}"></td>`).join("")}
   <td class="in">${numInput(i, "exc_rate", l.exc_rate, l, 'style="width:52px"')}</td>
   <td class="in" id="excamtc${i}">${numInput(i, "exc_amt", l.exc_amt, l)}</td>
-  <td class="in"><select data-i="${i}" data-k="basis"><option ${l.basis !== "unit" ? "selected" : ""}>kg</option><option ${l.basis === "unit" ? "selected" : ""}>unit</option></select></td>
+  <td class="in"><select data-i="${i}" data-k="basis" title="kg multiplies the specific excise by weight. UNIT multiplies it by Qty. The higher of that specific excise and the excise % is charged."><option value="kg" ${String(l.basis || "kg").trim().toLowerCase() === "unit" ? "" : "selected"}>kg</option><option value="unit" ${String(l.basis || "").trim().toLowerCase() === "unit" ? "selected" : ""}>UNIT</option></select></td>
   ${["excise", "vat", "idf", "mss"].map(k => `<td class="calc ${k === "excise" || k === "vat" ? "" : "c"}" id="${k}${i}"></td>`).join("")}
   <td class="in">${numInput(i, "eip", l.eip, l, 'style="width:48px"')}</td>
   <td class="calc c" id="eip_kes${i}"></td><td class="calc big" id="total${i}"></td></tr>`;
@@ -780,7 +780,7 @@ function curRow(e) {
   <td class="p"><input data-f="spec" value="${nb(e.spec)}"${ro}></td>
   <td class="p"><input data-f="exc_rate" value="${pc(e.exc_rate)}"${ro}></td>
   <td class="p"><input data-f="exc_amt" value="${nb(e.exc_amt)}"${ro}></td>
-  <td><select data-f="basis"${ro}><option${(e.basis || "kg") === "kg" ? " selected" : ""}>kg</option><option${e.basis === "unit" ? " selected" : ""}>unit</option></select></td>
+  <td><select data-f="basis"${ro}><option value="kg"${String(e.basis || "kg").trim().toLowerCase() === "unit" ? "" : " selected"}>kg</option><option value="unit"${String(e.basis || "").trim().toLowerCase() === "unit" ? " selected" : ""}>UNIT</option></select></td>
   <td class="p"><input data-f="vat" value="${pc(e.vat)}"${ro}></td>
   <td class="q"><label><input type="checkbox" data-f="sqm_on"${e.sqm ? " checked" : ""}${ro}> SQM check</label><input data-f="sqm_label" placeholder="Label (Tiles)" value="${esc((e.sqm || {}).label || "")}"${ro}><input data-f="sqm_duty" placeholder="ID e.g. USD 3" value="${esc((e.sqm || {}).duty || "")}"${ro}><input data-f="sqm_excise" placeholder="Excise e.g. USD 400" value="${esc((e.sqm || {}).excise || "")}"${ro}></td>
   <td class="s"><textarea data-f="source" placeholder="Source (gazette / Finance Act / KRA notice)"${ro}>${esc(e.source || "")}</textarea><textarea data-f="note" placeholder="Note"${ro}>${esc(e.note || "")}</textarea>${(e.effective || e.expires) ? `<small class="hint">in force ${esc(e.effective || "…")} → ${esc(e.expires || "until changed")}</small>` : ""}</td>

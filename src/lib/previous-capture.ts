@@ -12,6 +12,9 @@ type JobLine = {
   spec?: number | string | null;
   exc_rate?: number | string | null;
   excRate?: number | string | null;
+  exc_amt?: number | string | null;
+  excAmt?: number | string | null;
+  basis?: string | null;
 };
 
 type JobLike = {
@@ -111,6 +114,8 @@ export function rowsFromDutyJob(job: JobLike, sourceLabel = "ERP Duty Calculator
     duty: line.duty,
     spec: line.spec,
     excRate: line.exc_rate ?? line.excRate,
+    excAmt: line.exc_amt ?? line.excAmt,
+    basis: line.basis,
   })));
   const jobId = clean(job.id) || "unsaved";
   const reference = clean(header.bl) || clean(header.invoice) || jobId;

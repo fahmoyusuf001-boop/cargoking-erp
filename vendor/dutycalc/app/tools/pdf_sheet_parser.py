@@ -33,10 +33,10 @@ def parse_pdf(path):
     lines = []
     for raw in t.splitlines():
         m = re.match(r"^\s+(\d+)\s{2,}(.*)$", raw)
-        if not m or not re.search(r"\s(kg|unit)\s", raw):
+        if not m or not re.search(r"\s(kg|unit)\s", raw, re.I):
             continue
         toks = raw.split()
-        bi = max(i for i, x in enumerate(toks) if x in ("kg", "unit"))
+        bi = max(i for i, x in enumerate(toks) if x.lower() in ("kg", "unit"))
         after, before = toks[bi + 1:], toks[:bi]
         if len(after) < 7 or len(before) < 14:
             continue

@@ -3,6 +3,7 @@ import { linesFromSheet } from "../src/lib/duty/packing";
 import { parseIdfText } from "../src/lib/duty/idf";
 import { canUseCustoms, makePrincipal, officeLinks } from "../src/lib/permissions";
 import { calcDuty } from "../src/lib/duty/engine";
+import { execFileSync } from "node:child_process";
 import { expectedFreight, freightWarning, parseContainers } from "../src/lib/duty/freight";
 import { hsAdvice, icmsCode, looseDutyPreset } from "../src/lib/duty/hs";
 import { calcLoose } from "../src/lib/duty/loose";
@@ -54,6 +55,71 @@ describe("duty engine", () => {
     expect(Math.abs(after.adval - 0.35 * after.cvKes)).toBeLessThan(1e-6);
     expect(after.duty).toBe(Math.max(after.specKes, after.adval));
     expect(after.duty).toBeGreaterThan(0);
+  });
+
+  it("keeps specific excise on weight by default and multiplies by quantity when UNIT is selected", () => {
+    const glass = { desc: "GLASS", qty: 200, gw: 5000, fob: 1000, duty: 0.25, excAmt: 500 };
+    const weight = calcDuty(PARAMS, [glass]).lines[0];
+    const blank = calcDuty(PARAMS, [{ ...glass, basis: "" }]).lines[0];
+    const kg = calcDuty(PARAMS, [{ ...glass, basis: "kg" }]).lines[0];
+    const unit = calcDuty(PARAMS, [{ ...glass, basis: "UNIT" }]).lines[0];
+    const unitLower = calcDuty(PARAMS, [{ ...glass, basis: "unit", exc_amt: 500, excAmt: undefined }]).lines[0];
+    expect(weight.excise).toBe(500 * 5000);
+    expect(blank.excise).toBe(weight.excise);
+    expect(kg.excise).toBe(weight.excise);
+    expect(unit.excise).toBe(500 * 200);
+    expect(unitLower.excise).toBe(100000);
+    expect(unit.excise).not.toBe(500 * 5000);
+    const heavier = calcDuty(PARAMS, [{ ...glass, basis: "UNIT", gw: 9000 }]).lines[0];
+    expect(heavier.excise).toBe(100000);
+    expect(unit.vat).toBeCloseTo(0.16 * (unit.cvKes + unit.duty + unit.excise), 6);
+    expect(unit.total).toBeCloseTo(unit.duty + unit.excise + unit.vat + unit.idf + unit.mss + unit.eip, 6);
+    expect(unit.vat).toBeGreaterThan(calcDuty(PARAMS, [{ ...glass, basis: "UNIT", excAmt: 0 }]).lines[0].vat);
+    expect(unit.total).toBeLessThan(weight.total);
+    const python = JSON.parse(execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "vendor/dutycalc/app")
+from dutycalc.engine import calc
+line = {"qty": 200, "gw": 5000, "fob": 1000, "duty": 0.25, "exc_amt": 500}
+params = {"fx": 129.39, "freight": 3000, "vat": 0.16, "idf": 0.045, "global_spec": 0, "mss": 1.5}
+weight = calc(params, [dict(line)])["lines"][0]
+unit = calc(params, [dict(line, basis="UNIT")])["lines"][0]
+print(json.dumps({"weight": weight["excise"], "unit": unit["excise"], "vat": unit["vat"], "total": unit["total"], "cv": unit["cv_kes"], "duty": unit["duty"]}))
+`], { encoding: "utf8" }).trim());
+    expect(python.weight).toBe(500 * 5000);
+    expect(python.unit).toBe(100000);
+    expect(python.vat).toBeCloseTo(0.16 * (python.cv + python.duty + python.unit), 6);
+    expect(python.total).toBeCloseTo(unit.total, 6);
+  });
+
+  it("under UNIT, charges the higher of quantity excise and ad valorem excise", () => {
+    const glass = { desc: "GLASS", qty: 200, gw: 5000, fob: 1000, duty: 0.25, excAmt: 500, basis: "UNIT" };
+    const specificWins = calcDuty(PARAMS, [{ ...glass, excRate: 0.05 }]).lines[0];
+    const adValoremWins = calcDuty(PARAMS, [{ ...glass, excRate: 0.35 }]).lines[0];
+    const specific = 500 * 200;
+    const lowAdValorem = 0.05 * (specificWins.cvKes + specificWins.duty);
+    const highAdValorem = 0.35 * (adValoremWins.cvKes + adValoremWins.duty);
+    expect(specific).toBeGreaterThan(lowAdValorem);
+    expect(specificWins.excise).toBe(specific);
+    expect(highAdValorem).toBeGreaterThan(specific);
+    expect(adValoremWins.excise).toBeCloseTo(highAdValorem, 6);
+    expect(adValoremWins.vat).toBeCloseTo(0.16 * (adValoremWins.cvKes + adValoremWins.duty + adValoremWins.excise), 6);
+    expect(adValoremWins.total).toBeCloseTo(adValoremWins.duty + adValoremWins.excise + adValoremWins.vat + adValoremWins.idf + adValoremWins.mss + adValoremWins.eip, 6);
+    const python = JSON.parse(execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "vendor/dutycalc/app")
+from dutycalc.engine import calc
+line = {"qty": 200, "gw": 5000, "fob": 1000, "duty": 0.25, "exc_amt": 500, "basis": "UNIT"}
+params = {"fx": 129.39, "freight": 3000, "vat": 0.16, "idf": 0.045, "global_spec": 0, "mss": 1.5}
+low = calc(params, [dict(line, exc_rate=0.05)])["lines"][0]
+high = calc(params, [dict(line, exc_rate=0.35)])["lines"][0]
+print(json.dumps({"low": low["excise"], "high": high["excise"], "high_adval": 0.35 * (high["cv_kes"] + high["duty"]), "vat": high["vat"], "total": high["total"]}))
+`], { encoding: "utf8" }).trim());
+    expect(python.low).toBe(100000);
+    expect(python.high).toBeCloseTo(python.high_adval, 6);
+    expect(python.high).toBeGreaterThan(100000);
+    expect(python.vat).toBeCloseTo(adValoremWins.vat, 6);
+    expect(python.total).toBeCloseTo(adValoremWins.total, 6);
   });
 
   it("flags a freight mismatch and does not change the typed freight", () => {

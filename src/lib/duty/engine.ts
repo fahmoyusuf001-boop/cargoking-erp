@@ -19,10 +19,17 @@ export type DutyInputLine = {
   duty?: number | string | null;
   spec?: number | string | null;
   excRate?: number | string | null;
+  exc_rate?: number | string | null;
   excAmt?: number | string | null;
+  exc_amt?: number | string | null;
   basis?: string | null;
   eip?: number | string | null;
 };
+
+/** UNIT / unit means specific excise is rate × quantity. Anything else, including a blank basis, stays weight (kg). */
+export function exciseBasisIsUnit(basis: unknown): boolean {
+  return String(basis || "kg").trim().toLowerCase() === "unit";
+}
 
 export type DutyResultLine = {
   fob: number;
@@ -70,9 +77,9 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
     const fob = mode === "perkg" ? rate * gw : mode === "perunit" ? rate * qty : dutyNum(line.fob);
     const dutyPct = dutyNum(line.duty);
     const spec = dutyNum(line.spec);
-    const excRate = dutyNum(line.excRate);
-    const excAmt = dutyNum(line.excAmt);
-    const basis = String(line.basis || "kg").toLowerCase();
+    const excRate = dutyNum(line.excRate ?? line.exc_rate);
+    const excAmt = dutyNum(line.excAmt ?? line.exc_amt);
+    const unitBasis = exciseBasisIsUnit(line.basis);
     const eipRate = dutyNum(line.eip);
     const share = gw === 0 || totalGw === 0 ? 0 : (gw / totalGw) * freight;
     const cvUsd = fob === 0 ? 0 : fob + share;
@@ -81,7 +88,9 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
     const specKes = dutyPct === 0 ? 0 : (spec === 0 ? globalSpec : spec) * tonnes * fx;
     const adval = cvKes === 0 ? 0 : dutyPct * cvKes;
     const duty = dutyPct === 0 ? 0 : Math.max(specKes, adval);
-    const excise = cvKes === 0 ? 0 : excAmt > 0 ? (basis === "unit" ? excAmt * qty : excAmt * gw) : excRate * (cvKes + duty);
+    const specificExcise = excAmt > 0 ? (unitBasis ? excAmt * qty : excAmt * gw) : 0;
+    const adValoremExcise = excRate * (cvKes + duty);
+    const excise = cvKes === 0 ? 0 : Math.max(adValoremExcise, specificExcise);
     const vat = cvKes === 0 ? 0 : vatRate * (cvKes + duty + excise);
     const idf = cvKes === 0 ? 0 : idfRate * cvKes;
     const mssKes = gw === 0 ? 0 : mss * fx * tonnes;

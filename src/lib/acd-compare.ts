@@ -12,6 +12,8 @@ export type CompareLineInput = {
   duty?: number | null;
   spec?: number | null;
   excRate?: number | null;
+  excAmt?: number | null;
+  basis?: string | null;
   originalFobUsd?: number | null;
   acdFobUsd?: number | null;
   originalDutyKes?: number | null;
@@ -204,6 +206,8 @@ function dutyLines(lines: CompareLineInput[], side: "original" | "acd", params: 
     duty: line.duty != null && line.duty > 1 ? line.duty / 100 : line.duty,
     spec: line.spec,
     excRate: line.excRate != null && line.excRate > 1 ? line.excRate / 100 : line.excRate,
+    excAmt: line.excAmt,
+    basis: line.basis,
   })));
 }
 
@@ -304,6 +308,8 @@ type JobLine = {
   duty?: number | string | null;
   spec?: number | string | null;
   exc_rate?: number | string | null;
+  exc_amt?: number | string | null;
+  basis?: string | null;
 };
 
 export function comparisonFromDutyJob(job: {
@@ -328,6 +334,8 @@ export function comparisonFromDutyJob(job: {
       duty: line.duty == null ? null : dutyNum(line.duty),
       spec: line.spec == null ? null : dutyNum(line.spec),
       excRate: line.exc_rate == null ? null : dutyNum(line.exc_rate),
+      excAmt: line.exc_amt == null ? null : dutyNum(line.exc_amt),
+      basis: line.basis || null,
       originalFobUsd: original > 0 ? original : null,
       acdFobUsd: acd,
     }];
@@ -377,6 +385,8 @@ export function comparisonFromCrossCheck(report: {
       duty: line.inputs?.duty == null ? null : dutyNum(line.inputs.duty),
       spec: line.inputs?.spec == null ? null : dutyNum(line.inputs.spec),
       excRate: line.inputs?.exc_rate == null ? null : dutyNum(line.inputs.exc_rate),
+      excAmt: line.inputs?.exc_amt == null ? null : dutyNum(line.inputs.exc_amt),
+      basis: line.inputs?.basis || null,
       originalFobUsd: invoice > 0 ? invoice : null,
       acdFobUsd: acd,
       acdDutyKes: dutyCell?.sheet ?? dutyCell?.app ?? null,

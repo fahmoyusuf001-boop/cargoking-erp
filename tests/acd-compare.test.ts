@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { buildComparison, comparisonFromCrossCheck, comparisonFromDutyJob, comparisonsFromImport, matchesComparison } from "../src/lib/acd-compare";
+import { calcDuty } from "../src/lib/duty/engine";
 
 const saved: Record<string, unknown>[] = [];
 
@@ -44,6 +45,23 @@ const rail = {
 describe("ACD vs original", () => {
   beforeEach(() => {
     saved.length = 0;
+  });
+
+  it("recomputes ACD duty with UNIT excise multiplied by quantity", () => {
+    const params = { fx: 130, freight: 0, vat: 0.16 };
+    const unit = calcDuty(params, [{ qty: 200, gw: 5000, fob: 800, duty: 0.25, excAmt: 500, basis: "UNIT" }]);
+    const weight = calcDuty(params, [{ qty: 200, gw: 5000, fob: 800, duty: 0.25, excAmt: 500, basis: "kg" }]);
+    const row = buildComparison({
+      consignee: "GLASS CO",
+      clientGroup: "GLASS",
+      reference: "GLASS 1X20FT",
+      params,
+      lines: [{ description: "GLASS", hsCode: "70052900", grossKg: 5000, qty: 200, duty: 0.25, excAmt: 500, basis: "UNIT", originalFobUsd: 1200, acdFobUsd: 800 }],
+    });
+    expect(unit.lines[0].excise).toBe(100000);
+    expect(row?.lines[0].acdDutyKes).toBe(Math.round(unit.lines[0].total));
+    expect(row?.lines[0].acdDutyKes).not.toBe(Math.round(weight.lines[0].total));
+    expect(unit.lines[0].vat).toBeCloseTo(0.16 * (unit.lines[0].cvKes + unit.lines[0].duty + 100000), 6);
   });
 
   it("builds a shipment comparison and finds it by consignee and reference", () => {

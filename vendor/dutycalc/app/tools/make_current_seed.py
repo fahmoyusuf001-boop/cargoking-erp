@@ -15,8 +15,7 @@ FA23 = "Finance Act 2023 (Excise Duty Act, First Schedule), from 1 Jul 2023 – 
 FA25 = "Finance Act 2025 (Excise Duty Act, First Schedule), from 1 Jul 2025 – KRA Public Notices 2236 and 2237 (12 Jul 2025)"
 FA26 = "Finance Act 2026 (Act No. 19 of 2026, s.36, Excise Duty Act First Schedule), from 1 Jul 2026 – Kenya Gazette Supplement No. 157"
 TLA24 = "Tax Laws (Amendment) Act 2024, from 27 Dec 2024 – KRA Public Notice 2158"
-HOUR = ("The template's excise uses the specific amount if one is entered, otherwise the %; it cannot do 'whichever is higher'. "
-        "Compare by hand.")
+HOUR = "When both the excise % and the specific amount are entered, the calculator charges whichever is higher."
 
 sys.path.insert(0, os.path.join(HERE, ".."))
 from dutycalc.memory import cet
@@ -90,7 +89,7 @@ E += [
         note="Rate is KES 200 per kg or 35%, whichever is higher. " + HOUR),
     exc("fa26-shower", ["851610"], "Imported shower heads / instant water heaters 8516.10", 0.35),
     dict(exc("fa25-glass", ["7005", "7006", "70071900", "70072900", "7008"], "Imported float/worked/safety/insulating glass", 0.35,
-        src=FA25, eff="2025-07-01", note="Rate is 35% or KES 500 per m², whichever is higher. " + HOUR),
+        src=FA25, eff="2025-07-01", note="Rate is 35% or KES 500 per m², whichever is higher. The calculator has no m² basis, so compare the per-m² amount by hand. " + HOUR),
          sqm={"label": "Glass", "duty": "", "excise": "KES 500"}),
     exc("fa25-bottles", ["7010"], "Imported glass bottles and jars", 0.35, src=FA25, eff="2025-07-01",
         note="Rate is 35% or KES 40 per kg, whichever is higher (pharmaceutical packaging bottles excluded). " + HOUR),
