@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
-import { TRUCK_NOT_REGISTERED, truckFuelDetails } from "../src/lib/fuel-records";
+import { CONTAINER_ALREADY_FUELED, TRUCK_NOT_REGISTERED, truckFuelDetails } from "../src/lib/fuel-records";
 import { fleetOwnerFromCompany } from "../src/lib/transport";
 
 const registered = {
@@ -16,7 +16,8 @@ vi.mock("@/lib/prisma", () => ({
     epraFuelPrice: { findFirst: vi.fn() },
     truck: { findUnique: vi.fn() },
     container: { findMany: vi.fn(async () => []) },
-    fuelRecord: { create: vi.fn() },
+    fuelRecord: { create: vi.fn(), findMany: vi.fn(async () => []) },
+    fuelCompanyDiscount: { findFirst: vi.fn(async () => null) },
   },
 }));
 
@@ -36,7 +37,9 @@ const fields = {
 
 describe("shared Transport truck registry", () => {
   it("keeps a truck off the fuel list until owner and company are filled, and maps company names", () => {
-    expect(truckFuelDetails({ ownerName: "", truckCompany: "BSH Logistics", status: "AVAILABLE" })).toBeNull();
+    expect(truckFuelDetails({ ownerName: "", truckCompany: "", transporterName: "", status: "AVAILABLE" })).toBeNull();
+    expect(truckFuelDetails({ ownerName: "", truckCompany: "BSH Logistics", status: "AVAILABLE" })).toEqual({ owner: "BSH Logistics", company: "BSH Logistics" });
+    expect(truckFuelDetails({ ownerName: "Salim", truckCompany: "", transporterName: "Salim", status: "AVAILABLE" })).toEqual({ owner: "Salim", company: "Salim" });
     expect(truckFuelDetails({ ownerName: "Jane Owner", truckCompany: "BSH Logistics", status: "INACTIVE" })).toBeNull();
     expect(truckFuelDetails(registered)).toEqual({ owner: "Jane Owner", company: "BSH Logistics" });
     expect(fleetOwnerFromCompany("Cargoking Express Limited")).toEqual({ ownerCompany: "CARGOKING", ownerOther: null });
@@ -54,6 +57,7 @@ describe("fuel store registered truck rule", () => {
     } as never);
     vi.mocked(prisma.truck.findUnique).mockReset();
     vi.mocked(prisma.fuelRecord.create).mockReset();
+    vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([] as never);
   });
 
   it("rejects an unregistered truck with the no-fuel message", async () => {
@@ -62,8 +66,8 @@ describe("fuel store registered truck rule", () => {
     expect(prisma.fuelRecord.create).not.toHaveBeenCalled();
   });
 
-  it("rejects a Transport truck that is missing its owner or company", async () => {
-    vi.mocked(prisma.truck.findUnique).mockResolvedValue({ ...registered, ownerName: null } as never);
+  it("rejects a Transport truck that has neither owner nor company", async () => {
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue({ ...registered, ownerName: null, truckCompany: null, transporterName: null } as never);
     await expect(createFuelRecord(pump, { ...fields, truckId: "truck-1" }, new Date("2026-12-25T10:00:00+03:00"))).rejects.toMatchObject({ message: TRUCK_NOT_REGISTERED, status: 400 });
     expect(prisma.fuelRecord.create).not.toHaveBeenCalled();
   });
@@ -83,5 +87,12 @@ describe("fuel store registered truck rule", () => {
     expect(prisma.fuelRecord.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ truckId: "truck-1", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }),
     }));
+  });
+
+  it("rejects a Pump Attendant fueling the same container a second time", async () => {
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue(registered as never);
+    vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([{ id: "fuel-old", containerKey: "MSCU1234567" }] as never);
+    await expect(createFuelRecord(pump, { ...fields, truckId: "truck-1" }, new Date("2026-12-25T10:00:00+03:00"))).rejects.toMatchObject({ message: CONTAINER_ALREADY_FUELED, status: 400 });
+    expect(prisma.fuelRecord.create).not.toHaveBeenCalled();
   });
 });

@@ -13,13 +13,15 @@ export function truckPlateKey(value: string): string {
   return value.replace(/\s+/g, "").toUpperCase();
 }
 
-export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; status?: string | null }): { owner: string; company: string } | null {
+export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; status?: string | null }): { owner: string; company: string } | null {
   const status = (truck.status || "").toUpperCase();
   if (status === "INACTIVE" || status === "RETIRED") return null;
-  const owner = (truck.ownerName || "").trim();
-  const company = (truck.truckCompany || "").trim();
-  if (!owner || !company) return null;
-  return { owner, company };
+  const earlierOwner = (truck.ownerName || "").trim() || (truck.transporterName || "").trim() || (truck.ownerOther || "").trim();
+  const companyField = (truck.truckCompany || "").trim();
+  const owner = (truck.ownerName || "").trim() || earlierOwner || companyField;
+  const company = companyField || earlierOwner || owner;
+  if (!owner && !company) return null;
+  return { owner: owner || company, company: company || owner };
 }
 export const FUEL_COMPANY_DEFAULTS = ["Cargoking Express Limited", "BSH Logistics"];
 
@@ -35,6 +37,9 @@ export type FuelRecordView = {
   consignee: string;
   litres: number;
   pricePerLitre: number;
+  basePumpPricePerLitre: number;
+  discountPerLitre: number;
+  buyingPricePerLitre?: number | null;
   totalCost: number;
   givenBy: string;
   approvedBy: string;
@@ -42,10 +47,34 @@ export type FuelRecordView = {
 
 export type EpraPriceRow = {
   pricePerLitre: number;
+  buyingPricePerLitre?: number | null;
   cycleStart: string;
   confirmedAt: string;
   updatedByName: string;
 };
+
+export const DISCOUNT_REVIEW_ALERT = "EPRA price cycle updated — please review and re-approve Company Discounts for this cycle.";
+
+export function epraCycleEnd(cycleStart: string): string {
+  const [year, month] = cycleStart.split("-").map(Number);
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  return `${nextYear}-${String(nextMonth).padStart(2, "0")}-14`;
+}
+
+export function fuelingInCycle(fuelingDate: string, cycleStart: string): boolean {
+  return fuelingDate >= cycleStart && fuelingDate <= epraCycleEnd(cycleStart);
+}
+
+export function discountedPumpPrice(basePrice: number, discountPerLitre: number): number {
+  return Math.round((basePrice - discountPerLitre) * 100) / 100;
+}
+
+export function discountRateNote(basePrice: number, discountPerLitre: number): string {
+  const effective = discountedPumpPrice(basePrice, discountPerLitre);
+  if (!(discountPerLitre > 0)) return `KES ${effective.toLocaleString("en-KE")} /L`;
+  return `KES ${effective.toLocaleString("en-KE")} /L (Discounted −${discountPerLitre} KES from EPRA ${basePrice.toLocaleString("en-KE")})`;
+}
 
 /** EPRA cycle starts on the 15th in Africa/Nairobi. Before the 15th, the cycle began on the previous month's 15th. */
 export function epraCycleStart(now: Date = new Date()): string {
@@ -140,6 +169,7 @@ export function fuelConsumptionAnalytics(records: FuelRecordView[], monthKey: st
       litres: summary.litres,
       avgLitresPerDay: Math.round((summary.litres / week.days) * 100) / 100,
       spend: summary.spend,
+      ...fuelProfit(rows),
     };
   });
   const byDay = new Map<string, number>();
@@ -157,6 +187,7 @@ export function fuelConsumptionAnalytics(records: FuelRecordView[], monthKey: st
     share: monthSummary.litres ? Math.round((group.litres / monthSummary.litres) * 1000) / 10 : 0,
     fuelings: group.fuelings,
     spend: group.spend,
+    ...fuelProfit(group.rows),
     weeks: weeks.map((week) => {
       const litres = group.rows.filter((row) => row.fuelingDate >= week.start && row.fuelingDate <= week.end).reduce((sum, row) => sum + row.litres, 0);
       return { week: week.week, litres: Math.round(litres * 100) / 100 };
@@ -167,9 +198,21 @@ export function fuelConsumptionAnalytics(records: FuelRecordView[], monthKey: st
     weeks,
     peakDay,
     dailyAverage: Math.round((monthSummary.litres / daysInMonth) * 100) / 100,
+    litres: monthSummary.litres,
+    spend: monthSummary.spend,
+    ...fuelProfit(scoped),
     companies,
     maxWeekLitres: Math.max(0, ...weeks.map((week) => week.litres)),
   };
+}
+
+export function fuelProfit(records: FuelRecordView[]) {
+  const discountsGiven = Math.round(records.reduce((sum, row) => sum + row.litres * (row.discountPerLitre || 0), 0) * 100) / 100;
+  const priced = records.filter((row) => row.buyingPricePerLitre != null && Number(row.buyingPricePerLitre) > 0);
+  if (!priced.length) return { discountsGiven, profit: null as number | null, margin: null as number | null };
+  const litres = priced.reduce((sum, row) => sum + row.litres, 0);
+  const profit = Math.round(priced.reduce((sum, row) => sum + (row.pricePerLitre - Number(row.buyingPricePerLitre)) * row.litres, 0) * 100) / 100;
+  return { discountsGiven, profit, margin: litres ? Math.round((profit / litres) * 100) / 100 : null };
 }
 
 export function groupFuelByCompany(records: FuelRecordView[]) {
@@ -185,10 +228,13 @@ export function groupFuelByCompany(records: FuelRecordView[]) {
     .sort((a, b) => a.company.localeCompare(b.company));
 }
 
-export function priorFuelWarning(records: { fuelingDate: string; litres: number }[]): string | null {
+export const CONTAINER_ALREADY_FUELED = "This container has already been fueled — same container cannot be given fuel twice.";
+
+export function priorFuelWarning(records: { fuelingDate: string; litres: number; truckNumber?: string }[]): string | null {
   if (!records.length) return null;
   const latest = [...records].sort((a, b) => b.fuelingDate.localeCompare(a.fuelingDate))[0];
-  return `This container already has a fuel record on ${latest.fuelingDate.split("-").reverse().join("/")} for ${latest.litres} L. Confirm only if this is a second issue or top-up.`;
+  const plate = (latest.truckNumber || "").trim() || "unknown";
+  return `This container was already fueled on ${latest.fuelingDate.split("-").reverse().join("/")} (${latest.litres} L, truck ${plate}) — same container cannot be fueled twice.`;
 }
 
 export type PumpFuelSummary = {

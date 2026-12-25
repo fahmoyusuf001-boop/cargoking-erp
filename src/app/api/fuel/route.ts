@@ -13,7 +13,7 @@ function fail(error: unknown) {
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || !canSeeFuelRecords(user)) return NextResponse.json({ error: "Fuel Records is not on your account." }, { status: 403 });
-  return NextResponse.json(await fuelDeskData());
+  return NextResponse.json(await fuelDeskData(user));
 }
 
 export async function POST(req: Request) {

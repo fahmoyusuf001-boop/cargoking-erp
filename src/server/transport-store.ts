@@ -110,7 +110,7 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
   if (!plate) throw new OfficeError("Truck Number is required");
   const ownerName = text(input, "ownerName");
   if (!ownerName) throw new OfficeError("Truck Owner is required");
-  const truckCompany = text(input, "truckCompany") || text(input, "ownerOther") || text(input, "ownerCompany");
+  const truckCompany = text(input, "truckCompany") || ownerName;
   if (!truckCompany) throw new OfficeError("Truck Company is required");
   const phone = text(input, "ownerPhone");
   if (!phone) throw new OfficeError("Owner phone is required");
@@ -186,10 +186,9 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `${status === "INACTIVE" ? "Deactivated" : "Activated"} truck ${truck.registration}` });
     return saved;
   }
-  const ownerName = text(input, "ownerName");
-  const truckCompany = text(input, "truckCompany");
-  if (!ownerName) throw new OfficeError("Truck Owner is required");
-  if (!truckCompany) throw new OfficeError("Truck Company is required");
+  const ownerName = text(input, "ownerName") || text(input, "truckCompany");
+  const truckCompany = text(input, "truckCompany") || ownerName;
+  if (!ownerName && !truckCompany) throw new OfficeError("Truck Owner and Truck Company are required");
   const mapped = fleetOwnerFromCompany(truckCompany);
   await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
   const saved = await prisma.truck.update({

@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { nairobiToday } from "@/lib/dates";
 import {
+  DISCOUNT_REVIEW_ALERT,
   EPRA_PRICE_EXPIRED,
+  discountRateNote,
+  discountedPumpPrice,
   fuelConsumptionAnalytics,
   fuelMonthLabel,
   fuelMonthSummary,
@@ -18,10 +21,18 @@ import {
   type FuelRecordView,
 } from "@/lib/fuel-records";
 
-type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean };
+type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean; ready: boolean };
+type ContainerHint = { number: string; blNumber: string; consignee: string };
+
+type CompanyRate = { companyName: string; discountPerLitre: number };
+type DiscountRow = { companyName: string; discountPerLitre: number; approvedBy: string; cycleStart: string; reviewStatus: string };
 
 export function FuelRecords({
   records,
+  companies,
+  companyRates,
+  discounts,
+  discountReviewNeeded,
   trucks,
   approvers,
   canRegister,
@@ -34,6 +45,10 @@ export function FuelRecords({
   fuelOnly,
 }: {
   records: FuelRecordView[];
+  companies: string[];
+  companyRates: CompanyRate[];
+  discounts: DiscountRow[];
+  discountReviewNeeded: boolean;
   trucks: TruckChoice[];
   approvers: string[];
   canRegister: boolean;
@@ -69,12 +84,18 @@ export function FuelRecords({
   const [confirmSecond, setConfirmSecond] = useState(false);
   const [editId, setEditId] = useState("");
   const [truckQuery, setTruckQuery] = useState("");
+  const [truckOpen, setTruckOpen] = useState(false);
+  const [containerOpen, setContainerOpen] = useState(false);
+  const [containerHits, setContainerHits] = useState<ContainerHint[]>([]);
   const activeTrucks = trucks.filter((truck) => truck.active);
   const truckMatches = activeTrucks.filter((truck) => !truckQuery.trim() || truckPlateKey(truck.registration).includes(truckPlateKey(truckQuery)));
-  const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId) || null;
+  const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId && truck.ready) || null;
   const pricePerLitre = price?.pricePerLitre || 0;
+  const companyDiscount = companyRates.find((row) => row.companyName === (pickedTruck?.company || form.truckCompany))?.discountPerLitre || 0;
+  const effectivePrice = discountedPumpPrice(pricePerLitre, companyDiscount);
   const litres = Number(form.litres) || 0;
-  const total = fuelTotal(litres, pricePerLitre);
+  const shownPrice = editId ? (records.find((row) => row.id === editId)?.pricePerLitre || effectivePrice) : effectivePrice;
+  const total = fuelTotal(litres, shownPrice);
   const visible = useMemo(() => {
     const scoped = recordsInMonth(records, allMonths ? "all" : month);
     const q = query.trim().toLowerCase();
@@ -104,12 +125,12 @@ export function FuelRecords({
     setOk("");
     if (!priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
     if (!form.truckId) { setError(TRUCK_NOT_REGISTERED_NOTICE); return; }
-    if (link.warning && !confirmSecond) { setError(link.warning); return; }
+    if (link.warning && !(canManage && confirmSecond)) { setError(link.warning); return; }
     setBusy(true);
     const response = await fetch("/api/fuel", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ ...form, pricePerLitre: editId ? undefined : pricePerLitre, id: editId || undefined }),
+      body: JSON.stringify({ ...form, pricePerLitre: editId ? undefined : pricePerLitre, id: editId || undefined, adminOverride: canManage && confirmSecond ? "1" : "" }),
     });
     const body = await response.json() as { error?: string };
     setBusy(false);
@@ -121,12 +142,12 @@ export function FuelRecords({
     router.refresh();
   }
 
-  async function savePrice(confirmSame: boolean, priceValue: string) {
+  async function savePrice(confirmSame: boolean, priceValue: string, buyingPrice: string) {
     setError("");
     const response = await fetch("/api/fuel/price", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(confirmSame ? { confirmSame: "1" } : { pricePerLitre: priceValue }),
+      body: JSON.stringify(confirmSame ? { confirmSame: "1", buyingPricePerLitre: buyingPrice } : { pricePerLitre: priceValue, buyingPricePerLitre: buyingPrice }),
     });
     const body = await response.json() as { error?: string };
     if (!response.ok) { setError(body.error || "Could not save the price"); return; }
@@ -176,6 +197,11 @@ export function FuelRecords({
         .fuel-summary span, .fuel-summary b { display: block; }
         .fuel-bar { height: 10px; background: #e6eef5; border-radius: 999px; overflow: hidden; margin-top: 6px; }
         .fuel-bar span { display: block; height: 100%; background: #0b3a67; }
+        .fuel-combo { position: relative; grid-column: 1 / -1; }
+        .fuel-combo ul { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: white; max-height: 240px; overflow: auto; }
+        .fuel-combo li button, .fuel-combo li span { display: block; width: 100%; text-align: left; min-height: 48px; padding: 10px 12px; border: 0; background: white; font: inherit; }
+        .fuel-combo li button:hover, .fuel-combo li button:focus { background: #eef4fa; }
+        .fuel-combo li span { color: #8a3b12; }
         @media (max-width: 430px) {
           .fuel-head img { width: 52px; height: 52px; }
           .fuel-desk label.field input, .fuel-desk label.field select { min-height: 48px; font-size: 16px; }
@@ -194,7 +220,9 @@ export function FuelRecords({
         </div>
       </div>
       {!priceActive ? <p className="flash bad">{EPRA_PRICE_EXPIRED}</p> : null}
+      {canManage && discountReviewNeeded ? <p className="flash bad" role="alert">{DISCOUNT_REVIEW_ALERT}</p> : null}
       {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} onSave={savePrice} /> : null}
+      {canManage ? <CompanyDiscounts companies={companies} discounts={discounts} reviewNeeded={discountReviewNeeded} onSaved={() => router.refresh()} onError={setError} /> : null}
       {canRegister ? <p className="muted"><Link href="/transport">Manage trucks in Register new truck</Link></p> : null}
       {!fuelOnly ? (
         <>
@@ -221,35 +249,75 @@ export function FuelRecords({
         <form className={fuelOnly ? "fuel-form section" : "form-grid section"} onSubmit={submit}>
           <h2>{fuelOnly ? "Record Fuel" : "Record Fuel"}</h2>
           <label className="field">Fueling Date<input type="date" required value={form.fuelingDate} onChange={(event) => set("fuelingDate", event.target.value)} /></label>
-          <label className="field">Truck Number
-            <input value={truckQuery} onChange={(event) => { setTruckQuery(event.target.value); setForm((current) => ({ ...current, truckId: "", truckNumber: "", truckOwner: "", truckCompany: "" })); }} placeholder="Search registered truck" />
+          <label className="field fuel-combo">Truck Number
+            <input required value={truckQuery} autoCapitalize="characters" autoComplete="off" placeholder="Type truck number" onFocus={() => setTruckOpen(true)} onChange={(event) => {
+              setTruckQuery(event.target.value);
+              setTruckOpen(true);
+              setForm((current) => ({ ...current, truckId: "", truckNumber: "", truckOwner: "", truckCompany: "" }));
+            }} />
+            {truckOpen && truckQuery.trim() ? (
+              <ul role="listbox">
+                {truckMatches.map((truck) => (
+                  <li key={truck.id}>
+                    {truck.ready ? (
+                      <button type="button" onClick={() => {
+                        setTruckQuery(truck.registration);
+                        setTruckOpen(false);
+                        setForm((current) => ({ ...current, truckId: truck.id, truckNumber: truck.registration, truckOwner: truck.owner, truckCompany: truck.company }));
+                      }}>{truck.registration} · {truck.owner} · {truck.company}</button>
+                    ) : (
+                      <span>{truck.registration} is missing Owner/Company — complete it in Register new truck before fueling.</span>
+                    )}
+                  </li>
+                ))}
+                {!truckMatches.length ? <li><span>{TRUCK_NOT_REGISTERED_NOTICE}</span></li> : null}
+              </ul>
+            ) : null}
           </label>
-          <label className="field">Registered truck
-            <select required value={form.truckId} onChange={(event) => {
-              const truck = activeTrucks.find((item) => item.id === event.target.value);
-              setTruckQuery(truck?.registration || "");
-              setForm((current) => ({ ...current, truckId: truck?.id || "", truckNumber: truck?.registration || "", truckOwner: truck?.owner || "", truckCompany: truck?.company || "" }));
-            }}>
-              <option value="">Choose a registered truck</option>
-              {truckMatches.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}</option>)}
-            </select>
-          </label>
-          {truckQuery.trim() && !truckMatches.length ? <p className="flash bad">{TRUCK_NOT_REGISTERED_NOTICE}</p> : null}
           <label className="field">Truck Owner<input readOnly value={pickedTruck?.owner || form.truckOwner} /></label>
           <label className="field">Truck Company<input readOnly value={pickedTruck?.company || form.truckCompany} /></label>
-          <label className="field">Container Number<input required value={form.containerNumber} onChange={(event) => set("containerNumber", event.target.value)} onBlur={() => lookup()} /></label>
+          <label className="field fuel-combo">Container Number
+            <input required value={form.containerNumber} autoCapitalize="characters" autoComplete="off" onFocus={() => setContainerOpen(true)} onChange={(event) => {
+              const value = event.target.value;
+              set("containerNumber", value);
+              setLink({ blNumber: "", consignee: "", warning: "" });
+              setConfirmSecond(false);
+              if (value.replace(/[\s-]+/g, "").length >= 4) lookup({ ...form, containerNumber: value });
+              setContainerOpen(true);
+              const needle = value.replace(/[\s-]+/g, "").toUpperCase();
+              if (needle.length < 2) { setContainerHits([]); return; }
+              fetch(`/api/fuel/lookup?suggest=containers&q=${encodeURIComponent(value)}`, { headers: { accept: "application/json" } })
+                .then((response) => response.json())
+                .then((body: { containers?: ContainerHint[] }) => setContainerHits(body.containers || []))
+                .catch(() => setContainerHits([]));
+            }} onBlur={() => { lookup(); setTimeout(() => setContainerOpen(false), 150); }} />
+            {containerOpen && containerHits.length ? (
+              <ul role="listbox">
+                {containerHits.map((hit) => (
+                  <li key={hit.number}>
+                    <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                      set("containerNumber", hit.number);
+                      setContainerOpen(false);
+                      lookup({ ...form, containerNumber: hit.number });
+                    }}>{hit.number} · {hit.blNumber}{hit.consignee ? ` · ${hit.consignee}` : ""}</button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </label>
           {link.blNumber ? <p>BL {link.blNumber} · {link.consignee || "Consignee not named"}</p> : null}
-          {link.warning ? <p className="warn">{link.warning}</p> : null}
-          {link.warning ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> This is a second issue or top-up</label> : null}
+          {link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
+          {link.warning && canManage ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> Admin override: allow this container to be fueled again</label> : null}
           <label className="field">Number of Litres<input required inputMode="decimal" value={form.litres} onChange={(event) => set("litres", event.target.value)} /></label>
-          <label className="field">Price per Litre<input readOnly value={editId ? String(records.find((row) => row.id === editId)?.pricePerLitre || pricePerLitre) : priceActive ? String(pricePerLitre) : ""} /></label>
-          <label className="field">Total Cost<input readOnly value={litres ? fuelTotal(litres, editId ? (records.find((row) => row.id === editId)?.pricePerLitre || pricePerLitre) : pricePerLitre).toLocaleString("en-KE", { minimumFractionDigits: 2 }) : ""} /></label>
+          <label className="field">Price per Litre<input readOnly value={editId ? String(shownPrice) : priceActive ? String(shownPrice) : ""} /></label>
+          {companyDiscount > 0 && priceActive ? <p className="warn">{discountRateNote(pricePerLitre, companyDiscount)}</p> : null}
+          <label className="field">Total Cost<input readOnly value={litres ? total.toLocaleString("en-KE", { minimumFractionDigits: 2 }) : ""} /></label>
           <label className="field">Given By<input required readOnly={!canManage} value={form.givenBy} onChange={(event) => set("givenBy", event.target.value)} /></label>
           <label className="field">Approved By
             <input required list="fuel-approvers" value={form.approvedBy} onChange={(event) => set("approvedBy", event.target.value)} />
             <datalist id="fuel-approvers">{approvers.map((name) => <option key={name} value={name} />)}</datalist>
           </label>
-          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={(!priceActive && !editId) || busy}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
+          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={(!priceActive && !editId) || busy || Boolean(link.warning && !(canManage && confirmSecond))}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
         </form>
       ) : null}
       {!fuelOnly ? (
@@ -281,10 +349,11 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
       <p>
         {analytics.peakDay ? `Peak day ${analytics.peakDay.date.split("-").reverse().join("/")} · ${analytics.peakDay.litres.toLocaleString("en-KE")} L. ` : "No fuel recorded this month. "}
         Month daily average {analytics.dailyAverage.toLocaleString("en-KE")} L/day.
+        {analytics.profit != null ? ` Discounts given KES ${analytics.discountsGiven.toLocaleString("en-KE")}. Estimated net profit KES ${analytics.profit.toLocaleString("en-KE")}. Avg net margin KES ${analytics.margin?.toLocaleString("en-KE")}/L.` : " Set the buying price to see profit."}
       </p>
       <h3>Weekly breakdown</h3>
       <table>
-        <thead><tr><th>Week</th><th>Fuelings</th><th>Total Litres</th><th>Avg Litres/Day</th><th>Total Spend (KES)</th><th></th></tr></thead>
+        <thead><tr><th>Week</th><th>Fuelings</th><th>Total Litres</th><th>Avg Litres/Day</th><th>Total Spend (KES)</th><th>Discounts (KES)</th><th>Net Profit (KES)</th><th>Margin (KES/L)</th><th></th></tr></thead>
         <tbody>
           {analytics.weeks.map((week) => (
             <tr key={week.week}>
@@ -293,6 +362,9 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
               <td>{week.litres.toLocaleString("en-KE")}</td>
               <td>{week.avgLitresPerDay.toLocaleString("en-KE")}</td>
               <td>{week.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+              <td>{week.discountsGiven.toLocaleString("en-KE")}</td>
+              <td>{week.profit == null ? "—" : week.profit.toLocaleString("en-KE")}</td>
+              <td>{week.margin == null ? "—" : week.margin.toLocaleString("en-KE")}</td>
               <td style={{ minWidth: 120 }}>
                 <div className="fuel-bar" aria-hidden="true"><span style={{ width: `${analytics.maxWeekLitres ? Math.round((week.litres / analytics.maxWeekLitres) * 100) : 0}%` }} /></div>
               </td>
@@ -302,7 +374,7 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
       </table>
       <h3>By company</h3>
       <table>
-        <thead><tr><th>Truck Company</th><th>Total Litres</th><th>Share</th><th>Fuelings</th><th>Total Spend (KES)</th><th>Weekly litres</th></tr></thead>
+        <thead><tr><th>Truck Company</th><th>Total Litres</th><th>Share</th><th>Fuelings</th><th>Total Spend (KES)</th><th>Discounts (KES)</th><th>Net Profit (KES)</th><th>Margin (KES/L)</th><th>Weekly litres</th></tr></thead>
         <tbody>
           {analytics.companies.map((company) => (
             <tr key={company.company}>
@@ -311,6 +383,9 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
               <td>{company.share}%</td>
               <td>{company.fuelings}</td>
               <td>{company.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+              <td>{company.discountsGiven.toLocaleString("en-KE")}</td>
+              <td>{company.profit == null ? "—" : company.profit.toLocaleString("en-KE")}</td>
+              <td>{company.margin == null ? "—" : company.margin.toLocaleString("en-KE")}</td>
               <td>{company.weeks.map((week) => `W${week.week} ${week.litres}`).join(" · ")}</td>
             </tr>
           ))}
@@ -321,17 +396,70 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
   );
 }
 
-function AdminPrice({ price, cycleStart, active, onSave }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; onSave: (confirmSame: boolean, price: string) => void }) {
+function AdminPrice({ price, cycleStart, active, onSave }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; onSave: (confirmSame: boolean, price: string, buyingPrice: string) => void }) {
   const [value, setValue] = useState(price ? String(price.pricePerLitre) : "");
+  const [buying, setBuying] = useState(price?.buyingPricePerLitre ? String(price.buyingPricePerLitre) : "");
   return (
     <section className="section">
       <h2>EPRA pump price</h2>
       <p>Cycle started {cycleStart.split("-").reverse().join("/")}. {active ? "This cycle is confirmed." : "Confirm or update the price before new fuel can be recorded."}</p>
       <div className="row">
         <label className="field">Price per Litre (KES)<input value={value} onChange={(event) => setValue(event.target.value)} /></label>
-        <button className="btn" type="button" onClick={() => onSave(false, value)}>Save price</button>
-        <button className="btn secondary" type="button" onClick={() => onSave(true, value)} disabled={!price}>Confirm same price for this cycle</button>
+        <label className="field">Buying Price per Litre (KES)<input value={buying} onChange={(event) => setBuying(event.target.value)} /></label>
+        <button className="btn" type="button" onClick={() => onSave(false, value, buying)}>Save price</button>
+        <button className="btn secondary" type="button" onClick={() => onSave(true, value, buying)} disabled={!price}>Confirm same price for this cycle</button>
       </div>
+    </section>
+  );
+}
+
+function CompanyDiscounts({ companies, discounts, reviewNeeded, onSaved, onError }: { companies: string[]; discounts: DiscountRow[]; reviewNeeded: boolean; onSaved: () => void; onError: (message: string) => void }) {
+  const [companyName, setCompanyName] = useState(companies[0] || "");
+  const [discount, setDiscount] = useState("0");
+  const [approvedBy, setApprovedBy] = useState("");
+  async function approve() {
+    const response = await fetch("/api/fuel/discount", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ companyName, discountPerLitre: discount, approvedBy }),
+    });
+    const body = await response.json() as { error?: string };
+    if (!response.ok) { onError(body.error || "Could not approve the discount"); return; }
+    setApprovedBy("");
+    onSaved();
+  }
+  return (
+    <section className="section">
+      <h2>Company discounts {reviewNeeded ? <span className="pill red">Needs review for new EPRA cycle</span> : null}</h2>
+      <div className="row">
+        <label className="field">Truck Company
+          <select value={companyName} onChange={(event) => setCompanyName(event.target.value)}>
+            {companies.map((company) => <option key={company}>{company}</option>)}
+          </select>
+        </label>
+        <label className="field">Discount per Litre (KES)
+          <select value={discount} onChange={(event) => setDiscount(event.target.value)}>
+            <option value="0">0 / No discount</option>
+            {[1, 2, 3, 4, 5, 6].map((value) => <option key={value} value={String(value)}>{value}</option>)}
+          </select>
+        </label>
+        <label className="field">Approver Name<input value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label>
+        <button className="btn" type="button" onClick={() => approve()}>Approve</button>
+      </div>
+      <table>
+        <thead><tr><th>Truck Company</th><th>Discount</th><th>Approver</th><th>Cycle</th><th>Status</th></tr></thead>
+        <tbody>
+          {discounts.map((row) => (
+            <tr key={`${row.cycleStart}-${row.companyName}`}>
+              <td>{row.companyName}</td>
+              <td>{row.discountPerLitre ? `${row.discountPerLitre} KES/L` : "No discount"}</td>
+              <td>{row.approvedBy}</td>
+              <td>{row.cycleStart.split("-").reverse().join("/")}</td>
+              <td>{row.reviewStatus === "NEEDS_REVIEW" ? "Needs review for new EPRA cycle" : row.reviewStatus === "REMOVED" ? "No discount" : "Approved"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }

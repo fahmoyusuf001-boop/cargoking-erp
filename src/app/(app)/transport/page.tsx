@@ -121,8 +121,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
               return (
                 <tr key={truck.id}>
                   <td>{truck.registration}</td>
-                  <td>{truck.ownerName || "—"}</td>
-                  <td>{truck.truckCompany || "—"}</td>
+                  <td>{ready?.owner || truck.ownerName || "—"}</td>
+                  <td>{ready?.company || truck.truckCompany || "—"}</td>
                   <td>{inactive ? "Inactive" : ready ? "Active" : "Complete owner and company before fuel"}</td>
                   {admin ? (
                     <td>

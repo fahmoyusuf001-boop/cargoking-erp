@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { makePrincipal, canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords, fuelOnlyPathAllowed, isFuelOnlyUser, officeLinks } from "../src/lib/permissions";
 import {
+  CONTAINER_ALREADY_FUELED,
   EPRA_PRICE_EXPIRED,
   TRUCK_NOT_REGISTERED,
   epraCycleStart,
@@ -38,6 +39,8 @@ const sample = (patch: Partial<FuelRecordView>): FuelRecordView => ({
   consignee: "",
   litres: patch.litres ?? 300,
   pricePerLitre: 180,
+  basePumpPricePerLitre: 180,
+  discountPerLitre: 0,
   totalCost: patch.totalCost ?? 54000,
   givenBy: "Pump",
   approvedBy: "AYG",
@@ -122,6 +125,21 @@ describe("registered trucks", () => {
     expect(body.record.truckCompany).toBe("BSH Logistics");
     expect(groupFuelByCompany([sample({ truckCompany: body.record.truckCompany, litres: 120, totalCost: 21600 })])[0]).toMatchObject({ company: "BSH Logistics", litres: 120 });
   });
+
+  it("rejects a Pump Attendant POST that fuels the same container twice", async () => {
+    const { getCurrentUser } = await import("../src/lib/session");
+    const store = await import("../src/server/fuel-store");
+    vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["PUMP_ATTENDANT"], { name: "Pump One" }));
+    vi.mocked(store.createFuelRecord).mockRejectedValueOnce(Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 }));
+    const { POST } = await import("../src/app/api/fuel/route");
+    const blocked = await POST(new Request("http://local/api/fuel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ truckId: "truck-1", containerNumber: "MSCU1234567", litres: "120" }),
+    }));
+    expect(blocked.status).toBe(400);
+    expect(await blocked.json()).toEqual({ error: CONTAINER_ALREADY_FUELED });
+  });
 });
 
 describe("monthly fuel grouping", () => {
@@ -142,8 +160,8 @@ describe("monthly fuel grouping", () => {
   it("builds the Fuel Paid badge and the duplicate container warning", () => {
     expect(fuelPaidLabel(300)).toBe("Fuel Paid · 300 L");
     expect(fuelPaidByContainer([{ containerKey: "MSCU1234567", litres: 200 }, { containerKey: "MSCU1234567", litres: 100 }])).toEqual({ MSCU1234567: 300 });
-    expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300 }])).toMatch(/20\/12\/2026/);
-    expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300 }])).toMatch(/300 L/);
+    expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300, truckNumber: "KDD281R" }])).toMatch(/20\/12\/2026/);
+    expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300, truckNumber: "KDD281R" }])).toMatch(/same container cannot be fueled twice/);
   });
 });
 

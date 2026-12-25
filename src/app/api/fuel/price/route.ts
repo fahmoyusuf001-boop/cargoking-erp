@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!user || !canManageFuelRecords(user)) return NextResponse.json({ error: "Only Admin can update the EPRA pump price." }, { status: 403 });
   try {
     const fields = await readFields(req);
-    const saved = await saveEpraPrice(user, { pricePerLitre: fields.pricePerLitre, confirmSame: fields.confirmSame === "1" || fields.confirmSame === "true" });
+    const saved = await saveEpraPrice(user, { pricePerLitre: fields.pricePerLitre, buyingPricePerLitre: fields.buyingPricePerLitre, confirmSame: fields.confirmSame === "1" || fields.confirmSame === "true" });
     return NextResponse.json({ ok: true, ...saved });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) || 400 : 400;

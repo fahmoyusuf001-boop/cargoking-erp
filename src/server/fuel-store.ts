@@ -5,11 +5,14 @@ import {
   FUEL_COMPANY_DEFAULTS,
   epraCycleStart,
   epraPriceActive,
+  discountedPumpPrice,
   fuelContainerKey,
   fuelTotal,
   fuelConsumptionAnalytics,
+  fuelingInCycle,
   pumpFuelSummary,
   type PumpFuelSummary,
+  CONTAINER_ALREADY_FUELED,
   priorFuelWarning,
   truckFuelDetails,
   truckPlateKey,
@@ -37,10 +40,13 @@ function view(row: {
   consignee: string;
   litres: { toString(): string };
   pricePerLitre: { toString(): string };
+  basePumpPricePerLitre?: { toString(): string } | null;
+  discountPerLitre?: { toString(): string } | number | null;
+  buyingPricePerLitre?: { toString(): string } | null;
   totalCost: { toString(): string };
   givenBy: string;
   approvedBy: string;
-}): FuelRecordView {
+}, admin = false): FuelRecordView {
   return {
     id: row.id,
     fuelingDate: row.fuelingDate,
@@ -53,6 +59,9 @@ function view(row: {
     consignee: row.consignee,
     litres: num(row.litres),
     pricePerLitre: num(row.pricePerLitre),
+    basePumpPricePerLitre: num(row.basePumpPricePerLitre || row.pricePerLitre),
+    discountPerLitre: num(row.discountPerLitre),
+    ...(admin ? { buyingPricePerLitre: row.buyingPricePerLitre == null ? null : num(row.buyingPricePerLitre) } : {}),
     totalCost: num(row.totalCost),
     givenBy: row.givenBy,
     approvedBy: row.approvedBy,
@@ -61,35 +70,96 @@ function view(row: {
 
 export async function ensureFuelCompanies() {
   const count = await prisma.fuelCompany.count();
-  if (count) return;
-  await prisma.fuelCompany.createMany({ data: FUEL_COMPANY_DEFAULTS.map((name) => ({ name })), skipDuplicates: true });
+  if (!count) await prisma.fuelCompany.createMany({ data: FUEL_COMPANY_DEFAULTS.map((name) => ({ name })), skipDuplicates: true });
+  const trucks = await prisma.truck.findMany({ select: { ownerName: true, truckCompany: true, transporterName: true, ownerOther: true } });
+  const names = new Set<string>();
+  for (const truck of trucks) {
+    const details = truckFuelDetails(truck);
+    if (details?.company) names.add(details.company);
+    if (details?.owner) names.add(details.owner);
+  }
+  for (const name of names) {
+    await prisma.fuelCompany.upsert({ where: { name }, update: {}, create: { name } });
+  }
 }
 
 export async function latestEpraPrice(): Promise<EpraPriceRow | null> {
   const row = await prisma.epraFuelPrice.findFirst({ orderBy: { confirmedAt: "desc" } });
   if (!row) return null;
-  return { pricePerLitre: num(row.pricePerLitre), cycleStart: row.cycleStart, confirmedAt: row.confirmedAt.toISOString(), updatedByName: row.updatedByName };
+  return {
+    pricePerLitre: num(row.pricePerLitre),
+    buyingPricePerLitre: row.buyingPricePerLitre == null ? null : num(row.buyingPricePerLitre),
+    cycleStart: row.cycleStart,
+    confirmedAt: row.confirmedAt.toISOString(),
+    updatedByName: row.updatedByName,
+  };
 }
 
-export async function fuelDeskData() {
+async function latestDiscount(companyName: string, cycleStart: string) {
+  return prisma.fuelCompanyDiscount.findFirst({
+    where: { companyName, cycleStart },
+    orderBy: { approvedAt: "desc" },
+  });
+}
+
+export async function approvedDiscount(companyName: string, cycleStart = epraCycleStart()): Promise<number> {
+  const row = await latestDiscount(companyName, cycleStart);
+  if (!row || row.reviewStatus !== "APPROVED" || !(row.discountPerLitre > 0)) return 0;
+  return row.discountPerLitre;
+}
+
+export async function fuelDeskData(user?: Principal) {
   await ensureFuelCompanies();
-  const [records, companies, price, trucks, approvers] = await Promise.all([
+  const admin = Boolean(user && canManageFuelRecords(user));
+  const cycleStart = epraCycleStart();
+  const [records, companies, price, trucks, approvers, discounts] = await Promise.all([
     prisma.fuelRecord.findMany({ orderBy: [{ fuelingDate: "desc" }, { createdAt: "desc" }] }),
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
     latestEpraPrice(),
     prisma.truck.findMany({ orderBy: { registration: "asc" } }),
     prisma.fuelRecord.findMany({ distinct: ["approvedBy"], select: { approvedBy: true }, orderBy: { approvedBy: "asc" } }),
+    prisma.fuelCompanyDiscount.findMany({ orderBy: { approvedAt: "desc" } }),
   ]);
+  const latestByCompany = new Map<string, (typeof discounts)[number]>();
+  for (const row of discounts) {
+    const key = `${row.cycleStart}|${row.companyName}`;
+    if (!latestByCompany.has(key)) latestByCompany.set(key, row);
+  }
+  const currentDiscounts = [...latestByCompany.values()].filter((row) => row.cycleStart === cycleStart);
+  const priorApproved = [...latestByCompany.values()].filter((row) => row.cycleStart !== cycleStart && (row.reviewStatus === "APPROVED" || row.reviewStatus === "NEEDS_REVIEW") && row.discountPerLitre > 0);
+  const reviewed = new Set(currentDiscounts.map((row) => row.companyName));
+  const needsReview = priorApproved.some((row) => !reviewed.has(row.companyName));
+  const publicPrice = price ? { pricePerLitre: price.pricePerLitre, cycleStart: price.cycleStart, confirmedAt: price.confirmedAt, updatedByName: price.updatedByName } : null;
   return {
-    records: records.map(view),
+    records: records.map((row) => view(row, admin)),
     companies: companies.map((row) => row.name),
-    price,
+    price: admin ? price : publicPrice,
     priceActive: epraPriceActive(price),
-    cycleStart: epraCycleStart(),
+    cycleStart,
+    companyRates: companies.map((row) => row.name).map((name) => {
+      const current = currentDiscounts.find((row) => row.companyName === name && row.reviewStatus === "APPROVED");
+      return { companyName: name, discountPerLitre: current?.discountPerLitre || 0 };
+    }),
+    discounts: admin ? [...latestByCompany.values()].map((row) => ({
+      companyName: row.companyName,
+      discountPerLitre: row.discountPerLitre,
+      approvedBy: row.approvedBy,
+      cycleStart: row.cycleStart,
+      reviewStatus: row.cycleStart === cycleStart ? row.reviewStatus : "NEEDS_REVIEW",
+    })) : [],
+    discountReviewNeeded: admin && needsReview,
     trucks: trucks.flatMap((truck) => {
+      const status = (truck.status || "").toUpperCase();
+      if (status === "INACTIVE" || status === "RETIRED") return [];
       const details = truckFuelDetails(truck);
-      if (!details) return [];
-      return [{ id: truck.id, registration: truck.registration, owner: details.owner, company: details.company, active: true }];
+      return [{
+        id: truck.id,
+        registration: truck.registration,
+        owner: details?.owner || truck.ownerName || "",
+        company: details?.company || truck.truckCompany || "",
+        active: true,
+        ready: Boolean(details),
+      }];
     }),
     approvers: approvers.map((row) => row.approvedBy).filter(Boolean),
   };
@@ -105,16 +175,101 @@ async function fuelTruck(fields: Record<string, string>) {
   return { truck, details };
 }
 
-export async function saveEpraPrice(user: Principal, input: { pricePerLitre?: string; confirmSame?: boolean }) {
+export async function saveEpraPrice(user: Principal, input: { pricePerLitre?: string; buyingPricePerLitre?: string; confirmSame?: boolean }) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can update the EPRA pump price."), { status: 403 });
   const current = await latestEpraPrice();
   const price = input.confirmSame ? current?.pricePerLitre : Number(input.pricePerLitre);
   if (!price || !Number.isFinite(price) || price <= 0) throw Object.assign(new Error("Enter the EPRA price per litre."), { status: 400 });
+  const buyingRaw = input.buyingPricePerLitre == null || input.buyingPricePerLitre === "" ? current?.buyingPricePerLitre : Number(input.buyingPricePerLitre);
+  const buying = buyingRaw == null || buyingRaw === undefined ? null : Number(buyingRaw);
+  if (buying != null && (!Number.isFinite(buying) || buying <= 0)) throw Object.assign(new Error("Enter a buying price greater than zero, or leave it blank."), { status: 400 });
   const cycleStart = epraCycleStart();
+  const newCycle = !current || current.cycleStart !== cycleStart;
   await prisma.epraFuelPrice.create({
-    data: { pricePerLitre: price, cycleStart, confirmedAt: new Date(), updatedById: user.id, updatedByName: user.name },
+    data: { pricePerLitre: price, buyingPricePerLitre: buying, cycleStart, confirmedAt: new Date(), updatedById: user.id, updatedByName: user.name },
   });
-  return { pricePerLitre: price, cycleStart };
+  if (newCycle) {
+    await prisma.fuelCompanyDiscount.updateMany({
+      where: { cycleStart: { not: cycleStart }, reviewStatus: "APPROVED" },
+      data: { reviewStatus: "NEEDS_REVIEW" },
+    });
+  }
+  return { pricePerLitre: price, cycleStart, discountReviewNeeded: newCycle };
+}
+
+export async function approveCompanyDiscount(user: Principal, input: { companyName?: string; discountPerLitre?: string; approvedBy?: string }) {
+  if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can approve company fuel discounts."), { status: 403 });
+  const companyName = String(input.companyName || "").trim();
+  const approvedBy = String(input.approvedBy || "").trim();
+  const discount = Number(input.discountPerLitre);
+  if (!companyName) throw Object.assign(new Error("Choose the truck company."), { status: 400 });
+  if (!approvedBy) throw Object.assign(new Error("Approver Name is required."), { status: 400 });
+  if (!Number.isInteger(discount) || discount < 0 || discount > 6) throw Object.assign(new Error("Discount must be 0, 1, 2, 3, 4, 5, or 6 KES per litre."), { status: 400 });
+  const company = await prisma.fuelCompany.findUnique({ where: { name: companyName } });
+  if (!company) throw Object.assign(new Error("Choose a truck company from the list."), { status: 400 });
+  const price = await latestEpraPrice();
+  if (!price || !epraPriceActive(price)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
+  const cycleStart = epraCycleStart();
+  const saved = await prisma.fuelCompanyDiscount.create({
+    data: {
+      companyId: company.id,
+      companyName,
+      discountPerLitre: discount,
+      approvedBy,
+      approvedAt: new Date(),
+      cycleStart,
+      reviewStatus: discount > 0 ? "APPROVED" : "REMOVED",
+    },
+  });
+  await repriceCurrentCycle(companyName, price.pricePerLitre, discount, price.buyingPricePerLitre ?? null, cycleStart);
+  return saved;
+}
+
+async function repriceCurrentCycle(companyName: string, basePrice: number, discount: number, buyingPrice: number | null, cycleStart: string) {
+  const rows = await prisma.fuelRecord.findMany({ where: { truckCompany: companyName } });
+  const touched = new Set<string>();
+  for (const row of rows) {
+    if (!fuelingInCycle(row.fuelingDate, cycleStart)) continue;
+    const base = num(row.basePumpPricePerLitre || basePrice);
+    const pricePerLitre = discountedPumpPrice(base, discount);
+    await prisma.fuelRecord.update({
+      where: { id: row.id },
+      data: {
+        basePumpPricePerLitre: base,
+        discountPerLitre: discount,
+        pricePerLitre,
+        buyingPricePerLitre: row.buyingPricePerLitre ?? buyingPrice,
+        totalCost: fuelTotal(num(row.litres), pricePerLitre),
+      },
+    });
+    touched.add(row.containerKey);
+  }
+  await syncTripPumpFuel([...touched]);
+}
+
+async function syncTripPumpFuel(containerKeys: string[]) {
+  if (!containerKeys.length) return;
+  const trips = await prisma.trip.findMany({
+    where: { fuelPaid: true, container: { number: { not: "" } } },
+    include: { container: true, payments: true },
+  });
+  for (const trip of trips) {
+    if (trip.payments.length) continue;
+    const key = fuelContainerKey(trip.container?.number || "");
+    if (!containerKeys.includes(key)) continue;
+    const pump = await pumpFuelForContainer(trip.container?.number || "");
+    if (!pump) continue;
+    const fuel = fuelTotal(pump.litres, pump.pricePerLitre);
+    await prisma.trip.update({
+      where: { id: trip.id },
+      data: {
+        fuelLitres: pump.litres,
+        fuelPrice: pump.pricePerLitre,
+        fuelTotal: fuel,
+        netOwed: Math.max(0, Math.round((num(trip.baseRate) + num(trip.extraTransport) - fuel) * 100) / 100),
+      },
+    });
+  }
 }
 
 export async function addFuelCompany(user: Principal, name: string) {
@@ -148,7 +303,7 @@ export async function lookupFuelContext(containerNumber: string, truckNumber: st
   return {
     blNumber: container?.bl.blNumber || "",
     consignee: container?.bl.consignee?.name || "",
-    warning: priorFuelWarning(prior.map((row) => ({ fuelingDate: row.fuelingDate, litres: num(row.litres) }))),
+    warning: priorFuelWarning(prior.map((row) => ({ fuelingDate: row.fuelingDate, litres: num(row.litres), truckNumber: row.truckNumber }))),
     truckOwner: lastTruck?.truckOwner || truck?.ownerName || "",
     truckCompany: lastTruck?.truckCompany || truck?.ownerCompany || truck?.transporterName || "",
   };
@@ -160,11 +315,17 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
   if (!epraPriceActive(price, now)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
   const { truck: registered, details } = await fuelTruck(fields);
   const givenBy = canManageFuelRecords(user) ? (fields.givenBy || user.name) : user.name;
-  const pricePerLitre = price!.pricePerLitre;
+  const discountPerLitre = await approvedDiscount(details.company, price!.cycleStart);
+  const basePumpPricePerLitre = price!.pricePerLitre;
+  const pricePerLitre = discountedPumpPrice(basePumpPricePerLitre, discountPerLitre);
   const snapshot = { ...fields, truckNumber: registered.registration, truckOwner: details.owner, truckCompany: details.company, givenBy, pricePerLitre };
   const problem = validateFuelRecord(snapshot);
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
+  const containerKey = fuelContainerKey(fields.containerNumber);
+  const prior = containerKey ? await prisma.fuelRecord.findMany({ where: { containerKey }, take: 1 }) : [];
+  const adminOverride = canManageFuelRecords(user) && (fields.adminOverride === "1" || fields.adminOverride === "true");
+  if (prior.length && !adminOverride) throw Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 });
   const linked = await linkedContainer(fields.containerNumber);
   const row = await prisma.fuelRecord.create({
     data: {
@@ -178,7 +339,10 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
       blNumber: linked?.bl.blNumber || "",
       consignee: linked?.bl.consignee?.name || "",
       litres,
+      basePumpPricePerLitre,
+      discountPerLitre,
       pricePerLitre,
+      buyingPricePerLitre: price!.buyingPricePerLitre ?? null,
       totalCost: fuelTotal(litres, pricePerLitre),
       givenBy: givenBy.trim(),
       approvedBy: fields.approvedBy.trim(),
@@ -186,7 +350,7 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
       createdByName: user.name,
     },
   });
-  return view(row);
+  return view(row, canManageFuelRecords(user));
 }
 
 export async function updateFuelRecord(user: Principal, id: string, fields: Record<string, string>) {
@@ -266,7 +430,25 @@ export async function fuelAnalytics(user: Principal, month: string) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can view fuel consumption analytics."), { status: 403 });
   const key = /^\d{4}-\d{2}$/.test(month) ? month : nairobiToday().slice(0, 7);
   const rows = await prisma.fuelRecord.findMany({ orderBy: { fuelingDate: "asc" } });
-  return fuelConsumptionAnalytics(rows.map(view), key);
+  return fuelConsumptionAnalytics(rows.map((row) => view(row, true)), key);
+}
+
+export async function suggestFuelContainers(query: string) {
+  const needle = fuelContainerKey(query);
+  if (needle.length < 2) return [];
+  const rows = await prisma.container.findMany({
+    include: { bl: { include: { consignee: true } } },
+    orderBy: { number: "asc" },
+    take: 400,
+  });
+  return rows
+    .filter((row) => fuelContainerKey(row.number).includes(needle))
+    .slice(0, 8)
+    .map((row) => ({
+      number: fuelContainerKey(row.number),
+      blNumber: row.bl.blNumber,
+      consignee: row.bl.consignee?.name || "",
+    }));
 }
 
 export async function fuelPaidMap() {

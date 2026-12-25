@@ -8,13 +8,17 @@ import { fuelDeskData } from "@/server/fuel-store";
 export default async function FuelRecordsPage() {
   const user = (await getCurrentUser())!;
   if (!canSeeFuelRecords(user)) redirect("/");
-  const data = await fuelDeskData();
+  const data = await fuelDeskData(user);
   const fuelOnly = isFuelOnlyUser(user);
   return (
     <>
       <TransportTabs active="fuel" fuelOnly={fuelOnly} />
       <FuelRecords
         records={data.records}
+        companies={data.companies}
+        companyRates={data.companyRates}
+        discounts={data.discounts}
+        discountReviewNeeded={data.discountReviewNeeded}
         trucks={data.trucks}
         approvers={data.approvers}
         canRegister={canRegisterFuelTruck(user)}
