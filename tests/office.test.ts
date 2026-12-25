@@ -182,7 +182,7 @@ describe("BL identity and discharge", () => {
     expect(blankContainerTypeBlocks("OPEN_TOP", "new")).toBe(false);
     expect(blankContainerTypeBlocks("", "")).toBe(false);
     expect(blankContainerTypeBlocks("", "GENERAL")).toBe(true);
-    expect(containerWeightIssue("", true)).toMatch(/kg/);
+    expect(containerWeightIssue("", true)).toBe("Weight (KG) is required for every container");
     expect(containerWeightIssue("0", true)).toMatch(/positive/);
     expect(containerWeightIssue("-2", true)).toMatch(/positive/);
     expect(containerWeightIssue("abc", true)).toMatch(/positive/);
@@ -246,7 +246,7 @@ describe("accounting money", () => {
   });
 
   it("requires a final destination town and totals transport from the per-container rate", () => {
-    expect(finalDestinationIssue("")).toMatch(/required/);
+    expect(finalDestinationIssue("")).toBe("Final Destination Town is required — choose a city from Transport");
     expect(normalizeTown("  athi   river ")).toBe("ATHI RIVER");
     expect(statementContainerCount(19)).toBe(19);
     expect(statementContainerCount(0)).toBe(1);

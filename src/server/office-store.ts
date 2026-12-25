@@ -638,11 +638,9 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     if (containers.some((line) => !line.number)) throw new OfficeError("Every container needs its container number");
     const unique = new Set(containers.map((line) => line.number));
     if (unique.size !== containers.length) throw new OfficeError("Container numbers on this BL must be different");
-    containers.forEach((line, index) => {
-      const stored = previousContainers.find((container) => container.number === line.number);
-      const required = !existingId || !stored || stored.weightKg != null;
-      const issue = containerWeightIssue(line.weightKg, required);
-      if (issue) throw new OfficeError(`Container ${index + 1}: ${issue}`);
+    containers.forEach((line) => {
+      const issue = containerWeightIssue(line.weightKg, true);
+      if (issue) throw new OfficeError(issue);
     });
   } else {
     containers = [];

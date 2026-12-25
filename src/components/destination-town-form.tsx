@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DestinationCombo } from "@/components/destination-combo";
-import { DESTINATION_NOT_LISTED, destinationChoiceIssue, listedDestination, normalizeTown } from "@/lib/office";
+import { DESTINATION_NOT_LISTED, DESTINATION_REQUIRED, destinationChoiceIssue, listedDestination, normalizeTown } from "@/lib/office";
 
 export function DestinationTownForm({ blId, initial, destinations }: { blId: string; initial: string; destinations: string[] }) {
   const router = useRouter();
@@ -38,8 +38,9 @@ export function DestinationTownForm({ blId, initial, destinations }: { blId: str
       }}
     >
       {error ? <p className="flash bad">{error}</p> : null}
-      <label className="field">Final Destination Town
+      <label className="field">Final Destination Town *
         <DestinationCombo name="finalDestinationTown" towns={destinations} value={town} previous={initial} onChange={setTown} />
+        {!town.trim() && error === DESTINATION_REQUIRED ? <span className="field-error">{DESTINATION_REQUIRED}</span> : null}
       </label>
       <button className="btn" disabled={pending} type="submit">{pending ? "Saving" : "Save Final Destination Town"}</button>
     </form>

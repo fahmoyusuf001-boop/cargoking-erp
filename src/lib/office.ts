@@ -142,10 +142,12 @@ export function containerTypeIssue(value: string | null | undefined): string | n
 }
 
 /** A new container must have a type. An old container that was stored without one can stay blank, and a saved type cannot be cleared. */
-/** Container weight is entered in kg. A blank weight is allowed only when an older container never had one. */
+export const CONTAINER_WEIGHT_REQUIRED = "Weight (KG) is required for every container";
+
+/** Every containerized Updates row needs a positive weight in kg. */
 export function containerWeightIssue(value: unknown, required: boolean): string | null {
   const text = String(value ?? "").trim();
-  if (!text) return required ? "Enter the container weight in kg" : null;
+  if (!text) return required ? CONTAINER_WEIGHT_REQUIRED : null;
   const kg = Number(text);
   if (!Number.isFinite(kg) || kg <= 0) return "Container weight must be a positive number of kg";
   return null;
@@ -286,6 +288,7 @@ export function isoContainerWarning(value: string): string | null {
 export const FINAL_DESTINATION_TOWNS = ["ATHI RIVER", "NAIROBI", "MOMBASA", "KISUMU", "ELDORET", "NAKURU", "THIKA", "KAMPALA"] as const;
 
 export const DESTINATION_NOT_LISTED = "Ask Admin to add Destination City/Town to the Transport Module";
+export const DESTINATION_REQUIRED = "Final Destination Town is required — choose a city from Transport";
 
 export function destinationKey(value: string | null | undefined): string {
   return (value || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -307,7 +310,7 @@ export function destinationChoices(query: string, towns: string[]): string[] {
 
 /** New or changed destinations must be on the Admin Transport list. An unchanged legacy town stays. */
 export function destinationChoiceIssue(value: string | null | undefined, towns: string[], previous?: string | null): string | null {
-  if (!normalizeTown(value)) return "Final Destination Town is required";
+  if (!normalizeTown(value)) return DESTINATION_REQUIRED;
   if (previous && destinationKey(previous) === destinationKey(value)) return null;
   if (listedDestination(value, towns)) return null;
   return DESTINATION_NOT_LISTED;
@@ -323,7 +326,7 @@ export function destinationLabel(value: string | null | undefined): string {
 }
 
 export function finalDestinationIssue(value: string | null | undefined): string | null {
-  if (!normalizeTown(value)) return "Final Destination Town is required";
+  if (!normalizeTown(value)) return DESTINATION_REQUIRED;
   return null;
 }
 

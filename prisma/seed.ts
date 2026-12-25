@@ -75,7 +75,8 @@ async function main() {
   }
 
   async function file(input: Parameters<typeof saveUpdateFile>[0]) {
-    return saveUpdateFile({ finalDestinationTown: "NAIROBI", ...input, demo: true }, undefined, updates.id);
+    const containers = (input.containers || []).map((line) => ({ ...line, kind: line.kind || "GENERAL", weightKg: line.weightKg ?? 26800 }));
+    return saveUpdateFile({ finalDestinationTown: "NAIROBI", ...input, containers, demo: true }, undefined, updates.id);
   }
 
   await file({ blNumber: "DEMOBL-WAIT", consigneeName: "DEMO Northline Commodities", client: "KAISH", cargoType: "CONTAINERIZED", dateReceived: addDays(today, -6), eta: today, gateInDate: null, containers: [{ size: "40FT", number: "DMOU1000001" }, { size: "40FT", number: "DMOU1000002" }], weightKg: null, cbm: null });

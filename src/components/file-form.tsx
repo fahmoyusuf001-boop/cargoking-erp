@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EstimatedDischargeNote } from "@/components/est-date";
 import { DestinationCombo } from "@/components/destination-combo";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, DESTINATION_NOT_LISTED, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, destinationChoiceIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, listedDestination, normalizeTown, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, CONTAINER_WEIGHT_REQUIRED, DESTINATION_NOT_LISTED, DESTINATION_REQUIRED, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, destinationChoiceIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, listedDestination, normalizeTown, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import { ESTIMATED_DISCHARGE_NOTE, showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import type { FileFlag } from "@/lib/file-flags";
 
@@ -63,6 +63,8 @@ export function FileForm({
   const [town, setTown] = useState(initial?.finalDestinationTown || "");
   const [station, setStation] = useState(initial?.clearanceStation || "CNT/PORT CLEARANCE");
   const [error, setError] = useState("");
+  const [weightErrors, setWeightErrors] = useState(false);
+  const [destinationError, setDestinationError] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const summary = useMemo(() => containerSummary(lines), [lines]);
@@ -86,6 +88,7 @@ export function FileForm({
   return (
     <form
       className="grid"
+      noValidate
       onSubmit={async (event) => {
         event.preventDefault();
         setError("");
@@ -122,7 +125,8 @@ export function FileForm({
         }
         const townProblem = destinationChoiceIssue(town, destinations, initial?.finalDestinationTown);
         if (townProblem) {
-          setError(townProblem === DESTINATION_NOT_LISTED ? DESTINATION_NOT_LISTED : townProblem);
+          setDestinationError(true);
+          setError(townProblem === DESTINATION_NOT_LISTED ? DESTINATION_NOT_LISTED : townProblem || DESTINATION_REQUIRED);
           return;
         }
         const blProblem = blNumberIssue(String(form.get("blNumber") || ""), String(form.get("consigneeName") || ""), client, String(form.get("clientOther") || ""));
@@ -139,14 +143,10 @@ export function FileForm({
           return;
         }
         if (cargo === "CONTAINERIZED") {
-          const weightProblem = lines.map((line, index) => {
-            const saved = (initial?.containers || []).find((item) => item.number.trim().toUpperCase() === line.number.trim().toUpperCase());
-            const required = mode === "create" || !saved || saved.weightKg != null;
-            const issue = containerWeightIssue(line.weightKg, required);
-            return issue ? `Container ${index + 1}: ${issue}` : "";
-          }).find(Boolean);
+          const weightProblem = lines.map((line) => containerWeightIssue(line.weightKg, true)).find(Boolean);
           if (weightProblem) {
-            setError(weightProblem);
+            setWeightErrors(true);
+            setError(weightProblem === CONTAINER_WEIGHT_REQUIRED ? CONTAINER_WEIGHT_REQUIRED : weightProblem);
             return;
           }
           const countIssue = dischargeCountIssue(dischargeStatus, dischargeStatus === "DISCHARGED" ? Number(howMany) : null, lines.map((line) => line.dischargeDate));
@@ -180,8 +180,9 @@ export function FileForm({
       <div className="form-grid">
         <label className="field">Date received<input type="date" name="dateReceived" required defaultValue={initial?.dateReceived ?? ""} /></label>
         <label className="field">Consignee name<input name="consigneeName" required value={consigneeName} onChange={(event) => setConsigneeName(event.target.value)} /></label>
-        <label className="field">Final Destination Town
-          <DestinationCombo name="finalDestinationTown" towns={destinations} value={town} previous={initial?.finalDestinationTown || ""} onChange={setTown} />
+        <label className="field">Final Destination Town *
+          <DestinationCombo name="finalDestinationTown" towns={destinations} value={town} previous={initial?.finalDestinationTown || ""} onChange={(value) => { setTown(value); setDestinationError(false); }} />
+          {destinationError && !town.trim() ? <span className="field-error">{DESTINATION_REQUIRED}</span> : null}
         </label>
         <label className="field">BL number
           <input name="blNumber" required value={blNumber} onChange={(event) => setBlNumber(event.target.value)} />
@@ -293,7 +294,7 @@ export function FileForm({
             <p className="stamp">{summary || "—"}</p>
           </div>
           <table>
-            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Weight (kg)</th><th>Discharge date</th><th>Gate in</th></tr></thead>
+            <thead><tr><th>#</th><th>Size</th><th>Type</th><th>Container number</th><th>Weight (KG) *</th><th>Discharge date</th><th>Gate in</th></tr></thead>
             <tbody>
               {lines.map((line, index) => {
                 const warning = isoContainerWarning(line.number);
@@ -332,9 +333,11 @@ export function FileForm({
                         inputMode="decimal"
                         placeholder="26800"
                         aria-label={`Weight in kg for container ${index + 1}`}
-                        required={mode === "create" || Boolean((initial?.containers || []).find((item) => item.number.trim().toUpperCase() === line.number.trim().toUpperCase())?.weightKg)}
+                        required
+                        aria-invalid={weightErrors && containerWeightIssue(line.weightKg, true) ? true : undefined}
                         onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, weightKg: event.target.value } : item)))}
                       />
+                      {weightErrors && containerWeightIssue(line.weightKg, true) ? <div className="field-error">{containerWeightIssue(line.weightKg, true)}</div> : null}
                     </td>
                     <td>
                       <input type="date" value={line.dischargeDate} disabled={dischargeStatus !== "DISCHARGED"} onChange={(event) => setLines((current) => current.map((item, i) => (i === index ? { ...item, dischargeDate: event.target.value, dischargeEstimated: false } : item)))} />
