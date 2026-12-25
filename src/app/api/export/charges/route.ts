@@ -34,6 +34,7 @@ export async function GET(req: Request) {
       blNumber: row.blNumber,
       client: row.clientLabel,
       consignee: row.consigneeName,
+      destination: row.destination,
       containers,
       containerBadge: row.containerBadge,
       goodsDescription: row.goodsDescription,

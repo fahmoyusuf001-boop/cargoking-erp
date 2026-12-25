@@ -434,12 +434,13 @@ export function fieldRowMatches(row: {
   confirmedByName: string;
   notes: string;
   location?: string;
+  destination?: string;
   followUps: { chasedByName: string; note: string }[];
 }, q: string, client: string): boolean {
   if (client && row.client !== client) return false;
   const query = q.trim().toLowerCase();
   if (!query) return true;
-  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, row.location || "", ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
+  const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, row.location || "", row.destination || "", ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
   return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
 }
 

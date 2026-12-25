@@ -63,10 +63,13 @@ import {
   signupIssues,
   sortByUrgency,
   sortEntryFirst,
-  finalDestinationIssue,
+  destinationLabel,
   normalizeTown,
   statementComplete,
   statementContainerCount,
+  destinationChoiceIssue,
+  destinationKey,
+  listedDestination,
   statementDestination,
   statementIssues,
   transportRateFromTotal,
@@ -225,6 +228,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       blNumber: bl.blNumber,
       containerBadge: containerSummary(bl.containers),
       consigneeName: bl.consignee.name,
+      destination: destinationLabel(bl.finalDestinationTown),
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
       gateInDate: gateIn,
@@ -337,6 +341,7 @@ export async function listTelexPending(user: Principal) {
     containerBadge: containerSummary(row.bl.containers),
     client: clientLabel(row.bl.officeClient, row.bl.officeClientOther),
     consignee: row.bl.consignee.name,
+    destination: destinationLabel(row.bl.finalDestinationTown),
     shippingLine: row.bl.shippingLine?.name || "—",
     askedWho: row.telexAskedWho || "—",
     followUp: telexFollowUpText({ name: row.telexFollowUpName, userName: row.telexFollowUp?.name, stored: row.telexFollowUpId }) || "—",
@@ -402,6 +407,7 @@ export async function getDelivery(user: Principal, id: string) {
     blNumber: bl.blNumber,
     containerBadge: containerSummary(bl.containers),
     consigneeName: bl.consignee.name,
+    destination: destinationLabel(bl.finalDestinationTown),
     clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
     cargoType: cargoOf(bl.cargoType),
     gateInDate: gateIn,
@@ -926,6 +932,7 @@ export async function listStatements(user?: Principal) {
       containers: bl.containers.map((container) => ({ size: container.size, containerType: container.containerType })),
       goodsDescription: (bl.goodsDescription || "").trim(),
       consigneeName: bl.consignee.name,
+      destination: bl.finalDestinationTown || "",
       clientKey: bl.officeClient ?? "",
       clientLabel: clientLabel(bl.officeClient, bl.officeClientOther),
       cargoType: cargoOf(bl.cargoType),
@@ -1026,8 +1033,14 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
     fxRate: settings.usdToKsh,
   };
   const hasCfs = Boolean(await currentSlot(bl.id, "invoice:portCfs"));
-  const townProblem = finalDestinationIssue(draft.destination);
+  const towns = (await prisma.tripRate.findMany({ where: { active: true }, select: { name: true } })).map((row) => row.name);
+  const townProblem = destinationChoiceIssue(draft.destination, towns, bl.finalDestinationTown);
   if (townProblem) throw new OfficeError(townProblem);
+  if (bl.finalDestinationTown && destinationKey(bl.finalDestinationTown) === destinationKey(draft.destination)) {
+    draft.destination = bl.finalDestinationTown;
+  } else {
+    draft.destination = normalizeTown(listedDestination(draft.destination, towns) || draft.destination);
+  }
   const issues = statementIssues(draft, { portCfs: hasCfs });
   if (issues.length) throw new OfficeError(issues[0]);
   const extras = draft.other.filter((line) => line.description.trim());
@@ -1044,7 +1057,7 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
       transportation: draft.transportation,
       transportPerContainer: draft.transportPerContainer ?? null,
       containerCount: draft.containerCount ?? null,
-      destination: draft.destination.trim().toUpperCase(),
+      destination: draft.destination,
       extraTransport: draft.destination.trim().toUpperCase() === "NAIROBI" ? 0 : draft.extraTransport,
       entryNumber: entryNumber || null,
       extras: { create: extras.map((line, index) => ({ description: line.description.trim(), amount: line.amount, sort: index })) },
@@ -1058,7 +1071,7 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
       transportation: draft.transportation,
       transportPerContainer: draft.transportPerContainer ?? null,
       containerCount: draft.containerCount ?? null,
-      destination: draft.destination.trim().toUpperCase(),
+      destination: draft.destination,
       extraTransport: draft.destination.trim().toUpperCase() === "NAIROBI" ? 0 : draft.extraTransport,
       entryNumber: entryNumber || null,
       extras: { deleteMany: {}, create: extras.map((line, index) => ({ description: line.description.trim(), amount: line.amount, sort: index })) },

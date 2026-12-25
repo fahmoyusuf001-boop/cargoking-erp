@@ -24,7 +24,10 @@ import {
   filePhase,
   clearanceIssues,
   clearanceLabel,
+  destinationChoiceIssue,
+  destinationKey,
   finalDestinationIssue,
+  listedDestination,
   normalizeTown,
   statementContainerCount,
   statementDestination,
@@ -411,13 +414,26 @@ export async function saveFinalDestinationTown(actorId: string, blId: string, to
   if (!(await visibleFileId(actor, blId, "UPDATES"))) throw new OfficeError("BL not found", 404);
   const problem = finalDestinationIssue(town);
   if (problem) throw new OfficeError(problem);
-  const next = normalizeTown(town);
   const previous = await prisma.billOfLading.findUnique({ where: { id: blId }, select: { finalDestinationTown: true, closedAt: true } });
   if (!previous) throw new OfficeError("BL not found", 404);
   if (previous.closedAt) throw new OfficeError("This file is closed");
+  const next = await listedDestinationOrThrow(town, previous.finalDestinationTown);
   await prisma.billOfLading.update({ where: { id: blId }, data: { finalDestinationTown: next } });
   await prisma.accountingSheet.updateMany({ where: { blId }, data: { destination: next } });
   return { finalDestinationTown: next, previous: previous.finalDestinationTown || "" };
+}
+
+export async function listActiveDestinationCities(): Promise<string[]> {
+  const rows = await prisma.tripRate.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } });
+  return rows.map((row) => row.name);
+}
+
+async function listedDestinationOrThrow(town: string | null | undefined, previous?: string | null): Promise<string> {
+  const towns = await listActiveDestinationCities();
+  const problem = destinationChoiceIssue(town, towns, previous);
+  if (problem) throw new OfficeError(problem);
+  if (previous && destinationKey(previous) === destinationKey(town)) return previous;
+  return normalizeTown(listedDestination(town, towns) || town || "");
 }
 
 async function requireUpdatesEditor(actorId: string) {
@@ -578,7 +594,10 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   if (!input.dateReceived) throw new OfficeError("Date received is required");
   const townProblem = finalDestinationIssue(input.finalDestinationTown);
   if (townProblem) throw new OfficeError(townProblem);
-  const finalDestinationTown = normalizeTown(input.finalDestinationTown);
+  const previousTown = existingId
+    ? (await prisma.billOfLading.findUnique({ where: { id: existingId }, select: { finalDestinationTown: true } }))?.finalDestinationTown
+    : null;
+  const finalDestinationTown = await listedDestinationOrThrow(input.finalDestinationTown, previousTown);
   if (!input.eta) throw new OfficeError("ETA date is required");
   const clientProblem = clientIssues(input.client || "", input.clientOther || "");
   if (clientProblem.length) throw new OfficeError(clientProblem[0]);

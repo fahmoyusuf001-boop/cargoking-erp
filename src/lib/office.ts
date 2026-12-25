@@ -285,8 +285,41 @@ export function isoContainerWarning(value: string): string | null {
 
 export const FINAL_DESTINATION_TOWNS = ["ATHI RIVER", "NAIROBI", "MOMBASA", "KISUMU", "ELDORET", "NAKURU", "THIKA", "KAMPALA"] as const;
 
+export const DESTINATION_NOT_LISTED = "Ask Admin to add Destination City/Town to the Transport Module";
+
+export function destinationKey(value: string | null | undefined): string {
+  return (value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Exact Transport-list match, ignoring case and extra spaces. */
+export function listedDestination(value: string | null | undefined, towns: string[]): string | null {
+  const key = destinationKey(value);
+  if (!key) return null;
+  return towns.find((town) => destinationKey(town) === key) ?? null;
+}
+
+export function destinationChoices(query: string, towns: string[]): string[] {
+  const key = destinationKey(query);
+  const rows = [...towns].sort((a, b) => a.localeCompare(b));
+  if (!key) return rows;
+  return rows.filter((town) => destinationKey(town).includes(key));
+}
+
+/** New or changed destinations must be on the Admin Transport list. An unchanged legacy town stays. */
+export function destinationChoiceIssue(value: string | null | undefined, towns: string[], previous?: string | null): string | null {
+  if (!normalizeTown(value)) return "Final Destination Town is required";
+  if (previous && destinationKey(previous) === destinationKey(value)) return null;
+  if (listedDestination(value, towns)) return null;
+  return DESTINATION_NOT_LISTED;
+}
+
 export function normalizeTown(value: string | null | undefined): string {
   return (value || "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+/** Show the Updates-team Final Destination Town. Blank stays blank — never invent a town. */
+export function destinationLabel(value: string | null | undefined): string {
+  return normalizeTown(value) || "—";
 }
 
 export function finalDestinationIssue(value: string | null | undefined): string | null {
@@ -780,11 +813,11 @@ export function doIssuedBlockers(input: { telex?: TelexAnswer | null; depositNee
   return issues;
 }
 
-/** Match a delivery-order search against the client, the BL, or a container number. */
-export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel: string; consigneeName?: string; containers?: { number: string }[] }): boolean {
+/** Match a delivery-order search against the client, the BL, a container number, or the destination. */
+export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel: string; consigneeName?: string; destination?: string; containers?: { number: string }[] }): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
-  const hay = [row.blNumber, row.clientLabel, row.consigneeName || "", ...(row.containers || []).map((container) => container.number)].join(" ").toLowerCase();
+  const hay = [row.blNumber, row.clientLabel, row.consigneeName || "", row.destination || "", ...(row.containers || []).map((container) => container.number)].join(" ").toLowerCase();
   return hay.includes(needle);
 }
 
@@ -1185,6 +1218,7 @@ export function chargeLinesForStatement(
     entryNumber: string;
     blNumber: string;
     consigneeName?: string | null;
+    destination?: string | null;
     containers?: { size?: string | null; containerType?: string | null }[];
     goodsDescription?: string | null;
     draft: AccountingDraft;
@@ -1197,11 +1231,12 @@ export function chargeLinesForStatement(
   const goods = row.goodsDescription === undefined ? "" : ` · ${goodsLabel(row.goodsDescription)}`;
   const shown = blWithContainers(row.blNumber, row.containers);
   const who = row.consigneeName ? ` · ${row.consigneeName}` : "";
+  const dest = row.destination === undefined ? "" : ` · Destination ${destinationLabel(row.destination)}`;
   const charges: ChargeSource[] = money.lines.map((line) => ({
     date: row.gateInDate,
     reference,
     blNumber: row.blNumber,
-    description: `${shown}${who} · ${line.label}${goods}`,
+    description: `${shown}${who}${dest} · ${line.label}${goods}`,
     debit: line.ksh > 0 ? line.ksh : 0,
     credit: line.ksh < 0 ? round2(-line.ksh) : 0,
   }));
@@ -1211,7 +1246,7 @@ export function chargeLinesForStatement(
       date: row.gateInDate,
       reference,
       blNumber: row.blNumber,
-      description: `${shown}${who} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
+      description: `${shown}${who}${dest} · ${extra.label || "Extra charge"}${extra.invoiceRef ? ` · ${extra.invoiceRef}` : ""}${extra.sideBySide ? ` · ${extra.sideBySide}` : ""}${goods}`,
       debit: extra.ksh > 0 ? extra.ksh : 0,
       credit: extra.ksh < 0 ? round2(-extra.ksh) : 0,
     });

@@ -93,6 +93,15 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .comment-full { max-width: none; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll table { min-width: 1100px; }
+.destination-cell, .total-cell { white-space: nowrap; }
+.field:has(.destination-combo) { grid-column: 1 / -1; }
+.destination-combo { position: relative; width: 100%; }
+.destination-combo input { width: 100%; }
+.destination-combo .flash { margin: 8px 0 0; white-space: normal; }
+.destination-combo ul { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: white; max-height: 220px; overflow: auto; }
+.destination-combo li button { display: block; width: 100%; text-align: left; min-height: 44px; padding: 8px 12px; border: 0; background: white; font: inherit; }
+.destination-combo li button:hover, .destination-combo li button:focus { background: #eef4fa; }
+.statements-table { min-width: 980px; }
 .do-current-status { white-space: nowrap; }
 .do-status-missing { color: #dc2626; font-weight: 600; white-space: nowrap; }
 .do-current-status .pill { margin-top: 6px; }

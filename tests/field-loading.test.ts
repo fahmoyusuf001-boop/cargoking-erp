@@ -146,6 +146,7 @@ describe("field loading eligibility", () => {
     expect(sections[1].title).toBe("D.O. READY – NO ENTRY");
     expect(sections[1].rows.map((row) => row.bl)).toEqual(["late", "new"]);
     expect(fieldRowMatches({ blNumber: "BL1", client: "KAISH", consignee: "Northline", entryNumber: "", containerText: "", shippingLine: "", loadedByName: "", trucks: "", confirmedByName: "", notes: "", followUps: [] }, "north", "")).toBe(true);
+    expect(fieldRowMatches({ blNumber: "BL1", client: "KAISH", consignee: "Northline", entryNumber: "", containerText: "", shippingLine: "", loadedByName: "", trucks: "", confirmedByName: "", notes: "", destination: "ELDORET", followUps: [] }, "eldoret", "")).toBe(true);
     expect(containerSelectionIssue(["TEMU1", "TEMU2"], ["TEMU9"])).toMatch(/already on this BL/);
     expect(containerSelectionIssue(["TEMU1"], [])).toMatch(/Tick at least one/);
     expect(containerSelectionIssue(["TEMU1"], ["TEMU1"])).toBeNull();

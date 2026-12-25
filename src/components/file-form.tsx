@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EstimatedDischargeNote } from "@/components/est-date";
-import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, FINAL_DESTINATION_TOWNS, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, dischargeCountIssue, finalDestinationIssue, isStorageRiskKind, isoContainerWarning, normalizeTown, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
+import { DestinationCombo } from "@/components/destination-combo";
+import { CLEARANCE_STATIONS, CLIENTS, CONTAINER_KINDS, CONTAINER_SIZES, DESTINATION_NOT_LISTED, IMDG_CLASSES, NO_FREE_STORAGE_WARNING, blankContainerTypeBlocks, blNumberFlag, blNumberIssue, buildContainerLines, containerSummary, containerWeightIssue, destinationChoiceIssue, dischargeCountIssue, isStorageRiskKind, isoContainerWarning, listedDestination, normalizeTown, type CargoChoice, type ContainerKind, type ContainerSize } from "@/lib/office";
 import { ESTIMATED_DISCHARGE_NOTE, showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import type { FileFlag } from "@/lib/file-flags";
 
@@ -14,10 +15,12 @@ export function FileForm({
   id,
   initial,
   flags = [],
+  destinations = [],
 }: {
   mode: "create" | "edit";
   id?: string;
   flags?: FileFlag[];
+  destinations?: string[];
   initial?: {
     blNumber: string;
     goodsDescription?: string | null;
@@ -108,7 +111,7 @@ export function FileForm({
           clientOther: String(form.get("clientOther") || ""),
           clearanceStation: station,
           clearanceStationOther: String(form.get("clearanceStationOther") || ""),
-          finalDestinationTown: normalizeTown(town),
+          finalDestinationTown: listedDestination(town, destinations) ? normalizeTown(listedDestination(town, destinations)) : town.trim(),
           dangerousCargo: dangerous,
           imdgClass: String(form.get("imdgClass") || ""),
           unNumber: String(form.get("unNumber") || ""),
@@ -117,9 +120,9 @@ export function FileForm({
           setError("Dangerous cargo must be Yes or No");
           return;
         }
-        const townProblem = finalDestinationIssue(town);
+        const townProblem = destinationChoiceIssue(town, destinations, initial?.finalDestinationTown);
         if (townProblem) {
-          setError(townProblem);
+          setError(townProblem === DESTINATION_NOT_LISTED ? DESTINATION_NOT_LISTED : townProblem);
           return;
         }
         const blProblem = blNumberIssue(String(form.get("blNumber") || ""), String(form.get("consigneeName") || ""), client, String(form.get("clientOther") || ""));
@@ -178,8 +181,7 @@ export function FileForm({
         <label className="field">Date received<input type="date" name="dateReceived" required defaultValue={initial?.dateReceived ?? ""} /></label>
         <label className="field">Consignee name<input name="consigneeName" required value={consigneeName} onChange={(event) => setConsigneeName(event.target.value)} /></label>
         <label className="field">Final Destination Town
-          <input name="finalDestinationTown" required list="final-destination-towns" placeholder="e.g. ATHI RIVER, NAIROBI, MOMBASA" value={town} onChange={(event) => setTown(event.target.value.toUpperCase())} />
-          <datalist id="final-destination-towns">{FINAL_DESTINATION_TOWNS.map((item) => <option key={item} value={item} />)}</datalist>
+          <DestinationCombo name="finalDestinationTown" towns={destinations} value={town} previous={initial?.finalDestinationTown || ""} onChange={setTown} />
         </label>
         <label className="field">BL number
           <input name="blNumber" required value={blNumber} onChange={(event) => setBlNumber(event.target.value)} />

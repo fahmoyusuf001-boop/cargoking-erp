@@ -4,7 +4,7 @@ import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
-import { containerSummary as containerSizeBadge } from "@/lib/office";
+import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 
@@ -49,6 +49,7 @@ export type FieldQueueRow = {
   containerBadge: string;
   client: string;
   consignee: string;
+  destination: string;
   containers: string[];
   containerLabels: string[];
   containerText: string;
@@ -97,6 +98,7 @@ function toRow(bl: {
   clearanceStation?: string | null;
   clearanceStationOther?: string | null;
   cfsOrPort?: string | null;
+  finalDestinationTown?: string | null;
   entryRegisteredAt: Date | null;
   gateInDate: Date | null;
   gateEstimated?: boolean;
@@ -138,6 +140,7 @@ function toRow(bl: {
     containerBadge: containerSizeBadge(bl.containers),
     client: fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name }),
     consignee: fieldConsigneeName(bl.consignee.name),
+    destination: destinationLabel(bl.finalDestinationTown),
     containers: openNumbers,
     containerLabels: openNumbers.map((number) => containerWeightLabel(number, weightOf(number) == null ? null : Number(weightOf(number)))),
     containerText: containerSummary((covered ? numbers : openNumbers).map((number) => ({ number, weightKg: weightOf(number) == null ? null : Number(weightOf(number)) }))),

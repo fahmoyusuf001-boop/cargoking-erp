@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { DocLink } from "@/components/file-link";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatNairobiStamp } from "@/lib/dates";
-import { ACCOUNTING_FIELDS, FINAL_DESTINATION_TOWNS, accountingBreakdown, amountOrZero, invoiceSlot, isNairobi, statementContainerCount, transportTotal, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
+import { DestinationCombo } from "@/components/destination-combo";
+import { ACCOUNTING_FIELDS, accountingBreakdown, amountOrZero, destinationChoiceIssue, invoiceSlot, isNairobi, statementContainerCount, transportTotal, type AccountingDraft, type InvoiceFile, type MoneyCurrency } from "@/lib/office";
 
 export function AccountingForm({
   id,
@@ -18,6 +19,7 @@ export function AccountingForm({
   gateInDate = "",
   billed = [],
   locked = false,
+  destinations = [],
 }: {
   id: string;
   cargoType: "CONTAINERIZED" | "LOOSE";
@@ -29,6 +31,7 @@ export function AccountingForm({
   gateInDate?: string;
   billed?: { label: string; ksh: number }[];
   locked?: boolean;
+  destinations?: string[];
 }) {
   const router = useRouter();
   const [shippingCurrency, setShippingCurrency] = useState<MoneyCurrency>(initial.shippingCurrency);
@@ -63,6 +66,11 @@ export function AccountingForm({
           other: other.map((line) => ({ description: line.description, amount: line.amount })),
           entryNumber: form.get("entryNumber"),
         };
+        const townProblem = destinationChoiceIssue(destination, destinations, initial.destination);
+        if (townProblem) {
+          setError(townProblem);
+          return;
+        }
         setPending(true);
         setError("");
         const response = await fetch(`/api/accounting/${id}`, {
@@ -171,8 +179,7 @@ export function AccountingForm({
           <input name="transportation" readOnly value={transportTotal(amountOrZero(perContainer), containerCount).toLocaleString("en-KE")} />
         </label>
         <label className="field">DESTINATION / Final Destination Town
-          <input name="destination" required list="statement-destination-towns" placeholder="e.g. ATHI RIVER, NAIROBI, MOMBASA" value={destination} onChange={(event) => setDestination(event.target.value.toUpperCase())} />
-          <datalist id="statement-destination-towns">{FINAL_DESTINATION_TOWNS.map((item) => <option key={item} value={item} />)}</datalist>
+          <DestinationCombo name="destination" towns={destinations} value={destination} previous={initial.destination} onChange={setDestination} />
         </label>
         {outside ? (
           <label className="field">EXTRA TRANSPORT (required)

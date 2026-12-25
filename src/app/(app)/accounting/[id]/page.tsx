@@ -8,6 +8,7 @@ import { PLUGGING_SLOT, doInvoiceSlot, toKsh } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { getStatement } from "@/server/flow-store";
+import { listActiveDestinationCities } from "@/server/office-store";
 
 export default async function StatementPage({ params }: { params: Promise<{ id: string }> }) {
   const user = (await getCurrentUser())!;
@@ -15,6 +16,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   const row = await getStatement(id, user);
   if (!row) notFound();
+  const destinations = await listActiveDestinationCities();
   const names = row.files;
   const invoices = names
     .filter((file) => file.slotKey === "invoice:portCfs" || file.slotKey === doInvoiceSlot())
@@ -46,6 +48,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
       <section className="section">
         <div className="kvs">
           <span>Consignee</span><b>{row.consigneeName}</b>
+          <span>Destination</span><b>{row.destination || "—"}</b>
           <span>Cargo</span><b>{row.cargoType === "LOOSE" ? "LOOSE CARGO" : "CONTAINERIZED"} · {row.summary}</b>
           <span>Date</span><b>{formatDisplayDate(row.gateInDate)}</b>
           <span>Client</span><b>{row.clientLabel}</b>
@@ -92,6 +95,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           gateInDate={formatDisplayDate(row.gateInDate)}
           billed={row.extras.filter((extra) => extra.label !== "Plugging charges (CFS/KPA)")}
           locked={!row.canEdit}
+          destinations={destinations}
         />
       ) : (
         <p>This login can view the statement. Accounts records the charges.</p>

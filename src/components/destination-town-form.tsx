@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FINAL_DESTINATION_TOWNS, finalDestinationIssue, normalizeTown } from "@/lib/office";
+import { DestinationCombo } from "@/components/destination-combo";
+import { DESTINATION_NOT_LISTED, destinationChoiceIssue, listedDestination, normalizeTown } from "@/lib/office";
 
-export function DestinationTownForm({ blId, initial }: { blId: string; initial: string }) {
+export function DestinationTownForm({ blId, initial, destinations }: { blId: string; initial: string; destinations: string[] }) {
   const router = useRouter();
   const [town, setTown] = useState(initial);
   const [error, setError] = useState("");
@@ -14,22 +15,23 @@ export function DestinationTownForm({ blId, initial }: { blId: string; initial: 
       className="form-grid"
       onSubmit={async (event) => {
         event.preventDefault();
-        const problem = finalDestinationIssue(town);
+        const problem = destinationChoiceIssue(town, destinations, initial);
         if (problem) {
           setError(problem);
           return;
         }
         setPending(true);
         setError("");
+        const listed = listedDestination(town, destinations);
         const response = await fetch("/api/updates/destination", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ blId, finalDestinationTown: normalizeTown(town) }),
+          body: JSON.stringify({ blId, finalDestinationTown: listed ? normalizeTown(listed) : town.trim() }),
         });
         const payload = (await response.json()) as { error?: string };
         setPending(false);
         if (!response.ok) {
-          setError(payload.error || "Could not save");
+          setError(payload.error || DESTINATION_NOT_LISTED);
           return;
         }
         router.refresh();
@@ -37,8 +39,7 @@ export function DestinationTownForm({ blId, initial }: { blId: string; initial: 
     >
       {error ? <p className="flash bad">{error}</p> : null}
       <label className="field">Final Destination Town
-        <input name="finalDestinationTown" required list="correct-destination-towns" placeholder="e.g. ATHI RIVER, NAIROBI, MOMBASA" value={town} onChange={(event) => setTown(event.target.value.toUpperCase())} />
-        <datalist id="correct-destination-towns">{FINAL_DESTINATION_TOWNS.map((item) => <option key={item} value={item} />)}</datalist>
+        <DestinationCombo name="finalDestinationTown" towns={destinations} value={town} previous={initial} onChange={setTown} />
       </label>
       <button className="btn" disabled={pending} type="submit">{pending ? "Saving" : "Save Final Destination Town"}</button>
     </form>

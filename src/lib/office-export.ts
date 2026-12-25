@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { PDFDocument as PdfLibDocument, StandardFonts, rgb } from "pdf-lib";
-import { accountingBreakdown, blWithContainers, phaseLabel, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
+import { accountingBreakdown, blWithContainers, destinationLabel, phaseLabel, statementLedger, ACCOUNTING_EXPORT_COLUMNS, UPDATE_EXPORT_COLUMNS, type ChargeSource } from "./office";
 import type { AccountingRow, UpdateRow } from "@/server/office-store";
 
 function ksh(amount: number): string {
@@ -257,6 +257,7 @@ type LetterheadRow = {
   entryNumber: string;
   clientLabel: string;
   consigneeName: string;
+  destination?: string | null;
   blNumber: string;
   containers?: { size?: string | null; containerType?: string | null }[];
   goodsDescription?: string;
@@ -312,11 +313,13 @@ export async function letterheadStatementPdf(title: string, rows: LetterheadRow[
       })),
       ...extraLines,
     ];
-    room(48 + lines.length * 13);
+    room(62 + lines.length * 13);
     page.drawText(blWithContainers(row.blNumber, row.containers).slice(0, 90), { x: SIDE, y, size: 11, font: bold, color: navy });
     y -= 13;
     const meta = `Consignee: ${row.consigneeName || "—"} · ${row.clientLabel} · ${row.goodsDescription || "Not set"} · ${row.vessel || "Vessel not set"} ${row.voyage || ""} · ${row.shippingLine || "Line not set"} · Discharge ${row.dischargeDate || "—"} · Gate in ${row.gateInDate || "—"} · Entry ${row.entryNumber || "—"}`;
-    page.drawText(meta.slice(0, 95), { x: SIDE, y, size: 8.5, font, color: muted });
+    page.drawText(meta.slice(0, 110), { x: SIDE, y, size: 8.5, font, color: muted });
+    y -= 12;
+    page.drawText(`Destination: ${destinationLabel(row.destination)}`, { x: SIDE, y, size: 8.5, font, color: muted });
     y -= 15;
     for (const line of lines) {
       page.drawText(line.label.slice(0, 40), { x: SIDE, y, size: 9, font, color: ink });
@@ -390,6 +393,7 @@ export async function letterheadChargesPdf(input: {
   blNumber: string;
   client: string;
   consignee?: string | null;
+  destination?: string | null;
   containers: string;
   containerBadge?: string | null;
   goodsDescription?: string | null;
@@ -419,10 +423,12 @@ export async function letterheadChargesPdf(input: {
   const room = (need: number) => {
     if (y - need < FOOTER) nextPage();
   };
-  room(56);
+  room(70);
   page.drawText(`BL: ${input.blNumber}${input.containerBadge ? ` ${input.containerBadge}` : ""}`.slice(0, 90), { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Consignee: ${(input.consignee || "—").slice(0, 80)}`, { x: SIDE, y, size: 10, font, color: ink });
+  y -= 13;
+  page.drawText(`Destination: ${destinationLabel(input.destination)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;
   page.drawText(`Description of Goods: ${(input.goodsDescription || "Not set").slice(0, 90)}`, { x: SIDE, y, size: 10, font, color: ink });
   y -= 13;

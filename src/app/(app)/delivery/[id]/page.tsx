@@ -117,6 +117,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           blNumber: row.blNumber,
           client: row.clientLabel,
           consignee: row.consigneeName,
+          destination: row.destination,
           containers: row.containers.map((container) => ({ size: container.size, number: container.number })),
           shippingLine: row.shippingLine,
           gateIn: row.gateInDate,
@@ -173,6 +174,7 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           <span>ETA</span><b>{formatDisplayDate(row.eta)}</b>
           <span>Gate in</span><b>{formatDisplayDate(row.gateInDate)}</b>
           <span>Client</span><b>{row.clientLabel}</b>
+          <span>Destination</span><b>{row.destination || "—"}</b>
         </div>
       </section>
 

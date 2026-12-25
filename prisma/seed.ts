@@ -58,6 +58,8 @@ async function main() {
   const empty = await user("empty.team@demo.cargoking.test", "Grace Mwangi (DEMO Empty)", "EMPTY");
   await user("pending.signup@demo.cargoking.test", "Temporary Clerk (DEMO)", "OTHER", false, "Temporary clerk");
   await prisma.setting.create({ data: { key: "app", value: DEFAULT_SETTINGS } });
+  await prisma.tripRate.create({ data: { name: "Nairobi", nameKey: "nairobi", amount: 145000, active: true } });
+  await prisma.tripRate.create({ data: { name: "Eldoret", nameKey: "eldoret", amount: 220000, active: true } });
 
   const today = nairobiToday();
   const accountsUser = makePrincipal(["ACCOUNTANT"], { id: accounts.id, name: accounts.name });

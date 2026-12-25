@@ -11,6 +11,7 @@ export type IssuedDoView = {
   blNumber: string;
   client: string;
   consignee: string;
+  destination: string;
   containers: { size: string; number: string }[];
   shippingLine: string;
   gateIn: string | null;
@@ -64,6 +65,7 @@ export function IssuedDoRecord({ record, mark }: { record: IssuedDoView; mark?: 
       <div className="kvs">
         <span>Client</span><b>{record.client || "—"}</b>
         <span>Consignee</span><b>{record.consignee}</b>
+        <span>Destination</span><b>{record.destination || "—"}</b>
         <span>Containers</span><b>{containers}</b>
         <span>Shipping line</span><b>{record.shippingLine || "—"}</b>
         <span>Received</span><b>{formatDisplayDate(record.received) || "—"}</b>

@@ -20,7 +20,7 @@ export default async function CurrentRatesPage({ searchParams }: { searchParams:
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
-      <div className="page-head"><div><p className="label">Transport</p><h1>Current Rates</h1><p>The amount payable per trip. A change applies to new trips only.</p></div></div>
+      <div className="page-head"><div><p className="label">Transport</p><h1>Current Rates</h1><p>The amount payable per trip. A change applies to new trips only. Updates can only choose a Destination City/Town that is already on this list.</p></div></div>
       <TransportTabs active="rates" />
       {editor ? (
         <form className="row" action="/api/transport/rates" method="post">

@@ -89,6 +89,7 @@ describe("statement PDFs", () => {
       blNumber: "DEMOBL-OPEN",
       containers: [{ size: "40FT" }, { size: "40FT" }, { size: "20FT" }],
       goodsDescription: "DEMO GOODS",
+      destination: "ATHI RIVER",
       draft,
       extras: [],
     }], { client: "KAISH", period: "2026-12-01 to 2026-12-31" });
@@ -99,6 +100,7 @@ describe("statement PDFs", () => {
     expect(text).toContain("Client: KAISH");
     expect(text).toContain("DEMOBL-OPEN 1X20FT + 2X40FT");
     expect(text).toContain("Consignee: DEMO Consignee");
+    expect(text).toContain("Destination: ATHI RIVER");
     expect(text).toContain("Period: 2026-12-01 to 2026-12-31");
     expect(text).toContain("Page 1 of 1");
     expect(text).not.toMatch(/Power Beyond Cargo/);
@@ -106,6 +108,7 @@ describe("statement PDFs", () => {
       blNumber: "DEMOBL-OPEN",
       client: "KAISH",
       consignee: "DEMO Consignee",
+      destination: "",
       containers: "40 DEMO",
       containerBadge: "1X40FT",
       goodsDescription: "DEMO GOODS",
@@ -117,6 +120,7 @@ describe("statement PDFs", () => {
     expect(chargesText).toContain("Statement");
     expect(chargesText).toContain("DEMOBL-OPEN 1X40FT");
     expect(chargesText).toContain("Consignee: DEMO Consignee");
+    expect(chargesText).toContain("Destination: —");
     expect(chargesText).toContain("loving memory");
     expect(chargesText).not.toMatch(/Power Beyond Cargo/);
   });

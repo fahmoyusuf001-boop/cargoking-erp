@@ -116,7 +116,15 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <form className="row" method="get">
           <input type="hidden" name="tab" value="issued" />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
-          <label className="field">Search client, BL or container<input name="q" defaultValue={query.q || ""} /></label>
+          <label className="field">Search client, BL, container or destination<input name="q" defaultValue={query.q || ""} /></label>
+          <button className="btn" type="submit">Search</button>
+        </form>
+      ) : null}
+      {fileTab && tab !== "issued" ? (
+        <form className="row" method="get">
+          <input type="hidden" name="tab" value={tab} />
+          {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          <label className="field">Search client, BL, container or destination<input name="q" defaultValue={query.q || ""} /></label>
           <button className="btn" type="submit">Search</button>
         </form>
       ) : null}
@@ -133,12 +141,13 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <section className="section">
           <p className="muted">These files are marked telex No. The reminder stops when telex is Yes.</p>
           <table>
-            <thead><tr><th>BL</th><th>Consignee</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
+            <thead><tr><th>BL</th><th>Consignee</th><th>Destination</th><th>Shipping line</th><th>Asked who</th><th>Follow-up</th><th>Days pending</th><th>Last note</th></tr></thead>
             <tbody>
               {telexRows.map((row) => (
                 <tr key={row.id} className={row.id === pin ? "pin" : undefined}>
                   <td><Link href={`/delivery/${row.id}?tab=status`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link></td>
                   <td>{fieldConsigneeName(row.consignee)}</td>
+                  <td className="destination-cell">{row.destination}</td>
                   <td>{row.shippingLine}</td>
                   <td>{row.askedWho}</td>
                   <td>{row.followUp}</td>
@@ -160,6 +169,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
               blNumber: row.blNumber,
               client: row.clientLabel,
               consignee: row.consigneeName,
+              destination: row.destination,
               containers: row.containers,
               shippingLine: row.shippingLine,
               gateIn: row.gateInDate,
@@ -198,7 +208,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <div className="table-scroll">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>Destination</th><th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
@@ -206,6 +216,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 <td><EstDate value={row.gateInDate} estimated={row.gateEstimated} /></td>
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 <td>{fieldConsigneeName(row.consigneeName)}</td>
+                <td className="destination-cell">{row.destination}</td>
                 <td>
                   <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link>
                   {row.additional ? <div className="pill amber">ADDITIONAL</div> : null}

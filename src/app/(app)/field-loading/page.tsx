@@ -80,7 +80,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
         {tab !== "pending" ? <input type="hidden" name="tab" value={tab} /> : null}
         {activeYard ? <input type="hidden" name="yard" value={activeYard} /> : null}
         <label className="field" style={{ flex: 1 }}>Search
-          <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number" />
+          <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number, destination" />
         </label>
         <label className="field">Client
           <select name="client" defaultValue={client}>
@@ -110,6 +110,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Location</th>
+                <th>Destination</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Entry no</th>
@@ -130,6 +131,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                     <td>{row.client}</td>
                     <td>{row.consignee}</td>
                     <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                    <td className="destination-cell">{row.destination}</td>
                     <td><ContainerSummaryText text={row.containerText} /></td>
                     <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                     <td>{row.entryNumber || "—"}</td>
@@ -183,6 +185,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Location</th>
+                <th>Destination</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Loading date</th>
@@ -202,6 +205,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                  <td className="destination-cell">{row.destination}</td>
                   <td><ContainerSummaryText text={row.containerText} /></td>
                   <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{formatDisplayDate(row.loadedOn)}</td>
@@ -233,6 +237,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                 <th>Client</th>
                 <th>Consignee</th>
                 <th>Location</th>
+                <th>Destination</th>
                 <th>Containers</th>
                 <th>Discharge / Gate in</th>
                 <th>Entry no</th>
@@ -248,6 +253,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                   <td>{row.client}</td>
                   <td>{row.consignee}</td>
                   <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                  <td className="destination-cell">{row.destination}</td>
                   <td><ContainerSummaryText text={row.containerText} /></td>
                   <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                   <td>{row.entryNumber || "—"}</td>

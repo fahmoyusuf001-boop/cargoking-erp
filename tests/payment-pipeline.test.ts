@@ -39,10 +39,11 @@ describe("payment request pipeline", () => {
     expect(doRecordTab({ doPaid: true, issued: true })).toBe("issued");
     expect(doRecordTab({ doPaid: false, issued: true })).toBe("issued");
     expect(doRecordTab({ doPaid: false, issued: false })).toBeNull();
-    const row = { blNumber: "142604414717", clientLabel: "SUMMER", consigneeName: "KILIMA LIVING", containers: [{ number: "EGSU6272785" }, { number: "TGBU6929312" }] };
+    const row = { blNumber: "142604414717", clientLabel: "SUMMER", consigneeName: "KILIMA LIVING", destination: "ATHI RIVER", containers: [{ number: "EGSU6272785" }, { number: "TGBU6929312" }] };
     expect(matchesDoSearch("egsu6272785", row)).toBe(true);
     expect(matchesDoSearch("142604414717", row)).toBe(true);
     expect(matchesDoSearch("summer", row)).toBe(true);
+    expect(matchesDoSearch("athi river", row)).toBe(true);
     expect(matchesDoSearch("other client", row)).toBe(false);
   });
 

@@ -6,7 +6,7 @@ import { CorrectionBanner } from "@/components/correction-banner";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
-import { accountingBreakdown, inFirstWeek, previousMonthKey, statementClientTabs } from "@/lib/office";
+import { accountingBreakdown, destinationLabel, inFirstWeek, previousMonthKey, statementClientTabs } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
@@ -117,7 +117,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
           <form action="/accounting" method="get" className="row">
             <input type="hidden" name="tab" value="statements" />
             <input type="hidden" name="client" value={selected} />
-            <input name="q" placeholder="Find a BL" aria-label="Find a BL" defaultValue={query.q || ""} />
+            <input name="q" placeholder="Find a BL or destination" aria-label="Find a BL or destination" defaultValue={query.q || ""} />
             <button className="btn" type="submit">Find</button>
           </form>
           {reminder.length ? (
@@ -132,7 +132,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               if (row.monthKey !== month) return false;
               if (row.clientLabel !== selected && row.clientKey !== selected) return false;
               if (!q) return true;
-              return `${row.blNumber} ${row.consigneeName} ${row.entryNumber} ${row.clientLabel} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q);
+              return `${row.blNumber} ${row.consigneeName} ${row.destination || ""} ${row.entryNumber} ${row.clientLabel} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q);
             });
             const clients = [...new Set(inMonth.map((row) => row.clientLabel))];
             const locked = inMonth.some((row) => row.locked);
@@ -158,8 +158,9 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                       <SheetLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=xlsx`}>Excel this client</SheetLink>
                       <DocLink className="btn secondary" href={`/api/export/accounting?month=${month}&client=${encodeURIComponent(client)}&format=pdf`}>PDF this client</DocLink>
                     </div>
-                    <table>
-                      <thead><tr><th>Gate in</th><th>BL</th><th>Consignee</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
+                    <div className="table-scroll">
+                    <table className="statements-table">
+                      <thead><tr><th>Gate in</th><th>BL</th><th>Consignee</th><th>Destination</th><th>Description of Goods</th><th>Entry</th><th>Total KSH</th><th></th><th></th></tr></thead>
                       <tbody>
                         {inMonth.filter((row) => row.clientLabel === client).map((row) => {
                           const money = accountingBreakdown(row.draft);
@@ -169,9 +170,10 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                               <td>{formatDisplayDate(row.gateInDate)}</td>
                               <td><Link href={`/accounting/${row.id}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link>{row.vessel ? <div>{row.vessel}{row.voyage ? ` / ${row.voyage}` : ""} · {row.shippingLine || "Line not set"}</div> : null}</td>
                               <td>{row.consigneeName || "—"}</td>
+                              <td className="destination-cell">{destinationLabel(row.destination)}</td>
                               <td title={row.goodsDescription || "Not set"}>{(row.goodsDescription || "Not set").slice(0, 40)}</td>
                               <td>{row.entryNumber || "—"}</td>
-                              <td>
+                              <td className="total-cell">
                                 {(money.totalKsh + extra).toLocaleString("en-KE")}
                                 {row.extras.filter((line) => line.label === "Plugging charges (CFS/KPA)").map((line) => (
                                   <div key={line.label}>Plugging charges (CFS/KPA){line.invoiceRef ? ` · ${line.invoiceRef}` : ""}{line.sideBySide ? ` · ${line.sideBySide}` : ""}</div>
@@ -187,6 +189,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
                         })}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ))}
               </section>

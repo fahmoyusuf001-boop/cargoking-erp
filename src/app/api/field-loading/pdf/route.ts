@@ -55,14 +55,14 @@ export async function GET(req: Request) {
     ? await fieldLoadingPdf({
       title,
       printedAt: stamp,
-      headers: ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Entry no", "Shipping line", "Waiting since", "Days waited", "Last follow-up"],
-      weights: [1.1, 0.9, 1.15, 0.85, 1.6, 1.05, 0.9, 0.9, 0.9, 0.65, 1.4],
+      headers: ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry no", "Shipping line", "Waiting since", "Days waited", "Last follow-up"],
+      weights: [1.05, 0.85, 1.05, 0.8, 0.9, 1.45, 1, 0.85, 0.85, 0.85, 0.6, 1.3],
       sections: awaitingPdfSections(shown.map((row) => ({ row, missing: row.missing, days: daysWaited(row, "awaiting", today) }))).map((section) => ({
         title: section.title,
         tone: section.tone,
         rows: section.rows.map(({ row, days }) => ({
           late: loadingLate(days),
-          cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), row.entryNumber || "—", row.shippingLine, formatDisplayDate(row.waitingSince), days == null ? "—" : String(days), followUp(row)],
+          cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), row.entryNumber || "—", row.shippingLine, formatDisplayDate(row.waitingSince), days == null ? "—" : String(days), followUp(row)],
         })),
       })),
     })
@@ -70,12 +70,12 @@ export async function GET(req: Request) {
       title,
       printedAt: stamp,
       headers: tab === "pending"
-        ? ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
-        : ["BL", "Client", "Consignee", "Location", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
-      weights: tab === "pending" ? [1.1, 0.95, 1.15, 0.85, 1.7, 1.05, 0.95, 0.9, 0.7] : [1, 0.85, 1.05, 0.8, 1.45, 1, 0.9, 0.95, 1.05, 1, 0.95],
+        ? ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
+        : ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
+      weights: tab === "pending" ? [1.05, 0.9, 1.05, 0.8, 0.9, 1.55, 1, 0.9, 0.85, 0.65] : [0.95, 0.8, 1, 0.75, 0.85, 1.35, 0.95, 0.85, 0.9, 1, 0.95, 0.9],
       rows: shown.map((row): FieldPdfRow => tab === "pending"
-        ? { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
-        : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
+        ? { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
+        : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
     });
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

@@ -13,7 +13,7 @@ import { DestinationTownForm } from "@/components/destination-town-form";
 import { can, canConfirmVesselArrival, canCorrectFinalDestination, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
-import { getUpdate } from "@/server/office-store";
+import { getUpdate, listActiveDestinationCities } from "@/server/office-store";
 import { UploadSlot } from "@/components/upload-slot";
 import { GUARANTEE_SLOT } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +25,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   const query = await searchParams;
   const row = await getUpdate(user, id);
   if (!row) notFound();
+  const destinations = await listActiveDestinationCities();
   const editable = canEditUpdates(user);
   const history = await auditTrail(row.id, user);
   const deleteRequested = await blDeleteRequested(row.id);
@@ -81,6 +82,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
         <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
         <FileForm
           mode="edit"
+          destinations={destinations}
           id={row.id}
           flags={row.flags}
           initial={{
@@ -123,7 +125,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <p>Received {row.dateReceived || "—"} · ETA {row.eta || "—"} · Gate in {row.gateInDate || "—"}</p>
           <EstimatedDischargeNote show={showsEstimatedDischargeNote(row)} />
           <p>This login can view the file. The updates team records changes.</p>
-          {canCorrectFinalDestination(user) ? <DestinationTownForm blId={row.id} initial={row.finalDestinationTown || ""} /> : <p>Final Destination Town: {row.finalDestinationTown || "—"}</p>}
+          {canCorrectFinalDestination(user) ? <DestinationTownForm blId={row.id} initial={row.finalDestinationTown || ""} destinations={destinations} /> : <p>Final Destination Town: {row.finalDestinationTown || "—"}</p>}
         </section>
       )}
       {row.discharged ? (
