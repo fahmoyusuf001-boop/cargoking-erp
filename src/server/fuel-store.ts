@@ -8,12 +8,14 @@ import {
   fuelContainerKey,
   fuelTotal,
   priorFuelWarning,
+  truckFuelDetails,
+  truckPlateKey,
   validateFuelRecord,
   type EpraPriceRow,
   type FuelRecordView,
 } from "@/lib/fuel-records";
-import { canCreateFuelRecord, canManageFuelRecords, canRegisterFuelTruck, canSeeFuelRecords } from "@/lib/permissions";
-import { TRUCK_NOT_REGISTERED, normaliseTruckNumber } from "@/lib/fuel-records";
+import { canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords } from "@/lib/permissions";
+import { TRUCK_NOT_REGISTERED } from "@/lib/fuel-records";
 import type { Principal } from "@/lib/permissions";
 
 function num(value: { toString(): string } | number | null | undefined): number {
@@ -72,7 +74,7 @@ export async function fuelDeskData() {
     prisma.fuelRecord.findMany({ orderBy: [{ fuelingDate: "desc" }, { createdAt: "desc" }] }),
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
     latestEpraPrice(),
-    prisma.registeredTruck.findMany({ orderBy: { truckNumber: "asc" } }),
+    prisma.truck.findMany({ orderBy: { registration: "asc" } }),
     prisma.fuelRecord.findMany({ distinct: ["approvedBy"], select: { approvedBy: true }, orderBy: { approvedBy: "asc" } }),
   ]);
   return {
@@ -81,34 +83,23 @@ export async function fuelDeskData() {
     price,
     priceActive: epraPriceActive(price),
     cycleStart: epraCycleStart(),
-    trucks: trucks.map((truck) => ({
-      id: truck.id,
-      registration: truck.truckNumber,
-      owner: truck.truckOwner,
-      company: truck.truckCompany,
-      active: truck.active,
-    })),
+    trucks: trucks.flatMap((truck) => {
+      const details = truckFuelDetails(truck);
+      if (!details) return [];
+      return [{ id: truck.id, registration: truck.registration, owner: details.owner, company: details.company, active: true }];
+    }),
     approvers: approvers.map((row) => row.approvedBy).filter(Boolean),
   };
 }
 
-export async function saveRegisteredTruck(user: Principal, input: { id?: string; truckNumber?: string; truckOwner?: string; truckCompany?: string; active?: boolean }) {
-  if (!canRegisterFuelTruck(user)) throw Object.assign(new Error("Only Admin or Transport office staff can register a truck."), { status: 403 });
-  if (input.id && !canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can edit or deactivate a registered truck."), { status: 403 });
-  const truckNumber = normaliseTruckNumber(input.truckNumber || "");
-  const truckOwner = String(input.truckOwner || "").trim();
-  const truckCompany = String(input.truckCompany || "").trim();
-  if (!truckNumber) throw Object.assign(new Error("Truck Number is required."), { status: 400 });
-  if (!truckOwner) throw Object.assign(new Error("Truck Owner is required."), { status: 400 });
-  if (!truckCompany) throw Object.assign(new Error("Truck Company is required."), { status: 400 });
-  await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
-  if (input.id) {
-    return prisma.registeredTruck.update({
-      where: { id: input.id },
-      data: { truckNumber, truckOwner, truckCompany, active: input.active !== false },
-    });
-  }
-  return prisma.registeredTruck.create({ data: { truckNumber, truckOwner, truckCompany, active: true } });
+async function fuelTruck(fields: Record<string, string>) {
+  const id = fields.truckId || fields.registeredTruckId || "";
+  const truck = id
+    ? await prisma.truck.findUnique({ where: { id } })
+    : await prisma.truck.findUnique({ where: { registration: truckPlateKey(fields.truckNumber || "") } });
+  const details = truck ? truckFuelDetails(truck) : null;
+  if (!truck || !details) throw Object.assign(new Error(TRUCK_NOT_REGISTERED), { status: 400 });
+  return { truck, details };
 }
 
 export async function saveEpraPrice(user: Principal, input: { pricePerLitre?: string; confirmSame?: boolean }) {
@@ -164,24 +155,21 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
   if (!canCreateFuelRecord(user)) throw Object.assign(new Error("You cannot record fuel."), { status: 403 });
   const price = await latestEpraPrice();
   if (!epraPriceActive(price, now)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
-  const registered = fields.registeredTruckId
-    ? await prisma.registeredTruck.findUnique({ where: { id: fields.registeredTruckId } })
-    : await prisma.registeredTruck.findUnique({ where: { truckNumber: normaliseTruckNumber(fields.truckNumber || "") } });
-  if (!registered || !registered.active) throw Object.assign(new Error(TRUCK_NOT_REGISTERED), { status: 400 });
+  const { truck: registered, details } = await fuelTruck(fields);
   const givenBy = canManageFuelRecords(user) ? (fields.givenBy || user.name) : user.name;
   const pricePerLitre = price!.pricePerLitre;
-  const snapshot = { ...fields, truckNumber: registered.truckNumber, truckOwner: registered.truckOwner, truckCompany: registered.truckCompany, givenBy, pricePerLitre };
+  const snapshot = { ...fields, truckNumber: registered.registration, truckOwner: details.owner, truckCompany: details.company, givenBy, pricePerLitre };
   const problem = validateFuelRecord(snapshot);
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
   const linked = await linkedContainer(fields.containerNumber);
   const row = await prisma.fuelRecord.create({
     data: {
-      registeredTruckId: registered.id,
+      truckId: registered.id,
       fuelingDate: fields.fuelingDate || nairobiToday(now),
-      truckNumber: registered.truckNumber,
-      truckOwner: registered.truckOwner,
-      truckCompany: registered.truckCompany,
+      truckNumber: registered.registration,
+      truckOwner: details.owner,
+      truckCompany: details.company,
       containerNumber: fields.containerNumber.trim().toUpperCase(),
       containerKey: fuelContainerKey(fields.containerNumber),
       blNumber: linked?.bl.blNumber || "",
@@ -203,24 +191,19 @@ export async function updateFuelRecord(user: Principal, id: string, fields: Reco
   const existing = await prisma.fuelRecord.findUnique({ where: { id } });
   if (!existing) throw Object.assign(new Error("Fuel record not found."), { status: 404 });
   const pricePerLitre = Number(existing.pricePerLitre);
-  const registered = fields.registeredTruckId
-    ? await prisma.registeredTruck.findUnique({ where: { id: fields.registeredTruckId } })
-    : existing.registeredTruckId
-      ? await prisma.registeredTruck.findUnique({ where: { id: existing.registeredTruckId } })
-      : null;
-  if (!registered) throw Object.assign(new Error(TRUCK_NOT_REGISTERED), { status: 400 });
-  const problem = validateFuelRecord({ ...fields, truckNumber: registered.truckNumber, truckOwner: registered.truckOwner, truckCompany: registered.truckCompany, pricePerLitre, givenBy: fields.givenBy || existing.givenBy });
+  const { truck: registered, details } = await fuelTruck({ ...fields, truckId: fields.truckId || fields.registeredTruckId || existing.truckId || "" });
+  const problem = validateFuelRecord({ ...fields, truckNumber: registered.registration, truckOwner: details.owner, truckCompany: details.company, pricePerLitre, givenBy: fields.givenBy || existing.givenBy });
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
   const linked = await linkedContainer(fields.containerNumber);
   const row = await prisma.fuelRecord.update({
     where: { id },
     data: {
-      registeredTruckId: registered.id,
+      truckId: registered.id,
       fuelingDate: fields.fuelingDate,
-      truckNumber: registered.truckNumber,
-      truckOwner: registered.truckOwner,
-      truckCompany: registered.truckCompany,
+      truckNumber: registered.registration,
+      truckOwner: details.owner,
+      truckCompany: details.company,
       containerNumber: fields.containerNumber.trim().toUpperCase(),
       containerKey: fuelContainerKey(fields.containerNumber),
       blNumber: linked?.bl.blNumber || "",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { nairobiToday } from "@/lib/dates";
 import {
@@ -9,8 +10,8 @@ import {
   fuelMonthSummary,
   fuelTotal,
   groupFuelByCompany,
-  normaliseTruckNumber,
   recordsInMonth,
+  truckPlateKey,
   TRUCK_NOT_REGISTERED_NOTICE,
   type EpraPriceRow,
   type FuelRecordView,
@@ -20,7 +21,6 @@ type TruckChoice = { id: string; registration: string; owner: string; company: s
 
 export function FuelRecords({
   records,
-  companies,
   trucks,
   approvers,
   canRegister,
@@ -33,7 +33,6 @@ export function FuelRecords({
   fuelOnly,
 }: {
   records: FuelRecordView[];
-  companies: string[];
   trucks: TruckChoice[];
   approvers: string[];
   canRegister: boolean;
@@ -56,7 +55,7 @@ export function FuelRecords({
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     fuelingDate: today,
-    registeredTruckId: "",
+    truckId: "",
     truckNumber: "",
     truckOwner: "",
     truckCompany: "",
@@ -70,8 +69,8 @@ export function FuelRecords({
   const [editId, setEditId] = useState("");
   const [truckQuery, setTruckQuery] = useState("");
   const activeTrucks = trucks.filter((truck) => truck.active);
-  const truckMatches = activeTrucks.filter((truck) => !truckQuery.trim() || truck.registration.includes(normaliseTruckNumber(truckQuery)) || truck.registration.toLowerCase().includes(truckQuery.trim().toLowerCase()));
-  const pickedTruck = activeTrucks.find((truck) => truck.id === form.registeredTruckId) || null;
+  const truckMatches = activeTrucks.filter((truck) => !truckQuery.trim() || truckPlateKey(truck.registration).includes(truckPlateKey(truckQuery)));
+  const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId) || null;
   const pricePerLitre = price?.pricePerLitre || 0;
   const litres = Number(form.litres) || 0;
   const total = fuelTotal(litres, pricePerLitre);
@@ -102,7 +101,7 @@ export function FuelRecords({
     setError("");
     setOk("");
     if (!priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
-    if (!form.registeredTruckId) { setError(TRUCK_NOT_REGISTERED_NOTICE); return; }
+    if (!form.truckId) { setError(TRUCK_NOT_REGISTERED_NOTICE); return; }
     if (link.warning && !confirmSecond) { setError(link.warning); return; }
     setBusy(true);
     const response = await fetch("/api/fuel", {
@@ -133,22 +132,11 @@ export function FuelRecords({
     router.refresh();
   }
 
-  async function addCompany(name: string) {
-    const response = await fetch("/api/fuel/company", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    const body = await response.json() as { error?: string };
-    if (!response.ok) { setError(body.error || "Could not save the company"); return; }
-    router.refresh();
-  }
-
   function startEdit(row: FuelRecordView) {
     setEditId(row.id);
     setForm({
       fuelingDate: row.fuelingDate,
-      registeredTruckId: trucks.find((truck) => truck.registration === row.truckNumber)?.id || "",
+      truckId: trucks.find((truck) => truck.registration === row.truckNumber)?.id || "",
       truckNumber: row.truckNumber,
       truckOwner: row.truckOwner,
       truckCompany: row.truckCompany,
@@ -201,8 +189,8 @@ export function FuelRecords({
         </div>
       </div>
       {!priceActive ? <p className="flash bad">{EPRA_PRICE_EXPIRED}</p> : null}
-      {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} onSave={savePrice} onCompany={addCompany} /> : null}
-      {canRegister ? <TruckRegistry trucks={trucks} companies={companies} canEdit={canManage} onSaved={() => router.refresh()} onError={setError} /> : null}
+      {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} onSave={savePrice} /> : null}
+      {canRegister ? <p className="muted"><Link href="/transport">Manage trucks in Register new truck</Link></p> : null}
       {!fuelOnly ? (
         <>
           <div className="fuel-summary">
@@ -228,13 +216,13 @@ export function FuelRecords({
           <h2>{fuelOnly ? "Record Fuel" : "Record Fuel"}</h2>
           <label className="field">Fueling Date<input type="date" required value={form.fuelingDate} onChange={(event) => set("fuelingDate", event.target.value)} /></label>
           <label className="field">Truck Number
-            <input value={truckQuery} onChange={(event) => { setTruckQuery(event.target.value); setForm((current) => ({ ...current, registeredTruckId: "", truckNumber: "", truckOwner: "", truckCompany: "" })); }} placeholder="Search registered truck" />
+            <input value={truckQuery} onChange={(event) => { setTruckQuery(event.target.value); setForm((current) => ({ ...current, truckId: "", truckNumber: "", truckOwner: "", truckCompany: "" })); }} placeholder="Search registered truck" />
           </label>
           <label className="field">Registered truck
-            <select required value={form.registeredTruckId} onChange={(event) => {
+            <select required value={form.truckId} onChange={(event) => {
               const truck = activeTrucks.find((item) => item.id === event.target.value);
               setTruckQuery(truck?.registration || "");
-              setForm((current) => ({ ...current, registeredTruckId: truck?.id || "", truckNumber: truck?.registration || "", truckOwner: truck?.owner || "", truckCompany: truck?.company || "" }));
+              setForm((current) => ({ ...current, truckId: truck?.id || "", truckNumber: truck?.registration || "", truckOwner: truck?.owner || "", truckCompany: truck?.company || "" }));
             }}>
               <option value="">Choose a registered truck</option>
               {truckMatches.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}</option>)}
@@ -280,63 +268,8 @@ export function FuelRecords({
   );
 }
 
-function TruckRegistry({ trucks, companies, canEdit, onSaved, onError }: { trucks: TruckChoice[]; companies: string[]; canEdit: boolean; onSaved: () => void; onError: (message: string) => void }) {
-  const [truckNumber, setTruckNumber] = useState("");
-  const [truckOwner, setTruckOwner] = useState("");
-  const [truckCompany, setTruckCompany] = useState(companies[0] || "");
-  const [editingId, setEditingId] = useState("");
-  async function save(id?: string, active = true) {
-    const response = await fetch("/api/fuel/truck", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ id: id || editingId || undefined, truckNumber, truckOwner, truckCompany, active: active ? "1" : "0" }),
-    });
-    const body = await response.json() as { error?: string };
-    if (!response.ok) { onError(body.error || "Could not save the truck"); return; }
-    setTruckNumber("");
-    setTruckOwner("");
-    setEditingId("");
-    onSaved();
-  }
-  return (
-    <section className="section">
-      <h2>Registered trucks</h2>
-      <p>Every truck must be registered before fuel can be given. Pump attendants pick from this list only.</p>
-      <div className="row">
-        <label className="field">Truck Number<input value={truckNumber} onChange={(event) => setTruckNumber(event.target.value)} placeholder="KDD 281R" /></label>
-        <label className="field">Truck Owner<input value={truckOwner} onChange={(event) => setTruckOwner(event.target.value)} /></label>
-        <label className="field">Truck Company
-          <select value={truckCompany} onChange={(event) => setTruckCompany(event.target.value)}>
-            {companies.map((company) => <option key={company}>{company}</option>)}
-          </select>
-        </label>
-        <button className="btn" type="button" onClick={() => save()}>{editingId ? "Save truck" : "Register truck"}</button>
-      </div>
-      <table>
-        <thead><tr><th>Truck Number</th><th>Truck Owner</th><th>Truck Company</th><th>Status</th>{canEdit ? <th></th> : null}</tr></thead>
-        <tbody>
-          {trucks.map((truck) => (
-            <tr key={truck.id}>
-              <td>{truck.registration}</td>
-              <td>{truck.owner}</td>
-              <td>{truck.company}</td>
-              <td>{truck.active ? "Active" : "Inactive"}</td>
-              {canEdit ? <td><button className="btn secondary tiny" type="button" onClick={() => { setEditingId(truck.id); setTruckNumber(truck.registration); setTruckOwner(truck.owner); setTruckCompany(truck.company); }}>Edit</button> <button className="btn secondary tiny" type="button" onClick={async () => {
-                const response = await fetch("/api/fuel/truck", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ id: truck.id, truckNumber: truck.registration, truckOwner: truck.owner, truckCompany: truck.company, active: truck.active ? "0" : "1" }) });
-                if (!response.ok) { const body = await response.json() as { error?: string }; onError(body.error || "Could not update the truck"); return; }
-                onSaved();
-              }}>{truck.active ? "Deactivate" : "Activate"}</button></td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
-function AdminPrice({ price, cycleStart, active, onSave, onCompany }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; onSave: (confirmSame: boolean, price: string) => void; onCompany: (name: string) => void }) {
+function AdminPrice({ price, cycleStart, active, onSave }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; onSave: (confirmSame: boolean, price: string) => void }) {
   const [value, setValue] = useState(price ? String(price.pricePerLitre) : "");
-  const [company, setCompany] = useState("");
   return (
     <section className="section">
       <h2>EPRA pump price</h2>
@@ -345,10 +278,6 @@ function AdminPrice({ price, cycleStart, active, onSave, onCompany }: { price: E
         <label className="field">Price per Litre (KES)<input value={value} onChange={(event) => setValue(event.target.value)} /></label>
         <button className="btn" type="button" onClick={() => onSave(false, value)}>Save price</button>
         <button className="btn secondary" type="button" onClick={() => onSave(true, value)} disabled={!price}>Confirm same price for this cycle</button>
-      </div>
-      <div className="row">
-        <label className="field">Add truck company<input value={company} onChange={(event) => setCompany(event.target.value)} /></label>
-        <button className="btn secondary" type="button" onClick={() => { onCompany(company); setCompany(""); }}>Add company</button>
       </div>
     </section>
   );

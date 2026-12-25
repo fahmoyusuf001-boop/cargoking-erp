@@ -30,6 +30,7 @@ import {
   emptyReturnLabel,
   tripAmountIssue,
   normaliseContainer,
+  fleetOwnerFromCompany,
   ownTruck,
   ownerKey,
   ownerLabel,
@@ -103,13 +104,18 @@ export async function listTrucks(type?: string) {
 export async function registerTruck(actor: Principal, input: Record<string, string>) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
-  const plate = text(input, "plate").replace(/\s+/g, "").toUpperCase();
-  if (!plate) throw new OfficeError("Plate is required");
+  const plate = (text(input, "truckNumber") || text(input, "plate")).replace(/\s+/g, "").toUpperCase();
+  if (!plate) throw new OfficeError("Truck Number is required");
+  const ownerName = text(input, "ownerName");
+  if (!ownerName) throw new OfficeError("Truck Owner is required");
+  const truckCompany = text(input, "truckCompany") || text(input, "ownerOther") || text(input, "ownerCompany");
+  if (!truckCompany) throw new OfficeError("Truck Company is required");
   const phone = text(input, "ownerPhone");
   if (!phone) throw new OfficeError("Owner phone is required");
-  const company = text(input, "ownerCompany").toUpperCase();
-  if (!["CARGOKING", "NEXUS", "OTHER"].includes(company)) throw new OfficeError("Choose the owner company");
-  if (company === "OTHER" && !text(input, "ownerOther")) throw new OfficeError("Specify the owner company");
+  const mapped = fleetOwnerFromCompany(truckCompany);
+  const company = mapped.ownerCompany;
+  const ownerOther = mapped.ownerOther;
+  await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
   const type = text(input, "truckType") === "Skeleton" ? "Skeleton" : "Flatbed";
   const driver = text(input, "driverName")
     ? await prisma.driver.create({
@@ -132,13 +138,15 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
       year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
       chassisNumber: text(input, "chassisNumber") || null,
       ownerCompany: company,
-      ownerOther: text(input, "ownerOther") || null,
-      ownerName: text(input, "ownerName") || null,
+      ownerOther,
+      ownerName,
+      truckCompany,
       ownerIdNo: text(input, "ownerIdNo") || null,
       kraPin: text(input, "kraPin") || null,
       ownerPhone: phone,
-      transporterName: ownerLabel(company, text(input, "ownerOther"), text(input, "ownerName")),
+      transporterName: ownerLabel(company, ownerOther, ownerName),
       driverId: driver?.id,
+      status: "AVAILABLE",
     },
     update: {
       truckType: type,
@@ -148,12 +156,13 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
       year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
       chassisNumber: text(input, "chassisNumber") || null,
       ownerCompany: company,
-      ownerOther: text(input, "ownerOther") || null,
-      ownerName: text(input, "ownerName") || null,
+      ownerOther,
+      ownerName,
+      truckCompany,
       ownerIdNo: text(input, "ownerIdNo") || null,
       kraPin: text(input, "kraPin") || null,
       ownerPhone: phone,
-      transporterName: ownerLabel(company, text(input, "ownerOther"), text(input, "ownerName")),
+      transporterName: ownerLabel(company, ownerOther, ownerName),
       driverId: driver?.id,
     },
   });
@@ -161,6 +170,39 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
   const { clearRegisteredTruckAlerts } = await import("@/server/field-check");
   await clearRegisteredTruckAlerts();
   return truck;
+}
+
+export async function updateTruckRegistry(actor: Principal, input: Record<string, string>) {
+  assertTransport(actor);
+  if (!isAdmin(actor) && !isSuperAdmin(actor)) throw new OfficeError("Only Admin can edit or deactivate a truck.", 403);
+  const id = text(input, "id");
+  const truck = id ? await prisma.truck.findUnique({ where: { id } }) : null;
+  if (!truck) throw new OfficeError("Truck not found", 404);
+  if (text(input, "action") === "deactivate" || text(input, "action") === "activate") {
+    const status = text(input, "action") === "deactivate" ? "INACTIVE" : "AVAILABLE";
+    const saved = await prisma.truck.update({ where: { id: truck.id }, data: { status } });
+    await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `${status === "INACTIVE" ? "Deactivated" : "Activated"} truck ${truck.registration}` });
+    return saved;
+  }
+  const ownerName = text(input, "ownerName");
+  const truckCompany = text(input, "truckCompany");
+  if (!ownerName) throw new OfficeError("Truck Owner is required");
+  if (!truckCompany) throw new OfficeError("Truck Company is required");
+  const mapped = fleetOwnerFromCompany(truckCompany);
+  await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
+  const saved = await prisma.truck.update({
+    where: { id: truck.id },
+    data: {
+      ownerName,
+      truckCompany,
+      ownerCompany: mapped.ownerCompany,
+      ownerOther: mapped.ownerOther,
+      ownFleet: mapped.ownerCompany === "CARGOKING",
+      transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
+    },
+  });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Updated truck ${truck.registration}` });
+  return saved;
 }
 
 async function containerCatalog() {

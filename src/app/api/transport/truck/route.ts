@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { registerTruck } from "@/server/transport-store";
+import { registerTruck, updateTruckRegistry } from "@/server/transport-store";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -9,10 +9,11 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const fields = Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   try {
-    await registerTruck(user, fields);
+    if (fields.action === "edit" || fields.action === "deactivate" || fields.action === "activate") await updateTruckRegistry(user, fields);
+    else await registerTruck(user, fields);
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, "/transport");
     throw error;
   }
-  return respond(req, 200, "Truck registered", "/transport");
+  return respond(req, 200, fields.action === "deactivate" ? "Truck deactivated" : fields.action === "activate" ? "Truck activated" : fields.action === "edit" ? "Truck updated" : "Truck registered", "/transport");
 }

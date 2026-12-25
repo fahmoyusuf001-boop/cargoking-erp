@@ -107,11 +107,11 @@ describe("registered trucks", () => {
     expect(blocked.status).toBe(400);
     expect(await blocked.json()).toEqual({ error: TRUCK_NOT_REGISTERED });
 
-    vi.mocked(store.createFuelRecord).mockResolvedValueOnce(sample({ truckNumber: "KDD 281R", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }));
+    vi.mocked(store.createFuelRecord).mockResolvedValueOnce(sample({ truckNumber: "KDD281R", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }));
     const saved = await POST(new Request("http://local/api/fuel", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ registeredTruckId: "truck-1", litres: "120" }),
+      body: JSON.stringify({ truckId: "truck-1", litres: "120" }),
     }));
     expect(saved.status).toBe(200);
     const body = await saved.json() as { record: { truckOwner: string; truckCompany: string } };

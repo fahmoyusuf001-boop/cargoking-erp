@@ -15,7 +15,6 @@ export default async function FuelRecordsPage() {
       <TransportTabs active="fuel" fuelOnly={fuelOnly} />
       <FuelRecords
         records={data.records}
-        companies={data.companies}
         trucks={data.trucks}
         approvers={data.approvers}
         canRegister={canRegisterFuelTruck(user)}

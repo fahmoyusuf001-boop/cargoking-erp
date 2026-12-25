@@ -8,6 +8,19 @@ export const TRUCK_NOT_REGISTERED_NOTICE = "Truck not registered — no fuel all
 export function normaliseTruckNumber(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
 }
+
+export function truckPlateKey(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase();
+}
+
+export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; status?: string | null }): { owner: string; company: string } | null {
+  const status = (truck.status || "").toUpperCase();
+  if (status === "INACTIVE" || status === "RETIRED") return null;
+  const owner = (truck.ownerName || "").trim();
+  const company = (truck.truckCompany || "").trim();
+  if (!owner || !company) return null;
+  return { owner, company };
+}
 export const FUEL_COMPANY_DEFAULTS = ["Cargoking Express Limited", "BSH Logistics"];
 
 export type FuelRecordView = {

@@ -68,6 +68,14 @@ export function ownTruck(company: string | null | undefined): boolean {
   return (company || "").toUpperCase() === "CARGOKING";
 }
 
+/** Map an Admin-managed truck company name onto the existing Transport owner keys. */
+export function fleetOwnerFromCompany(company: string): { ownerCompany: OwnerCompany; ownerOther: string | null } {
+  const key = company.trim().toLowerCase();
+  if (key.includes("cargoking")) return { ownerCompany: "CARGOKING", ownerOther: null };
+  if (key === "nexus" || key.startsWith("nexus ")) return { ownerCompany: "NEXUS", ownerOther: null };
+  return { ownerCompany: "OTHER", ownerOther: company.trim() };
+}
+
 /** Trimmed, collapsed, case-insensitive owner name so "SALIM" and "Salim " stay one company. */
 export function ownerKey(name: string | null | undefined): string {
   return (name || "").trim().replace(/\s+/g, " ").toLowerCase();

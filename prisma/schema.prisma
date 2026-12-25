@@ -491,6 +491,7 @@ model Truck {
   ownerCompany     String?
   ownerOther       String?
   ownerName        String?
+  truckCompany     String?
   ownerIdNo        String?
   kraPin           String?
   ownerPhone       String?
@@ -500,6 +501,7 @@ model Truck {
   trips            Trip[]
   fieldLoads       FieldLoadingTruck[]
   delays           TruckDelay[]
+  fuelRecords      FuelRecord[]
 }
 
 model Driver {
@@ -1544,23 +1546,10 @@ model EpraFuelPrice {
   @@index([cycleStart])
 }
 
-model RegisteredTruck {
-  id           String   @id @default(cuid())
-  truckNumber  String   @unique
-  truckOwner   String
-  truckCompany String
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  fuelRecords  FuelRecord[]
-
-  @@index([truckCompany])
-}
-
 model FuelRecord {
-  id                String   @id @default(cuid())
-  registeredTruckId String?
-  registeredTruck   RegisteredTruck? @relation(fields: [registeredTruckId], references: [id])
+  id              String   @id @default(cuid())
+  truckId         String?
+  truck           Truck?   @relation(fields: [truckId], references: [id])
   fuelingDate     String
   truckNumber     String
   truckOwner      String
@@ -1584,4 +1573,5 @@ model FuelRecord {
   @@index([containerKey])
   @@index([truckCompany])
   @@index([truckNumber])
+  @@index([truckId])
 }
