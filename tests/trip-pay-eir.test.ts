@@ -11,6 +11,7 @@ vi.mock("@/lib/prisma", () => ({
     billOfLading: { findMany: vi.fn() },
     fieldLoading: { findMany: vi.fn() },
     officeAlert: { findMany: vi.fn() },
+    fuelRecord: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
@@ -64,6 +65,7 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.fieldLoading.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.officeAlert.findMany).mockReset();
     vi.mocked(prisma.officeAlert.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([] as never);
   });
 
   it("blocks Accounts, Admin and Super Admin from paying a container trip without an EIR", async () => {
@@ -94,6 +96,8 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.truck.findFirst).mockResolvedValue({ id: "truck1", registration: "KAA1", ownerCompany: "OTHER", ownFleet: false, driverId: null, trips: [] } as never);
     vi.mocked(prisma.trip.create).mockResolvedValue({ id: "trip2" } as never);
     await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000" });
+    vi.mocked(prisma.fuelRecord.findMany).mockResolvedValueOnce([{ litres: 300, pricePerLitre: 185.5, totalCost: 55650, truckNumber: "KAA1", fuelingDate: "2026-12-20" }] as never);
+    await expect(recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000", fuelPaid: "no" })).rejects.toMatchObject({ status: 400 });
     expect(prisma.truck.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       include: { trips: { where: { open: true }, select: { id: true } } },
     }));

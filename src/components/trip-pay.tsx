@@ -8,6 +8,7 @@ export type PayableTrip = {
   date: string;
   container: string;
   fuelBadge?: string;
+  pumpFuelBlock?: string;
   blNumber: string;
   containerBadge?: string;
   client: string;
@@ -33,7 +34,7 @@ function ksh(value: number) {
 }
 
 export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; back: string; today: string }) {
-  const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row));
+  const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row) && !row.pumpFuelBlock);
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState("");
   const [draft, setDraft] = useState({ base: "", extra: "", fuel: "" });
@@ -83,12 +84,22 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
             {rows.map((row) => (
               <tr key={row.id}>
                 <td>
-                  {row.paid ? <span className="pill green">Paid</span> : canPay && row.net > 0 && tripEirReady(row) ? <input type="checkbox" aria-label={`Select ${row.truckLabel}`} checked={picked.includes(row.id)} onChange={() => toggle(row.id)} /> : null}
+                  {row.paid ? <span className="pill green">Paid</span> : canPay && row.net > 0 && tripEirReady(row) && !row.pumpFuelBlock ? <input type="checkbox" aria-label={`Select ${row.truckLabel}`} checked={picked.includes(row.id)} onChange={() => toggle(row.id)} /> : null}
                 </td>
                 <td>{row.alert ? <span title={`${row.blNumber} still has a container not loaded`}>⚠️</span> : null}</td>
                 <td>{row.date}</td>
                 <td>{row.truckLabel}</td>
-                <td>{row.container}{row.fuelBadge ? <span className="pill green"> {row.fuelBadge}</span> : null}</td>
+                <td>
+                  {row.container}{row.fuelBadge ? <span className="pill green"> {row.fuelBadge}</span> : null}
+                  {row.pumpFuelBlock ? <small className="flash bad" style={{ display: "block" }}>{row.pumpFuelBlock}</small> : null}
+                  {row.pumpFuelBlock && canEdit && !row.paid ? (
+                    <form action="/api/transport/pump-fuel" method="post">
+                      <input type="hidden" name="tripId" value={row.id} />
+                      <input type="hidden" name="back" value={back} />
+                      <button className="btn tiny" type="submit">Apply pump fuel</button>
+                    </form>
+                  ) : null}
+                </td>
                 <td>
                   {tripEirReady(row) ? (
                     <span className="pill green">{emptyReturnLabel({ containerId: row.containerId, eirAttached: Boolean(row.eirAttached) })}</span>

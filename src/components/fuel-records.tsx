@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { nairobiToday } from "@/lib/dates";
 import {
   EPRA_PRICE_EXPIRED,
+  fuelConsumptionAnalytics,
   fuelMonthLabel,
   fuelMonthSummary,
   fuelTotal,
@@ -81,6 +82,7 @@ export function FuelRecords({
     return scoped.filter((row) => [row.truckNumber, row.truckOwner, row.truckCompany, row.containerNumber, row.blNumber, row.consignee, row.approvedBy, row.givenBy].join(" ").toLowerCase().includes(q));
   }, [records, month, allMonths, query]);
   const summary = fuelMonthSummary(visible);
+  const analytics = canManage && !allMonths ? fuelConsumptionAnalytics(records, month) : null;
   const groups = groupFuelByCompany(visible);
 
   function set<K extends keyof typeof form>(key: K, value: string) {
@@ -170,7 +172,10 @@ export function FuelRecords({
         .fuel-phone .fuel-submit { width: 100%; min-height: 56px; font-size: 20px; margin-top: 8px; }
         .fuel-phone .fuel-form { display: flex; flex-direction: column; gap: 12px; }
         .fuel-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-        .fuel-summary div { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+        .fuel-summary div { display: flex; flex-direction: column; gap: 8px; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+        .fuel-summary span, .fuel-summary b { display: block; }
+        .fuel-bar { height: 10px; background: #e6eef5; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+        .fuel-bar span { display: block; height: 100%; background: #0b3a67; }
         @media (max-width: 430px) {
           .fuel-head img { width: 52px; height: 52px; }
           .fuel-desk label.field input, .fuel-desk label.field select { min-height: 48px; font-size: 16px; }
@@ -209,6 +214,7 @@ export function FuelRecords({
             <label><input type="checkbox" checked={allMonths} onChange={(event) => setAllMonths(event.target.checked)} /> All Months</label>
           </form>
           <p className="muted">{allMonths ? "All months" : fuelMonthLabel(month)}</p>
+          {analytics ? <FuelAnalytics analytics={analytics} /> : null}
         </>
       ) : null}
       {canCreate ? (
@@ -265,6 +271,53 @@ export function FuelRecords({
         <FuelTable rows={fuelOnly ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} compact={fuelOnly} />
       </section>
     </div>
+  );
+}
+
+function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsumptionAnalytics> }) {
+  return (
+    <section className="section">
+      <h2>Fuel consumption</h2>
+      <p>
+        {analytics.peakDay ? `Peak day ${analytics.peakDay.date.split("-").reverse().join("/")} · ${analytics.peakDay.litres.toLocaleString("en-KE")} L. ` : "No fuel recorded this month. "}
+        Month daily average {analytics.dailyAverage.toLocaleString("en-KE")} L/day.
+      </p>
+      <h3>Weekly breakdown</h3>
+      <table>
+        <thead><tr><th>Week</th><th>Fuelings</th><th>Total Litres</th><th>Avg Litres/Day</th><th>Total Spend (KES)</th><th></th></tr></thead>
+        <tbody>
+          {analytics.weeks.map((week) => (
+            <tr key={week.week}>
+              <td>{week.label}</td>
+              <td>{week.fuelings}</td>
+              <td>{week.litres.toLocaleString("en-KE")}</td>
+              <td>{week.avgLitresPerDay.toLocaleString("en-KE")}</td>
+              <td>{week.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+              <td style={{ minWidth: 120 }}>
+                <div className="fuel-bar" aria-hidden="true"><span style={{ width: `${analytics.maxWeekLitres ? Math.round((week.litres / analytics.maxWeekLitres) * 100) : 0}%` }} /></div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>By company</h3>
+      <table>
+        <thead><tr><th>Truck Company</th><th>Total Litres</th><th>Share</th><th>Fuelings</th><th>Total Spend (KES)</th><th>Weekly litres</th></tr></thead>
+        <tbody>
+          {analytics.companies.map((company) => (
+            <tr key={company.company}>
+              <td>{company.company}</td>
+              <td>{company.litres.toLocaleString("en-KE")}</td>
+              <td>{company.share}%</td>
+              <td>{company.fuelings}</td>
+              <td>{company.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+              <td>{company.weeks.map((week) => `W${week.week} ${week.litres}`).join(" · ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!analytics.companies.length ? <p className="muted">No company fuel for this month.</p> : null}
+    </section>
   );
 }
 

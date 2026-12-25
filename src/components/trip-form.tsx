@@ -16,6 +16,11 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
   const [loading, setLoading] = useState("");
   const [fieldWarn, setFieldWarn] = useState("");
   const [fuel, setFuel] = useState(false);
+  const [fuelLitres, setFuelLitres] = useState("");
+  const [fuelPrice, setFuelPrice] = useState("");
+  const [fuelReceipt, setFuelReceipt] = useState("");
+  const [pumpBanner, setPumpBanner] = useState("");
+  const [pumpTruck, setPumpTruck] = useState("");
   const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
   const box = containers.find((item) => item.number === normaliseContainer(container));
   const containerError = container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
@@ -35,6 +40,35 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
     }, 400);
     return () => clearTimeout(handle);
   }, [container, plate, loading]);
+  useEffect(() => {
+    if (!container.trim()) {
+      setPumpBanner("");
+      setPumpTruck("");
+      return;
+    }
+    const handle = setTimeout(() => {
+      fetch(`/api/transport/pump-fuel?container=${encodeURIComponent(container)}`)
+        .then((response) => response.json())
+        .then((body: { banner?: string; summary?: { litres: number; pricePerLitre: number; trucks: string[] } | null }) => {
+          if (!body.summary) {
+            setPumpBanner("");
+            setPumpTruck("");
+            return;
+          }
+          setPumpBanner(body.banner || "");
+          setFuel(true);
+          setFuelLitres(String(body.summary.litres));
+          setFuelPrice(String(body.summary.pricePerLitre));
+          setFuelReceipt((current) => current || "PUMP");
+          setPumpTruck(body.summary.trucks[0] || "");
+        })
+        .catch(() => setPumpBanner(""));
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [container]);
+  useEffect(() => {
+    if (pumpTruck && !plate.trim()) setPlate(pumpTruck);
+  }, [pumpTruck, plate]);
   const listed = rates.find((rate) => cityKey(rate.name) === cityKey(destination));
   const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
   return (
@@ -48,6 +82,7 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
       </label>
       {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
       {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
+      {pumpBanner ? <p className="flash bad" role="alert">{pumpBanner}</p> : null}
       <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
       <label className="field">Truck
         <input name="truck" required list="trucks" value={plate} onChange={(event) => setPlate(event.target.value)} />
@@ -73,16 +108,17 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
       <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required value={base} onChange={(event) => setBase(event.target.value)} /></label>
       {listed?.amount && listed.amount > 0 ? <p className="muted">{overridden ? `Overridden. Current rate is KSh ${listed.amount.toLocaleString("en-KE")}` : "Using the current rate"}</p> : null}
       <label>Fuel paid on behalf
-        <select name="fuelPaid" value={fuel ? "yes" : "no"} onChange={(event) => setFuel(event.target.value === "yes")}>
+        <select name="fuelPaid" value={fuel ? "yes" : "no"} onChange={(event) => setFuel(event.target.value === "yes")} disabled={Boolean(pumpBanner)}>
           <option value="no">No</option>
           <option value="yes">Yes</option>
         </select>
       </label>
+      {pumpBanner ? <input type="hidden" name="fuelPaid" value="yes" /> : null}
       {fuel ? (
         <>
-          <label className="field">Litres<input name="fuelLitres" inputMode="decimal" required /></label>
-          <label className="field">Price per litre<input name="fuelPrice" inputMode="decimal" required /></label>
-          <label className="field">Receipt / pump slip no.<input name="fuelReceipt" required /></label>
+          <label className="field">Litres<input name="fuelLitres" inputMode="decimal" required value={fuelLitres} onChange={(event) => setFuelLitres(event.target.value)} /></label>
+          <label className="field">Price per litre<input name="fuelPrice" inputMode="decimal" required value={fuelPrice} onChange={(event) => setFuelPrice(event.target.value)} /></label>
+          <label className="field">Receipt / pump slip no.<input name="fuelReceipt" required value={fuelReceipt} onChange={(event) => setFuelReceipt(event.target.value)} /></label>
         </>
       ) : null}
       <button className="btn" type="submit">Record trip</button>

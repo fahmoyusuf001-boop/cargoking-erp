@@ -5,7 +5,9 @@ import {
   TRUCK_NOT_REGISTERED,
   epraCycleStart,
   epraPriceActive,
+  fuelConsumptionAnalytics,
   fuelMonthLabel,
+  fuelMonthWeeks,
   fuelPaidByContainer,
   fuelPaidLabel,
   groupFuelByCompany,
@@ -20,6 +22,7 @@ vi.mock("@/server/fuel-store", () => ({
   updateFuelRecord: vi.fn(),
   deleteFuelRecord: vi.fn(),
   fuelDeskData: vi.fn(async () => ({ records: [] })),
+  fuelAnalytics: vi.fn(),
   latestEpraPrice: vi.fn(),
 }));
 
@@ -141,5 +144,52 @@ describe("monthly fuel grouping", () => {
     expect(fuelPaidByContainer([{ containerKey: "MSCU1234567", litres: 200 }, { containerKey: "MSCU1234567", litres: 100 }])).toEqual({ MSCU1234567: 300 });
     expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300 }])).toMatch(/20\/12\/2026/);
     expect(priorFuelWarning([{ fuelingDate: "2026-12-20", litres: 300 }])).toMatch(/300 L/);
+  });
+});
+
+describe("admin fuel consumption analytics", () => {
+  const rows = [
+    sample({ id: "a", fuelingDate: "2026-12-02", truckCompany: "Cargoking Express Limited", litres: 100, totalCost: 18000 }),
+    sample({ id: "b", fuelingDate: "2026-12-20", truckCompany: "Cargoking Express Limited", litres: 300, totalCost: 55650 }),
+    sample({ id: "c", fuelingDate: "2026-12-20", truckCompany: "BSH Logistics", litres: 50, totalCost: 9000 }),
+    sample({ id: "d", fuelingDate: "2026-12-30", truckCompany: "BSH Logistics", litres: 80, totalCost: 14800 }),
+  ];
+
+  it("splits December into weeks and totals company share, peak day, and daily average", () => {
+    expect(fuelMonthWeeks("2026-12").map((week) => week.label)).toEqual([
+      "Week 1: 01/12/2026–07/12/2026",
+      "Week 2: 08/12/2026–14/12/2026",
+      "Week 3: 15/12/2026–21/12/2026",
+      "Week 4: 22/12/2026–28/12/2026",
+      "Week 5: 29/12/2026–31/12/2026",
+    ]);
+    const analytics = fuelConsumptionAnalytics(rows, "2026-12");
+    expect(analytics.weeks[0]).toMatchObject({ fuelings: 1, litres: 100, avgLitresPerDay: 14.29, spend: 18000 });
+    expect(analytics.weeks[2]).toMatchObject({ fuelings: 2, litres: 350, spend: 64650 });
+    expect(analytics.weeks[4]).toMatchObject({ fuelings: 1, litres: 80 });
+    expect(analytics.peakDay).toEqual({ date: "2026-12-20", litres: 350 });
+    expect(analytics.dailyAverage).toBe(17.1);
+    expect(analytics.companies.find((company) => company.company === "Cargoking Express Limited")).toMatchObject({ litres: 400, share: 75.5, fuelings: 2 });
+    expect(analytics.companies.find((company) => company.company === "BSH Logistics")).toMatchObject({ litres: 130, share: 24.5, fuelings: 2 });
+  });
+
+  it("lets Admin load analytics and refuses Pump Attendant and Transport staff", async () => {
+    const { getCurrentUser } = await import("../src/lib/session");
+    const store = await import("../src/server/fuel-store");
+    const analytics = fuelConsumptionAnalytics(rows, "2026-12");
+    vi.mocked(store.fuelAnalytics).mockResolvedValue(analytics);
+    const { GET } = await import("../src/app/api/fuel/analytics/route");
+
+    vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["OWNER"], { name: "Admin" }));
+    const admin = await GET(new Request("http://local/api/fuel/analytics?month=2026-12"));
+    expect(admin.status).toBe(200);
+    expect(await admin.json()).toMatchObject({ month: "2026-12", dailyAverage: 17.1 });
+
+    for (const role of ["PUMP_ATTENDANT", "TRANSPORT_CLERK"] as const) {
+      vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal([role], { name: role }));
+      const denied = await GET(new Request("http://local/api/fuel/analytics?month=2026-12"));
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ error: "Only Admin can view fuel consumption analytics." });
+    }
   });
 });

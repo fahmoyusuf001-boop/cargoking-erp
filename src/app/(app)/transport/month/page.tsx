@@ -9,8 +9,8 @@ import { isNairobiDestination } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
-import { fuelPaidMap } from "@/server/fuel-store";
-import { fuelContainerKey, fuelPaidLabel } from "@/lib/fuel-records";
+import { fuelPaidMap, pumpFuelMap } from "@/server/fuel-store";
+import { fuelContainerKey, fuelPaidLabel, pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 
 function ksh(value: number) {
@@ -24,9 +24,16 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   const month = query.month || nairobiToday().slice(0, 7);
   const report = await monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" });
   const fuelPaid = await fuelPaidMap();
+  const pumpFuel = await pumpFuelMap();
   const fuelBadge = (container: string) => {
     const litres = fuelPaid[fuelContainerKey(container)];
     return litres ? fuelPaidLabel(litres) : "";
+  };
+  const pumpBlock = (row: { container: string; paid: boolean; fuelPaid?: boolean; fuelLitres?: number | null; fuelPrice?: number | null; fuel: number }) => {
+    if (row.paid) return "";
+    const summary = pumpFuel[fuelContainerKey(row.container)] || null;
+    if (!summary || pumpFuelAccounted({ fuelPaid: row.fuelPaid, fuelLitres: row.fuelLitres, fuelPrice: row.fuelPrice, fuelTotal: row.fuel }, summary)) return "";
+    return pumpFuelPaymentMessage(summary);
   };
   const openMatches = query.truck ? await openTripsForPlate(query.truck) : [];
   const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
@@ -71,6 +78,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             date: row.date || "—",
             container: row.container,
             fuelBadge: fuelBadge(row.container),
+            pumpFuelBlock: pumpBlock(row),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,
             client: row.client,
@@ -120,6 +128,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             date: row.date || "—",
             container: row.container,
             fuelBadge: fuelBadge(row.container),
+            pumpFuelBlock: pumpBlock(row),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,
             client: row.client,

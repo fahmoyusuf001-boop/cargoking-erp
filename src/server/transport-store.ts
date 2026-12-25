@@ -43,6 +43,8 @@ import {
   transportGapMessage,
 } from "@/lib/transport";
 import { OfficeError } from "@/server/office-store";
+import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
+import { pumpFuelForContainer } from "@/server/fuel-store";
 import { saveUpload } from "@/server/stored-files";
 import { getSettings } from "@/server/queries";
 
@@ -329,11 +331,16 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   const overridden = rateOverridden(listedAmount, base);
   const nairobi = isNairobiDestination(destination);
   const extra = 0;
+  const pump = await pumpFuelForContainer(number);
   const fuelPaid = input.fuelPaid === "yes";
   const litres = fuelPaid ? num(input.fuelLitres) : 0;
   const price = fuelPaid ? num(input.fuelPrice) : 0;
-  const receipt = fuelPaid ? text(input, "fuelReceipt") : "";
+  const receipt = fuelPaid ? (text(input, "fuelReceipt") || (pump ? "PUMP" : "")) : "";
+  if (pump && !fuelPaid) throw new OfficeError("This container was fueled at the pump. Set Fuel paid on behalf to Yes and record the pump litres and price before saving the trip.");
   if (fuelPaid && (!(litres > 0) || !(price > 0) || !receipt)) throw new OfficeError("Litres, price per litre and the receipt number are required when fuel is paid");
+  if (pump && !pumpFuelAccounted({ fuelPaid, fuelLitres: litres, fuelPrice: price, fuelTotal: fuelCharge(litres, price) }, pump)) {
+    throw new OfficeError(`This container was fueled at the pump (${pump.litres} L · KES ${pump.totalCost.toLocaleString("en-KE")}). Record those litres and the pump price before saving the trip.`);
+  }
   const fuel = fuelCharge(litres, price);
   const payable = 0;
   const driver = text(input, "driverName")
@@ -488,6 +495,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       extra,
       payable: num(trip.transporterExtra),
       fuel,
+      fuelPaid: trip.fuelPaid,
+      fuelLitres: trip.fuelLitres == null ? null : num(trip.fuelLitres),
+      fuelPrice: trip.fuelPrice == null ? null : num(trip.fuelPrice),
       paidAmount,
       paidOn: isoDate(latest?.paidOn),
       mode,
@@ -544,6 +554,7 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
   });
   if (trips.length !== unique.length) throw new OfficeError("A selected trip was not found", 404);
   await assertTripEirs(trips);
+  await assertPumpFuelAccounted(trips);
   const lines = trips.map((trip) => {
     const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
     const amount = netOwed({ base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), paid });
@@ -669,6 +680,28 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
     before,
     after: { base, extra, fuel, net },
   });
+}
+
+async function assertPumpFuelAccounted(trips: { fuelPaid: boolean; fuelLitres: { toString(): string } | number | null; fuelPrice: { toString(): string } | number | null; fuelTotal: { toString(): string } | number | null; container: { number: string } | null }[]) {
+  for (const trip of trips) {
+    const pump = trip.container?.number ? await pumpFuelForContainer(trip.container.number) : null;
+    if (!pumpFuelAccounted({ fuelPaid: trip.fuelPaid, fuelLitres: num(trip.fuelLitres), fuelPrice: num(trip.fuelPrice), fuelTotal: num(trip.fuelTotal) }, pump)) {
+      throw new OfficeError(pumpFuelPaymentMessage(pump!));
+    }
+  }
+}
+
+export async function applyPumpFuel(actor: Principal, tripId: string) {
+  assertTransport(actor);
+  if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, container: true } });
+  if (!trip) throw new OfficeError("Trip not found", 404);
+  const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
+  if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
+  const pump = trip.container?.number ? await pumpFuelForContainer(trip.container.number) : null;
+  if (!pump) throw new OfficeError("This container has no pump fuel record.");
+  await applyFuel(trip.id, { litres: pump.litres, price: pump.pricePerLitre, receipt: trip.fuelReceipt || "PUMP", paid: true }, num(trip.baseRate), num(trip.extraTransport));
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: trip.id, blId: trip.blId, module: "TRANSPORT", moneyRecord: true, summary: `Pump fuel applied: ${pump.litres} L at KES ${pump.pricePerLitre}` });
 }
 
 async function assertTripEirs(trips: { containerId: string | null }[]) {

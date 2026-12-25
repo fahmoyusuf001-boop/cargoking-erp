@@ -7,6 +7,9 @@ import {
   epraPriceActive,
   fuelContainerKey,
   fuelTotal,
+  fuelConsumptionAnalytics,
+  pumpFuelSummary,
+  type PumpFuelSummary,
   priorFuelWarning,
   truckFuelDetails,
   truckPlateKey,
@@ -222,6 +225,48 @@ export async function updateFuelRecord(user: Principal, id: string, fields: Reco
 export async function deleteFuelRecord(user: Principal, id: string) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can delete a fuel record."), { status: 403 });
   await prisma.fuelRecord.delete({ where: { id } });
+}
+
+export async function pumpFuelForContainer(containerNumber: string): Promise<PumpFuelSummary | null> {
+  const key = fuelContainerKey(containerNumber);
+  if (!key) return null;
+  const rows = await prisma.fuelRecord.findMany({ where: { containerKey: key }, orderBy: { fuelingDate: "asc" } });
+  return pumpFuelSummary(rows.map((row) => ({
+    litres: num(row.litres),
+    pricePerLitre: num(row.pricePerLitre),
+    totalCost: num(row.totalCost),
+    truckNumber: row.truckNumber,
+    fuelingDate: row.fuelingDate,
+  })));
+}
+
+export async function pumpFuelMap(): Promise<Record<string, PumpFuelSummary>> {
+  const rows = await prisma.fuelRecord.findMany({ orderBy: { fuelingDate: "asc" } });
+  const grouped = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = grouped.get(row.containerKey) || [];
+    list.push(row);
+    grouped.set(row.containerKey, list);
+  }
+  const map: Record<string, PumpFuelSummary> = {};
+  for (const [key, list] of grouped) {
+    const summary = pumpFuelSummary(list.map((row) => ({
+      litres: num(row.litres),
+      pricePerLitre: num(row.pricePerLitre),
+      totalCost: num(row.totalCost),
+      truckNumber: row.truckNumber,
+      fuelingDate: row.fuelingDate,
+    })));
+    if (summary) map[key] = summary;
+  }
+  return map;
+}
+
+export async function fuelAnalytics(user: Principal, month: string) {
+  if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can view fuel consumption analytics."), { status: 403 });
+  const key = /^\d{4}-\d{2}$/.test(month) ? month : nairobiToday().slice(0, 7);
+  const rows = await prisma.fuelRecord.findMany({ orderBy: { fuelingDate: "asc" } });
+  return fuelConsumptionAnalytics(rows.map(view), key);
 }
 
 export async function fuelPaidMap() {
