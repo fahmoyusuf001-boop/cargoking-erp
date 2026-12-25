@@ -4,6 +4,9 @@ import { normaliseContainer } from "@/lib/transport";
 export const EPRA_PRICE_EXPIRED = "Pump price expired — please follow up with Admin to update the latest EPRA price.";
 export const TRUCK_NOT_REGISTERED = "Truck is not registered — no fuel allowed for unregistered trucks.";
 export const TRUCK_NOT_REGISTERED_NOTICE = "Truck not registered — no fuel allowed until office registers this truck.";
+export const CONTAINER_NOT_IN_RECORDS = "Container not in records. Ask the Updates team to update it.";
+export const BL_NOT_IN_RECORDS = "BL not in records. Ask the Updates team to update it.";
+export const ADMIN_RECORD_OVERRIDE = "Admin override: allow saving container/BL not yet in ERP records";
 
 export function normaliseTruckNumber(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();

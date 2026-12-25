@@ -17,6 +17,8 @@ import {
   fuelCargoType,
   looseBlKey,
   priorFuelWarning,
+  CONTAINER_NOT_IN_RECORDS,
+  BL_NOT_IN_RECORDS,
   truckFuelDetails,
   truckPlateKey,
   validateFuelRecord,
@@ -336,13 +338,31 @@ export async function lookupFuelContext(containerNumber: string, truckNumber: st
     plate ? prisma.fuelRecord.findFirst({ where: { truckNumber: { equals: truckNumber.trim(), mode: "insensitive" } }, orderBy: { createdAt: "desc" } }) : Promise.resolve(null),
   ]);
   const truck = plate ? await prisma.truck.findFirst({ where: { registration: { equals: truckNumber.trim(), mode: "insensitive" } } }) : null;
+  const found = Boolean(container);
   return {
+    found,
     blNumber: container?.bl.blNumber || "",
     consignee: container?.bl.consignee?.name || "",
+    missing: containerNumber.trim() && !found ? CONTAINER_NOT_IN_RECORDS : "",
     warning: priorFuelWarning(prior.map((row) => ({ fuelingDate: row.fuelingDate, litres: num(row.litres), truckNumber: row.truckNumber }))),
     truckOwner: lastTruck?.truckOwner || truck?.ownerName || "",
     truckCompany: lastTruck?.truckCompany || truck?.ownerCompany || truck?.transporterName || "",
   };
+}
+
+function adminFuelOverride(user: Principal, fields: Record<string, string>) {
+  return canManageFuelRecords(user) && (fields.adminOverride === "1" || fields.adminOverride === "true");
+}
+
+async function assertFuelErpRecord(cargoType: "CONTAINERIZED" | "LOOSE", fields: Record<string, string>, adminOverride: boolean) {
+  if (cargoType === "LOOSE") {
+    const linked = await looseFuelLink(fields.blNumber);
+    if (!linked && !adminOverride) throw Object.assign(new Error(BL_NOT_IN_RECORDS), { status: 400 });
+    return linked;
+  }
+  const linked = await linkedContainer(fields.containerNumber);
+  if (!linked && !adminOverride) throw Object.assign(new Error(CONTAINER_NOT_IN_RECORDS), { status: 400 });
+  return linked;
 }
 
 export async function createFuelRecord(user: Principal, fields: Record<string, string>, now = new Date()) {
@@ -360,8 +380,9 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
   const litres = Number(fields.litres);
   const cargoType = fuelCargoType(fields.cargoType);
   const fuelingDate = fields.fuelingDate || nairobiToday(now);
-  const adminOverride = canManageFuelRecords(user) && (fields.adminOverride === "1" || fields.adminOverride === "true");
-  const loose = cargoType === "LOOSE" ? await looseFuelLink(fields.blNumber) : null;
+  const adminOverride = adminFuelOverride(user, fields);
+  const erpLink = await assertFuelErpRecord(cargoType, fields, adminOverride);
+  const loose = cargoType === "LOOSE" ? erpLink as { blNumber: string; consignee: string } | null : null;
   if (cargoType === "LOOSE") {
     const prior = await looseFuelOnDate(registered.registration, fields.blNumber, fuelingDate);
     if (prior.length && !adminOverride) throw Object.assign(new Error(LOOSE_ALREADY_FUELED), { status: 400 });
@@ -370,7 +391,7 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
     const prior = containerKey ? await prisma.fuelRecord.findMany({ where: { containerKey }, take: 1 }) : [];
     if (prior.length && !adminOverride) throw Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 });
   }
-  const linked = cargoType === "LOOSE" ? null : await linkedContainer(fields.containerNumber);
+  const linked = cargoType === "LOOSE" ? null : erpLink as Awaited<ReturnType<typeof linkedContainer>>;
   const row = await prisma.fuelRecord.create({
     data: {
       truckId: registered.id,
@@ -409,8 +430,9 @@ export async function updateFuelRecord(user: Principal, id: string, fields: Reco
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
   const cargoType = fuelCargoType(fields.cargoType || existing.cargoType);
-  const loose = cargoType === "LOOSE" ? await looseFuelLink(fields.blNumber) : null;
-  const linked = cargoType === "LOOSE" ? null : await linkedContainer(fields.containerNumber);
+  const erpLink = await assertFuelErpRecord(cargoType, fields, adminFuelOverride(user, fields));
+  const loose = cargoType === "LOOSE" ? erpLink as { blNumber: string; consignee: string } | null : null;
+  const linked = cargoType === "LOOSE" ? null : erpLink as Awaited<ReturnType<typeof linkedContainer>>;
   const row = await prisma.fuelRecord.update({
     where: { id },
     data: {
@@ -525,8 +547,10 @@ export async function lookupLooseFuel(input: { blNumber: string; truckNumber: st
     ? await looseFuelOnDate(input.truckNumber, input.blNumber, input.fuelingDate)
     : [];
   return {
-    blNumber: linked?.blNumber || input.blNumber.trim().toUpperCase(),
+    found: Boolean(linked),
+    blNumber: linked?.blNumber || "",
     consignee: linked?.consignee || "",
+    missing: input.blNumber.trim() && !linked ? BL_NOT_IN_RECORDS : "",
     warning: prior.length ? LOOSE_ALREADY_FUELED : "",
   };
 }
