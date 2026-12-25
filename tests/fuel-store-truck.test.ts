@@ -23,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { prisma } from "@/lib/prisma";
 import { createFuelRecord } from "../src/server/fuel-store";
+import { fuelSlipFromRecord } from "../src/lib/fuel-slip";
 
 const pump = makePrincipal(["PUMP_ATTENDANT"], { id: "pump", name: "Pump One" });
 const fields = {
@@ -84,6 +85,11 @@ describe("fuel store registered truck rule", () => {
     expect(saved.truckNumber).toBe("KDD281R");
     expect(saved.truckOwner).toBe("Jane Owner");
     expect(saved.truckCompany).toBe("BSH Logistics");
+    const slip = fuelSlipFromRecord(saved, "Pump One");
+    expect(slip.referenceId).toBe("FUEL-fuel-1");
+    expect(slip.rows.find((row) => row.label === "Cargo Type")?.value).toBe("Containerized");
+    expect(slip.rows.find((row) => row.label === "Container Number")?.value).toBe("MSCU1234567");
+    expect(slip.rows.find((row) => row.label === "Truck Number")?.value).toBe("KDD281R");
     expect(prisma.fuelRecord.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ truckId: "truck-1", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }),
     }));

@@ -11,5 +11,17 @@ export async function GET(req: Request) {
     const { suggestFuelContainers } = await import("@/server/fuel-store");
     return NextResponse.json({ containers: await suggestFuelContainers(url.searchParams.get("q") || "") });
   }
+  if (url.searchParams.get("suggest") === "loose-bls") {
+    const { suggestLooseBls } = await import("@/server/fuel-store");
+    return NextResponse.json({ bls: await suggestLooseBls(url.searchParams.get("q") || "") });
+  }
+  if (url.searchParams.get("cargo") === "loose") {
+    const { lookupLooseFuel } = await import("@/server/fuel-store");
+    return NextResponse.json(await lookupLooseFuel({
+      blNumber: url.searchParams.get("bl") || "",
+      truckNumber: url.searchParams.get("truck") || "",
+      fuelingDate: url.searchParams.get("date") || "",
+    }));
+  }
   return NextResponse.json(await lookupFuelContext(url.searchParams.get("container") || "", url.searchParams.get("truck") || ""));
 }

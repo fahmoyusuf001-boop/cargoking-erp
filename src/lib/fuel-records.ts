@@ -33,6 +33,8 @@ export type FuelRecordView = {
   truckCompany: string;
   containerNumber: string;
   containerKey: string;
+  cargoType: "CONTAINERIZED" | "LOOSE";
+  loadNote: string;
   blNumber: string;
   consignee: string;
   litres: number;
@@ -43,6 +45,9 @@ export type FuelRecordView = {
   totalCost: number;
   givenBy: string;
   approvedBy: string;
+  tripStatus?: string;
+  createdAt?: string;
+  createdByName?: string;
 };
 
 export type EpraPriceRow = {
@@ -121,6 +126,33 @@ export function fuelContainerKey(value: string): string {
 export function recordsInMonth(records: FuelRecordView[], monthKey: string): FuelRecordView[] {
   if (monthKey === "all") return records;
   return records.filter((row) => fuelMonthKey(row.fuelingDate) === monthKey);
+}
+
+function searchKey(value: string | null | undefined): string {
+  return (value || "").toLowerCase().replace(/[\s-]+/g, "");
+}
+
+/** Match a container, a BL, a truck, or a company. A BL also matches containerized fuelings linked to that BL. */
+export function fuelRecordMatches(row: FuelRecordView, query: string): boolean {
+  const raw = query.trim().toLowerCase();
+  if (!raw) return true;
+  const compact = searchKey(raw);
+  const hay = [
+    searchKey(row.containerNumber),
+    searchKey(row.containerKey),
+    searchKey(row.blNumber),
+    searchKey(row.truckNumber),
+    (row.truckCompany || "").toLowerCase(),
+    (row.truckOwner || "").toLowerCase(),
+    (row.loadNote || "").toLowerCase(),
+  ];
+  return hay.some((value) => value.includes(compact) || value.includes(raw));
+}
+
+/** A typed search looks across every month so older fuelings are not hidden. */
+export function searchFuelRecords(records: FuelRecordView[], query: string, monthKey: string): FuelRecordView[] {
+  const scoped = query.trim() ? records : recordsInMonth(records, monthKey);
+  return scoped.filter((row) => fuelRecordMatches(row, query));
 }
 
 export function fuelMonthSummary(records: FuelRecordView[]) {
@@ -229,6 +261,23 @@ export function groupFuelByCompany(records: FuelRecordView[]) {
 }
 
 export const CONTAINER_ALREADY_FUELED = "This container has already been fueled — same container cannot be given fuel twice.";
+export const LOOSE_ALREADY_FUELED = "This truck has already been fueled for this Loose Cargo BL on this date.";
+
+export function fuelCargoType(value: string | null | undefined): "CONTAINERIZED" | "LOOSE" {
+  return String(value || "").trim().toUpperCase() === "LOOSE" ? "LOOSE" : "CONTAINERIZED";
+}
+
+export function looseBlKey(value: string | null | undefined): string {
+  return (value || "").trim().replace(/\s+/g, "").toUpperCase();
+}
+
+export function fuelCargoLabel(row: { cargoType?: string | null; containerNumber?: string | null; blNumber?: string | null; loadNote?: string | null }): string {
+  if (fuelCargoType(row.cargoType) === "LOOSE") {
+    const note = (row.loadNote || "").trim();
+    return `Loose Cargo · ${row.blNumber || "BL not set"}${note ? ` · ${note}` : ""}`;
+  }
+  return `Containerized · ${row.containerNumber || "—"}`;
+}
 
 export function priorFuelWarning(records: { fuelingDate: string; litres: number; truckNumber?: string }[]): string | null {
   if (!records.length) return null;
@@ -261,14 +310,14 @@ export function pumpFuelSummary(records: { litres: number; pricePerLitre: number
   };
 }
 
-export function pumpFuelBanner(summary: PumpFuelSummary): string {
+export function pumpFuelBanner(summary: PumpFuelSummary, subject = "this container"): string {
   const dates = summary.dates.map((date) => date.split("-").reverse().join("/")).join(", ");
   const trucks = summary.trucks.join(", ");
   const money = summary.totalCost.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (summary.count === 1) {
-    return `Pump fuel for this container: ${summary.litres} L · KES ${summary.pricePerLitre.toLocaleString("en-KE")} /L · KES ${money} · ${trucks} · ${dates}`;
+    return `Pump fuel for ${subject}: ${summary.litres} L · KES ${summary.pricePerLitre.toLocaleString("en-KE")} /L · KES ${money} · ${trucks} · ${dates}`;
   }
-  return `Pump fuel for this container: ${summary.count} fuelings · ${summary.litres} L · effective KES ${summary.pricePerLitre.toLocaleString("en-KE")} /L · KES ${money} · ${trucks} · ${dates}`;
+  return `Pump fuel for ${subject}: ${summary.count} fuelings · ${summary.litres} L · effective KES ${summary.pricePerLitre.toLocaleString("en-KE")} /L · KES ${money} · ${trucks} · ${dates}`;
 }
 
 export function pumpFuelPaymentMessage(summary: PumpFuelSummary): string {
@@ -305,6 +354,8 @@ export function validateFuelRecord(input: {
   truckOwner?: string;
   truckCompany?: string;
   containerNumber?: string;
+  cargoType?: string;
+  blNumber?: string;
   litres?: string | number;
   pricePerLitre?: string | number;
   givenBy?: string;
@@ -314,7 +365,9 @@ export function validateFuelRecord(input: {
   if (!String(input.truckNumber || "").trim()) return "Truck Number is required.";
   if (!String(input.truckOwner || "").trim()) return "Truck Owner is required.";
   if (!String(input.truckCompany || "").trim()) return "Truck Company is required.";
-  if (!String(input.containerNumber || "").trim()) return "Container Number is required.";
+  if (fuelCargoType(input.cargoType) === "LOOSE") {
+    if (!String(input.blNumber || "").trim()) return "BL Number is required.";
+  } else if (!String(input.containerNumber || "").trim()) return "Container Number is required.";
   const litres = Number(input.litres);
   if (!Number.isFinite(litres) || litres <= 0) return "Number of Litres must be greater than zero.";
   const price = Number(input.pricePerLitre);

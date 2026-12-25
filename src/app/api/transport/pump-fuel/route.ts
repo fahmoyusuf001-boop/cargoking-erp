@@ -4,15 +4,18 @@ import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelBanner } from "@/lib/fuel-records";
-import { pumpFuelForContainer } from "@/server/fuel-store";
+import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
 import { applyPumpFuel } from "@/server/transport-store";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user || !can(user, "TRANSPORT", "view")) return NextResponse.json({ error: "Transport is not on your account." }, { status: 403 });
-  const container = new URL(req.url).searchParams.get("container") || "";
-  const summary = await pumpFuelForContainer(container);
-  return NextResponse.json({ summary, banner: summary ? pumpFuelBanner(summary) : "" });
+  const url = new URL(req.url);
+  const loose = url.searchParams.get("cargo") === "loose";
+  const summary = loose
+    ? await pumpFuelForLoose(url.searchParams.get("truck") || "", url.searchParams.get("bl") || "")
+    : await pumpFuelForContainer(url.searchParams.get("container") || "");
+  return NextResponse.json({ summary, banner: summary ? pumpFuelBanner(summary, loose ? "this truck and Loose Cargo BL" : "this container") : "" });
 }
 
 export async function POST(req: Request) {

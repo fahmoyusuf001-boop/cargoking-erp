@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { nairobiToday } from "@/lib/dates";
+import { FuelSlipModal } from "@/components/fuel-slip";
+import { fuelSlipFromRecord, resetFuelEntryForm, type FuelSlip } from "@/lib/fuel-slip";
 import {
   DISCOUNT_REVIEW_ALERT,
   EPRA_PRICE_EXPIRED,
@@ -12,9 +14,10 @@ import {
   fuelConsumptionAnalytics,
   fuelMonthLabel,
   fuelMonthSummary,
+  fuelCargoLabel,
   fuelTotal,
   groupFuelByCompany,
-  recordsInMonth,
+  searchFuelRecords,
   truckPlateKey,
   TRUCK_NOT_REGISTERED_NOTICE,
   type EpraPriceRow,
@@ -23,6 +26,7 @@ import {
 
 type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean; ready: boolean };
 type ContainerHint = { number: string; blNumber: string; consignee: string };
+type LooseBlHint = { blNumber: string; consignee: string };
 
 type CompanyRate = { companyName: string; discountPerLitre: number };
 type DiscountRow = { companyName: string; discountPerLitre: number; approvedBy: string; cycleStart: string; reviewStatus: string };
@@ -76,6 +80,9 @@ export function FuelRecords({
     truckOwner: "",
     truckCompany: "",
     containerNumber: "",
+    cargoType: "CONTAINERIZED",
+    blNumber: "",
+    loadNote: "",
     litres: "",
     approvedBy: "",
     givenBy,
@@ -87,6 +94,11 @@ export function FuelRecords({
   const [truckOpen, setTruckOpen] = useState(false);
   const [containerOpen, setContainerOpen] = useState(false);
   const [containerHits, setContainerHits] = useState<ContainerHint[]>([]);
+  const [blOpen, setBlOpen] = useState(false);
+  const [blHits, setBlHits] = useState<LooseBlHint[]>([]);
+  const [slip, setSlip] = useState<FuelSlip | null>(null);
+  const [slipResetsForm, setSlipResetsForm] = useState(false);
+  const loose = form.cargoType === "LOOSE";
   const activeTrucks = trucks.filter((truck) => truck.active);
   const truckMatches = activeTrucks.filter((truck) => !truckQuery.trim() || truckPlateKey(truck.registration).includes(truckPlateKey(truckQuery)));
   const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId && truck.ready) || null;
@@ -96,12 +108,8 @@ export function FuelRecords({
   const litres = Number(form.litres) || 0;
   const shownPrice = editId ? (records.find((row) => row.id === editId)?.pricePerLitre || effectivePrice) : effectivePrice;
   const total = fuelTotal(litres, shownPrice);
-  const visible = useMemo(() => {
-    const scoped = recordsInMonth(records, allMonths ? "all" : month);
-    const q = query.trim().toLowerCase();
-    if (!q) return scoped;
-    return scoped.filter((row) => [row.truckNumber, row.truckOwner, row.truckCompany, row.containerNumber, row.blNumber, row.consignee, row.approvedBy, row.givenBy].join(" ").toLowerCase().includes(q));
-  }, [records, month, allMonths, query]);
+  const searching = Boolean(query.trim());
+  const visible = useMemo(() => searchFuelRecords(records, query, allMonths ? "all" : month), [records, month, allMonths, query]);
   const summary = fuelMonthSummary(visible);
   const analytics = canManage && !allMonths ? fuelConsumptionAnalytics(records, month) : null;
   const groups = groupFuelByCompany(visible);
@@ -111,7 +119,9 @@ export function FuelRecords({
   }
 
   async function lookup(next = form) {
-    const params = new URLSearchParams({ container: next.containerNumber, truck: next.truckNumber });
+    const params = next.cargoType === "LOOSE"
+      ? new URLSearchParams({ cargo: "loose", bl: next.blNumber, truck: next.truckNumber, date: next.fuelingDate })
+      : new URLSearchParams({ container: next.containerNumber, truck: next.truckNumber });
     const response = await fetch(`/api/fuel/lookup?${params}`, { headers: { accept: "application/json" } });
     if (!response.ok) return;
     const body = await response.json() as { blNumber?: string; consignee?: string; warning?: string | null; truckOwner?: string; truckCompany?: string };
@@ -132,14 +142,38 @@ export function FuelRecords({
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ ...form, pricePerLitre: editId ? undefined : pricePerLitre, id: editId || undefined, adminOverride: canManage && confirmSecond ? "1" : "" }),
     });
-    const body = await response.json() as { error?: string };
+    const body = await response.json() as { error?: string; record?: FuelRecordView };
     setBusy(false);
     if (!response.ok) { setError(body.error || "Could not save"); return; }
-    setOk(editId ? "Fuel record updated" : "Fuel record saved");
+    const updating = Boolean(editId);
+    setOk(updating ? "Fuel record updated" : "Fuel record saved");
     setEditId("");
-    setForm((current) => ({ ...current, truckNumber: "", truckOwner: "", containerNumber: "", litres: "", approvedBy: "" }));
+    if (!updating && body.record) {
+      setSlip(fuelSlipFromRecord(body.record, body.record.createdByName || givenBy));
+      setSlipResetsForm(true);
+      return;
+    }
+    setForm((current) => resetFuelEntryForm(current, today));
+    setTruckQuery("");
     setLink({ blNumber: "", consignee: "", warning: "" });
     router.refresh();
+  }
+
+  function confirmSlip() {
+    setSlip(null);
+    if (slipResetsForm) {
+      setForm((current) => resetFuelEntryForm(current, today));
+      setTruckQuery("");
+      setLink({ blNumber: "", consignee: "", warning: "" });
+      setConfirmSecond(false);
+      setSlipResetsForm(false);
+      router.refresh();
+    }
+  }
+
+  function openSlip(row: FuelRecordView) {
+    setSlip(fuelSlipFromRecord(row, row.createdByName || row.givenBy));
+    setSlipResetsForm(false);
   }
 
   async function savePrice(confirmSame: boolean, priceValue: string, buyingPrice: string) {
@@ -164,6 +198,9 @@ export function FuelRecords({
       truckOwner: row.truckOwner,
       truckCompany: row.truckCompany,
       containerNumber: row.containerNumber,
+      cargoType: row.cargoType || "CONTAINERIZED",
+      blNumber: row.blNumber,
+      loadNote: row.loadNote || "",
       litres: String(row.litres),
       approvedBy: row.approvedBy,
       givenBy: row.givenBy,
@@ -234,21 +271,24 @@ export function FuelRecords({
           </div>
           <form className="row" onSubmit={(event) => event.preventDefault()}>
             <label className="field">Month
-              <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+              <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} disabled={searching} />
             </label>
-            <label className="field">Search
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Truck, container, company" />
-            </label>
-            <label><input type="checkbox" checked={allMonths} onChange={(event) => setAllMonths(event.target.checked)} /> All Months</label>
+            <label><input type="checkbox" checked={allMonths || searching} onChange={(event) => setAllMonths(event.target.checked)} disabled={searching} /> All Months</label>
           </form>
-          <p className="muted">{allMonths ? "All months" : fuelMonthLabel(month)}</p>
-          {analytics ? <FuelAnalytics analytics={analytics} /> : null}
+          <p className="muted">{searching ? "Search totals include every matching month." : allMonths ? "All months" : fuelMonthLabel(month)}</p>
+          {analytics && !searching ? <FuelAnalytics analytics={analytics} /> : null}
         </>
       ) : null}
       {canCreate ? (
         <form className={fuelOnly ? "fuel-form section" : "form-grid section"} onSubmit={submit}>
           <h2>{fuelOnly ? "Record Fuel" : "Record Fuel"}</h2>
-          <label className="field">Fueling Date<input type="date" required value={form.fuelingDate} onChange={(event) => set("fuelingDate", event.target.value)} /></label>
+          <fieldset className="field" style={{ gridColumn: "1 / -1" }}>
+            <legend>Cargo Type</legend>
+            <label><input type="radio" name="cargoType" checked={!loose} onChange={() => { set("cargoType", "CONTAINERIZED"); setLink({ blNumber: "", consignee: "", warning: "" }); }} /> Containerized</label>
+            {" "}
+            <label><input type="radio" name="cargoType" checked={loose} onChange={() => { set("cargoType", "LOOSE"); set("containerNumber", ""); setLink({ blNumber: "", consignee: "", warning: "" }); }} /> Loose Cargo</label>
+          </fieldset>
+          <label className="field">Fueling Date<input type="date" required value={form.fuelingDate} onChange={(event) => { set("fuelingDate", event.target.value); if (loose) lookup({ ...form, fuelingDate: event.target.value }); }} /></label>
           <label className="field fuel-combo">Truck Number
             <input required value={truckQuery} autoCapitalize="characters" autoComplete="off" placeholder="Type truck number" onFocus={() => setTruckOpen(true)} onChange={(event) => {
               setTruckQuery(event.target.value);
@@ -276,6 +316,42 @@ export function FuelRecords({
           </label>
           <label className="field">Truck Owner<input readOnly value={pickedTruck?.owner || form.truckOwner} /></label>
           <label className="field">Truck Company<input readOnly value={pickedTruck?.company || form.truckCompany} /></label>
+          {loose ? (
+            <>
+              <label className="field fuel-combo">BL Number
+                <input required value={form.blNumber} autoCapitalize="characters" autoComplete="off" placeholder="Type Loose Cargo BL" onFocus={() => setBlOpen(true)} onChange={(event) => {
+                  const value = event.target.value;
+                  set("blNumber", value);
+                  setLink({ blNumber: "", consignee: "", warning: "" });
+                  setConfirmSecond(false);
+                  setBlOpen(true);
+                  if (value.trim().length >= 2) {
+                    fetch(`/api/fuel/lookup?suggest=loose-bls&q=${encodeURIComponent(value)}`, { headers: { accept: "application/json" } })
+                      .then((response) => response.json())
+                      .then((body: { bls?: LooseBlHint[] }) => setBlHits(body.bls || []))
+                      .catch(() => setBlHits([]));
+                  } else setBlHits([]);
+                  lookup({ ...form, blNumber: value });
+                }} onBlur={() => { lookup(); setTimeout(() => setBlOpen(false), 150); }} />
+                {blOpen && blHits.length ? (
+                  <ul role="listbox">
+                    {blHits.map((hit) => (
+                      <li key={hit.blNumber}>
+                        <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                          set("blNumber", hit.blNumber);
+                          setBlOpen(false);
+                          lookup({ ...form, blNumber: hit.blNumber });
+                        }}>{hit.blNumber}{hit.consignee ? ` · ${hit.consignee}` : ""}</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </label>
+              <label className="field">Cargo / Load Description
+                <input value={form.loadNote} maxLength={80} placeholder="Wideload, HRC coils, 28 tons" onChange={(event) => set("loadNote", event.target.value)} />
+              </label>
+            </>
+          ) : (
           <label className="field fuel-combo">Container Number
             <input required value={form.containerNumber} autoCapitalize="characters" autoComplete="off" onFocus={() => setContainerOpen(true)} onChange={(event) => {
               const value = event.target.value;
@@ -305,9 +381,10 @@ export function FuelRecords({
               </ul>
             ) : null}
           </label>
+          )}
           {link.blNumber ? <p>BL {link.blNumber} · {link.consignee || "Consignee not named"}</p> : null}
           {link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
-          {link.warning && canManage ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> Admin override: allow this container to be fueled again</label> : null}
+          {link.warning && canManage ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> {loose ? "Admin override: allow this truck and Loose Cargo BL to be fueled again today" : "Admin override: allow this container to be fueled again"}</label> : null}
           <label className="field">Number of Litres<input required inputMode="decimal" value={form.litres} onChange={(event) => set("litres", event.target.value)} /></label>
           <label className="field">Price per Litre<input readOnly value={editId ? String(shownPrice) : priceActive ? String(shownPrice) : ""} /></label>
           {companyDiscount > 0 && priceActive ? <p className="warn">{discountRateNote(pricePerLitre, companyDiscount)}</p> : null}
@@ -328,16 +405,31 @@ export function FuelRecords({
               <button className="btn secondary" type="button" onClick={() => setOpenCompany(openCompany === group.company ? "" : group.company)}>
                 {group.company} · {group.fuelings} fuelings · {group.litres} L · KES {group.spend.toLocaleString("en-KE")}
               </button>
-              {openCompany === group.company ? <FuelTable rows={group.rows} canManage={canManage} onDelete={remove} onEdit={startEdit} /> : null}
+              {openCompany === group.company ? <FuelTable rows={group.rows} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} /> : null}
             </div>
           ))}
-          {!groups.length ? <p className="muted">No fuel records for this month.</p> : null}
+          {!groups.length ? <p className="muted">{searching ? "No fuel records match this search." : "No fuel records for this month."}</p> : null}
         </section>
       ) : null}
       <section className="section">
         <h2>{fuelOnly ? "Saved records" : "Fuel Records"}</h2>
-        <FuelTable rows={fuelOnly ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} compact={fuelOnly} />
+        <form className="fuel-search" onSubmit={(event) => event.preventDefault()}>
+          <label className="field">Search Fuel Records
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Container number, BL number, truck, or company" aria-label="Search Fuel Records" />
+          </label>
+          {searching ? <button className="btn secondary" type="button" onClick={() => setQuery("")}>Clear</button> : null}
+        </form>
+        {searching ? <p className="pill ink">Showing all months matching "{query.trim()}"</p> : null}
+        {searching ? (
+          <div className="fuel-summary">
+            <div><span className="muted">Total Fuelings</span><b>{summary.fuelings}</b></div>
+            <div><span className="muted">Total Litres</span><b>{summary.litres.toLocaleString("en-KE")}</b></div>
+            <div><span className="muted">Total Spend (KES)</span><b>{summary.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</b></div>
+          </div>
+        ) : null}
+        <FuelTable rows={fuelOnly && !searching ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} compact={fuelOnly && !searching} />
       </section>
+      {slip ? <FuelSlipModal slip={slip} onConfirm={confirmSlip} /> : null}
     </div>
   );
 }
@@ -464,7 +556,7 @@ function CompanyDiscounts({ companies, discounts, reviewNeeded, onSaved, onError
   );
 }
 
-function FuelTable({ rows, canManage, onDelete, onEdit, compact = false }: { rows: FuelRecordView[]; canManage: boolean; onDelete: (id: string) => void; onEdit: (row: FuelRecordView) => void; compact?: boolean }) {
+function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, compact = false }: { rows: FuelRecordView[]; canManage: boolean; onDelete: (id: string) => void; onEdit: (row: FuelRecordView) => void; onSlip: (row: FuelRecordView) => void; compact?: boolean }) {
   if (!rows.length) return <p className="muted">No fuel records yet.</p>;
   if (compact) {
     return (
@@ -472,33 +564,43 @@ function FuelTable({ rows, canManage, onDelete, onEdit, compact = false }: { row
         {rows.map((row) => (
           <article className="field-card" key={row.id}>
             <b>{row.truckNumber}</b>
-            <span>{row.fuelingDate.split("-").reverse().join("/")} · {row.containerNumber}</span>
+            <span>{row.fuelingDate.split("-").reverse().join("/")} · {fuelCargoLabel(row)}</span>
             <span>{row.litres} L · KES {row.totalCost.toLocaleString("en-KE")}</span>
+            <button className="btn secondary tiny" type="button" onClick={() => onSlip(row)}>Slip</button>
           </article>
         ))}
       </div>
     );
   }
   return (
+    <div className="table-scroll">
     <table>
-      <thead><tr><th>Fueling Date</th><th>Truck Number</th><th>Truck Owner</th><th>Truck Company</th><th>Container Number</th><th>Litres</th><th>Price/L</th><th>Total Cost</th><th>Given By</th><th>Approved By</th>{canManage ? <th></th> : null}</tr></thead>
+      <thead><tr><th>Fueling Date</th><th>Cargo Type</th><th>Container / BL</th><th>Truck Number</th><th>Truck Company</th><th>Litres</th><th>EPRA Price/L</th><th>Company Discount</th><th>Effective Price/L</th><th>Total Spend</th><th>Linked Trip</th><th>Load Note</th><th>Given By</th><th>Approved By</th><th></th></tr></thead>
       <tbody>
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{row.fuelingDate.split("-").reverse().join("/")}</td>
+            <td>{row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</td>
+            <td>{row.cargoType === "LOOSE" ? (row.blNumber || "—") : `${row.containerNumber || "—"}${row.blNumber ? ` · ${row.blNumber}` : ""}`}</td>
             <td>{row.truckNumber}</td>
-            <td>{row.truckOwner}</td>
             <td>{row.truckCompany}</td>
-            <td>{row.containerNumber}{row.blNumber ? ` · ${row.blNumber}` : ""}{row.consignee ? ` · ${row.consignee}` : ""}</td>
             <td>{row.litres}</td>
+            <td>{row.basePumpPricePerLitre}</td>
+            <td>{row.discountPerLitre ? `${row.discountPerLitre} KES/L` : "—"}</td>
             <td>{row.pricePerLitre}</td>
             <td>{row.totalCost.toLocaleString("en-KE")}</td>
+            <td>{row.tripStatus || "No trip yet"}</td>
+            <td>{row.cargoType === "LOOSE" ? (row.loadNote || "—") : "—"}</td>
             <td>{row.givenBy}</td>
             <td>{row.approvedBy}</td>
-            {canManage ? <td><button className="btn secondary tiny" type="button" onClick={() => onEdit(row)}>Edit</button> <button className="btn secondary tiny" type="button" onClick={() => onDelete(row.id)}>Delete</button></td> : null}
+            <td>
+              <button className="btn secondary tiny" type="button" onClick={() => onSlip(row)}>Slip</button>
+              {canManage ? <> <button className="btn secondary tiny" type="button" onClick={() => onEdit(row)}>Edit</button> <button className="btn secondary tiny" type="button" onClick={() => onDelete(row.id)}>Delete</button></> : null}
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
   );
 }

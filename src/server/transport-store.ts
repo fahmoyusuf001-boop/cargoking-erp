@@ -44,7 +44,8 @@ import {
 } from "@/lib/transport";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
-import { pumpFuelForContainer } from "@/server/fuel-store";
+import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
+import { fuelCargoType, looseBlKey } from "@/lib/fuel-records";
 import { saveUpload } from "@/server/stored-files";
 import { getSettings } from "@/server/queries";
 
@@ -301,6 +302,12 @@ export async function tripFormData() {
       amount: rate.amount == null ? null : num(rate.amount),
     })),
     containers: catalog,
+    looseBls: (await prisma.billOfLading.findMany({
+      where: { cargoType: "LOOSE" },
+      include: { consignee: true },
+      orderBy: { blNumber: "asc" },
+      take: 400,
+    })).map((row) => ({ blNumber: row.blNumber, consignee: row.consignee.name })),
   };
 }
 
@@ -309,6 +316,7 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const loading = (input.loadingDate || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(loading)) throw new OfficeError("Loading date is required");
+  if (fuelCargoType(input.cargoType) === "LOOSE") return recordLooseTrip(actor, input, loading);
   const number = normaliseContainer(input.container || "");
   if (!containerShapeOk(number)) throw new OfficeError(CONTAINER_MISSING);
   const matches = (await containerCatalog()).filter((row) => row.number === number);
@@ -359,6 +367,7 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
       truckId: truck.id,
       driverId: driver?.id || truck.driverId,
       destinationName: destination,
+      cargoType: "CONTAINERIZED",
       outsideNairobi: !nairobi,
       status: "IN_TRANSIT",
       loadingDate: day(loading),
@@ -392,6 +401,86 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   const { warningForTrip } = await import("@/server/field-check");
   const warning = await warningForTrip({ blId: container.blId, container: container.raw || number, plate, loadingDate: loading });
   return { trip, warning };
+}
+
+async function recordLooseTrip(actor: Principal, input: Record<string, string>, loading: string) {
+  const blNumber = (input.blNumber || "").trim();
+  if (!blNumber) throw new OfficeError("BL Number is required");
+  const looseBls = await prisma.billOfLading.findMany({ where: { cargoType: "LOOSE" }, select: { id: true, blNumber: true } });
+  const bl = looseBls.find((row) => looseBlKey(row.blNumber) === looseBlKey(blNumber));
+  if (!bl) throw new OfficeError("Record this Loose Cargo BL in Updates before recording the trip.");
+  const plate = (input.truck || "").replace(/\s+/g, "").toUpperCase();
+  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true }, select: { id: true } } } });
+  if (!truck) throw new OfficeError(TRUCK_MISSING);
+  if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
+  const destination = displayCity(text(input, "destination"));
+  if (!destination) throw new OfficeError("Destination is required");
+  const base = num(input.baseRate);
+  if (!(base > 0)) throw new OfficeError("Base rate is required");
+  const listed = await prisma.tripRate.findFirst({ where: { nameKey: cityKey(destination), active: true } });
+  const listedAmount = listed?.amount == null ? null : num(listed.amount);
+  const overridden = rateOverridden(listedAmount, base);
+  const nairobi = isNairobiDestination(destination);
+  const pump = await pumpFuelForLoose(truck.registration, bl.blNumber);
+  const fuelPaid = input.fuelPaid === "yes";
+  const litres = fuelPaid ? num(input.fuelLitres) : 0;
+  const price = fuelPaid ? num(input.fuelPrice) : 0;
+  const receipt = fuelPaid ? (text(input, "fuelReceipt") || (pump ? "PUMP" : "")) : "";
+  if (pump && !fuelPaid) throw new OfficeError("This truck was fueled at the pump for this Loose Cargo BL. Set Fuel paid on behalf to Yes and record the pump litres and price before saving the trip.");
+  if (fuelPaid && (!(litres > 0) || !(price > 0) || !receipt)) throw new OfficeError("Litres, price per litre and the receipt number are required when fuel is paid");
+  if (pump && !pumpFuelAccounted({ fuelPaid, fuelLitres: litres, fuelPrice: price, fuelTotal: fuelCharge(litres, price) }, pump)) {
+    throw new OfficeError(`This truck was fueled at the pump for this Loose Cargo BL (${pump.litres} L · KES ${pump.totalCost.toLocaleString("en-KE")}). Record those litres and the pump price before saving the trip.`);
+  }
+  const fuel = fuelCharge(litres, price);
+  const driver = text(input, "driverName")
+    ? await prisma.driver.create({
+        data: {
+          name: text(input, "driverName"),
+          phone: text(input, "driverPhone") || null,
+          idNumber: text(input, "driverIdNo") || null,
+          licenceNo: text(input, "driverLicence") || null,
+        },
+      })
+    : null;
+  const trip = await prisma.trip.create({
+    data: {
+      blId: bl.id,
+      truckId: truck.id,
+      driverId: driver?.id || truck.driverId,
+      destinationName: destination,
+      cargoType: "LOOSE",
+      loadNote: (input.loadNote || "").trim().slice(0, 80),
+      outsideNairobi: !nairobi,
+      status: "IN_TRANSIT",
+      loadingDate: day(loading),
+      baseRate: base,
+      baseRateOverridden: overridden,
+      extraTransport: 0,
+      transporterExtra: 0,
+      fuelPaid,
+      fuelLitres: fuelPaid ? litres : null,
+      fuelPrice: fuelPaid ? price : null,
+      fuelReceipt: receipt || null,
+      fuelTotal: fuel,
+      paymentDue: day(paymentDueDate(loading)),
+      extraConfirmed: true,
+      netOwed: netOwed({ base, extra: 0, fuel }),
+      open: true,
+      recordedAt: new Date(),
+    },
+  });
+  if (driver) await prisma.truck.update({ where: { id: truck.id }, data: { driverId: driver.id } });
+  await writeAudit({
+    userId: actor.id,
+    action: "CREATE",
+    entity: "Trip",
+    entityId: trip.id,
+    blId: bl.id,
+    module: "TRANSPORT",
+    summary: `Loose Cargo trip recorded for ${bl.blNumber} on ${plate}`,
+  });
+  await syncTransportAlerts();
+  return { trip, warning: "" };
 }
 
 export async function listTripRates() {
@@ -477,7 +566,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       id: trip.id,
       date: isoDate(trip.loadingDate),
       due: isoDate(trip.paymentDue),
-      container: trip.container?.number || "—",
+      container: trip.cargoType === "LOOSE" ? `Loose Cargo${trip.loadNote ? ` · ${trip.loadNote}` : ""}` : (trip.container?.number || "—"),
+      cargoType: trip.cargoType === "LOOSE" ? "LOOSE" : "CONTAINERIZED",
+      loadNote: trip.loadNote || "",
       blNumber: trip.bl.blNumber,
       containerBadge: containerSummary(trip.bl.containers || []),
       blId: trip.blId,
@@ -509,7 +600,8 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       fuelPending: trip.fuelPending as { litres?: number; price?: number; receipt?: string } | null,
       containerId: trip.containerId,
       eirAttached: Boolean(trip.containerId && eirReady.has(eirSlot(trip.containerId))),
-      emptyReturn: emptyReturnLabel({ containerId: trip.containerId, eirAttached: Boolean(trip.containerId && eirReady.has(eirSlot(trip.containerId))) }),
+      emptyReturn: emptyReturnLabel({ containerId: trip.containerId, eirAttached: Boolean(trip.containerId && eirReady.has(eirSlot(trip.containerId))), cargoType: trip.cargoType }),
+      pumpFuelBlock: "",
     };
   });
   const wantedOwner = ownerKey(filters.owner);
@@ -535,6 +627,13 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
     groups.set(row.ownerKey, current);
   }
   const alerts = await prisma.officeAlert.findMany({ where: { module: "TRANSPORT", status: "OPEN" } });
+  for (const row of rows) {
+    if (row.cargoType !== "LOOSE" || row.paid) continue;
+    const summary = await pumpFuelForLoose(row.truck, row.blNumber);
+    if (summary && !pumpFuelAccounted({ fuelPaid: row.fuelPaid, fuelLitres: row.fuelLitres, fuelPrice: row.fuelPrice, fuelTotal: row.fuel }, summary)) {
+      row.pumpFuelBlock = pumpFuelPaymentMessage(summary);
+    }
+  }
   return { month: key, from: `${key}-01`, to: `${key}-${String(last).padStart(2, "0")}`, groups: [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner)), rows: filtered, all: rows, alertBl: new Set(alerts.map((alert) => alert.blId)) };
 }
 
@@ -549,7 +648,7 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
   const mode = (input.mode || "").toUpperCase();
   const trips = await prisma.trip.findMany({
     where: { id: { in: unique } },
-    include: { payments: true, container: true, truck: true },
+    include: { payments: true, container: true, truck: true, bl: { select: { blNumber: true } } },
   });
   if (trips.length !== unique.length) throw new OfficeError("A selected trip was not found", 404);
   await assertTripEirs(trips);
@@ -681,9 +780,17 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
   });
 }
 
-async function assertPumpFuelAccounted(trips: { fuelPaid: boolean; fuelLitres: { toString(): string } | number | null; fuelPrice: { toString(): string } | number | null; fuelTotal: { toString(): string } | number | null; container: { number: string } | null }[]) {
+async function pumpForTrip(trip: { cargoType?: string | null; container: { number: string } | null; truck: { registration: string } | null; bl?: { blNumber: string } | null; blId?: string }) {
+  if (fuelCargoType(trip.cargoType) === "LOOSE") {
+    const blNumber = trip.bl?.blNumber || (trip.blId ? (await prisma.billOfLading.findUnique({ where: { id: trip.blId }, select: { blNumber: true } }))?.blNumber : "") || "";
+    return pumpFuelForLoose(trip.truck?.registration || "", blNumber);
+  }
+  return trip.container?.number ? pumpFuelForContainer(trip.container.number) : null;
+}
+
+async function assertPumpFuelAccounted(trips: { fuelPaid: boolean; fuelLitres: { toString(): string } | number | null; fuelPrice: { toString(): string } | number | null; fuelTotal: { toString(): string } | number | null; cargoType?: string | null; container: { number: string } | null; truck: { registration: string } | null; blId?: string; bl?: { blNumber: string } | null }[]) {
   for (const trip of trips) {
-    const pump = trip.container?.number ? await pumpFuelForContainer(trip.container.number) : null;
+    const pump = await pumpForTrip(trip);
     if (!pumpFuelAccounted({ fuelPaid: trip.fuelPaid, fuelLitres: num(trip.fuelLitres), fuelPrice: num(trip.fuelPrice), fuelTotal: num(trip.fuelTotal) }, pump)) {
       throw new OfficeError(pumpFuelPaymentMessage(pump!));
     }
@@ -693,24 +800,24 @@ async function assertPumpFuelAccounted(trips: { fuelPaid: boolean; fuelLitres: {
 export async function applyPumpFuel(actor: Principal, tripId: string) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
-  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, container: true } });
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, container: true, truck: true, bl: { select: { blNumber: true } } } });
   if (!trip) throw new OfficeError("Trip not found", 404);
   const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
   if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
-  const pump = trip.container?.number ? await pumpFuelForContainer(trip.container.number) : null;
-  if (!pump) throw new OfficeError("This container has no pump fuel record.");
+  const pump = await pumpForTrip(trip);
+  if (!pump) throw new OfficeError(fuelCargoType(trip.cargoType) === "LOOSE" ? "This truck and Loose Cargo BL have no pump fuel record." : "This container has no pump fuel record.");
   await applyFuel(trip.id, { litres: pump.litres, price: pump.pricePerLitre, receipt: trip.fuelReceipt || "PUMP", paid: true }, num(trip.baseRate), num(trip.extraTransport));
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: trip.id, blId: trip.blId, module: "TRANSPORT", moneyRecord: true, summary: `Pump fuel applied: ${pump.litres} L at KES ${pump.pricePerLitre}` });
 }
 
-async function assertTripEirs(trips: { containerId: string | null }[]) {
+async function assertTripEirs(trips: { containerId: string | null; cargoType?: string | null }[]) {
   const ids = trips.map((trip) => trip.containerId).filter((id): id is string => Boolean(id));
   const files = ids.length
     ? await prisma.attachment.findMany({ where: { slotKey: { in: ids.map((id) => eirSlot(id)) }, superseded: false, missingNote: null }, select: { slotKey: true } })
     : [];
   const ready = new Set(files.map((file) => file.slotKey));
   for (const trip of trips) {
-    const issue = eirPaymentIssue({ containerId: trip.containerId, hasEir: Boolean(trip.containerId && ready.has(eirSlot(trip.containerId))) });
+    const issue = eirPaymentIssue({ containerId: trip.containerId, hasEir: Boolean(trip.containerId && ready.has(eirSlot(trip.containerId))), cargoType: trip.cargoType });
     if (issue) throw new OfficeError(issue);
   }
 }

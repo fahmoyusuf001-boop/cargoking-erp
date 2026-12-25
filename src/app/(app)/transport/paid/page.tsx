@@ -53,9 +53,9 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
               <tr key={row.id}>
                 <td>{row.date || "—"}</td>
                 <td>{row.truckLabel}</td>
-                <td>{row.container}{fuelPaid[fuelContainerKey(row.container)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(row.container)])}</span> : null}</td>
-                <td>{row.emptyReturn}</td>
-                <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
+                <td><span className="pill ink">{row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</span> {row.container}{row.cargoType !== "LOOSE" && fuelPaid[fuelContainerKey(row.container)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(row.container)])}</span> : null}</td>
+                <td>{row.cargoType === "LOOSE" ? "N/A (Loose Cargo)" : row.emptyReturn}</td>
+                <td>{row.blNumber}{row.cargoType === "LOOSE" && row.loadNote ? ` · ${row.loadNote}` : ""}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                 <td>{row.client}</td>
                 <td>{row.owner}</td>
                 <td>{row.destination}</td>

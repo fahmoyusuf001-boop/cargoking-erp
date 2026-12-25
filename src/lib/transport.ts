@@ -123,20 +123,22 @@ export function fuelCharge(litres: number, price: number): number {
 export const EMPTY_NOT_RETURNED = "Empty is not returned — EIR must be attached by the Empty Return team before payment.";
 
 /** A container trip cannot be paid or closed until Empty Return has attached the EIR. A trip with no container has no EIR to attach. */
-export function eirPaymentIssue(input: { containerId?: string | null; hasEir: boolean }): string | null {
+export function eirPaymentIssue(input: { containerId?: string | null; hasEir: boolean; cargoType?: string | null }): string | null {
+  if (String(input.cargoType || "").toUpperCase() === "LOOSE") return null;
   if (!input.containerId) return null;
   if (!input.hasEir) return EMPTY_NOT_RETURNED;
   return null;
 }
 
 /** Monthly trips column: Empty Return has attached the EIR, or the empty is still out. */
-export function emptyReturnLabel(input: { containerId?: string | null; eirAttached: boolean }): string {
+export function emptyReturnLabel(input: { containerId?: string | null; eirAttached: boolean; cargoType?: string | null }): string {
+  if (String(input.cargoType || "").toUpperCase() === "LOOSE") return "N/A (Loose Cargo)";
   if (!input.containerId) return "No container";
   return input.eirAttached ? "Returned / EIR attached" : "Not returned / No EIR";
 }
 
-export function tripEirReady(input: { containerId?: string | null; eirAttached?: boolean }): boolean {
-  return eirPaymentIssue({ containerId: input.containerId, hasEir: Boolean(input.eirAttached) }) == null;
+export function tripEirReady(input: { containerId?: string | null; eirAttached?: boolean; cargoType?: string | null }): boolean {
+  return eirPaymentIssue({ containerId: input.containerId, hasEir: Boolean(input.eirAttached), cargoType: input.cargoType }) == null;
 }
 
 /** Base, extra and fuel must be zero or more before a trip is paid. */

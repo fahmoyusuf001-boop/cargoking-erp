@@ -29,8 +29,9 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
     const litres = fuelPaid[fuelContainerKey(container)];
     return litres ? fuelPaidLabel(litres) : "";
   };
-  const pumpBlock = (row: { container: string; paid: boolean; fuelPaid?: boolean; fuelLitres?: number | null; fuelPrice?: number | null; fuel: number }) => {
+  const pumpBlock = (row: { container: string; cargoType?: string; pumpFuelBlock?: string; blNumber: string; truck: string; paid: boolean; fuelPaid?: boolean; fuelLitres?: number | null; fuelPrice?: number | null; fuel: number }) => {
     if (row.paid) return "";
+    if (row.cargoType === "LOOSE") return row.pumpFuelBlock || "";
     const summary = pumpFuel[fuelContainerKey(row.container)] || null;
     if (!summary || pumpFuelAccounted({ fuelPaid: row.fuelPaid, fuelLitres: row.fuelLitres, fuelPrice: row.fuelPrice, fuelTotal: row.fuel }, summary)) return "";
     return pumpFuelPaymentMessage(summary);
@@ -77,7 +78,8 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             id: row.id,
             date: row.date || "—",
             container: row.container,
-            fuelBadge: fuelBadge(row.container),
+            cargoType: row.cargoType,
+            fuelBadge: row.cargoType === "LOOSE" ? "" : fuelBadge(row.container),
             pumpFuelBlock: pumpBlock(row),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,
@@ -127,7 +129,8 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             id: row.id,
             date: row.date || "—",
             container: row.container,
-            fuelBadge: fuelBadge(row.container),
+            cargoType: row.cargoType,
+            fuelBadge: row.cargoType === "LOOSE" ? "" : fuelBadge(row.container),
             pumpFuelBlock: pumpBlock(row),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,

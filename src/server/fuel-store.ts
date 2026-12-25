@@ -13,6 +13,9 @@ import {
   pumpFuelSummary,
   type PumpFuelSummary,
   CONTAINER_ALREADY_FUELED,
+  LOOSE_ALREADY_FUELED,
+  fuelCargoType,
+  looseBlKey,
   priorFuelWarning,
   truckFuelDetails,
   truckPlateKey,
@@ -36,6 +39,8 @@ function view(row: {
   truckCompany: string;
   containerNumber: string;
   containerKey: string;
+  cargoType?: string | null;
+  loadNote?: string | null;
   blNumber: string;
   consignee: string;
   litres: { toString(): string };
@@ -46,6 +51,8 @@ function view(row: {
   totalCost: { toString(): string };
   givenBy: string;
   approvedBy: string;
+  createdAt?: Date | string | null;
+  createdByName?: string | null;
 }, admin = false): FuelRecordView {
   return {
     id: row.id,
@@ -55,6 +62,8 @@ function view(row: {
     truckCompany: row.truckCompany,
     containerNumber: row.containerNumber,
     containerKey: row.containerKey,
+    cargoType: fuelCargoType(row.cargoType),
+    loadNote: row.loadNote || "",
     blNumber: row.blNumber,
     consignee: row.consignee,
     litres: num(row.litres),
@@ -65,6 +74,8 @@ function view(row: {
     totalCost: num(row.totalCost),
     givenBy: row.givenBy,
     approvedBy: row.approvedBy,
+    createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : "",
+    createdByName: row.createdByName || row.givenBy,
   };
 }
 
@@ -108,6 +119,31 @@ export async function approvedDiscount(companyName: string, cycleStart = epraCyc
   return row.discountPerLitre;
 }
 
+async function withTripStatus(records: FuelRecordView[]): Promise<FuelRecordView[]> {
+  const trips = await prisma.trip.findMany({
+    select: {
+      cargoType: true,
+      container: { select: { number: true } },
+      truck: { select: { registration: true } },
+      bl: { select: { blNumber: true } },
+      payments: { select: { id: true } },
+    },
+  });
+  return records.map((row) => {
+    const match = trips.find((trip) => {
+      if (row.cargoType === "LOOSE") {
+        return fuelCargoType(trip.cargoType) === "LOOSE"
+          && looseBlKey(trip.bl.blNumber) === looseBlKey(row.blNumber)
+          && truckPlateKey(trip.truck?.registration || "") === truckPlateKey(row.truckNumber);
+      }
+      const key = fuelContainerKey(row.containerNumber);
+      return Boolean(key) && fuelContainerKey(trip.container?.number || "") === key;
+    });
+    const tripStatus = !match ? "No trip yet" : match.payments.length ? "Trip paid" : "Trip recorded";
+    return { ...row, tripStatus };
+  });
+}
+
 export async function fuelDeskData(user?: Principal) {
   await ensureFuelCompanies();
   const admin = Boolean(user && canManageFuelRecords(user));
@@ -131,7 +167,7 @@ export async function fuelDeskData(user?: Principal) {
   const needsReview = priorApproved.some((row) => !reviewed.has(row.companyName));
   const publicPrice = price ? { pricePerLitre: price.pricePerLitre, cycleStart: price.cycleStart, confirmedAt: price.confirmedAt, updatedByName: price.updatedByName } : null;
   return {
-    records: records.map((row) => view(row, admin)),
+    records: await withTripStatus(records.map((row) => view(row, admin))),
     companies: companies.map((row) => row.name),
     price: admin ? price : publicPrice,
     priceActive: epraPriceActive(price),
@@ -322,22 +358,32 @@ export async function createFuelRecord(user: Principal, fields: Record<string, s
   const problem = validateFuelRecord(snapshot);
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
-  const containerKey = fuelContainerKey(fields.containerNumber);
-  const prior = containerKey ? await prisma.fuelRecord.findMany({ where: { containerKey }, take: 1 }) : [];
+  const cargoType = fuelCargoType(fields.cargoType);
+  const fuelingDate = fields.fuelingDate || nairobiToday(now);
   const adminOverride = canManageFuelRecords(user) && (fields.adminOverride === "1" || fields.adminOverride === "true");
-  if (prior.length && !adminOverride) throw Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 });
-  const linked = await linkedContainer(fields.containerNumber);
+  const loose = cargoType === "LOOSE" ? await looseFuelLink(fields.blNumber) : null;
+  if (cargoType === "LOOSE") {
+    const prior = await looseFuelOnDate(registered.registration, fields.blNumber, fuelingDate);
+    if (prior.length && !adminOverride) throw Object.assign(new Error(LOOSE_ALREADY_FUELED), { status: 400 });
+  } else {
+    const containerKey = fuelContainerKey(fields.containerNumber);
+    const prior = containerKey ? await prisma.fuelRecord.findMany({ where: { containerKey }, take: 1 }) : [];
+    if (prior.length && !adminOverride) throw Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 });
+  }
+  const linked = cargoType === "LOOSE" ? null : await linkedContainer(fields.containerNumber);
   const row = await prisma.fuelRecord.create({
     data: {
       truckId: registered.id,
-      fuelingDate: fields.fuelingDate || nairobiToday(now),
+      fuelingDate,
       truckNumber: registered.registration,
       truckOwner: details.owner,
       truckCompany: details.company,
-      containerNumber: fields.containerNumber.trim().toUpperCase(),
-      containerKey: fuelContainerKey(fields.containerNumber),
-      blNumber: linked?.bl.blNumber || "",
-      consignee: linked?.bl.consignee?.name || "",
+      cargoType,
+      loadNote: cargoType === "LOOSE" ? (fields.loadNote || "").trim().slice(0, 80) : "",
+      containerNumber: cargoType === "LOOSE" ? "" : fields.containerNumber.trim().toUpperCase(),
+      containerKey: cargoType === "LOOSE" ? "" : fuelContainerKey(fields.containerNumber),
+      blNumber: cargoType === "LOOSE" ? (loose?.blNumber || fields.blNumber.trim().toUpperCase()) : (linked?.bl.blNumber || ""),
+      consignee: cargoType === "LOOSE" ? (loose?.consignee || "") : (linked?.bl.consignee?.name || ""),
       litres,
       basePumpPricePerLitre,
       discountPerLitre,
@@ -362,7 +408,9 @@ export async function updateFuelRecord(user: Principal, id: string, fields: Reco
   const problem = validateFuelRecord({ ...fields, truckNumber: registered.registration, truckOwner: details.owner, truckCompany: details.company, pricePerLitre, givenBy: fields.givenBy || existing.givenBy });
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const litres = Number(fields.litres);
-  const linked = await linkedContainer(fields.containerNumber);
+  const cargoType = fuelCargoType(fields.cargoType || existing.cargoType);
+  const loose = cargoType === "LOOSE" ? await looseFuelLink(fields.blNumber) : null;
+  const linked = cargoType === "LOOSE" ? null : await linkedContainer(fields.containerNumber);
   const row = await prisma.fuelRecord.update({
     where: { id },
     data: {
@@ -371,10 +419,12 @@ export async function updateFuelRecord(user: Principal, id: string, fields: Reco
       truckNumber: registered.registration,
       truckOwner: details.owner,
       truckCompany: details.company,
-      containerNumber: fields.containerNumber.trim().toUpperCase(),
-      containerKey: fuelContainerKey(fields.containerNumber),
-      blNumber: linked?.bl.blNumber || "",
-      consignee: linked?.bl.consignee?.name || "",
+      cargoType,
+      loadNote: cargoType === "LOOSE" ? (fields.loadNote || "").trim().slice(0, 80) : "",
+      containerNumber: cargoType === "LOOSE" ? "" : fields.containerNumber.trim().toUpperCase(),
+      containerKey: cargoType === "LOOSE" ? "" : fuelContainerKey(fields.containerNumber),
+      blNumber: cargoType === "LOOSE" ? (loose?.blNumber || fields.blNumber.trim().toUpperCase()) : (linked?.bl.blNumber || ""),
+      consignee: cargoType === "LOOSE" ? (loose?.consignee || "") : (linked?.bl.consignee?.name || ""),
       litres,
       pricePerLitre,
       totalCost: fuelTotal(litres, pricePerLitre),
@@ -394,7 +444,7 @@ export async function deleteFuelRecord(user: Principal, id: string) {
 export async function pumpFuelForContainer(containerNumber: string): Promise<PumpFuelSummary | null> {
   const key = fuelContainerKey(containerNumber);
   if (!key) return null;
-  const rows = await prisma.fuelRecord.findMany({ where: { containerKey: key }, orderBy: { fuelingDate: "asc" } });
+  const rows = await prisma.fuelRecord.findMany({ where: { containerKey: key, cargoType: "CONTAINERIZED" }, orderBy: { fuelingDate: "asc" } });
   return pumpFuelSummary(rows.map((row) => ({
     litres: num(row.litres),
     pricePerLitre: num(row.pricePerLitre),
@@ -405,9 +455,10 @@ export async function pumpFuelForContainer(containerNumber: string): Promise<Pum
 }
 
 export async function pumpFuelMap(): Promise<Record<string, PumpFuelSummary>> {
-  const rows = await prisma.fuelRecord.findMany({ orderBy: { fuelingDate: "asc" } });
+  const rows = await prisma.fuelRecord.findMany({ where: { cargoType: "CONTAINERIZED" }, orderBy: { fuelingDate: "asc" } });
   const grouped = new Map<string, typeof rows>();
   for (const row of rows) {
+    if (!row.containerKey) continue;
     const list = grouped.get(row.containerKey) || [];
     list.push(row);
     grouped.set(row.containerKey, list);
@@ -431,6 +482,68 @@ export async function fuelAnalytics(user: Principal, month: string) {
   const key = /^\d{4}-\d{2}$/.test(month) ? month : nairobiToday().slice(0, 7);
   const rows = await prisma.fuelRecord.findMany({ orderBy: { fuelingDate: "asc" } });
   return fuelConsumptionAnalytics(rows.map((row) => view(row, true)), key);
+}
+
+async function looseFuelLink(blNumber: string) {
+  const key = looseBlKey(blNumber);
+  if (!key) return null;
+  const rows = await prisma.billOfLading.findMany({
+    where: { cargoType: "LOOSE" },
+    include: { consignee: true },
+    take: 400,
+  });
+  const match = rows.find((row) => looseBlKey(row.blNumber) === key);
+  return match ? { blNumber: match.blNumber, consignee: match.consignee?.name || "" } : null;
+}
+
+async function looseFuelOnDate(truckNumber: string, blNumber: string, fuelingDate: string, ignoreId?: string) {
+  const rows = await prisma.fuelRecord.findMany({
+    where: { cargoType: "LOOSE", fuelingDate },
+    select: { id: true, truckNumber: true, blNumber: true },
+  });
+  return rows.filter((row) => row.id !== ignoreId && truckPlateKey(row.truckNumber) === truckPlateKey(truckNumber) && looseBlKey(row.blNumber) === looseBlKey(blNumber));
+}
+
+export async function suggestLooseBls(query: string) {
+  const needle = looseBlKey(query);
+  if (needle.length < 2) return [];
+  const rows = await prisma.billOfLading.findMany({
+    where: { cargoType: "LOOSE" },
+    include: { consignee: true },
+    orderBy: { blNumber: "asc" },
+    take: 400,
+  });
+  return rows
+    .filter((row) => looseBlKey(row.blNumber).includes(needle))
+    .slice(0, 8)
+    .map((row) => ({ blNumber: row.blNumber, consignee: row.consignee?.name || "" }));
+}
+
+export async function lookupLooseFuel(input: { blNumber: string; truckNumber: string; fuelingDate: string }) {
+  const linked = await looseFuelLink(input.blNumber);
+  const prior = input.truckNumber && input.blNumber && input.fuelingDate
+    ? await looseFuelOnDate(input.truckNumber, input.blNumber, input.fuelingDate)
+    : [];
+  return {
+    blNumber: linked?.blNumber || input.blNumber.trim().toUpperCase(),
+    consignee: linked?.consignee || "",
+    warning: prior.length ? LOOSE_ALREADY_FUELED : "",
+  };
+}
+
+export async function pumpFuelForLoose(truckNumber: string, blNumber: string): Promise<PumpFuelSummary | null> {
+  const plate = truckPlateKey(truckNumber);
+  const bl = looseBlKey(blNumber);
+  if (!plate || !bl) return null;
+  const rows = await prisma.fuelRecord.findMany({ where: { cargoType: "LOOSE" }, orderBy: { fuelingDate: "asc" } });
+  const matched = rows.filter((row) => truckPlateKey(row.truckNumber) === plate && looseBlKey(row.blNumber) === bl);
+  return pumpFuelSummary(matched.map((row) => ({
+    litres: num(row.litres),
+    pricePerLitre: num(row.pricePerLitre),
+    totalCost: num(row.totalCost),
+    truckNumber: row.truckNumber,
+    fuelingDate: row.fuelingDate,
+  })));
 }
 
 export async function suggestFuelContainers(query: string) {

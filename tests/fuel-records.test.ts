@@ -13,7 +13,9 @@ import {
   fuelPaidLabel,
   groupFuelByCompany,
   priorFuelWarning,
+  fuelMonthSummary,
   recordsInMonth,
+  searchFuelRecords,
   type FuelRecordView,
 } from "../src/lib/fuel-records";
 
@@ -35,7 +37,9 @@ const sample = (patch: Partial<FuelRecordView>): FuelRecordView => ({
   truckCompany: patch.truckCompany || "Cargoking Express Limited",
   containerNumber: patch.containerNumber || "MSCU1234567",
   containerKey: patch.containerKey || "MSCU1234567",
-  blNumber: "",
+  cargoType: patch.cargoType || "CONTAINERIZED",
+  loadNote: patch.loadNote || "",
+  blNumber: patch.blNumber || "",
   consignee: "",
   litres: patch.litres ?? 300,
   pricePerLitre: 180,
@@ -189,6 +193,24 @@ describe("admin fuel consumption analytics", () => {
     expect(analytics.dailyAverage).toBe(17.1);
     expect(analytics.companies.find((company) => company.company === "Cargoking Express Limited")).toMatchObject({ litres: 400, share: 75.5, fuelings: 2 });
     expect(analytics.companies.find((company) => company.company === "BSH Logistics")).toMatchObject({ litres: 130, share: 24.5, fuelings: 2 });
+  });
+
+  it("searches a container and a Loose Cargo BL across months with matching totals", () => {
+    const ledger = [
+      sample({ id: "c1", fuelingDate: "2026-11-18", containerNumber: "TGHU7654321", containerKey: "TGHU7654321", blNumber: "DEMOBL-OPEN", litres: 100, totalCost: 18000 }),
+      sample({ id: "c2", fuelingDate: "2026-12-22", containerNumber: "TGHU 7654321", containerKey: "TGHU7654321", blNumber: "DEMOBL-OPEN", litres: 50, totalCost: 9000 }),
+      sample({ id: "other", fuelingDate: "2026-12-22", containerNumber: "MSCU1234567", litres: 300, totalCost: 54000 }),
+      sample({ id: "l1", fuelingDate: "2026-11-20", cargoType: "LOOSE", containerNumber: "", containerKey: "", blNumber: "DEMOBL-LOOSE", loadNote: "HRC coils", truckNumber: "KCA904L", litres: 180, totalCost: 33390 }),
+      sample({ id: "l2", fuelingDate: "2026-12-25", cargoType: "LOOSE", containerNumber: "", containerKey: "", blNumber: "DEMOBL-LOOSE", loadNote: "HRC coils", truckNumber: "KCJ544X", litres: 90, totalCost: 16695 }),
+    ];
+    const containers = searchFuelRecords(ledger, "tghu7654321", "2026-12");
+    expect(containers.map((row) => row.id)).toEqual(["c1", "c2"]);
+    expect(fuelMonthSummary(containers)).toEqual({ fuelings: 2, litres: 150, spend: 27000 });
+    const loose = searchFuelRecords(ledger, "DEMOBL-LOOSE", "2026-12");
+    expect(loose.map((row) => row.id)).toEqual(["l1", "l2"]);
+    expect(fuelMonthSummary(loose)).toEqual({ fuelings: 2, litres: 270, spend: 50085 });
+    const linked = searchFuelRecords(ledger, "DEMOBL-OPEN", "2026-12");
+    expect(linked.map((row) => row.id)).toEqual(["c1", "c2"]);
   });
 
   it("lets Admin load analytics and refuses Pump Attendant and Transport staff", async () => {

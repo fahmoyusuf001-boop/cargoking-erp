@@ -533,6 +533,8 @@ model Trip {
   driver              Driver?    @relation(fields: [driverId], references: [id])
   outsideTransporter  String?
   destinationName     String
+  cargoType           String     @default("CONTAINERIZED")
+  loadNote            String     @default("")
   outsideNairobi      Boolean
   outsideReason       String?
   deliverySite        String?
@@ -1557,6 +1559,8 @@ model FuelRecord {
   truckCompany    String
   containerNumber String
   containerKey    String
+  cargoType       String   @default("CONTAINERIZED")
+  loadNote        String   @default("")
   blNumber        String   @default("")
   consignee       String   @default("")
   litres                 Decimal  @db.Decimal(12, 2)

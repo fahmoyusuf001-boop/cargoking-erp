@@ -7,10 +7,14 @@ import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk
 
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
+type LooseBl = { blNumber: string; consignee: string };
 
-export function TripForm({ trucks, containers, rates, canAddRate, initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string; initialBl?: string }) {
+export function TripForm({ trucks, containers, looseBls, rates, canAddRate, initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string; initialBl?: string }) {
+  const [cargoType, setCargoType] = useState<"CONTAINERIZED" | "LOOSE">("CONTAINERIZED");
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState(initialContainer);
+  const [blNumber, setBlNumber] = useState(initialBl);
+  const [loadNote, setLoadNote] = useState("");
   const [destination, setDestination] = useState("");
   const [base, setBase] = useState("");
   const [loading, setLoading] = useState("");
@@ -21,13 +25,16 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
   const [fuelReceipt, setFuelReceipt] = useState("");
   const [pumpBanner, setPumpBanner] = useState("");
   const [pumpTruck, setPumpTruck] = useState("");
+  const loose = cargoType === "LOOSE";
   const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
   const box = containers.find((item) => item.number === normaliseContainer(container));
-  const containerError = container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
+  const looseBl = looseBls.find((item) => item.blNumber.replace(/\s+/g, "").toUpperCase() === blNumber.replace(/\s+/g, "").toUpperCase());
+  const blMatches = looseBls.filter((item) => !blNumber.trim() || item.blNumber.toLowerCase().includes(blNumber.trim().toLowerCase())).slice(0, 8);
+  const containerError = !loose && container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
   const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
   const due = loading ? addDays(loading, 14) : "";
   useEffect(() => {
-    if (!container.trim() || !plate.trim() || !loading) {
+    if (loose || !container.trim() || !plate.trim() || !loading) {
       setFieldWarn("");
       return;
     }
@@ -39,15 +46,19 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
         .catch(() => setFieldWarn(""));
     }, 400);
     return () => clearTimeout(handle);
-  }, [container, plate, loading]);
+  }, [container, plate, loading, loose]);
   useEffect(() => {
-    if (!container.trim()) {
+    const ready = loose ? Boolean(blNumber.trim() && plate.trim()) : Boolean(container.trim());
+    if (!ready) {
       setPumpBanner("");
       setPumpTruck("");
       return;
     }
     const handle = setTimeout(() => {
-      fetch(`/api/transport/pump-fuel?container=${encodeURIComponent(container)}`)
+      const params = loose
+        ? new URLSearchParams({ cargo: "loose", bl: blNumber, truck: plate })
+        : new URLSearchParams({ container });
+      fetch(`/api/transport/pump-fuel?${params.toString()}`)
         .then((response) => response.json())
         .then((body: { banner?: string; summary?: { litres: number; pricePerLitre: number; trucks: string[] } | null }) => {
           if (!body.summary) {
@@ -65,7 +76,7 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
         .catch(() => setPumpBanner(""));
     }, 300);
     return () => clearTimeout(handle);
-  }, [container]);
+  }, [container, blNumber, plate, loose]);
   useEffect(() => {
     if (pumpTruck && !plate.trim()) setPlate(pumpTruck);
   }, [pumpTruck, plate]);
@@ -73,17 +84,38 @@ export function TripForm({ trucks, containers, rates, canAddRate, initialContain
   const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
   return (
     <form className="form-grid" action="/api/transport/trip" method="post">
+      <fieldset className="field" style={{ gridColumn: "1 / -1" }}>
+        <legend>Cargo Type</legend>
+        <label><input type="radio" name="cargoType" value="CONTAINERIZED" checked={!loose} onChange={() => { setCargoType("CONTAINERIZED"); setPumpBanner(""); }} /> Containerized</label>
+        {" "}
+        <label><input type="radio" name="cargoType" value="LOOSE" checked={loose} onChange={() => { setCargoType("LOOSE"); setContainer(""); setPumpBanner(""); }} /> Loose Cargo</label>
+      </fieldset>
       <label className="field">Loading date
         <input type="date" name="loadingDate" required value={loading} onChange={(event) => setLoading(event.target.value)} />
       </label>
       <p className="muted">Payment due {due || "—"} (loading date + 14 days)</p>
-      <label className="field">Container no.
-        <input name="container" required value={container} onChange={(event) => setContainer(event.target.value)} autoCapitalize="characters" />
-      </label>
-      {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
-      {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
+      {loose ? (
+        <>
+          <label className="field">BL Number
+            <input name="blNumber" required list="loose-bls" value={blNumber} onChange={(event) => setBlNumber(event.target.value)} autoCapitalize="characters" placeholder="Type Loose Cargo BL" />
+          </label>
+          <datalist id="loose-bls">{blMatches.map((item) => <option key={item.blNumber} value={item.blNumber}>{item.consignee}</option>)}</datalist>
+          {looseBl ? <p>BL {looseBl.blNumber} · {looseBl.consignee}</p> : blNumber.trim() ? <p className="muted">Manual BL entry. The BL must already be recorded in Updates as Loose Cargo.</p> : null}
+          <label className="field">Cargo / Load Description
+            <input name="loadNote" value={loadNote} maxLength={80} onChange={(event) => setLoadNote(event.target.value)} placeholder="Wideload, HRC coils, 28 tons" />
+          </label>
+        </>
+      ) : (
+        <>
+          <label className="field">Container no.
+            <input name="container" required value={container} onChange={(event) => setContainer(event.target.value)} autoCapitalize="characters" />
+          </label>
+          {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
+          {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
+          <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
+        </>
+      )}
       {pumpBanner ? <p className="flash bad" role="alert">{pumpBanner}</p> : null}
-      <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
       <label className="field">Truck
         <input name="truck" required list="trucks" value={plate} onChange={(event) => setPlate(event.target.value)} />
       </label>

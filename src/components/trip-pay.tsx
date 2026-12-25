@@ -27,6 +27,7 @@ export type PayableTrip = {
   nairobi?: boolean;
   containerId?: string | null;
   eirAttached?: boolean;
+  cargoType?: string | null;
 };
 
 function ksh(value: number) {
@@ -67,7 +68,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
               <th></th>
               <th>Loaded</th>
               <th>Truck</th>
-              <th>Container</th>
+              <th>Cargo</th>
               <th>Empty return</th>
               <th>BL</th>
               <th>Client</th>
@@ -102,10 +103,10 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
                 </td>
                 <td>
                   {tripEirReady(row) ? (
-                    <span className="pill green">{emptyReturnLabel({ containerId: row.containerId, eirAttached: Boolean(row.eirAttached) })}</span>
+                    <span className={row.cargoType === "LOOSE" ? "pill grey" : "pill green"}>{emptyReturnLabel({ containerId: row.containerId, eirAttached: Boolean(row.eirAttached), cargoType: row.cargoType })}</span>
                   ) : (
                     <>
-                      <span className="pill red">{emptyReturnLabel({ containerId: row.containerId, eirAttached: false })}</span>
+                      <span className="pill red">{emptyReturnLabel({ containerId: row.containerId, eirAttached: false, cargoType: row.cargoType })}</span>
                       <small className="flash bad" style={{ display: "block" }}>{EMPTY_NOT_RETURNED}</small>
                     </>
                   )}
