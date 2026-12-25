@@ -140,6 +140,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "Read-only release status for the approved clients and consignees only.",
     grants: {},
   },
+  {
+    key: "PUMP_ATTENDANT",
+    name: "Pump Attendant",
+    description: "Fuel Records only. Can view and add fuel records. Cannot edit, delete, or open any other module.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -272,7 +278,45 @@ export function canEditTripRates(user: { email?: string | null; roleKeys?: strin
 
 /** Every signed-in staff person can open Field Loading. Client portal accounts cannot. */
 export function canSeeFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
-  return Boolean(user) && !user?.roleKeys?.includes("CLIENT");
+  if (!user || user.roleKeys?.includes("CLIENT")) return false;
+  if (isFuelOnlyUser(user)) return false;
+  return true;
+}
+
+/** Pump Attendant with no other office role. They may open Fuel Records only. */
+export function isFuelOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; email?: string | null } | null | undefined): boolean {
+  if (!user?.roleKeys?.includes("PUMP_ATTENDANT")) return false;
+  if (user.roleKeys.includes("OWNER") || user.roleKeys.includes("SUPER_ADMIN")) return false;
+  const permissions = user.permissions ?? permissionsFor(user.roleKeys);
+  return !MODULES.some((moduleKey) => permissions[moduleKey]?.view);
+}
+
+export function canSeeFuelRecords(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isAdmin(user) || isSuperAdmin(user) || isFuelOnlyUser(user)) return true;
+  return can(user, "TRANSPORT", "view");
+}
+
+export function canCreateFuelRecord(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isAdmin(user) || isSuperAdmin(user) || isFuelOnlyUser(user)) return true;
+  return can(user, "TRANSPORT", "edit");
+}
+
+export function canManageFuelRecords(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isAdmin(user) || isSuperAdmin(user);
+}
+
+/** Admin and Transport office staff can register trucks. Pump Attendants cannot. */
+export function canRegisterFuelTruck(user: Principal | null | undefined): boolean {
+  if (!user || isFuelOnlyUser(user)) return false;
+  if (isAdmin(user) || isSuperAdmin(user)) return true;
+  return can(user, "TRANSPORT", "edit");
+}
+
+export function fuelOnlyPathAllowed(path: string): boolean {
+  return path === "/transport/fuel" || path.startsWith("/transport/fuel/") || path === "/api/fuel" || path.startsWith("/api/fuel/") || path.startsWith("/api/auth/") || path === "/login" || path === "/ayg-energy-logo.png";
 }
 
 /** Same gate as the Delivery Order page, plus Admin and Super Admin. */
@@ -318,10 +362,13 @@ export function officeLinks(user: Principal): OfficeLink[] {
       { href: "/client/password", label: "Password", exact: true },
     ];
   }
+  if (isFuelOnlyUser(user)) {
+    return [{ href: "/transport/fuel", label: "FUEL RECORDS", exact: true }];
+  }
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
-  if (can(user, "TRANSPORT", "view")) links.push({ href: "/transport", label: "Transport" });
+  if (can(user, "TRANSPORT", "view") || canSeeFuelRecords(user)) links.push({ href: "/transport", label: "Transport" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   links.push({ href: "/field-loading", label: "Field Loading" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });

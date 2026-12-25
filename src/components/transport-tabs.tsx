@@ -4,7 +4,10 @@ import { trucksToRegister } from "@/server/field-check";
 import { delayedTruckCount } from "@/server/truck-performance-store";
 import { unrecordedTripCount } from "@/server/transport-store";
 
-export async function TransportTabs({ active }: { active: "register" | "trip" | "unrecorded" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" }) {
+export async function TransportTabs({ active, fuelOnly = false }: { active: "register" | "trip" | "unrecorded" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" | "fuel"; fuelOnly?: boolean }) {
+  if (fuelOnly) {
+    return <Tabs tabs={[{ href: "/transport/fuel", label: "FUEL RECORDS", active: true }]} />;
+  }
   const [alerts, trucks, delayed, unrecorded] = await Promise.all([transportAlerts(), trucksToRegister(), delayedTruckCount(), unrecordedTripCount()]);
   const open = alerts.filter((alert) => alert.status === "OPEN").length;
   return (
@@ -18,6 +21,7 @@ export async function TransportTabs({ active }: { active: "register" | "trip" | 
       { href: "/transport/performance", label: "Truck Performance", count: delayed, active: active === "performance" },
       { href: "/transport/field-loading", label: "Field Loading Check", count: trucks.length || undefined, active: active === "field" },
       { href: "/transport/alerts", label: "Alerts", count: open, active: active === "alerts" },
+      { href: "/transport/fuel", label: "FUEL RECORDS", active: active === "fuel" },
     ]} />
   );
 }

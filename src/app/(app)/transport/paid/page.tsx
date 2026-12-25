@@ -6,6 +6,8 @@ import { can } from "@/lib/permissions";
 import { paymentModeLabel } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips } from "@/server/transport-store";
+import { fuelPaidMap } from "@/server/fuel-store";
+import { fuelContainerKey, fuelPaidLabel } from "@/lib/fuel-records";
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -18,6 +20,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
   const month = query.month || nairobiToday().slice(0, 7);
   const filters = { client: query.client || "", truck: query.truck || "", owner: query.owner || "", destination: query.destination || "", bl: query.bl || "", status: "paid" };
   const report = await monthlyTrips(month, filters);
+  const fuelPaid = await fuelPaidMap();
   const kept = new URLSearchParams({ month, ...filters, status: "paid" });
   const total = report.rows.reduce((sum, row) => sum + row.paidAmount, 0);
   return (
@@ -50,7 +53,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
               <tr key={row.id}>
                 <td>{row.date || "—"}</td>
                 <td>{row.truckLabel}</td>
-                <td>{row.container}</td>
+                <td>{row.container}{fuelPaid[fuelContainerKey(row.container)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(row.container)])}</span> : null}</td>
                 <td>{row.emptyReturn}</td>
                 <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                 <td>{row.client}</td>

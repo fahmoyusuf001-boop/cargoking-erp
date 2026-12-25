@@ -21,7 +21,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     superAdmin ? listTransportPayRoles() : Promise.resolve([]),
     superAdmin ? ensureOfficeRoles() : Promise.resolve(),
   ]);
-  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "OTHER"].includes(role.key));
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}

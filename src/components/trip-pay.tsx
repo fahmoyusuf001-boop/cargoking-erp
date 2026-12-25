@@ -7,6 +7,7 @@ export type PayableTrip = {
   id: string;
   date: string;
   container: string;
+  fuelBadge?: string;
   blNumber: string;
   containerBadge?: string;
   client: string;
@@ -87,7 +88,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
                 <td>{row.alert ? <span title={`${row.blNumber} still has a container not loaded`}>⚠️</span> : null}</td>
                 <td>{row.date}</td>
                 <td>{row.truckLabel}</td>
-                <td>{row.container}</td>
+                <td>{row.container}{row.fuelBadge ? <span className="pill green"> {row.fuelBadge}</span> : null}</td>
                 <td>
                   {tripEirReady(row) ? (
                     <span className="pill green">{emptyReturnLabel({ containerId: row.containerId, eirAttached: Boolean(row.eirAttached) })}</span>

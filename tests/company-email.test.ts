@@ -10,6 +10,7 @@ vi.mock("next/headers", () => ({ cookies: vi.fn(async () => ({ set: vi.fn() })) 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findFirst: vi.fn(), create: vi.fn() },
+    userRole: { findMany: vi.fn(async () => []) },
     role: { upsert: vi.fn() },
     rolePermission: { upsert: vi.fn() },
   },

@@ -9,6 +9,8 @@ import { isNairobiDestination } from "@/lib/transport";
 import { getCurrentUser } from "@/lib/session";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
+import { fuelPaidMap } from "@/server/fuel-store";
+import { fuelContainerKey, fuelPaidLabel } from "@/lib/fuel-records";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 
 function ksh(value: number) {
@@ -21,6 +23,11 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const month = query.month || nairobiToday().slice(0, 7);
   const report = await monthlyTrips(month, { client: query.client, truck: query.truck, owner: query.owner, destination: query.destination, bl: query.bl, status: "unpaid" });
+  const fuelPaid = await fuelPaidMap();
+  const fuelBadge = (container: string) => {
+    const litres = fuelPaid[fuelContainerKey(container)];
+    return litres ? fuelPaidLabel(litres) : "";
+  };
   const openMatches = query.truck ? await openTripsForPlate(query.truck) : [];
   const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
   const exportQuery = new URLSearchParams({ ...kept, owner: query.owner || "" });
@@ -63,6 +70,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             id: row.id,
             date: row.date || "—",
             container: row.container,
+            fuelBadge: fuelBadge(row.container),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,
             client: row.client,
@@ -111,6 +119,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             id: row.id,
             date: row.date || "—",
             container: row.container,
+            fuelBadge: fuelBadge(row.container),
             blNumber: row.blNumber,
             containerBadge: row.containerBadge,
             client: row.client,

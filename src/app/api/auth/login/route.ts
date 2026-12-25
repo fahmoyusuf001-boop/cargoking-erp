@@ -5,6 +5,8 @@ import { writeAudit } from "@/lib/audit";
 import { PENDING_LOGIN_MESSAGE, REJECTED_LOGIN_MESSAGE, normalizeEmail } from "@/lib/email-policy";
 import { CLIENT_PENDING_MESSAGE, CLIENT_SIGNUP_ROLE, CLIENT_SUSPENDED_MESSAGE } from "@/lib/client-portal";
 import { findUserByEmail } from "@/lib/users";
+import { prisma } from "@/lib/prisma";
+import { isFuelOnlyUser } from "@/lib/permissions";
 import { readFields, relativeRedirect, respond } from "@/lib/http";
 
 export async function POST(req: Request) {
@@ -26,7 +28,9 @@ export async function POST(req: Request) {
     return respond(req, 403, message, "/login?error=pending");
   }
   const client = user.requestedRoleKey === CLIENT_SIGNUP_ROLE;
-  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined);
+  const roleKeys = (await prisma.userRole.findMany({ where: { userId: user.id }, include: { role: true } })).map((row) => row.role.key);
+  const fuelOnly = !client && isFuelOnlyUser({ roleKeys });
+  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined, fuelOnly ? "fuel" : undefined);
   const cookie = sessionCookie(token);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });
   if ((req.headers.get("accept") || "").includes("application/json") || (req.headers.get("content-type") || "").includes("application/json")) {
@@ -34,7 +38,7 @@ export async function POST(req: Request) {
     res.cookies.set(cookie.name, cookie.value, cookie.options);
     return res;
   }
-  const res = relativeRedirect(client ? "/client" : "/");
+  const res = relativeRedirect(client ? "/client" : fuelOnly ? "/transport/fuel" : "/");
   res.cookies.set(cookie.name, cookie.value, cookie.options);
   return res;
 }

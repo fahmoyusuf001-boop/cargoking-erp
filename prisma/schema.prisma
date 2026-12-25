@@ -1525,3 +1525,63 @@ model StatementMonth {
   closedAt   DateTime?
   closedById String?
 }
+
+model FuelCompany {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+}
+
+model EpraFuelPrice {
+  id            String   @id @default(cuid())
+  pricePerLitre Decimal  @db.Decimal(12, 2)
+  cycleStart    String
+  confirmedAt   DateTime
+  updatedById   String?
+  updatedByName String
+  createdAt     DateTime @default(now())
+
+  @@index([cycleStart])
+}
+
+model RegisteredTruck {
+  id           String   @id @default(cuid())
+  truckNumber  String   @unique
+  truckOwner   String
+  truckCompany String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  fuelRecords  FuelRecord[]
+
+  @@index([truckCompany])
+}
+
+model FuelRecord {
+  id                String   @id @default(cuid())
+  registeredTruckId String?
+  registeredTruck   RegisteredTruck? @relation(fields: [registeredTruckId], references: [id])
+  fuelingDate     String
+  truckNumber     String
+  truckOwner      String
+  truckCompany    String
+  containerNumber String
+  containerKey    String
+  blNumber        String   @default("")
+  consignee       String   @default("")
+  litres          Decimal  @db.Decimal(12, 2)
+  pricePerLitre   Decimal  @db.Decimal(12, 2)
+  totalCost       Decimal  @db.Decimal(14, 2)
+  givenBy         String
+  approvedBy      String
+  createdById     String?
+  createdByName   String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedByName   String   @default("")
+
+  @@index([fuelingDate])
+  @@index([containerKey])
+  @@index([truckCompany])
+  @@index([truckNumber])
+}

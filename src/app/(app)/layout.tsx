@@ -5,7 +5,7 @@ import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { ModuleSearch } from "@/components/module-search";
-import { can, canConfirmFieldLoading, isAdmin, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
+import { can, canConfirmFieldLoading, fuelOnlyPathAllowed, isAdmin, isFuelOnlyUser, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading } from "@/server/field-loading";
@@ -28,6 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (session.status !== "ok") redirect("/login");
   const user = session.user;
   if (isClientUser(user) && path && !path.startsWith("/client")) redirect("/client");
+  if (isFuelOnlyUser(user) && path && !fuelOnlyPathAllowed(path)) redirect("/transport/fuel");
   const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
     isAdmin(user) ? countPendingClientRequests() : Promise.resolve(0),
@@ -78,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="top">
           <MobileMenu />
           <img className="header-mark" src="/brand/mark.png" alt="" />
-          {isClientUser(user) ? null : <ModuleSearch home={isAdmin(user) || isSuperAdmin(user) ? "/search" : can(user, "DELIVERY", "view") ? "/delivery" : can(user, "CLEARING", "edit") ? "/updates" : can(user, "ACCOUNTS", "view") ? "/accounting" : can(user, "EMPTY", "view") ? "/empty" : can(user, "TRANSPORT", "view") ? "/transport" : "/"} />}
+          {isClientUser(user) || isFuelOnlyUser(user) ? null : <ModuleSearch home={isAdmin(user) || isSuperAdmin(user) ? "/search" : can(user, "DELIVERY", "view") ? "/delivery" : can(user, "CLEARING", "edit") ? "/updates" : can(user, "ACCOUNTS", "view") ? "/accounting" : can(user, "EMPTY", "view") ? "/empty" : can(user, "TRANSPORT", "view") ? "/transport" : "/"} />}
         </header>
         <div className="content">{children}</div>
       </div>
