@@ -151,7 +151,7 @@ export function FieldLoadingPlan({
       {canConfirm ? (
         <form className="section plan-form" action="/api/field-loading" method="post">
           <input type="hidden" name="action" value="plan" />
-          <input type="hidden" name="back" value={back} />
+          <input type="hidden" name="back" value="/field-loading?tab=gateout" />
           <h2>Loading plan</h2>
           <p className="muted">Select individual containers, a whole BL, or several BLs at the same location. Assign a truck to each selected container, then save. Saving moves those containers to Awaiting Gate Out.</p>
           {!chosen.length ? <p className="muted">Tick the containers or BLs to put on this slip.</p> : null}

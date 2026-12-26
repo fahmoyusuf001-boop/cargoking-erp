@@ -317,7 +317,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
         notes: loading.notes,
         gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
       }));
-    });
+    }).sort((left, right) => Number(left.gatedOut) - Number(right.gatedOut) || left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container));
     return {
       id: pass.id,
       reference: pass.reference,
@@ -361,9 +361,9 @@ export async function gatePassDocument(id: string) {
         consignee: fieldConsigneeName(loading.bl.consignee.name),
         destination: destinationLabel(loading.bl.finalDestinationTown),
         truck: line.plate,
-        notes: loading.notes,
+        notes: "",
       }));
-    }),
+    }).sort((left, right) => left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container)),
   };
 }
 

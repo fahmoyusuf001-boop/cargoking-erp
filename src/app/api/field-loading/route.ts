@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     } else {
       const saved = await confirmFieldLoading(user, fields);
       const done = `Loading plan ${saved.reference} saved. Print or download CARGOKING DELIVERY GATE PASS. Confirm Gate Out after loading.`;
-      return respond(req, 200, done, backTo(fields, "/field-loading?tab=gateout"));
+      return respond(req, 200, done, "/field-loading?tab=gateout");
     }
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, backTo(fields, fallback));

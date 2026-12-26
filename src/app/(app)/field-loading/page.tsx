@@ -307,6 +307,19 @@ function GateOutBoard({ passes, canConfirm, back }: { passes: FieldGatePassView[
 function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; canUndo: boolean; back: string; done: FieldGatePassView[] }) {
   return (
     <>
+      {done.length ? (
+        <div className="gate-pass-list">
+          <h2>Completed gate passes</h2>
+          {done.map((pass) => (
+            <section key={pass.id} className="section gate-pass">
+              <p className="label">{pass.reference}</p>
+              <h2>{pass.location}</h2>
+              <p className="muted">{pass.preparedByName} · {formatNairobiDateTime(pass.preparedAt)} · {pass.lines.length} {pass.lines.length === 1 ? "line" : "lines"}</p>
+              <GatePassActions id={pass.id} reference={pass.reference} />
+            </section>
+          ))}
+        </div>
+      ) : null}
       <table>
         <thead>
           <tr>
@@ -360,19 +373,6 @@ function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; 
           ))}
         </tbody>
       </table>
-      {done.length ? (
-        <div className="gate-pass-list">
-          <h2>Completed gate passes</h2>
-          {done.map((pass) => (
-            <section key={pass.id} className="section gate-pass">
-              <p className="label">{pass.reference}</p>
-              <h2>{pass.location}</h2>
-              <p className="muted">{pass.preparedByName} · {formatNairobiDateTime(pass.preparedAt)} · {pass.lines.length} {pass.lines.length === 1 ? "line" : "lines"}</p>
-              <GatePassActions id={pass.id} reference={pass.reference} />
-            </section>
-          ))}
-        </div>
-      ) : null}
     </>
   );
 }
