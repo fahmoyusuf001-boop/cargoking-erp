@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { DocLink } from "@/components/file-link";
 import { EMPTY_NOT_RETURNED, emptyReturnLabel, paymentProofIssues, tripAmountIssue, tripEirReady } from "@/lib/transport";
+import { tripPrintHref, tripPrintLabel } from "@/lib/transport-print";
 
 export type PayableTrip = {
   id: string;
@@ -34,7 +36,7 @@ function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; back: string; today: string }) {
+export function TripPayTable({ rows, canPay, canClose, canEdit, back, today, printHref }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; back: string; today: string; printHref?: string }) {
   const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row) && !row.pumpFuelBlock);
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState("");
@@ -51,8 +53,14 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, back, today }: {
   const toggle = (id: string) => setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
   const proofReady = paymentProofIssues({ mode, chequeNumber, confirmation, hasProof: hasFile }).length === 0;
+  const printIds = selected.map((row) => row.id);
   return (
     <>
+      {printHref ? (
+        <p>
+          <DocLink className="btn secondary" href={tripPrintHref(printHref, printIds)}>{tripPrintLabel(printIds.length)}</DocLink>
+        </p>
+      ) : null}
       {canPay && selected.length ? (
         <div className="pay-bar">
           <span>{selected.length} trip{selected.length === 1 ? "" : "s"} selected · Total {ksh(total)}</span>

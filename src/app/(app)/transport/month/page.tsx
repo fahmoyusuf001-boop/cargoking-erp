@@ -39,6 +39,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
   const openMatches = query.truck ? await openTripsForPlate(query.truck) : [];
   const kept = { month, client: query.client || "", truck: query.truck || "", destination: query.destination || "", bl: query.bl || "", status: "unpaid" };
   const exportQuery = new URLSearchParams({ ...kept, owner: query.owner || "" });
+  const printHref = query.owner ? `/api/transport/statement?${exportQuery.toString()}` : "";
   const ownerHref = (owner: string) => {
     const params = new URLSearchParams(kept);
     params.set("owner", owner);
@@ -63,7 +64,6 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
       </form>
       <p>
         <SheetLink className="btn ghost" href={`/api/transport/export?${exportQuery}`}>Excel</SheetLink>
-        {query.owner ? <> <DocLink className="btn secondary" href={`/api/transport/statement?month=${month}&owner=${encodeURIComponent(query.owner)}`}>Print PDF</DocLink></> : null}
       </p>
       <OpenTruckTrips trips={openMatches} canClose={can(user, "TRANSPORT", "edit")} back={back} />
       {query.truck && !openMatches.length ? <p className="muted">No open trip for that truck.</p> : null}
@@ -74,6 +74,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canEdit={can(user, "TRANSPORT", "edit")}
           back={back}
           today={nairobiToday()}
+          printHref={printHref || undefined}
           rows={report.rows.map((row) => ({
             id: row.id,
             date: row.date || "—",
@@ -111,7 +112,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
                 <td>{group.trips}</td>
                 <td>{group.containers}</td>
                 <td>{ksh(group.owed)}</td>
-                <td><DocLink className="btn secondary tiny" href={`/api/transport/statement?${new URLSearchParams({ ...kept, owner: group.owner }).toString()}`}>Print PDF</DocLink></td>
+                <td><DocLink className="btn secondary tiny" href={`/api/transport/statement?${new URLSearchParams({ ...kept, owner: group.owner, status: "unpaid" }).toString()}`}>Print PDF</DocLink></td>
               </tr>
             ))}
           </tbody>
@@ -125,6 +126,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canEdit={can(user, "TRANSPORT", "edit")}
           back={back}
           today={nairobiToday()}
+          printHref={printHref || undefined}
           rows={report.rows.map((row) => ({
             id: row.id,
             date: row.date || "—",
