@@ -444,7 +444,7 @@ describe("delivery gate pass", () => {
     });
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     const doc = await PDFDocument.load(pdf);
-    expect(doc.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(doc.getPageCount()).toBe(1);
     const size = doc.getPages()[0].getSize();
     expect(size.height).toBeGreaterThan(size.width);
     expect(GATE_PASS_TITLE).toBe("CARGOKING DELIVERY GATE PASS");

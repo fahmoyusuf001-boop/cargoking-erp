@@ -164,8 +164,11 @@ export function gatePassPdf(input: GatePassPdfInput): Promise<Buffer> {
   const pages = doc.bufferedPageRange();
   for (let i = 0; i < pages.count; i += 1) {
     doc.switchToPage(pages.start + i);
+    const margins = doc.page.margins;
+    doc.page.margins = { top: 0, left: 0, right: 0, bottom: 0 };
     doc.font("Helvetica").fontSize(8).fillColor(MUTED);
-    doc.text(`${i + 1} / ${pages.count}`, left, GATE_PASS_PAGE.height - 24, { width: contentWidth, align: "right" });
+    doc.text(`${i + 1} / ${pages.count}`, left, GATE_PASS_PAGE.height - 24, { width: contentWidth, align: "right", lineBreak: false });
+    doc.page.margins = margins;
   }
 
   doc.end();
