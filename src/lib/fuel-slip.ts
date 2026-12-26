@@ -1,4 +1,4 @@
-import { formatNairobiDateTime } from "@/lib/dates";
+import { formatDisplayDate, formatNairobiDateTime, isoDate } from "@/lib/dates";
 import { fuelCargoType, type FuelRecordView } from "@/lib/fuel-records";
 
 export type FuelEntryForm = {
@@ -70,10 +70,25 @@ export function fuelSlipFromRecord(record: FuelRecordView, recordedBy = ""): Fue
     );
     if (loose && record.loadNote.trim()) rows.push({ label: "Load Note", value: record.loadNote.trim() });
   }
+  const additional = Number(record.additionalLitres || 0);
+  if (additional > 0) {
+    const initialLitres = record.initialLitres == null ? Math.round((record.litres - additional) * 100) / 100 : record.initialLitres;
+    const initialCost = Math.round((record.totalCost - Number(record.additionalTotalCost || 0)) * 100) / 100;
+    const additionalDate = isoDate(record.additionalIssuedAt) || record.fuelingDate;
+    rows.push(
+      { label: "Initial Issue", value: `${initialLitres.toFixed(2)} L · ${displayDate(record.fuelingDate)} · ${fuelSlipPriceLabel(record)} · KES ${kes(initialCost)} · Given By ${record.givenBy || "—"} · Approved By ${record.approvedBy || "—"}` },
+      { label: "Balance / Additional Fuel at Confirmation", value: `+${additional.toFixed(2)} L · ${formatDisplayDate(additionalDate)} · KES ${kes(record.additionalPricePerLitre || 0)} · KES ${kes(record.additionalTotalCost || 0)} · Given By ${record.additionalGivenByName || "—"} · Approved By ${record.additionalApprovedBy || "—"}` },
+      { label: "Combined Total", value: `${record.litres.toFixed(2)} L`, bold: true },
+      { label: "Total Amount", value: `KES ${kes(record.totalCost)}`, bold: true },
+    );
+  } else {
+    rows.push(
+      { label: "Litres", value: `${record.litres.toFixed(2)} L` },
+      { label: "Price / Litre", value: fuelSlipPriceLabel(record) },
+      { label: "Total Amount", value: `KES ${kes(record.totalCost)}`, bold: true },
+    );
+  }
   rows.push(
-    { label: "Litres", value: `${record.litres.toFixed(2)} L` },
-    { label: "Price / Litre", value: fuelSlipPriceLabel(record) },
-    { label: "Total Amount", value: `KES ${kes(record.totalCost)}`, bold: true },
     { label: "Recorded By", value: recordedBy || record.createdByName || record.givenBy || "—" },
   );
   const recordedAt = record.createdAt ? formatNairobiDateTime(record.createdAt) : formatNairobiDateTime(new Date());

@@ -22,6 +22,7 @@ import {
   PENDING_CONTAINER_ONLY,
   allowsPendingContainerFuel,
   pendingTruckLockMessage,
+  parseAdditionalLitres,
   truckFuelDetails,
   truckPlateKey,
   validateFuelRecord,
@@ -59,6 +60,13 @@ function view(row: {
   createdAt?: Date | string | null;
   createdByName?: string | null;
   containerPending?: boolean | null;
+  initialLitres?: { toString(): string } | number | null;
+  additionalLitres?: { toString(): string } | number | null;
+  additionalPricePerLitre?: { toString(): string } | number | null;
+  additionalTotalCost?: { toString(): string } | number | null;
+  additionalGivenByName?: string | null;
+  additionalApprovedBy?: string | null;
+  additionalIssuedAt?: Date | string | null;
 }, admin = false): FuelRecordView {
   return {
     id: row.id,
@@ -83,6 +91,13 @@ function view(row: {
     createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : "",
     createdByName: row.createdByName || row.givenBy,
     containerPending: Boolean(row.containerPending),
+    initialLitres: row.initialLitres == null ? null : num(row.initialLitres),
+    additionalLitres: num(row.additionalLitres),
+    additionalPricePerLitre: row.additionalPricePerLitre == null ? null : num(row.additionalPricePerLitre),
+    additionalTotalCost: num(row.additionalTotalCost),
+    additionalGivenByName: row.additionalGivenByName || "",
+    additionalApprovedBy: row.additionalApprovedBy || "",
+    additionalIssuedAt: row.additionalIssuedAt ? new Date(row.additionalIssuedAt).toISOString() : "",
   };
 }
 
@@ -274,17 +289,27 @@ async function repriceCurrentCycle(companyName: string, basePrice: number, disco
   const rows = await prisma.fuelRecord.findMany({ where: { truckCompany: companyName } });
   const touched = new Set<string>();
   for (const row of rows) {
-    if (!fuelingInCycle(row.fuelingDate, cycleStart)) continue;
+    const additionalLitres = num(row.additionalLitres);
+    const additionalDate = row.additionalIssuedAt ? nairobiToday(new Date(row.additionalIssuedAt)) : "";
+    const initialInCycle = fuelingInCycle(row.fuelingDate, cycleStart);
+    const additionalInCycle = additionalLitres > 0 && additionalDate ? fuelingInCycle(additionalDate, cycleStart) : false;
+    if (!initialInCycle && !additionalInCycle) continue;
     const base = num(row.basePumpPricePerLitre || basePrice);
     const pricePerLitre = discountedPumpPrice(base, discount);
+    const initialLitres = row.initialLitres == null ? Math.round((num(row.litres) - additionalLitres) * 100) / 100 : num(row.initialLitres);
+    const initialCost = initialInCycle ? fuelTotal(initialLitres, pricePerLitre) : Math.round((num(row.totalCost) - num(row.additionalTotalCost)) * 100) / 100;
+    const additionalPrice = additionalInCycle ? pricePerLitre : num(row.additionalPricePerLitre);
+    const additionalCost = additionalLitres > 0 ? (additionalInCycle ? fuelTotal(additionalLitres, additionalPrice) : num(row.additionalTotalCost)) : 0;
     await prisma.fuelRecord.update({
       where: { id: row.id },
       data: {
-        basePumpPricePerLitre: base,
-        discountPerLitre: discount,
-        pricePerLitre,
+        basePumpPricePerLitre: initialInCycle ? base : row.basePumpPricePerLitre,
+        discountPerLitre: initialInCycle ? discount : row.discountPerLitre,
+        pricePerLitre: initialInCycle ? pricePerLitre : row.pricePerLitre,
         buyingPricePerLitre: row.buyingPricePerLitre ?? buyingPrice,
-        totalCost: fuelTotal(num(row.litres), pricePerLitre),
+        additionalPricePerLitre: additionalLitres > 0 ? additionalPrice : row.additionalPricePerLitre,
+        additionalTotalCost: additionalCost,
+        totalCost: Math.round((initialCost + additionalCost) * 100) / 100,
       },
     });
     touched.add(row.containerKey);
@@ -578,6 +603,21 @@ export async function confirmPendingFuel(user: Principal, id: string, fields: Re
     const prior = containerKey ? await prisma.fuelRecord.findMany({ where: { containerKey, containerPending: false }, take: 1 }) : [];
     if (prior.length && !adminOverride) throw Object.assign(new Error(CONTAINER_ALREADY_FUELED), { status: 400 });
   }
+  const additionalLitres = parseAdditionalLitres(fields.additionalLitres);
+  if (additionalLitres == null) throw Object.assign(new Error("Enter Additional Fuel (Litres) as 0 or a positive number."), { status: 400 });
+  const additionalApprovedBy = String(fields.additionalApprovedBy || fields.approvedBy || "").trim();
+  if (additionalLitres > 0 && !additionalApprovedBy) throw Object.assign(new Error("Approved By is required when additional fuel is added."), { status: 400 });
+  let additionalPricePerLitre: number | null = null;
+  let additionalTotalCost = 0;
+  if (additionalLitres > 0) {
+    const price = await latestEpraPrice();
+    if (!epraPriceActive(price)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
+    const discountPerLitre = await approvedDiscount(existing.truckCompany, price!.cycleStart);
+    additionalPricePerLitre = discountedPumpPrice(price!.pricePerLitre, discountPerLitre);
+    additionalTotalCost = fuelTotal(additionalLitres, additionalPricePerLitre);
+  }
+  const initialLitres = num(existing.litres);
+  const initialCost = num(existing.totalCost);
   const loose = cargoType === "LOOSE" ? erpLink as { blNumber: string; consignee: string } | null : null;
   const linked = cargoType === "LOOSE" ? null : erpLink as Awaited<ReturnType<typeof linkedContainer>>;
   const row = await prisma.fuelRecord.update({
@@ -590,6 +630,15 @@ export async function confirmPendingFuel(user: Principal, id: string, fields: Re
       blNumber: cargoType === "LOOSE" ? (loose?.blNumber || fields.blNumber.trim().toUpperCase()) : (linked?.bl.blNumber || ""),
       consignee: cargoType === "LOOSE" ? (loose?.consignee || "") : (linked?.bl.consignee?.name || ""),
       containerPending: false,
+      initialLitres,
+      additionalLitres,
+      additionalPricePerLitre,
+      additionalTotalCost,
+      additionalGivenByName: additionalLitres > 0 ? user.name : "",
+      additionalApprovedBy: additionalLitres > 0 ? additionalApprovedBy : "",
+      additionalIssuedAt: additionalLitres > 0 ? new Date() : null,
+      litres: Math.round((initialLitres + additionalLitres) * 100) / 100,
+      totalCost: Math.round((initialCost + additionalTotalCost) * 100) / 100,
       updatedByName: user.name,
     },
   });

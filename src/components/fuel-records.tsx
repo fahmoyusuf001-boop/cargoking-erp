@@ -24,6 +24,8 @@ import {
   CONTAINER_NOT_IN_RECORDS,
   BL_NOT_IN_RECORDS,
   pendingTruckLockMessage,
+  fuelLitresNote,
+  parseAdditionalLitres,
   type EpraPriceRow,
   type FuelRecordView,
 } from "@/lib/fuel-records";
@@ -487,7 +489,7 @@ export function FuelRecords({
         <FuelTable rows={pendingOnly ? searchFuelRecords(records.filter((row) => row.containerPending), query, "all") : fuelOnly && !searching ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} onConfirm={setConfirmRow} compact={fuelOnly && !searching && !pendingOnly} />
       </section>
       {slip ? <FuelSlipModal slip={slip} onConfirm={confirmSlip} /> : null}
-      {confirmRow ? <ConfirmContainerModal row={confirmRow} canManage={canManage} onClose={() => setConfirmRow(null)} onSaved={() => { setConfirmRow(null); router.refresh(); }} /> : null}
+      {confirmRow ? <ConfirmContainerModal row={confirmRow} canManage={canManage} price={price} priceActive={priceActive} givenBy={givenBy} companyRates={companyRates} onClose={() => setConfirmRow(null)} onSaved={() => { setConfirmRow(null); router.refresh(); }} /> : null}
     </div>
   );
 }
@@ -623,7 +625,7 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, onConfirm, compa
           <article className="field-card" key={row.id}>
             <b>{row.truckNumber}</b>
             <span>{row.fuelingDate.split("-").reverse().join("/")} · {row.containerPending ? "PENDING CONTAINER" : fuelCargoLabel(row)}</span>
-            <span>{row.litres} L · KES {row.totalCost.toLocaleString("en-KE")}</span>
+            <span>{row.litres} L · KES {row.totalCost.toLocaleString("en-KE")}{fuelLitresNote(row) ? ` · ${fuelLitresNote(row)}` : ""}</span>
             {row.containerPending ? <span className="pill ink">Pending Container</span> : null}
             <button className="btn secondary tiny" type="button" onClick={() => onSlip(row)}>Slip</button>
             {row.containerPending ? <button className="btn tiny" type="button" onClick={() => onConfirm(row)}>Confirm Container</button> : null}
@@ -644,7 +646,7 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, onConfirm, compa
             <td>{row.containerPending ? "PENDING CONTAINER" : row.cargoType === "LOOSE" ? (row.blNumber || "—") : `${row.containerNumber || "—"}${row.blNumber ? ` · ${row.blNumber}` : ""}`}</td>
             <td>{row.truckNumber}</td>
             <td>{row.truckCompany}</td>
-            <td>{row.litres}</td>
+            <td>{row.litres}{fuelLitresNote(row) ? <small style={{ display: "block" }}>{fuelLitresNote(row)}</small> : null}</td>
             <td>{row.basePumpPricePerLitre}</td>
             <td>{row.discountPerLitre ? `${row.discountPerLitre} KES/L` : "—"}</td>
             <td>{row.pricePerLitre}</td>
@@ -667,16 +669,25 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, onConfirm, compa
   );
 }
 
-function ConfirmContainerModal({ row, canManage, onClose, onSaved }: { row: FuelRecordView; canManage: boolean; onClose: () => void; onSaved: () => void }) {
+function ConfirmContainerModal({ row, canManage, price, priceActive, givenBy, companyRates, onClose, onSaved }: { row: FuelRecordView; canManage: boolean; price: EpraPriceRow | null; priceActive: boolean; givenBy: string; companyRates: CompanyRate[]; onClose: () => void; onSaved: () => void }) {
   const [cargoType, setCargoType] = useState("CONTAINERIZED");
   const [containerNumber, setContainerNumber] = useState("");
   const [blNumber, setBlNumber] = useState("");
   const [loadNote, setLoadNote] = useState("");
+  const [additionalLitres, setAdditionalLitres] = useState("0");
+  const [approvedBy, setApprovedBy] = useState("");
   const [link, setLink] = useState({ blNumber: "", consignee: "", missing: "", warning: "" });
   const [override, setOverride] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const loose = cargoType === "LOOSE";
+  const parsedAdditional = parseAdditionalLitres(additionalLitres);
+  const discount = companyRates.find((rate) => rate.companyName === row.truckCompany)?.discountPerLitre || 0;
+  const activePrice = priceActive && price ? discountedPumpPrice(price.pricePerLitre, discount) : 0;
+  const additionalCost = parsedAdditional && parsedAdditional > 0 ? fuelTotal(parsedAdditional, activePrice) : 0;
+  const combinedLitres = Math.round((row.litres + (parsedAdditional || 0)) * 100) / 100;
+  const combinedCost = Math.round((row.totalCost + additionalCost) * 100) / 100;
+  const topUpBlocked = Boolean(parsedAdditional && parsedAdditional > 0 && !priceActive);
 
   async function lookup() {
     const params = loose
@@ -698,6 +709,9 @@ function ConfirmContainerModal({ row, canManage, onClose, onSaved }: { row: Fuel
     setError("");
     if (link.missing && !(canManage && override)) { setError(link.missing); return; }
     if (link.warning && !(canManage && override)) { setError(link.warning); return; }
+    if (parsedAdditional == null) { setError("Enter Additional Fuel (Litres) as 0 or a positive number."); return; }
+    if (parsedAdditional > 0 && !approvedBy.trim()) { setError("Approved By is required when additional fuel is added."); return; }
+    if (parsedAdditional > 0 && !priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
     setBusy(true);
     const response = await fetch("/api/fuel", {
       method: "POST",
@@ -709,6 +723,8 @@ function ConfirmContainerModal({ row, canManage, onClose, onSaved }: { row: Fuel
         containerNumber,
         blNumber,
         loadNote,
+        additionalLitres: String(parsedAdditional),
+        additionalApprovedBy: approvedBy.trim(),
         adminOverride: canManage && override ? "1" : "",
       }),
     });
@@ -741,8 +757,21 @@ function ConfirmContainerModal({ row, canManage, onClose, onSaved }: { row: Fuel
         {link.missing ? <p className="flash bad" role="alert">{link.missing}</p> : null}
         {link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
         {(link.missing || link.warning) && canManage ? <label><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> {link.missing ? ADMIN_RECORD_OVERRIDE : "Admin override: allow this fueling again"}</label> : null}
+        <label className="field">Additional Fuel (Litres)<input inputMode="decimal" value={additionalLitres} onChange={(event) => setAdditionalLitres(event.target.value)} /></label>
+        {parsedAdditional != null && parsedAdditional > 0 ? (
+          <div className="fuel-summary">
+            <div><span className="muted">Initial</span><b>{row.litres} L</b></div>
+            <div><span className="muted">Additional</span><b>{parsedAdditional} L</b></div>
+            <div><span className="muted">Total</span><b>{row.litres} L + {parsedAdditional} L = {combinedLitres} L</b></div>
+            <div><span className="muted">Price per Litre</span><b>{priceActive ? `KES ${activePrice.toLocaleString("en-KE")}` : "Expired"}</b></div>
+            <div><span className="muted">Total Cost</span><b>KES {combinedCost.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b></div>
+            <div><span className="muted">Given By</span><b>{givenBy}</b></div>
+          </div>
+        ) : null}
+        {parsedAdditional != null && parsedAdditional > 0 ? <label className="field">Approved By<input value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label> : null}
+        {topUpBlocked ? <p className="flash bad" role="alert">{EPRA_PRICE_EXPIRED}</p> : null}
         {error ? <p className="flash bad">{error}</p> : null}
-        <button className="btn" type="button" disabled={busy || Boolean((link.missing || link.warning) && !(canManage && override))} onClick={() => save()}>Confirm Container</button>
+        <button className="btn" type="button" disabled={busy || topUpBlocked || Boolean((link.missing || link.warning) && !(canManage && override))} onClick={() => save()}>Confirm Container</button>
         <button className="btn secondary" type="button" onClick={onClose}>Close</button>
       </div>
     </div>

@@ -68,7 +68,28 @@ export type FuelRecordView = {
   createdAt?: string;
   createdByName?: string;
   containerPending?: boolean;
+  initialLitres?: number | null;
+  additionalLitres?: number;
+  additionalPricePerLitre?: number | null;
+  additionalTotalCost?: number;
+  additionalGivenByName?: string;
+  additionalApprovedBy?: string;
+  additionalIssuedAt?: string;
 };
+
+export function parseAdditionalLitres(value: string | number | null | undefined): number | null {
+  if (value == null || String(value).trim() === "") return null;
+  const litres = Number(value);
+  if (!Number.isFinite(litres) || litres < 0) return null;
+  return Math.round(litres * 100) / 100;
+}
+
+export function fuelLitresNote(row: Pick<FuelRecordView, "initialLitres" | "additionalLitres" | "litres">): string {
+  const additional = Number(row.additionalLitres || 0);
+  if (!(additional > 0)) return "";
+  const initial = row.initialLitres == null ? Math.round((row.litres - additional) * 100) / 100 : row.initialLitres;
+  return `${initial} L + ${additional} L`;
+}
 
 export type EpraPriceRow = {
   pricePerLitre: number;

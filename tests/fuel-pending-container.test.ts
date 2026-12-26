@@ -124,7 +124,7 @@ describe("pending container fuel", () => {
       pricePerLitre: 185.5,
     } as never);
     vi.mocked(prisma.container.findMany).mockResolvedValue([{ number: "DMOU1000001", bl: { blNumber: "DEMOBL-WAIT", consignee: { name: "DEMO Northline Commodities" } } }] as never);
-    const confirmed = await confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001", litres: "999", fuelingDate: "2026-01-01", truckNumber: "OTHER" });
+    const confirmed = await confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001", litres: "999", fuelingDate: "2026-01-01", truckNumber: "OTHER", additionalLitres: "0" });
     expect(confirmed.containerPending).toBe(false);
     expect(confirmed.containerNumber).toBe("DMOU1000001");
     expect(confirmed.blNumber).toBe("DEMOBL-WAIT");
@@ -133,7 +133,8 @@ describe("pending container fuel", () => {
       data: expect.objectContaining({ containerNumber: "DMOU1000001", containerPending: false, blNumber: "DEMOBL-WAIT" }),
     }));
     const updateData = vi.mocked(prisma.fuelRecord.update).mock.calls[0][0].data as Record<string, unknown>;
-    expect(updateData.litres).toBeUndefined();
+    expect(updateData.litres).toBe(120);
+    expect(updateData.additionalLitres).toBe(0);
     expect(updateData.fuelingDate).toBeUndefined();
     expect(updateData.truckNumber).toBeUndefined();
     expect(updateData.pricePerLitre).toBeUndefined();
@@ -142,18 +143,18 @@ describe("pending container fuel", () => {
 
   it("enforces ERP validation and the duplicate container check when confirming", async () => {
     vi.mocked(prisma.fuelRecord.findUnique).mockResolvedValue({ id: "fuel-pending", containerPending: true, truckNumber: "KDD281R", fuelingDate: "2026-12-26" } as never);
-    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "NOTINERP1" })).rejects.toMatchObject({ message: CONTAINER_NOT_IN_RECORDS, status: 400 });
-    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "LOOSE", blNumber: "NOTINERPBL" })).rejects.toMatchObject({ message: BL_NOT_IN_RECORDS, status: 400 });
+    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "NOTINERP1", additionalLitres: "0" })).rejects.toMatchObject({ message: CONTAINER_NOT_IN_RECORDS, status: 400 });
+    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "LOOSE", blNumber: "NOTINERPBL", additionalLitres: "0" })).rejects.toMatchObject({ message: BL_NOT_IN_RECORDS, status: 400 });
 
     vi.mocked(prisma.container.findMany).mockResolvedValue([{ number: "DMOU1000001", bl: { blNumber: "DEMOBL-WAIT", consignee: { name: "DEMO Northline Commodities" } } }] as never);
     vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([{ id: "fuel-old", containerKey: "DMOU1000001", containerPending: false }] as never);
-    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001" })).rejects.toMatchObject({ message: CONTAINER_ALREADY_FUELED, status: 400 });
+    await expect(confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001", additionalLitres: "0" })).rejects.toMatchObject({ message: CONTAINER_ALREADY_FUELED, status: 400 });
   });
 
   it("unlocks the truck after confirm or Admin delete", async () => {
     vi.mocked(prisma.fuelRecord.findUnique).mockResolvedValue({ id: "fuel-pending", containerPending: true, truckNumber: "KDD281R", fuelingDate: "2026-12-26" } as never);
     vi.mocked(prisma.container.findMany).mockResolvedValue([{ number: "DMOU1000001", bl: { blNumber: "DEMOBL-WAIT", consignee: { name: "DEMO Northline Commodities" } } }] as never);
-    await confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001" });
+    await confirmPendingFuel(pump, "fuel-pending", { cargoType: "CONTAINERIZED", containerNumber: "DMOU1000001", additionalLitres: "0" });
 
     vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.container.findMany).mockResolvedValue([{ number: "DMOU2000001", bl: { blNumber: "DEMOBL-C20", consignee: { name: "DEMO Ridge Plant Co" } } }] as never);
