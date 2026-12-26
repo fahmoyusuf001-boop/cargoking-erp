@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     billOfLading: { findUnique: vi.fn(), findMany: vi.fn() },
-    fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+    fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
+    fieldLoadingTruck: { update: vi.fn() },
+    fieldGatePass: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
     fieldDoFollowUp: { create: vi.fn() },
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
@@ -14,12 +16,13 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, otherTruckPlateIssue, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { GATE_PASS_TITLE, gatePassPdf } from "@/lib/gate-pass-pdf";
 import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
-import { confirmFieldLoading, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
+import { confirmFieldLoading, confirmGateOut, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
 
 const ready = {
   id: "bl1",
@@ -224,6 +227,7 @@ describe("field loading default tab", () => {
     expect(fieldLoadingTab("pending")).toBe("pending");
     expect(fieldLoadingTab("awaiting")).toBe("awaiting");
     expect(fieldLoadingTab("delivered")).toBe("delivered");
+    expect(fieldLoadingTab("gateout")).toBe("gateout");
     expect(fieldLoadingTab("other")).toBe("pending");
   });
 });
@@ -296,8 +300,19 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t1", registration: "KBA1" }] as never);
     vi.mocked(prisma.fieldLoading.create).mockReset();
     vi.mocked(prisma.fieldLoading.deleteMany).mockReset();
+    vi.mocked(prisma.fieldLoading.deleteMany).mockResolvedValue({ count: 0 } as never);
     vi.mocked(prisma.fieldLoading.findMany).mockReset();
     vi.mocked(prisma.fieldLoading.findUnique).mockReset();
+    vi.mocked(prisma.fieldLoading.count).mockReset();
+    vi.mocked(prisma.fieldLoading.update).mockReset();
+    vi.mocked(prisma.fieldLoadingTruck.update).mockReset();
+    vi.mocked(prisma.fieldGatePass.create).mockReset();
+    vi.mocked(prisma.fieldGatePass.findFirst).mockReset();
+    vi.mocked(prisma.fieldGatePass.findUnique).mockReset();
+    vi.mocked(prisma.fieldGatePass.delete).mockReset();
+    vi.mocked(prisma.fieldGatePass.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.fieldGatePass.create).mockResolvedValue({ id: "pass1", reference: "CGP-20261226-001" } as never);
+    vi.mocked(prisma.fieldGatePass.delete).mockResolvedValue({} as never);
     vi.mocked(prisma.officeAlert.updateMany).mockReset();
     vi.mocked(prisma.officeAlert.findFirst).mockReset();
     vi.mocked(prisma.officeAlert.create).mockReset();
@@ -305,7 +320,7 @@ describe("confirm and undo", () => {
     vi.mocked(writeAudit).mockReset();
   });
 
-  it("saves a load and refuses a future date or a second confirmation", async () => {
+  it("saves a loading plan and refuses a future date or a second plan", async () => {
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue(ready as never);
     vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "u1", name: "Amina" }] as never);
     vi.mocked(prisma.fieldLoading.create).mockResolvedValue({ id: "load1" } as never);
@@ -313,7 +328,7 @@ describe("confirm and undo", () => {
     const actor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
     await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truck_0: "KBA1", truckId_0: "t1", container_0: "TEMU1" });
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ blId: "bl1", loadedByName: "Amina", loadedById: "u1", trucks: "TEMU1 KBA1", confirmedById: "do-1" }),
+      data: expect.objectContaining({ blId: "bl1", loadedByName: "Amina", loadedById: "u1", trucks: "TEMU1 KBA1", confirmedById: "do-1", gatePassId: "pass1", gateOutAt: null }),
     });
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "CREATE", blId: "bl1" }));
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
@@ -335,7 +350,7 @@ describe("confirm and undo", () => {
     });
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2999-01-01", loadedById: "u1" })).rejects.toThrow(/future/);
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({ ...ready, fieldLoadings: [{ lines: [{ containerNumber: "TEMU1" }] }] } as never);
-    await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1" })).rejects.toThrow(/already marked loaded/);
+    await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1" })).rejects.toThrow(/already on a loading plan/);
     await expect(confirmFieldLoading(makePrincipal(["TRANSPORT"]), { blId: "bl1", loadedOn: "2020-01-02", loadedByName: "Amina" })).rejects.toThrow(/Delivery Order/);
   });
 
@@ -389,5 +404,106 @@ describe("confirm and undo", () => {
     } as never);
     await expect(logDoFollowUp(actor, { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Too late now" })).rejects.toThrow(/not waiting/);
     await expect(logDoFollowUp(makePrincipal(["TRANSPORT"]), { blId: "bl1", chasedAt: "2020-01-02T09:30", note: "Hello there" })).rejects.toThrow(/Delivery Order/);
+  });
+});
+
+describe("delivery gate pass", () => {
+  it("keeps planned containers off Delivered until Gate Out", () => {
+    const planned = fieldLoadPack({ gateOutAt: null, lines: [{ containerNumber: "TEMU1", gateOutAt: null }, { containerNumber: "TEMU2", gateOutAt: null }] });
+    const partial = fieldLoadPack({ gateOutAt: null, lines: [{ containerNumber: "TEMU1", gateOutAt: new Date() }, { containerNumber: "TEMU2", gateOutAt: null }] });
+    const done = fieldLoadPack({ gateOutAt: new Date(), lines: [{ containerNumber: "TEMU1", gateOutAt: new Date() }, { containerNumber: "TEMU2", gateOutAt: new Date() }] });
+    expect(plannedCovered(["TEMU1", "TEMU2"], [planned])).toBe(true);
+    expect(deliveredCovered(["TEMU1", "TEMU2"], [planned])).toBe(false);
+    expect(openContainerNumbers(["TEMU1", "TEMU2"], [planned])).toEqual([]);
+    expect(deliveredCovered(["TEMU1", "TEMU2"], [partial])).toBe(false);
+    expect(deliveredCovered(["TEMU1", "TEMU2"], [done])).toBe(true);
+    expect(deliveredCovered([], [fieldLoadPack({ gateOutAt: null, lines: [{ containerNumber: "", gateOutAt: null }] })])).toBe(false);
+    expect(deliveredCovered([], [fieldLoadPack({ gateOutAt: new Date(), lines: [] })])).toBe(true);
+    expect(gatePassReference("2026-12-26", 1)).toBe("CGP-20261226-001");
+    expect(gatePassFileName("CGP-20261226-001")).toBe("CARGOKING DELIVERY GATE PASS CGP-20261226-001.pdf");
+    expect(gatePassLocationLabel({ key: "foc", label: "FOC" })).toBe("FOCUS CFS");
+  });
+
+  it("prints a portrait CARGOKING DELIVERY GATE PASS that opens as a PDF", async () => {
+    const pdf = await gatePassPdf({
+      reference: "CGP-20261226-001",
+      location: "FOCUS CFS",
+      preparedAt: new Date("2026-12-26T19:48:00.000Z"),
+      preparedBy: "Screen Admin",
+      notes: "Load in the order listed. Ground team to sign after loading.",
+      lines: [
+        { blNumber: "FOCUS-CFS-1", container: "MRKU2462735", consignee: "RONGTAI", destination: "NAIROBI", truck: "KDA 101A", notes: "" },
+        { blNumber: "FOCUS-CFS-1", container: "MRKU6910423", consignee: "RONGTAI", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
+        { blNumber: "FOCUS-CFS-2", container: "TGHU1602906", consignee: "MILKY", destination: "ELDORET", truck: "KDB 201C", notes: "" },
+        { blNumber: "FOCUS-CFS-2", container: "SUDU7434184", consignee: "MILKY", destination: "ELDORET", truck: "KDB 202D", notes: "" },
+        { blNumber: "FOCUS-CFS-3", container: "OOLU0531940", consignee: "FULLZE", destination: "NAKURU", truck: "KDC 301E", notes: "" },
+        { blNumber: "FOCUS-CFS-3", container: "CSLU1842639", consignee: "FULLZE", destination: "NAKURU", truck: "KDC 302F", notes: "" },
+        { blNumber: "FOCUS-CFS-4", container: "TEMU8013389", consignee: "NORTHLINE", destination: "MOMBASA", truck: "KDD 401G", notes: "" },
+        { blNumber: "FOCUS-CFS-4", container: "MSKU7327238", consignee: "NORTHLINE", destination: "MOMBASA", truck: "KDD 402H", notes: "" },
+      ],
+    });
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    const doc = await PDFDocument.load(pdf);
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(1);
+    const size = doc.getPages()[0].getSize();
+    expect(size.height).toBeGreaterThan(size.width);
+    expect(GATE_PASS_TITLE).toBe("CARGOKING DELIVERY GATE PASS");
+    const long = await gatePassPdf({
+      reference: "CGP-20261226-002",
+      location: "FOCUS CFS",
+      preparedAt: new Date("2026-12-26T19:48:00.000Z"),
+      preparedBy: "Screen Admin",
+      notes: "",
+      lines: Array.from({ length: 40 }, (_, index) => ({
+        blNumber: `BL${index + 1}`,
+        container: `CONT${index + 1}`,
+        consignee: "DEMO",
+        destination: "NAIROBI",
+        truck: "KDA 101A",
+        notes: "",
+      })),
+    });
+    const longDoc = await PDFDocument.load(long);
+    expect(longDoc.getPageCount()).toBeGreaterThan(1);
+  });
+
+  it("confirms Gate Out for one container or the whole slip, and refuses view-only users", async () => {
+    const actor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
+    const waitingPass = {
+      id: "pass1",
+      reference: "CGP-20261226-001",
+      loadings: [{
+        id: "load1",
+        gateOutAt: null,
+        lines: [
+          { id: "line1", containerNumber: "TEMU1", gateOutAt: null },
+          { id: "line2", containerNumber: "TEMU2", gateOutAt: null },
+        ],
+        bl: { id: "bl1", blNumber: "BL100", containers: [{ number: "TEMU1" }, { number: "TEMU2" }], fieldLoadings: [] },
+      }],
+    };
+    vi.mocked(prisma.fieldGatePass.findUnique)
+      .mockResolvedValueOnce(waitingPass as never)
+      .mockResolvedValueOnce({
+        id: "pass1",
+        loadings: [{ gateOutAt: null, lines: [{ gateOutAt: new Date() }, { gateOutAt: null }] }],
+      } as never);
+    vi.mocked(prisma.fieldLoadingTruck.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.fieldLoading.findUnique).mockResolvedValue({
+      id: "load1",
+      gateOutAt: null,
+      lines: [
+        { id: "line1", containerNumber: "TEMU1", gateOutAt: new Date() },
+        { id: "line2", containerNumber: "TEMU2", gateOutAt: null },
+      ],
+      bl: { id: "bl1", blNumber: "BL100", containers: [{ number: "TEMU1" }, { number: "TEMU2" }], fieldLoadings: [{ id: "load1", gateOutAt: null, lines: [{ containerNumber: "TEMU1", gateOutAt: new Date() }, { containerNumber: "TEMU2", gateOutAt: null }] }] },
+    } as never);
+    vi.mocked(prisma.fieldLoading.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.officeAlert.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(writeAudit).mockResolvedValue(undefined as never);
+    await expect(confirmGateOut(makePrincipal(["TRANSPORT"]), { gatePassId: "pass1" })).rejects.toThrow(/Delivery Order/);
+    const one = await confirmGateOut(actor, { gatePassId: "pass1", lineId: "line1" });
+    expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({ where: { id: "line1" }, data: expect.objectContaining({ gateOutById: "do-1" }) });
+    expect(one.delivered).toBe(false);
   });
 });

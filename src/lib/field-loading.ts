@@ -332,12 +332,81 @@ export function fieldTripMismatch(field: FieldTripSide, trips: FieldTripSide[]):
   return `Field: ${fieldBits.join(", ")} vs Transport: ${tripBits.join(", ")}.`;
 }
 
-export type FieldLoadingTab = "awaiting" | "pending" | "delivered";
+export type FieldLoadingTab = "awaiting" | "pending" | "gateout" | "delivered";
 
 /** Opening Field Loading with no tab shows what is ready to load. An explicit tab still wins. */
 export function fieldLoadingTab(value: string | null | undefined): FieldLoadingTab {
-  if (value === "awaiting" || value === "delivered" || value === "pending") return value;
+  if (value === "awaiting" || value === "delivered" || value === "pending" || value === "gateout") return value;
   return "pending";
+}
+
+export function containerKey(value: string | null | undefined): string {
+  return (value || "").replace(/\s+/g, "").toUpperCase();
+}
+
+export type FieldLoadPack = {
+  legacy: boolean;
+  containers: string[];
+  gatedOut: boolean;
+  gatedContainers: string[];
+};
+
+/** A saved loading, split into planned containers and those already confirmed out of the gate. */
+export function fieldLoadPack(loading: {
+  gateOutAt?: Date | string | null;
+  lines: { containerNumber: string; gateOutAt?: Date | string | null }[];
+}): FieldLoadPack {
+  const gatedOut = Boolean(loading.gateOutAt);
+  return {
+    legacy: loading.lines.length === 0,
+    containers: loading.lines.map((line) => line.containerNumber),
+    gatedOut,
+    gatedContainers: loading.lines.filter((line) => Boolean(line.gateOutAt) || gatedOut).map((line) => line.containerNumber),
+  };
+}
+
+/** Every recorded container is on a loading plan, whether or not Gate Out has been confirmed. */
+export function plannedCovered(recorded: string[], packs: FieldLoadPack[]): boolean {
+  return loadCovered(recorded, packs.map((pack) => ({ legacy: pack.legacy, containers: pack.containers })));
+}
+
+/** Every recorded container has Gate Out. A BL with no containers is delivered when its load is gated out. */
+export function deliveredCovered(recorded: string[], packs: FieldLoadPack[]): boolean {
+  if (!packs.length) return false;
+  if (!recorded.length) return packs.some((pack) => pack.gatedOut);
+  if (packs.some((pack) => pack.legacy && pack.gatedOut)) return true;
+  const done = new Set(packs.flatMap((pack) => pack.gatedContainers).map(containerKey));
+  return recorded.every((number) => done.has(containerKey(number)));
+}
+
+/** Containers that are not yet on a loading plan. */
+export function openContainerNumbers(recorded: string[], packs: FieldLoadPack[]): string[] {
+  if (packs.some((pack) => pack.legacy)) return [];
+  const planned = new Set(packs.flatMap((pack) => pack.containers).map(containerKey));
+  return recorded.filter((number) => !planned.has(containerKey(number)));
+}
+
+export function gatePassReference(day: string, seq: number): string {
+  return `CGP-${day.replace(/-/g, "")}-${String(seq).padStart(3, "0")}`;
+}
+
+/** Download name starts with the approved slip title so WhatsApp shows the gate pass. */
+export function gatePassFileName(reference: string): string {
+  const ref = (reference || "").trim();
+  return ref ? `CARGOKING DELIVERY GATE PASS ${ref}.pdf` : "CARGOKING DELIVERY GATE PASS.pdf";
+}
+
+export function gatePassHref(id: string, download = false): string {
+  const params = new URLSearchParams({ id });
+  if (download) params.set("download", "1");
+  return `/api/field-loading/gate-pass?${params.toString()}`;
+}
+
+/** Yard tabs stay short. The printed slip uses the full FOCUS CFS name. */
+export function gatePassLocationLabel(place: { key: string; label: string }): string {
+  if (place.key === "foc") return "FOCUS CFS";
+  if (place.key === "unassigned") return "Unassigned";
+  return place.label;
 }
 
 export const FIELD_YARDS = [

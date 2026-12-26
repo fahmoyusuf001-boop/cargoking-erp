@@ -152,6 +152,8 @@ model User {
   doFollowUpsChased     FieldDoFollowUp[] @relation("FieldDoChasedBy")
   doFollowUpsRecorded   FieldDoFollowUp[] @relation("FieldDoRecordedBy")
   fieldLoadsRecorded    FieldLoadCapture[] @relation("FieldLoadRecorded")
+  fieldGatePasses       FieldGatePass[] @relation("FieldGatePassPrepared")
+  fieldGateOuts         FieldLoading[] @relation("FieldGateOutBy")
   vesselArrivals        BillOfLading[] @relation("VesselArrivedBy")
   truckDelays           TruckDelay[]
 }
@@ -1210,6 +1212,20 @@ model DoRecord {
   containerDepositNeeded Boolean?
 }
 
+model FieldGatePass {
+  id            String         @id @default(cuid())
+  reference     String         @unique
+  locationKey   String
+  location      String
+  notes         String         @default("")
+  preparedById  String
+  preparedBy    User           @relation("FieldGatePassPrepared", fields: [preparedById], references: [id])
+  preparedAt    DateTime       @default(now())
+  loadings      FieldLoading[]
+
+  @@index([preparedAt])
+}
+
 model FieldLoading {
   id            String       @id @default(cuid())
   blId          String
@@ -1224,12 +1240,18 @@ model FieldLoading {
   confirmedById     String
   confirmedBy       User         @relation("FieldConfirmedBy", fields: [confirmedById], references: [id])
   confirmedAt       DateTime     @default(now())
+  gatePassId        String?
+  gatePass          FieldGatePass? @relation(fields: [gatePassId], references: [id], onDelete: SetNull)
+  gateOutAt         DateTime?
+  gateOutById       String?
+  gateOutBy         User?        @relation("FieldGateOutBy", fields: [gateOutById], references: [id], onDelete: SetNull)
   lines             FieldLoadingTruck[]
   captures          FieldLoadCapture[]
 
   @@index([blId])
   @@index([loadedOn])
   @@index([confirmedAt])
+  @@index([gatePassId])
 }
 
 model FieldLoadingTruck {
@@ -1243,6 +1265,8 @@ model FieldLoadingTruck {
   ownerName       String       @default("")
   ownerPhone      String       @default("")
   source          String       @default("")
+  gateOutAt       DateTime?
+  gateOutById     String?
 
   @@index([fieldLoadingId])
 }

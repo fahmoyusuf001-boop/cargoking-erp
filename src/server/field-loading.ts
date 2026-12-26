@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldShippingLine, followUpIssues, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, pickedContainers, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -75,6 +75,8 @@ export type FieldQueueRow = {
   portEstimated: boolean;
   locationKey: string;
   location: string;
+  gatePassId: string;
+  gatePassReference: string;
 };
 
 const include = {
@@ -83,7 +85,7 @@ const include = {
   shippingLine: { select: { name: true } },
   containers: { select: { number: true, size: true, containerType: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
-  fieldLoadings: { include: { confirmedBy: { select: { name: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
+  fieldLoadings: { include: { confirmedBy: { select: { name: true } }, gatePass: { select: { id: true, reference: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
 };
 
@@ -110,16 +112,15 @@ function toRow(bl: {
   containers: { number: string; size?: string | null; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
-  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null }[] }[];
+  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null }[] }[];
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
   const weightOf = (number: string) => bl.containers.find((container) => container.number === number)?.weightKg;
   const loadings = bl.fieldLoadings;
-  const packs = loadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) }));
-  const covered = loadCovered(numbers, packs);
-  const done = new Set(packs.flatMap((loading) => loading.legacy ? numbers : loading.containers).map((number) => number.replace(/\s+/g, "").toUpperCase()));
-  const openNumbers = covered || !numbers.length ? numbers : numbers.filter((number) => !done.has(number.replace(/\s+/g, "").toUpperCase()));
-  const latest = loadings[0];
+  const packs = loadings.map((loading) => fieldLoadPack(loading));
+  const covered = deliveredCovered(numbers, packs);
+  const openNumbers = covered || !numbers.length ? numbers : openContainerNumbers(numbers, packs);
+  const latest = loadings.find((loading) => loading.gateOutAt) || loadings[0];
   const facts = {
     entryStatus: bl.entryStatus,
     officeEntryNumber: bl.officeEntryNumber,
@@ -153,7 +154,7 @@ function toRow(bl: {
     followUps: bl.doFollowUps,
     doDate: isoDate(bl.doRecord?.issuedAt),
     daysWaiting: days,
-    late: loadingLate(queueBucket({ ...facts, loaded: covered }) === "awaiting" ? (since ? daysSinceDo(since, today) : null) : days),
+    late: loadingLate(queueBucket({ ...facts, loaded: plannedCovered(numbers, packs) && covered }) === "awaiting" ? (since ? daysSinceDo(since, today) : null) : days),
     loadedOn: latest ? isoDate(latest.loadedOn) : null,
     loadedByName: [...new Set(loadings.map((loading) => loading.loadedByName).filter(Boolean))].join(", "),
     truckLines: loadings.flatMap((loading) => loading.lines.map((line) => ({
@@ -169,6 +170,8 @@ function toRow(bl: {
     confirmedAt: latest?.confirmedAt ?? null,
     locationKey: place.key,
     location: place.label,
+    gatePassId: loadings.find((loading) => loading.gatePass?.id)?.gatePass?.id || "",
+    gatePassReference: loadings.find((loading) => loading.gatePass?.reference)?.gatePass?.reference || "",
     ...portStamp(bl),
   };
 }
@@ -207,45 +210,162 @@ async function ensureFieldAlerts(pending: { id: string; blNumber: string }[]) {
 export const countPendingFieldLoading = cache(async (): Promise<number> => {
   const rows = await prisma.billOfLading.findMany({
     where: issuedWhere,
-    select: { id: true, blNumber: true, containers: { select: { number: true } }, fieldLoadings: { select: { lines: { select: { containerNumber: true } } } } },
+    select: { id: true, blNumber: true, containers: { select: { number: true } }, fieldLoadings: { select: { gateOutAt: true, lines: { select: { containerNumber: true, gateOutAt: true } } } } },
   });
-  const pending = rows.filter((row) => !loadCovered(row.containers.map((container) => container.number), row.fieldLoadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) }))));
+  const pending = rows.filter((row) => {
+    const packs = row.fieldLoadings.map((loading) => fieldLoadPack(loading));
+    const numbers = row.containers.map((container) => container.number);
+    return numbers.length ? openContainerNumbers(numbers, packs).length > 0 : !plannedCovered(numbers, packs);
+  });
   void ensureFieldAlerts(pending).catch((error) => {
     console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
   });
   return pending.length;
 });
 
-export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRow[]; pending: FieldQueueRow[]; delivered: FieldQueueRow[] }> => {
+export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRow[]; pending: FieldQueueRow[]; gateOut: FieldGatePassView[]; gateDone: FieldGatePassView[]; delivered: FieldQueueRow[] }> => {
   const today = nairobiToday();
   const rows = await prisma.billOfLading.findMany({ where: queueWhere, include });
   const awaiting: FieldQueueRow[] = [];
   const pending: FieldQueueRow[] = [];
   const delivered: FieldQueueRow[] = [];
   for (const row of rows) {
-    const bucket = queueBucket({
+    const numbers = row.containers.map((container) => container.number);
+    const packs = row.fieldLoadings.map((loading) => fieldLoadPack(loading));
+    const eligible = queueBucket({
       entryStatus: row.entryStatus,
       officeEntryNumber: row.officeEntryNumber,
       issued: row.doRecord?.issued,
       gateInDate: row.gateInDate,
       dischargeDate: row.dischargeDate,
       containers: row.containers,
-      loaded: loadCovered(row.containers.map((container) => container.number), row.fieldLoadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) }))),
+      loaded: false,
     });
-    if (bucket === "out") continue;
+    if (eligible === "out") continue;
     const mapped = toRow(row, today);
-    if (bucket === "awaiting") awaiting.push(mapped);
-    else if (bucket === "pending") pending.push(mapped);
-    else delivered.push(mapped);
+    if (eligible === "awaiting") {
+      awaiting.push(mapped);
+      continue;
+    }
+    if (deliveredCovered(numbers, packs)) delivered.push(mapped);
+    else if (numbers.length ? openContainerNumbers(numbers, packs).length > 0 : !plannedCovered(numbers, packs)) pending.push(mapped);
   }
+  const passes = await listGatePasses();
+  const gateOut = passes.filter((pass) => pass.waiting > 0);
+  const gateDone = passes.filter((pass) => pass.waiting === 0);
   awaiting.sort((a, b) => (a.waitingSince || "9999").localeCompare(b.waitingSince || "9999"));
   pending.sort((a, b) => (a.doDate || "9999").localeCompare(b.doDate || "9999"));
   delivered.sort((a, b) => (b.confirmedAt?.getTime() || 0) - (a.confirmedAt?.getTime() || 0));
   void ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber }))).catch((error) => {
     console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
   });
-  return { awaiting, pending, delivered };
+  return { awaiting, pending, gateOut, gateDone, delivered };
 });
+
+export type FieldGatePassLine = {
+  loadingId: string;
+  lineId: string;
+  blId: string;
+  blNumber: string;
+  client: string;
+  consignee: string;
+  destination: string;
+  container: string;
+  truck: string;
+  notes: string;
+  gatedOut: boolean;
+};
+
+export type FieldGatePassView = {
+  id: string;
+  reference: string;
+  locationKey: string;
+  location: string;
+  notes: string;
+  preparedAt: Date;
+  preparedByName: string;
+  lines: FieldGatePassLine[];
+  waiting: number;
+};
+
+async function listGatePasses(): Promise<FieldGatePassView[]> {
+  const passes = await prisma.fieldGatePass.findMany({
+    include: {
+      preparedBy: { select: { name: true } },
+      loadings: {
+        include: {
+          lines: true,
+          bl: { select: { id: true, blNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } } } },
+        },
+      },
+    },
+    orderBy: { preparedAt: "desc" },
+  });
+  return passes.map((pass) => {
+    const lines = pass.loadings.flatMap((loading) => {
+      const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt }];
+      return rows.map((line) => ({
+        loadingId: loading.id,
+        lineId: line.id,
+        blId: loading.bl.id,
+        blNumber: displayBlNumber(loading.bl.blNumber),
+        client: fieldClientName({ officeClient: loading.bl.officeClient, officeClientOther: loading.bl.officeClientOther, clientName: loading.bl.client.name }),
+        consignee: fieldConsigneeName(loading.bl.consignee.name),
+        destination: destinationLabel(loading.bl.finalDestinationTown),
+        container: line.containerNumber,
+        truck: line.plate,
+        notes: loading.notes,
+        gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
+      }));
+    });
+    return {
+      id: pass.id,
+      reference: pass.reference,
+      locationKey: pass.locationKey,
+      location: pass.location,
+      notes: pass.notes,
+      preparedAt: pass.preparedAt,
+      preparedByName: pass.preparedBy.name,
+      lines,
+      waiting: lines.filter((line) => !line.gatedOut).length,
+    };
+  });
+}
+
+export async function gatePassDocument(id: string) {
+  const pass = await prisma.fieldGatePass.findUnique({
+    where: { id },
+    include: {
+      preparedBy: { select: { name: true } },
+      loadings: {
+        include: {
+          lines: true,
+          bl: { select: { blNumber: true, finalDestinationTown: true, consignee: { select: { name: true } } } },
+        },
+      },
+    },
+  });
+  if (!pass) return null;
+  return {
+    id: pass.id,
+    reference: pass.reference,
+    location: pass.location,
+    preparedAt: pass.preparedAt,
+    preparedBy: pass.preparedBy.name,
+    notes: pass.notes,
+    lines: pass.loadings.flatMap((loading) => {
+      const rows = loading.lines.length ? loading.lines : [{ containerNumber: "", plate: loading.trucks }];
+      return rows.map((line) => ({
+        blNumber: displayBlNumber(loading.bl.blNumber),
+        container: line.containerNumber,
+        consignee: fieldConsigneeName(loading.bl.consignee.name),
+        destination: destinationLabel(loading.bl.finalDestinationTown),
+        truck: line.plate,
+        notes: loading.notes,
+      }));
+    }),
+  };
+}
 
 export async function fieldTruckChoices() {
   const rows = await prisma.truck.findMany({ select: { id: true, registration: true, status: true, ownerCompany: true, transporterName: true }, orderBy: { registration: "asc" } });
@@ -321,18 +441,42 @@ export async function logDoFollowUp(actor: Principal, fields: Record<string, str
   });
 }
 
-export async function confirmFieldLoading(actor: Principal, fields: Record<string, string>): Promise<{ complete: boolean }> {
-  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Confirming a load needs Delivery Order access, or Admin or Super Admin.", 403);
+type PlanLine = { containerNumber: string; plate: string; truckId: string | null; ownerName: string; ownerPhone: string; source: string };
+
+async function nextGatePassReference(): Promise<string> {
+  const day = nairobiToday();
+  const prefix = `CGP-${day.replace(/-/g, "")}-`;
+  const last = await prisma.fieldGatePass.findFirst({ where: { reference: { startsWith: prefix } }, orderBy: { reference: "desc" }, select: { reference: true } });
+  const seq = last ? Number(last.reference.slice(prefix.length)) + 1 : 1;
+  return gatePassReference(day, Number.isFinite(seq) && seq > 0 ? seq : 1);
+}
+
+function truckLine(fields: Record<string, string>, index: string, containerNumber: string, fleet: { id: string; registration: string }[]): PlanLine {
+  const listed = fleet.map((truck) => ({ id: truck.id, plate: truck.registration }));
+  const mode = fields[`truckMode_${index}`] === "other" ? "other" : "registered";
+  const plate = (fields[`truck_${index}`] || "").trim();
+  const requested = fields[`truckId_${index}`] || "";
+  const ownerName = (fields[`owner_${index}`] || "").trim();
+  const ownerPhone = (fields[`phone_${index}`] || "").trim();
+  const issue = truckChoiceIssue({ mode, plate, truckId: requested, owner: ownerName }, listed);
+  if (issue) throw new OfficeError(issue);
+  if (mode === "other") return { containerNumber, plate: normalizeOtherTruckPlate(plate), truckId: null, ownerName, ownerPhone, source: "OTHER" };
+  const truckId = registeredTruckId({ plate, truckId: requested }, listed);
+  const savedPlate = fleet.find((truck) => truck.id === truckId)?.registration || plate;
+  return { containerNumber, plate: savedPlate, truckId, ownerName: "", ownerPhone: "", source: "REGISTERED" };
+}
+
+async function planOneBl(actor: Principal, blId: string, fields: Record<string, string>, gatePassId: string, indexes?: string[]) {
   const bl = await prisma.billOfLading.findUnique({
-    where: { id: fields.blId || "" },
+    where: { id: blId },
     include: { doRecord: true, fieldLoadings: { include: { lines: true } }, containers: { select: { number: true, gatedInDate: true, dischargeDate: true } } },
   });
   if (!bl) throw new OfficeError("BL not found", 404);
   const recorded = bl.containers.map((container) => container.number);
-  const loadedNumbers = bl.fieldLoadings.flatMap((loading) => loading.lines.length ? loading.lines.map((line) => line.containerNumber) : recorded);
-  if (loadCovered(recorded, bl.fieldLoadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) })))) {
-    throw new OfficeError("This BL is already marked loaded");
-  }
+  const packs = bl.fieldLoadings.map((loading) => fieldLoadPack(loading));
+  const plannedNumbers = bl.fieldLoadings.flatMap((loading) => loading.lines.length ? loading.lines.map((line) => line.containerNumber) : recorded);
+  if (deliveredCovered(recorded, packs)) throw new OfficeError("This BL is already marked loaded");
+  if (plannedCovered(recorded, packs)) throw new OfficeError("This BL is already on a loading plan");
   if (!loadingEligible({
     entryStatus: bl.entryStatus,
     officeEntryNumber: bl.officeEntryNumber,
@@ -351,36 +495,23 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
   if (issues.length) throw new OfficeError(issues[0]);
   const loadedOn = isoDate(fields.loadedOn);
   if (!loadedOn) throw new OfficeError("Loading date is required");
-  const picked = recorded.length ? pickedContainers(fields) : [];
+  const picked = recorded.length ? (indexes ? indexes.map((index) => (fields[`container_${index}`] || "").trim()).filter(Boolean) : pickedContainers(fields)) : [];
   const selectionIssue = containerSelectionIssue(recorded, picked);
   if (selectionIssue) throw new OfficeError(selectionIssue);
-  const repeatIssue = alreadyLoadedIssue(picked, loadedNumbers);
-  if (repeatIssue) throw new OfficeError(repeatIssue);
+  const repeatIssue = alreadyLoadedIssue(picked, plannedNumbers);
+  if (repeatIssue) throw new OfficeError(repeatIssue.replace("Already loaded", "Already on a loading plan"));
   let trucks = trucksFromFields(fields);
   const notes = (fields.notes || "").trim();
   const transportCompany = (fields.transportCompany || "").trim();
   const fleet = await prisma.truck.findMany({ select: { id: true, registration: true } });
   const listed = fleet.map((truck) => ({ id: truck.id, plate: truck.registration }));
-  const indexes = recorded.length
+  const lineIndexes = indexes || (recorded.length
     ? picked.map((number) => Object.keys(fields).find((key) => /^container_\d+$/.test(key) && fields[key].trim() === number)?.slice("container_".length)).filter((index): index is string => Boolean(index))
-    : Object.keys(fields).filter((key) => /^truck_\d+$/.test(key)).map((key) => key.slice("truck_".length));
-  const lines = indexes.map((index) => {
-    const mode = fields[`truckMode_${index}`] === "other" ? "other" : "registered";
-    const plate = (fields[`truck_${index}`] || "").trim();
-    const requested = fields[`truckId_${index}`] || "";
-    const ownerName = (fields[`owner_${index}`] || "").trim();
-    const ownerPhone = (fields[`phone_${index}`] || "").trim();
-    const containerNumber = recorded.length ? (fields[`container_${index}`] || "").trim() : "";
-    const issue = truckChoiceIssue({ mode, plate, truckId: requested, owner: ownerName }, listed);
-    if (issue) throw new OfficeError(issue);
-    if (mode === "other") return { containerNumber, plate: normalizeOtherTruckPlate(plate), truckId: null, ownerName, ownerPhone, source: "OTHER" };
-    const truckId = registeredTruckId({ plate, truckId: requested }, listed);
-    const savedPlate = fleet.find((truck) => truck.id === truckId)?.registration || plate;
-    return { containerNumber, plate: savedPlate, truckId, ownerName: "", ownerPhone: "", source: "REGISTERED" };
-  });
+    : Object.keys(fields).filter((key) => /^truck_\d+$/.test(key)).map((key) => key.slice("truck_".length)));
+  const lines = lineIndexes.map((index) => truckLine(fields, index, recorded.length ? (fields[`container_${index}`] || "").trim() : "", fleet));
   if (lines.length) trucks = lines.map((line) => [line.containerNumber, line.plate].filter(Boolean).join(" ")).join("; ");
-  if (!recorded.length && !lines.length && trucks) {
-    const truckId = matchListedTruck(trucks, listed);
+  if (!recorded.length && !lines.length) {
+    const truckId = trucks ? matchListedTruck(trucks, listed) : null;
     lines.push({ containerNumber: "", plate: trucks, truckId, ownerName: "", ownerPhone: "", source: truckId ? "REGISTERED" : "" });
   }
   const saved = await prisma.fieldLoading.create({
@@ -393,6 +524,8 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
       notes,
       transportCompany,
       confirmedById: actor.id,
+      gatePassId,
+      gateOutAt: null,
       lines: lines.length ? { create: lines } : undefined,
     },
   });
@@ -409,10 +542,6 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
       },
     });
   }
-  await prisma.officeAlert.updateMany({
-    where: { blId: bl.id, kind: "LOADING_READY", status: "OPEN" },
-    data: { status: "RESOLVED", resolvedAt: new Date(), resolvedById: actor.id },
-  });
   await writeAudit({
     userId: actor.id,
     action: "CREATE",
@@ -420,14 +549,121 @@ export async function confirmFieldLoading(actor: Principal, fields: Record<strin
     entityId: saved.id,
     blId: bl.id,
     module: "TRANSPORT",
-    summary: `Field loading confirmed for ${bl.blNumber} on ${loadedOn} by ${who.name}${lines.length ? `. ${lines.map((line) => truckRecordText(line)).filter(Boolean).join(", ")}` : ""}`,
-    after: { loadedOn, loadedByName: who.name, trucks, notes },
+    summary: `Loading plan saved for ${bl.blNumber} on ${loadedOn} by ${who.name}${lines.length ? `. ${lines.map((line) => truckRecordText(line)).filter(Boolean).join(", ")}` : ""}. Waiting for Gate Out.`,
+    after: { loadedOn, loadedByName: who.name, trucks, notes, gatePassId },
   });
-  const packs = [
-    ...bl.fieldLoadings.map((loading) => ({ legacy: loading.lines.length === 0, containers: loading.lines.map((line) => line.containerNumber) })),
-    { legacy: false, containers: lines.map((line) => line.containerNumber) },
-  ];
-  return { complete: loadCovered(recorded, packs) };
+  return bl;
+}
+
+/** Saving a plan does not mark the file delivered. Gate Out does that later. */
+export async function confirmFieldLoading(actor: Principal, fields: Record<string, string>): Promise<{ complete: boolean; gatePassId: string; reference: string }> {
+  return saveLoadingPlan(actor, fields);
+}
+
+export async function saveLoadingPlan(actor: Principal, fields: Record<string, string>): Promise<{ complete: boolean; gatePassId: string; reference: string }> {
+  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Preparing a loading plan needs Delivery Order access, or Admin or Super Admin.", 403);
+  const picks = Object.keys(fields)
+    .filter((key) => /^pick_\d+$/.test(key))
+    .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
+    .map((key) => ({ index: key.slice(5), value: fields[key] || "" }))
+    .filter((pick) => fields[`load_${pick.index}`] === "yes");
+  const groups = new Map<string, string[]>();
+  if (picks.length) {
+    for (const pick of picks) {
+      const [blId, container] = pick.value.split("|");
+      if (!blId) continue;
+      const list = groups.get(blId) || [];
+      list.push(pick.index);
+      groups.set(blId, list);
+      fields[`container_${pick.index}`] = container || "";
+      fields[`load_${pick.index}`] = "yes";
+    }
+  } else if (fields.blId) {
+    groups.set(fields.blId, []);
+  }
+  if (!groups.size) throw new OfficeError("Select at least one container or BL for the loading plan");
+  const places = [];
+  for (const blId of groups.keys()) {
+    const bl = await prisma.billOfLading.findUnique({
+      where: { id: blId },
+      select: { id: true, entryStatus: true, officeEntryNumber: true, entryStation: true, clearanceStation: true, clearanceStationOther: true, cfsOrPort: true },
+    });
+    if (!bl) throw new OfficeError("BL not found", 404);
+    places.push(fieldClearancePlace(bl));
+  }
+  const locationKeys = new Set(places.map((place) => place.key));
+  if (locationKeys.size > 1) throw new OfficeError("A loading plan can only include files at the same location");
+  const place = places[0];
+  const reference = await nextGatePassReference();
+  const pass = await prisma.fieldGatePass.create({
+    data: {
+      reference,
+      locationKey: place.key,
+      location: gatePassLocationLabel(place),
+      notes: (fields.notes || "").trim(),
+      preparedById: actor.id,
+    },
+  });
+  try {
+    for (const [blId, indexes] of groups) {
+      await planOneBl(actor, blId, fields, pass.id, indexes.length ? indexes : undefined);
+    }
+  } catch (error) {
+    await prisma.fieldLoading.deleteMany({ where: { gatePassId: pass.id } });
+    try {
+      await prisma.fieldGatePass.delete({ where: { id: pass.id } });
+    } catch {
+      /* the pass may already be gone */
+    }
+    throw error;
+  }
+  return { complete: false, gatePassId: pass.id, reference };
+}
+
+export async function confirmGateOut(actor: Principal, fields: Record<string, string>): Promise<{ delivered: boolean }> {
+  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Confirming Gate Out needs Delivery Order access, or Admin or Super Admin.", 403);
+  const pass = await prisma.fieldGatePass.findUnique({
+    where: { id: fields.gatePassId || "" },
+    include: { loadings: { include: { lines: true, bl: { select: { id: true, blNumber: true, containers: { select: { number: true } }, fieldLoadings: { include: { lines: true } } } } } } },
+  });
+  if (!pass) throw new OfficeError("That gate pass was not found", 404);
+  const now = new Date();
+  const lineId = (fields.lineId || "").trim();
+  const targets = pass.loadings.flatMap((loading) => loading.lines.map((line) => ({ loading, line })));
+  const chosen = lineId ? targets.filter((item) => item.line.id === lineId) : targets.filter((item) => !item.line.gateOutAt && !item.loading.gateOutAt);
+  const bare = lineId ? [] : pass.loadings.filter((loading) => !loading.lines.length && !loading.gateOutAt);
+  if (!chosen.length && !bare.length) throw new OfficeError(lineId ? "That container is not on this gate pass" : "Every container on this gate pass is already out");
+  for (const item of chosen) {
+    if (item.line.gateOutAt) continue;
+    await prisma.fieldLoadingTruck.update({ where: { id: item.line.id }, data: { gateOutAt: now, gateOutById: actor.id } });
+  }
+  const loadingIds = [...new Set([...chosen.map((item) => item.loading.id), ...bare.map((loading) => loading.id)])];
+  for (const loadingId of loadingIds) {
+    const loading = await prisma.fieldLoading.findUnique({ where: { id: loadingId }, include: { lines: true, bl: { select: { id: true, blNumber: true, containers: { select: { number: true } }, fieldLoadings: { include: { lines: true } } } } } });
+    if (!loading) continue;
+    const allOut = loading.lines.length ? loading.lines.every((line) => line.gateOutAt || chosen.some((item) => item.line.id === line.id)) : true;
+    if (allOut && !loading.gateOutAt) {
+      await prisma.fieldLoading.update({ where: { id: loading.id }, data: { gateOutAt: now, gateOutById: actor.id } });
+    }
+    const packs = loading.bl.fieldLoadings.map((row) => fieldLoadPack(row.id === loading.id ? { ...row, gateOutAt: allOut ? now : row.gateOutAt, lines: row.lines.map((line) => ({ ...line, gateOutAt: line.gateOutAt || (chosen.some((item) => item.line.id === line.id) ? now : null) })) } : row));
+    if (deliveredCovered(loading.bl.containers.map((container) => container.number), packs)) {
+      await prisma.officeAlert.updateMany({
+        where: { blId: loading.bl.id, kind: "LOADING_READY", status: "OPEN" },
+        data: { status: "RESOLVED", resolvedAt: now, resolvedById: actor.id },
+      });
+    }
+  }
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "FieldGatePass",
+    entityId: pass.id,
+    module: "TRANSPORT",
+    summary: lineId ? `Gate Out confirmed for one container on ${pass.reference}` : `Gate Out confirmed for ${pass.reference}`,
+  });
+  const refreshed = await prisma.fieldGatePass.findUnique({ where: { id: pass.id }, include: { loadings: { include: { lines: true } } } });
+  const waiting = refreshed?.loadings.some((loading) => loading.lines.some((line) => !line.gateOutAt) || (!loading.lines.length && !loading.gateOutAt));
+  return { delivered: !waiting };
 }
 
 export async function undoFieldLoading(actor: Principal, fields: Record<string, string>) {
@@ -441,8 +677,19 @@ export async function undoFieldLoading(actor: Principal, fields: Record<string, 
     orderBy: { confirmedAt: "desc" },
   });
   const row = rows[0];
-  if (!row) throw new OfficeError("This BL is not marked loaded", 404);
+  if (!row) throw new OfficeError("This BL has no loading plan to undo", 404);
+  const passIds = [...new Set(rows.map((item) => item.gatePassId).filter((id): id is string => Boolean(id)))];
   await prisma.fieldLoading.deleteMany({ where: { blId: row.blId } });
+  for (const passId of passIds) {
+    const left = await prisma.fieldLoading.count({ where: { gatePassId: passId } });
+    if (!left) {
+      try {
+        await prisma.fieldGatePass.delete({ where: { id: passId } });
+      } catch {
+        /* the pass may already be gone */
+      }
+    }
+  }
   await prisma.officeAlert.updateMany({
     where: { blId: row.blId, kind: "NEW_TRUCK", status: "OPEN" },
     data: { status: "RESOLVED", resolvedAt: new Date(), resolvedById: actor.id },

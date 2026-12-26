@@ -163,6 +163,12 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .container-lines span { font-size: 13px; }
 .icon-btn:hover { border-color: #9ec3e6; }
 .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.plan-container { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+.plan-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.plan-line { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f8fbfe; }
+.gate-pass-list { display: flex; flex-direction: column; gap: 16px; }
+.gate-pass h2 { margin: 4px 0 8px; }
+.gate-pass .table-scroll table { min-width: 720px; }
 .tabs.yards { margin: 8px 0 12px; }
 .tabs.yards .tab { font-size: 13px; padding: 5px 10px; }
 .tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 999px; padding: 7px 12px; text-decoration: none; font-weight: 700; font-size: 14px; }

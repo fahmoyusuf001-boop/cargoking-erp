@@ -209,7 +209,7 @@ export async function listClientRelease(user: Principal, query: { q?: string; fi
       doRecord: { select: { paid: true, issued: true } },
       payments: { where: { kind: "DO" }, select: { status: true }, orderBy: { createdAt: "desc" }, take: 1 },
       attachments: { where: { slotKey: POP_SLOT, superseded: false, missingNote: null }, select: { id: true }, take: 1 },
-      fieldLoadings: { select: { id: true, lines: { select: { containerNumber: true } } } },
+      fieldLoadings: { select: { id: true, gateOutAt: true, lines: { select: { containerNumber: true, gateOutAt: true } } } },
     },
     orderBy: { blNumber: "asc" },
   });
@@ -218,8 +218,8 @@ export async function listClientRelease(user: Principal, query: { q?: string; fi
   const rows: ClientReleaseRow[] = [];
   for (const file of files) {
     if (!mainClientAllows(clientLabel(file.officeClient, file.officeClientOther), scope.mainClients)) continue;
-    const loadedNumbers = new Set(file.fieldLoadings.flatMap((loading) => loading.lines.map((line) => line.containerNumber.replace(/\s+/g, "").toUpperCase())));
-    const wholeLoaded = file.fieldLoadings.some((loading) => loading.lines.length === 0);
+    const loadedNumbers = new Set(file.fieldLoadings.flatMap((loading) => loading.lines.filter((line) => line.gateOutAt || loading.gateOutAt).map((line) => line.containerNumber.replace(/\s+/g, "").toUpperCase())));
+    const wholeLoaded = file.fieldLoadings.some((loading) => loading.gateOutAt && loading.lines.length === 0);
     const containers = file.containers.length ? file.containers : [{ number: "—", dischargeDate: file.dischargeDate }];
     for (const container of containers) {
       const key = container.number.replace(/\s+/g, "").toUpperCase();

@@ -5,9 +5,9 @@ import { awaitingPdfSections, daysSinceDo, fieldLoadingTab, fieldPdfTitle, field
 import { fieldLoadingPdf, type FieldPdfRow } from "@/lib/field-loading-pdf";
 import { canSeeFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { listFieldLoading, type FieldQueueRow } from "@/server/field-loading";
+import { listFieldLoading, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
 
-const TITLES = { awaiting: "Awaiting D.O. or Entry", pending: "Pending Loading", delivered: "Delivered" } as const;
+const TITLES = { awaiting: "Awaiting D.O. or Entry", pending: "Pending Loading", gateout: "Awaiting Gate Out", delivered: "Delivered" } as const;
 
 function daysWaited(row: FieldQueueRow, tab: "awaiting" | "pending" | "delivered", today: string): number | null {
   if (tab === "awaiting") return row.waitingSince ? daysSinceDo(row.waitingSince, today) : null;
@@ -30,6 +30,14 @@ function followUp(row: FieldQueueRow): string {
   return `${latest.chasedByName} · ${formatNairobiDateTime(latest.chasedAt)} · ${latest.note}`;
 }
 
+function passMatches(pass: FieldGatePassView, q: string, client: string): boolean {
+  if (client && !pass.lines.some((line) => line.client === client)) return false;
+  const query = q.trim().toLowerCase();
+  if (!query) return true;
+  const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
+  return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
+}
+
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
@@ -43,13 +51,38 @@ export async function GET(req: Request) {
   const yard = (url.searchParams.get("yard") || "").trim();
   const today = nairobiToday();
   const board = await listFieldLoading();
+  const stamp = formatNairobiDateTime(new Date());
+
+  if (tab === "gateout") {
+    const matched = board.gateOut.filter((pass) => passMatches(pass, q, client));
+    const yards = fieldYardTabs(matched.map((pass) => ({ locationKey: pass.locationKey, location: pass.location === "FOCUS CFS" ? "FOC" : pass.location })));
+    const activeYard = yards.some((item) => item.key === yard) ? yard : "";
+    const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
+    const shown = matched.filter((pass) => fieldYardMatches(pass, activeYard));
+    const rows = shown.flatMap((pass) => pass.lines.map((line): FieldPdfRow => ({
+      cells: [pass.reference, pass.location, line.blNumber, line.container || "Loose cargo", line.consignee, line.destination, line.truck || "—", line.gatedOut ? "Out" : "Waiting"],
+    })));
+    const pdf = await fieldLoadingPdf({
+      title: fieldPdfTitle(TITLES.gateout, yardLabel),
+      printedAt: stamp,
+      headers: ["Reference", "Location", "BL", "Container", "Consignee", "Destination", "Truck", "Status"],
+      weights: [1.2, 0.9, 1.1, 1.2, 1.1, 1, 0.9, 0.7],
+      rows,
+    });
+    return new NextResponse(new Uint8Array(pdf), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": contentDisposition("application/pdf", pdfFileName(["Field_Loading", TITLES.gateout, nairobiToday()]), downloadRequested(req.url)),
+      },
+    });
+  }
+
   const source = tab === "delivered" ? board.delivered : tab === "pending" ? board.pending : board.awaiting;
   const matched = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
   const yards = fieldYardTabs(matched);
   const activeYard = yards.some((item) => item.key === yard) ? yard : "";
   const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
   const shown = matched.filter((row) => fieldYardMatches(row, activeYard));
-  const stamp = formatNairobiDateTime(new Date());
   const title = fieldPdfTitle(TITLES[tab], yardLabel);
   const pdf = tab === "awaiting"
     ? await fieldLoadingPdf({

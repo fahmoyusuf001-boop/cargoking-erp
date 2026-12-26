@@ -37,6 +37,7 @@ function containerKey(value: string): string {
 export async function listFieldChecks(): Promise<FieldCheckLine[]> {
   await clearRegisteredTruckAlerts();
   const loads = await prisma.fieldLoading.findMany({
+    where: { gateOutAt: { not: null } },
     include: {
       bl: { include: { client: true, consignee: true, containers: { select: { number: true } } } },
       confirmedBy: { select: { name: true } },
@@ -104,6 +105,7 @@ export async function recordFieldCheck(actor: Principal, fields: Record<string, 
   if (!canRecordTransportFieldCheck(actor)) throw new OfficeError("Recording a field load needs Transport edit access, or Admin or Super Admin.", 403);
   const load = await prisma.fieldLoading.findUnique({ where: { id: fields.fieldLoadingId || "" }, include: { bl: { select: { blNumber: true } } } });
   if (!load) throw new OfficeError("That field load was not found", 404);
+  if (!load.gateOutAt) throw new OfficeError("Confirm Gate Out before Transport records this load");
   const containerNumber = fields.container === "—" ? "" : (fields.container || "");
   const existing = await prisma.fieldLoadCapture.findUnique({ where: { fieldLoadingId_containerNumber: { fieldLoadingId: load.id, containerNumber } } });
   if (existing) throw new OfficeError("Transport has already recorded this container");
@@ -143,7 +145,7 @@ export async function undoFieldCheck(actor: Principal, fields: Record<string, st
 
 export async function warningForTrip(input: { blId: string; container: string; plate: string; loadingDate: string }): Promise<string | null> {
   const loads = await prisma.fieldLoading.findMany({
-    where: { blId: input.blId },
+    where: { blId: input.blId, gateOutAt: { not: null } },
     include: { lines: true },
     orderBy: { confirmedAt: "desc" },
   });
@@ -169,7 +171,7 @@ export async function warningForTrip(input: { blId: string; container: string; p
 
 export async function trucksToRegister() {
   const lines = await prisma.fieldLoadingTruck.findMany({
-    where: { truckId: null, NOT: { plate: "" } },
+    where: { truckId: null, NOT: { plate: "" }, fieldLoading: { gateOutAt: { not: null } } },
     include: { fieldLoading: { include: { bl: { select: { blNumber: true } } } } },
     orderBy: { plate: "asc" },
   });
@@ -198,4 +200,3 @@ export async function clearRegisteredTruckAlerts() {
     }
   }
 }
-
