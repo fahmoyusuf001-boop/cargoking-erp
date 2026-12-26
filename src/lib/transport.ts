@@ -81,6 +81,23 @@ export function ownerKey(name: string | null | undefined): string {
   return (name || "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+export type PaidTripGroup = { key: string; owner: string; trips: number; containers: number; paid: number };
+
+/** Group paid trips by transporter, using the same owner key as Monthly Trips. */
+export function paidTripGroups(rows: { owner: string; ownerKey?: string; container: string; paidAmount: number }[]): PaidTripGroup[] {
+  const groups = new Map<string, PaidTripGroup>();
+  for (const row of rows) {
+    const key = row.ownerKey || ownerKey(row.owner) || "other";
+    const current = groups.get(key) || { key, owner: row.owner, trips: 0, containers: 0, paid: 0 };
+    if (current.owner === current.owner.toUpperCase() && row.owner !== row.owner.toUpperCase()) current.owner = row.owner;
+    current.trips += 1;
+    current.containers += row.container === "—" ? 0 : 1;
+    current.paid = Math.round((current.paid + row.paidAmount) * 100) / 100;
+    groups.set(key, current);
+  }
+  return [...groups.values()].sort((a, b) => a.owner.localeCompare(b.owner));
+}
+
 export function truckOwnerName(truck: { transporterName?: string | null; ownerCompany?: string | null; ownerOther?: string | null; ownerName?: string | null }): string {
   const named = (truck.transporterName || "").trim().replace(/\s+/g, " ");
   if (named) return named;
