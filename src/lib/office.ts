@@ -424,7 +424,23 @@ export type UpdatesListTab = "all" | "vessel" | "discharge" | "gate" | "register
 /** Days before the ETA when a file leaves Awaiting Vessel and joins Awaiting Discharge. */
 export const AWAITING_DISCHARGE_LEAD_DAYS = 5;
 
-/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. An ETA more than 5 days away is Awaiting Vessel. Five days before the ETA, or any earlier date, is Awaiting Discharge. Anything still unclassified stays on All files. */
+export const AUTO_MOVED_DISCHARGE_ALERT = "Auto-moved by system (ETA + 2d) — record actual discharge date";
+
+/** True when Discharged/Gate In is only because ETA is at least 2 days ago and no discharge date is saved. */
+export function isAutoMovedToDischarged(input: {
+  entryNumber?: string | null;
+  eta?: string | null;
+  dischargeDate?: string | null;
+  today: string;
+}): boolean {
+  if ((input.entryNumber || "").trim()) return false;
+  if ((input.dischargeDate || "").trim()) return false;
+  const eta = (input.eta || "").slice(0, 10);
+  if (!eta) return false;
+  return eta <= addDays(input.today.slice(0, 10), -2);
+}
+
+/** One Updates list only. Entry number wins. At least one container discharge date is Discharged/Gate In. An ETA more than 5 days away is Awaiting Vessel. ETA + 2 days with no discharge date moves to Discharged/Gate In. Otherwise an ETA within 5 days is Awaiting Discharge. Anything still unclassified stays on All files. */
 export function updatesStage(input: {
   entryNumber?: string | null;
   eta?: string | null;
@@ -438,6 +454,7 @@ export function updatesStage(input: {
   const today = input.today.slice(0, 10);
   if (!eta) return "all";
   if (eta > addDays(today, AWAITING_DISCHARGE_LEAD_DAYS)) return "vessel";
+  if (isAutoMovedToDischarged({ entryNumber: input.entryNumber, eta, dischargeDate: input.dischargeDate, today })) return "gate";
   return "discharge";
 }
 

@@ -4,8 +4,8 @@ import { FileForm } from "@/components/file-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { ConfirmForm } from "@/components/confirm-form";
 import { EntryRegistrationForm } from "@/components/entry-registration-form";
-import { formatDisplayDate, isoDate } from "@/lib/dates";
-import { blNumberFlag, containerSummary } from "@/lib/office";
+import { formatDisplayDate, isoDate, nairobiToday } from "@/lib/dates";
+import { AUTO_MOVED_DISCHARGE_ALERT, blNumberFlag, containerSummary, isAutoMovedToDischarged } from "@/lib/office";
 import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import { EstimatedDischargeNote } from "@/components/est-date";
 import { isSuperAdmin } from "@/lib/account-guards";
@@ -30,8 +30,10 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
   const history = await auditTrail(row.id, user);
   const deleteRequested = await blDeleteRequested(row.id);
   const guarantee = await prisma.doRecord.findUnique({ where: { blId: row.id } });
+  const autoMoved = isAutoMovedToDischarged({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, today: nairobiToday() });
   return (
     <>
+      {autoMoved ? <p className="flash bad" role="alert">{AUTO_MOVED_DISCHARGE_ALERT}</p> : null}
       <div className="page-head">
         <div>
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>

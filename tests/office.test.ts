@@ -41,6 +41,7 @@ import {
   isDischarged,
   sortEntryFirst,
   updatesStage,
+  isAutoMovedToDischarged,
   isPriority,
   isoContainerWarning,
   missingInvoices,
@@ -48,6 +49,23 @@ import {
   pendingEntryHeading,
   updatesExportHasMoney,
 } from "../src/lib/office";
+
+describe("Updates auto-move after ETA + 2 days", () => {
+  it("moves a file with no discharge date to Discharged/Gate In once ETA is 2 days past", () => {
+    const today = "2026-12-26";
+    expect(updatesStage({ today, eta: "2027-01-02" })).toBe("vessel");
+    expect(updatesStage({ today, eta: "2026-12-25" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-31" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-24" })).toBe("gate");
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-24" })).toBe(true);
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-24", dischargeDate: "2026-12-25" })).toBe(false);
+    expect(updatesStage({ today, eta: "2026-12-24", dischargeDate: "2026-12-25" })).toBe("gate");
+    expect(updatesStage({ today, eta: "2026-12-28" })).toBe("discharge");
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-28" })).toBe(false);
+    expect(daysWaited(null, today)).toBeNull();
+    expect(daysWaited("", today)).toBeNull();
+  });
+});
 
 describe("Updates stages", () => {
   it("puts each file on one Updates tab from the ETA, a container discharge, and the entry number", () => {
@@ -58,7 +76,13 @@ describe("Updates stages", () => {
     expect(updatesStage({ today, eta: "2026-12-16" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-12" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-11" })).toBe("discharge");
-    expect(updatesStage({ today, eta: "2026-12-01" })).toBe("discharge");
+    expect(updatesStage({ today, eta: "2026-12-01" })).toBe("gate");
+    expect(updatesStage({ today, eta: "2026-12-09" })).toBe("gate");
+    expect(updatesStage({ today, eta: "2026-12-10" })).toBe("discharge");
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-09" })).toBe(true);
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-10" })).toBe(false);
+    expect(isAutoMovedToDischarged({ today, eta: "2026-12-09", dischargeDate: "2026-12-10" })).toBe(false);
+    expect(updatesStage({ today, eta: "2026-12-16" })).toBe("discharge");
     expect(updatesStage({ today, eta: "2026-12-28", gateInDate: "2026-12-02" })).toBe("vessel");
     expect(updatesStage({ today, eta: "2026-12-01", dischargeDate: "2026-12-10" })).toBe("gate");
     expect(updatesStage({ today, entryNumber: "26MBAIM0001", dischargeDate: "2026-12-01", gateInDate: "2026-12-02" })).toBe("registered");

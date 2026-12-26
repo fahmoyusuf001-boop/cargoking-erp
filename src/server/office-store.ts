@@ -395,7 +395,7 @@ export async function listUpdates(user: Principal, tab: "all" | "vessel" | "disc
   if (tab !== "all") mapped = mapped.filter((row) => stageOf(row) === tab);
   if (tab === "all") mapped = mapped.filter((row) => stageOf(row) === "all");
   if (tab === "discharge") mapped = sortAwaiting(mapped);
-  if (tab === "gate") mapped = mapped.sort((a, b) => (b.gateInDate ?? b.dischargeDate ?? "").localeCompare(a.gateInDate ?? a.dischargeDate ?? ""));
+  if (tab === "gate") mapped = mapped.sort((a, b) => (b.gateInDate ?? b.dischargeDate ?? b.eta ?? "").localeCompare(a.gateInDate ?? a.dischargeDate ?? a.eta ?? ""));
   if (tab === "vessel") mapped = mapped.sort((a, b) => (a.eta ?? "").localeCompare(b.eta ?? ""));
   if (tab === "registered") mapped = mapped.sort((a, b) => (b.gateInDate ?? "").localeCompare(a.gateInDate ?? ""));
   return { today, rows: mapped };

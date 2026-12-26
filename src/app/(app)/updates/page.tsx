@@ -14,7 +14,7 @@ import { SearchBanner } from "@/components/search-banner";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
-import { blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { AUTO_MOVED_DISCHARGE_ALERT, blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, isAutoMovedToDischarged, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import { getSettings } from "@/server/queries";
 
@@ -109,6 +109,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       <td>{row.consigneeName}</td>
       <td>{row.clientLabel || "—"}</td>
       <td>
+        {tab === "gate" && isAutoMovedToDischarged({ entryNumber: row.entryNumber, eta: row.eta, dischargeDate: row.dischargeDate, today }) ? <div className="pill red">{AUTO_MOVED_DISCHARGE_ALERT}</div> : null}
         <BlToggle id={row.id} blNumber={row.blNumber} containers={row.containers} />
         {(() => {
           const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther);
@@ -191,7 +192,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <div>
           <p className="label">Updates · {today}</p>
           <h1>{TITLES[tab]} {editor ? null : <span className="pill ink">Read only</span>}</h1>
-          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. It moves from Awaiting Vessel to Awaiting Discharge five days before the ETA. An entry number finishes it on Entry Registered.</p>
+          <p>A new file stays on All files until its ETA or a container discharge date shows where it belongs. It moves from Awaiting Vessel to Awaiting Discharge five days before the ETA. Two days after the ETA, a file with no discharge date moves to Discharged/Gate In until the actual discharge date is recorded. An entry number finishes it on Entry Registered.</p>
         </div>
         <div className="row">
           {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}
