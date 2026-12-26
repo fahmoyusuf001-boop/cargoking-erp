@@ -56,6 +56,7 @@ import {
   unpaidApprovedExtra,
   doFileStage,
   doRecordTab,
+  staysOnDoStatus,
   entryNeedsDo,
   possibleDoublePayment,
   secondNormalPaymentBlock,
@@ -315,7 +316,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
   const ordered = (list: typeof mapped) => sortEntryFirst(key === "fresh" ? sortByUrgency(list) : list);
   if (key === "approval") return { today, rows: ordered(mapped.filter((row) => row.awaitingAccounts && !row.issued)) };
   if (key === "approved") return { today, rows: ordered(mapped.filter((row) => showsOnApprovedPayments({ awaitingPay: row.awaitingPay, issued: row.issued, unpaidExtras: row.unpaidExtras.length }))) };
-  if (key === "status") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "status")) };
+  if (key === "status") return { today, rows: ordered(mapped.filter((row) => staysOnDoStatus({ doPaid: row.doPaid, issued: row.issued, telexConfirmed: row.telexConfirmed }))) };
   if (key === "issued") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "issued")) };
   if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected && !row.issued)) };
   return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts && !row.issued)) };

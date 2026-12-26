@@ -8,7 +8,7 @@ import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { EstDate } from "@/components/est-date";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, daysWaitedTone, depositPending, doCurrentStatus, matchesDoSearch } from "@/lib/office";
+import { daysWaited, daysWaitedTone, delayedOverFiveDays, depositPending, doCurrentStatus, doShippingLineName, lodgedOverTwoDays, matchesDoSearch, matchesDoShippingLine, paidNotLodged } from "@/lib/office";
 import { fieldConsigneeName } from "@/lib/field-loading";
 import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
@@ -35,7 +35,7 @@ const FILE_TABS = [
 
 const TABS = [...FILE_TABS, ["deposits", "Container deposits paid"], ["performance", "D.O Performance"]] as const;
 
-export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; find?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string; deposit?: string; line?: string }> }) {
+export default async function DeliveryPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; find?: string; client?: string; from?: string; to?: string; sort?: string; dir?: string; deposit?: string; line?: string; view?: string; delayed5d?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "DELIVERY", "view")) redirect("/");
   const query = await searchParams;
@@ -71,16 +71,38 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const q = (query.q || "").trim();
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
   const client = (query.client || "all").trim();
-  const filtered = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const line = (query.line || "all").trim() || "all";
+  const delayed5d = query.delayed5d === "1";
+  const view = query.view === "not-lodged" || query.view === "lodged-2d" ? query.view : "all";
+  const statusToday = lists.status.today;
+  const lineChoices = [...new Set(lists.status.rows.map((row) => doShippingLineName(row)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const matchesView = (row: (typeof rows)[number]) => view === "not-lodged" ? paidNotLodged(row) : view === "lodged-2d" ? lodgedOverTwoDays(row) : true;
+  const matchesLine = (row: (typeof rows)[number]) => tab !== "status" || matchesDoShippingLine(row, line);
+  const matchesDelay = (row: (typeof rows)[number]) => tab !== "status" || !delayed5d || delayedOverFiveDays(row.dischargeDate, statusToday);
+  const scoped = visible.filter((row) => matchesLine(row) && matchesDelay(row));
+  const clientBase = tab === "status" ? scoped.filter(matchesView) : visible;
+  const filtered = client.toLowerCase() === "all" ? clientBase : clientBase.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
   const pin = notice?.pinId;
   const shown = pin ? [...filtered].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : filtered;
   const telexRows = pin ? [...telex].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : telex;
-  const clientHref = (next: string) => {
+  const statusParams = (next: { client?: string; view?: string }) => {
     const params = new URLSearchParams();
     params.set("tab", tab);
     if (q) params.set("q", q);
-    if (next !== "all") params.set("client", next);
+    const nextClient = next.client ?? client;
+    if (nextClient.toLowerCase() !== "all") params.set("client", nextClient);
+    if (tab === "status" && line.toLowerCase() !== "all") params.set("line", line);
+    if (tab === "status" && delayed5d) params.set("delayed5d", "1");
+    const nextView = next.view ?? view;
+    if (tab === "status" && nextView !== "all") params.set("view", nextView);
     return `/delivery?${params.toString()}`;
+  };
+  const clientHref = (next: string) => statusParams({ client: next });
+  const viewCount = (next: "all" | "not-lodged" | "lodged-2d") => {
+    const pool = client.toLowerCase() === "all" ? scoped : scoped.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+    if (next === "not-lodged") return pool.filter((row) => paidNotLodged(row)).length;
+    if (next === "lodged-2d") return pool.filter((row) => lodgedOverTwoDays(row)).length;
+    return pool.length;
   };
   return (
     <>
@@ -124,16 +146,33 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <form className="row" method="get">
           <input type="hidden" name="tab" value={tab} />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          {tab === "status" && view !== "all" ? <input type="hidden" name="view" value={view} /> : null}
           <label className="field">Search client, BL, container or destination<input name="q" defaultValue={query.q || ""} /></label>
+          {tab === "status" ? (
+            <>
+              <label className="field">Shipping Line
+                <select name="line" defaultValue={line.toLowerCase() === "all" ? "all" : line}>
+                  <option value="all">All shipping lines</option>
+                  {lineChoices.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
+              <label><input type="checkbox" name="delayed5d" value="1" defaultChecked={delayed5d} /> Delayed &gt; 5 days</label>
+            </>
+          ) : null}
           <button className="btn" type="submit">Search</button>
         </form>
       ) : null}
+      {tab === "status" ? <Tabs tabs={[
+        { href: statusParams({ view: "all" }), label: "All", count: viewCount("all"), active: view === "all" },
+        { href: statusParams({ view: "not-lodged" }), label: "Paid & Not Lodged", count: viewCount("not-lodged"), active: view === "not-lodged" },
+        { href: statusParams({ view: "lodged-2d" }), label: "Lodged > 2 days", count: viewCount("lodged-2d"), active: view === "lodged-2d" },
+      ]} /> : null}
       {tab === "performance" || tab === "telex" || tab === "deposits" ? null : <Tabs tabs={[
-        { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
-        ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({
+        { href: clientHref("all"), label: "All my clients", count: (tab === "status" ? clientBase : visible).length, active: client.toLowerCase() === "all" },
+        ...statementClientTabs((tab === "status" ? clientBase : visible).map((row) => row.clientLabel)).map((label) => ({
           href: clientHref(label),
           label,
-          count: visible.filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
+          count: (tab === "status" ? clientBase : visible).filter((row) => row.clientLabel.toUpperCase() === label.toUpperCase()).length,
           active: client.toUpperCase() === label.toUpperCase(),
         })),
       ]} />}

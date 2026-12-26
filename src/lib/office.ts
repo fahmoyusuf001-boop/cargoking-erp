@@ -786,6 +786,38 @@ export function doRecordTab(input: { doPaid: boolean; issued: boolean }): "statu
   return null;
 }
 
+/** Telex No leaves D.O Status. Unanswered telex stays until it is marked No. */
+export function staysOnDoStatus(input: { doPaid: boolean; issued: boolean; telexConfirmed?: boolean | null }): boolean {
+  return doRecordTab(input) === "status" && input.telexConfirmed !== false;
+}
+
+export function doShippingLineName(row: { shippingLine?: string | null; shippingDerived?: string | null }): string {
+  return (row.shippingLine || row.shippingDerived || "").trim();
+}
+
+export function matchesDoShippingLine(row: { shippingLine?: string | null; shippingDerived?: string | null }, line: string): boolean {
+  const wanted = line.trim().toLowerCase();
+  if (!wanted || wanted === "all") return true;
+  return doShippingLineName(row).toLowerCase() === wanted;
+}
+
+export function paidNotLodged(row: { doPaid: boolean; lodged: boolean }): boolean {
+  return row.doPaid && !row.lodged;
+}
+
+/** Strictly more than 48 hours since lodging, and not yet issued. */
+export function lodgedOverTwoDays(row: { lodged: boolean; issued: boolean; lodgedAt?: Date | string | null }, now = new Date()): boolean {
+  if (!row.lodged || row.issued || !row.lodgedAt) return false;
+  const at = row.lodgedAt instanceof Date ? row.lodgedAt.getTime() : Date.parse(String(row.lodgedAt));
+  return Number.isFinite(at) && now.getTime() - at > 48 * 60 * 60 * 1000;
+}
+
+/** Strictly more than 5 calendar days from discharge to today. */
+export function delayedOverFiveDays(dischargeDate: string | null | undefined, today: string): boolean {
+  const days = daysWaited(dischargeDate, today);
+  return days != null && days > 5;
+}
+
 export type DoCurrentStatus = "D.O Lodged" | "D.O Lodged, No Telex" | "NOT LODGED" | "NOT LODGED, No Telex";
 
 /**
