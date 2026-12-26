@@ -1,0 +1,159 @@
+import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
+import { isOwnerEmail, isSuperAdmin } from "@/lib/account-guards";
+import { ALL_CLIENTS } from "@/lib/client-access";
+import { ROLE_PRESETS, isAdmin } from "@/lib/permissions";
+import { isWaitingSignup } from "@/lib/email-policy";
+import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
+import { getCurrentUser } from "@/lib/session";
+import { listDepositGrantRoles } from "@/server/deposits";
+import { listTransportPayRoles } from "@/server/transport-store";
+import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
+
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const user = (await getCurrentUser())!;
+  if (!isAdmin(user)) redirect("/");
+  const superAdmin = isSuperAdmin(user);
+  const query = await searchParams;
+  const [people, depositRoles, payRoles] = await Promise.all([
+    listPeople(),
+    superAdmin ? listDepositGrantRoles() : Promise.resolve([]),
+    superAdmin ? listTransportPayRoles() : Promise.resolve([]),
+    superAdmin ? ensureOfficeRoles() : Promise.resolve(),
+  ]);
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Users</p>
+          <h1>Accounts and roles</h1>
+          <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
+        </div>
+      </div>
+      {superAdmin ? (
+        <section className="section">
+          <h2>Deposit refunds</h2>
+          <p>Grant deposit_refunds on a role so those people can mark a container deposit refunded and edit the deposit. Delivery Order and Accounts can already view the list.</p>
+          <div className="row">
+            {depositRoles.map((role) => (
+              <form key={role.key} action="/api/admin/users" method="post">
+                <input type="hidden" name="action" value="deposit-refunds" />
+                <input type="hidden" name="role" value={role.key} />
+                <input type="hidden" name="enabled" value={role.on ? "0" : "1"} />
+                <button className="btn secondary" type="submit">{role.name}: {role.on ? "Remove deposit refunds" : "Grant deposit refunds"}</button>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {superAdmin ? (
+        <section className="section">
+          <h2>Transport payments</h2>
+          <p>Grant transport.pay on a role so those people can record a payment on Monthly trips. Super Admin can always record one. This only writes the payment; it does not move money.</p>
+          <div className="row">
+            {payRoles.map((role) => (
+              <form key={role.key} action="/api/admin/users" method="post">
+                <input type="hidden" name="action" value="transport-pay" />
+                <input type="hidden" name="role" value={role.key} />
+                <input type="hidden" name="enabled" value={role.on ? "0" : "1"} />
+                <button className="btn secondary" type="submit">{role.name}: {role.on ? "Remove transport.pay" : "Grant transport.pay"}</button>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <section className="section">
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {people.map((person) => (
+              <tr key={person.id}>
+                <td>{person.name}</td>
+                <td>{person.email}</td>
+                <td>
+                  {displayRoles(person.roles) || "No role"}
+                  {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
+                  {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
+                </td>
+                <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
+                <td>
+                  {isOwnerEmail(person.email) || !superAdmin ? null : (
+                    <>
+                      {isWaitingSignup(person) ? (
+                        <div className="row">
+                          <form action="/api/admin/users" method="post">
+                            <input type="hidden" name="action" value="approve" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <button className="btn" type="submit">Approve</button>
+                          </form>
+                          <ConfirmForm action="/api/admin/users" subject={person.email}>
+                            <input type="hidden" name="action" value="reject" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <button className="btn secondary" type="submit">Reject</button>
+                          </ConfirmForm>
+                        </div>
+                      ) : null}
+                      <div className="row">
+                        {person.roles.map((role) => (
+                          <ConfirmForm key={role} action="/api/admin/users" subject={`${choices.find((item) => item.key === role)?.name || role} for ${person.name}`}>
+                            <input type="hidden" name="action" value="remove-role" />
+                            <input type="hidden" name="userId" value={person.id} />
+                            <input type="hidden" name="role" value={role} />
+                            <button className="btn secondary tiny" type="submit">Remove role</button>
+                          </ConfirmForm>
+                        ))}
+                      </div>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="add-role" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <select name="role" defaultValue="UPDATES">
+                          {choices.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+                        </select>
+                        <button className="btn secondary" type="submit">Add role</button>
+                      </ConfirmForm>
+                      <ConfirmForm action="/api/admin/users" subject={person.name}>
+                        <input type="hidden" name="action" value="clients" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <p>Updates clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "UPDATES" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Customs Desk clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`c-${client}`}><input type="checkbox" name={`customs_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "CUSTOMS" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <p>Delivery Order clients</p>
+                        {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                          <label key={`d-${client}`}><input type="checkbox" name={`delivery_${client}`} value="yes" defaultChecked={person.clients.some((row) => row.module === "DELIVERY" && row.clientKey === client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                        ))}
+                        <button className="btn secondary" type="submit">Save clients</button>
+                      </ConfirmForm>
+                      <form action="/api/admin/users" method="post">
+                        <input type="hidden" name="action" value="updates-editor" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <input type="hidden" name="enabled" value={person.updatesEditor ? "0" : "1"} />
+                        <button className="btn secondary tiny" type="submit">{person.updatesEditor ? "Remove Updates editor" : "Make Updates editor"}</button>
+                      </form>
+                      <ConfirmForm action="/api/admin/users" className="row" subject={person.name}>
+                        <input type="hidden" name="action" value="reassign" />
+                        <input type="hidden" name="userId" value={person.id} />
+                        <select name="toUserId" required>
+                          <option value="">Choose a person</option>
+                          {people.filter((other) => other.id !== person.id && other.active).map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
+                        </select>
+                        <button className="btn secondary" type="submit">Reassign clients</button>
+                      </ConfirmForm>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}

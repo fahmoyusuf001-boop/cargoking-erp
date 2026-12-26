@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loose Cargo – Duty Calculator</title><link rel="stylesheet" href="/static/style.css?v=__V__"><link rel="stylesheet" href="/static/loose.css?v=__V__"></head>
+<body class="loosepage">
+<div id="login" class="overlay hidden"><div class="card">
+  <h2>Duty Calculator – Loose Cargo</h2>
+  <p id="loginMsg">Enter the office PIN.</p>
+  <input id="pin" type="password" placeholder="PIN" autocomplete="current-password">
+  <input id="initials" placeholder="Your initials (e.g. AK)" maxlength="8">
+  <button id="loginBtn" class="primary">Open</button>
+  <p class="err" id="loginErr"></p>
+</div></div>
+
+<header>
+  <div class="brand">LOOSE CARGO <small>break-bulk costing · Mombasa → Nairobi · v__VERSION__</small></div>
+  <nav class="tabs"><a class="tab" href="/customs/ui" id="tabDuty">Duty calculator</a><a class="tab on" href="/customs/loose-ui" id="tabLoose">Loose Cargo</a></nav>
+  <div class="actions">
+    <button id="lNew">New</button><button id="lRefresh">Refresh</button><button id="lOpen">Open saved</button><button id="lSave">Save</button>
+    <button id="lExport" class="primary">Export Excel</button><button id="lQuote" class="primary" title="A4 quotation PDF – every charge in its own box">Print quotation (PDF)</button><button id="lRatesBtn">Rates</button><span id="who"></span>
+  </div>
+</header>
+<main>
+<section class="row2">
+  <div class="box"><h3>Job details</h3>
+    <div class="form">
+      <label>Client<input data-h="client"></label>
+      <label>BL number<input data-h="bl"></label>
+      <label>Date<input data-h="date" placeholder="dd.mm.yy"></label>
+      <label>Quotation no.<input data-h="quote_no" placeholder="automatic (CKE-LQ-…)"></label>
+      <label class="wide">Cargo description<input data-h="description" placeholder="e.g. 2 excavators + 88 steel coils"></label>
+      <label>Default cargo type<select data-h="default_type"><option>Loose Package</option><option>Machinery</option></select></label>
+      <label>Exchange rate (KES per USD)<input data-h="fx" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Destination<input data-h="destination" placeholder="Nairobi"></label>
+    </div></div>
+  <div class="box"><h3>Manual amounts &amp; transport extras <small>(KES – type a number or =formula)</small></h3>
+    <div class="form">
+      <label>Facilitation KES (manual)<input data-h="facilitation" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Fuel KES (machinery only)<input data-h="fuel" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Loose transport – KES override<input data-h="loose_override" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Loose transport – no. of trucks<input data-h="loose_trucks" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Extra km beyond Nairobi<input data-h="extra_km" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Vehicles for extra distance (blank = auto)<input data-h="vehicles" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Extra distance – manual KES<input data-h="extra_manual" class="num" type="text" inputmode="decimal" autocomplete="off"></label>
+    </div></div>
+</section>
+
+<section class="box"><h3>1. Loose cargo packing list</h3>
+  <div class="imp">
+    <input type="file" id="lFile" accept=".xlsx,.xls,.xlsm,.csv,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*">
+    <span id="lImpStatus" class="hint">Upload the loose-cargo packing list: Excel (.xlsx, .xls), CSV, PDF, or a picture (JPG/PNG photo or screenshot). The items are listed below with pieces, gross weight, CBM and L/W/H; CBM is worked out from L×W×H when missing. Lines can also be typed in.</span>
+  </div>
+  <div id="lOcrBanner" class="ocrban hidden">
+    <div><b id="lOcrTitle">Imported from a picture – please check</b>
+      <div>The values were read from the picture by the offline text reader. Compare every line with the original before costing.</div>
+      <div id="lOcrLeft"></div></div>
+    <details id="lOcrPic" open><summary>Picture</summary><img id="lOcrImg" alt="uploaded packing list"></details>
+  </div>
+  <div id="lImpNotes" class="hint"></div>
+</section>
+
+<section class="box"><h3>2. Cargo lines <small>weight &amp; CBM are line totals; L/W/H are per unit (m)</small>
+  <span class="tools"><button id="lAdd">+ Line</button><button id="lDel">Delete selected</button></span></h3>
+  <div id="lTotals" class="ltotals"></div>
+  <div class="gridwrap"><table id="lgrid"></table></div>
+</section>
+
+<section class="row2">
+  <div class="box"><h3>3. Cost summary <small id="lState"></small></h3>
+    <table id="lSummary" class="summary lsum"></table>
+    <div id="lGrand" class="lgrand"></div>
+  </div>
+  <div class="box"><h3>Other charges <small>(added by you – included in the totals, Save and Excel)</small></h3>
+    <table id="lOthers" class="lothers"></table>
+    <button id="lAddOther">+ Add charge</button>
+    <h3 style="margin-top:14px">Flags to confirm</h3>
+    <div id="lFlags"></div>
+  </div>
+</section>
+
+<section class="box mach" id="machBox"><h3>4. Duty by weight (loose cargo) <small>used machinery, steel coils, billets … – own calculation, not added to the loose costing above</small>
+  <span class="tools"><button id="mEstimate" class="primary" title="One-page duty estimate on the letterhead – duty and taxes only, no transport or clearing charges">Print duty estimate</button><button id="mTypesBtn" title="Preset unit price and freight per cargo type – change them as prices move">Cargo type rates</button><button id="mFill" title="One item per packing-list line, weights taken from it">Fill from packing list</button><button id="mAdd">+ Item</button></span></h3>
+  <div class="mtop">
+    <label>CARGO TYPE<select id="mType"></select><small id="mTypeNote"></small></label>
+    <label>UNIT PRICE (USD)<span class="pair"><input id="mPrice" class="mnum" type="text" inputmode="decimal" autocomplete="off"><select id="mUnit"><option value="kg">per kg</option><option value="ton">per ton</option></select></span><small id="mPriceAlt"></small></label>
+    <label class="mfr">FREIGHT (USD) <small>– must be specified; type 0 if none</small><span class="pair"><input id="mFreight" class="mnum" type="text" inputmode="decimal" autocomplete="off" placeholder="required"><select id="mFrMode"><option value="per_ton">per ton × weight</option><option value="lump">lump sum</option></select></span><small id="mFrAlt"></small></label>
+  </div>
+  <table id="mItems" class="mitems"></table>
+  <div id="mOut" class="mout"></div>
+</section>
+</main>
+
+<div id="lJobsDlg" class="overlay hidden"><div class="card wide"><h3>Saved loose-cargo jobs</h3><div id="lJobsList"></div><button data-close>Close</button></div></div>
+<div id="lRatesDlg" class="overlay hidden"><div class="card xwide"><h3>Loose cargo rates <small>saved on the host PC in data\loose_cargo_rates.json – updates keep them</small></h3>
+  <div class="form"><label>VAT %<input id="rVat" type="text" inputmode="decimal"></label><label>Default exchange rate (KES per USD)<input id="rFx" type="text" inputmode="decimal"></label></div>
+  <table class="cc" id="rCharges"></table>
+  <h4>Machinery transport tiers (per unit, MSA → NBO) – Width &lt; , Height &lt; , Length from ≤ L &lt; to, Weight per unit from ≤ t &lt; to</h4>
+  <table class="cc" id="rTiers"></table>
+  <div class="row"><button id="rSave" class="primary">Save rates</button><button id="rReset">Back to the standard rates</button><span id="rMsg" class="hint"></span></div>
+  <button data-close>Close</button></div></div>
+<div id="mTypesDlg" class="overlay hidden"><div class="card xwide"><h3>Cargo type rates <small>presets for “4. Duty by weight” – saved on the host PC in data\cargo_type_rates.json; unit price and freight stay editable on every job</small></h3>
+  <table class="cc" id="ctTable"></table>
+  <div class="row"><button id="ctSave" class="primary">Save cargo type rates</button><button id="ctReset">Back to the standard rates</button><span id="ctMsg" class="hint"></span></div>
+  <button data-close>Close</button></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/loose.js?v=__V__"></script>
+</body></html>

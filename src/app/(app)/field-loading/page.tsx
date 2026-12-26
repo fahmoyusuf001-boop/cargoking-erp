@@ -1,0 +1,320 @@
+import { redirect } from "next/navigation";
+import { ConfirmForm } from "@/components/confirm-form";
+import { ContainerSummaryText } from "@/components/container-summary";
+import { DocLink } from "@/components/file-link";
+import { FieldInlineForm } from "@/components/field-inline-form";
+import { EstDate } from "@/components/est-date";
+import { TruckPick } from "@/components/truck-pick";
+import { TruckRecord } from "@/components/truck-record";
+import { Tabs } from "@/components/tabs";
+import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { daysSinceDo, fieldLoadingTab, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
+import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { fieldStaff, fieldTruckChoices, listFieldLoading } from "@/server/field-loading";
+
+export const dynamic = "force-dynamic";
+
+export default async function FieldLoadingPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; client?: string; missing?: string; yard?: string; ok?: string; error?: string }> }) {
+  const user = await getCurrentUser();
+  if (!user || !canSeeFieldLoading(user)) redirect("/");
+  const query = await searchParams;
+  const tab = fieldLoadingTab(query.tab);
+  const q = (query.q || "").trim();
+  const client = (query.client || "").trim();
+  const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
+  const yard = (query.yard || "").trim();
+  const [{ awaiting, pending, delivered }, staff, trucks] = await Promise.all([
+    listFieldLoading(),
+    canConfirmFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
+    canConfirmFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
+  ]);
+  const source = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
+  const clients = [...new Set(source.map((row) => row.client))].filter((name) => name && name !== "—").sort();
+  const matched = source.filter((row) => fieldRowMatches(row, q, client) && (tab !== "awaiting" || !missing || row.missing === missing));
+  const yards = fieldYardTabs(matched);
+  const activeYard = yards.some((item) => item.key === yard) ? yard : "";
+  const shown = matched.filter((row) => fieldYardMatches(row, activeYard));
+  const today = nairobiToday();
+  const canConfirm = canConfirmFieldLoading(user);
+  const canUndo = canUndoFieldLoading(user);
+  const queryOf = (next: { tab?: typeof tab; yard?: string }) => {
+    const params = new URLSearchParams();
+    const nextTab = next.tab ?? tab;
+    const nextYard = next.yard === undefined ? activeYard : next.yard;
+    if (nextTab !== "pending") params.set("tab", nextTab);
+    if (q) params.set("q", q);
+    if (client) params.set("client", client);
+    if (nextTab === "awaiting" && missing) params.set("missing", missing);
+    if (nextYard && nextYard !== "all") params.set("yard", nextYard);
+    const text = params.toString();
+    return text ? `/field-loading?${text}` : "/field-loading";
+  };
+  const back = queryOf({});
+  const tabHref = (next: "awaiting" | "pending" | "delivered") => queryOf({ tab: next });
+  const chasedAtDefault = nairobiDateTimeLocal();
+  const printParams = new URLSearchParams({ tab });
+  if (q) printParams.set("q", q);
+  if (client) printParams.set("client", client);
+  if (tab === "awaiting" && missing) printParams.set("missing", missing);
+  if (activeYard) printParams.set("yard", activeYard);
+  const printHref = `/api/field-loading/pdf?${printParams.toString()}`;
+  return (
+    <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
+      <div className="page-head">
+        <div>
+          <p className="label">Operations</p>
+          <h1>Field Loading</h1>
+          <p>Awaiting D.O. or Entry lists a file that has a registered entry or an issued D.O., but not both. Pending Loading is files that have both and are not marked loaded. Confirming a load moves a file to Delivered.</p>
+        </div>
+      </div>
+      <Tabs plain tabs={[
+        { href: tabHref("awaiting"), label: "Awaiting D.O. or Entry", count: awaiting.length, active: tab === "awaiting" },
+        { href: tabHref("pending"), label: "Pending Loading", count: pending.length, active: tab === "pending" },
+        { href: tabHref("delivered"), label: "Delivered", count: delivered.length, active: tab === "delivered" },
+      ]} />
+      <Tabs className="yards" tabs={yards.map((item) => ({ href: queryOf({ yard: item.key === "all" ? "" : item.key }), label: item.label, count: item.count, active: item.key === "all" ? !activeYard : item.key === activeYard }))} />
+      <form className="search-line" action="/field-loading" method="get">
+        {tab !== "pending" ? <input type="hidden" name="tab" value={tab} /> : null}
+        {activeYard ? <input type="hidden" name="yard" value={activeYard} /> : null}
+        <label className="field" style={{ flex: 1 }}>Search
+          <input name="q" defaultValue={q} placeholder="BL, consignee, container, entry number, destination" />
+        </label>
+        <label className="field">Client
+          <select name="client" defaultValue={client}>
+            <option value="">All clients</option>
+            {clients.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        {tab === "awaiting" ? (
+          <label className="field">Missing
+            <select name="missing" defaultValue={missing}>
+              <option value="">All</option>
+              <option value="do">D.O.</option>
+              <option value="entry">Entry</option>
+            </select>
+          </label>
+        ) : null}
+        <button className="btn" type="submit">Search</button>
+        <DocLink className="btn secondary" href={printHref}>Print PDF</DocLink>
+      </form>
+      {!canConfirm ? <p className="muted">You can look. Logging a follow-up and confirming a load need Delivery Order access, or Admin or Super Admin.</p> : null}
+      <div className="table-scroll">
+        {tab === "awaiting" ? (
+          <table>
+            <thead>
+              <tr>
+                <th>BL</th>
+                <th>Client</th>
+                <th>Consignee</th>
+                <th>Location</th>
+                <th>Destination</th>
+                <th>Containers</th>
+                <th>Discharge / Gate in</th>
+                <th>Entry no</th>
+                <th>Missing</th>
+                <th>Waiting since</th>
+                <th>Days waiting</th>
+                <th>Shipping line</th>
+                <th>Last follow-up</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => {
+                const latest = row.followUps[0];
+                return (
+                  <tr key={row.id} className={loadingLate(row.waitingSince ? daysSinceDo(row.waitingSince, today) : null) ? "priority" : undefined}>
+                    <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
+                    <td>{row.client}</td>
+                    <td>{row.consignee}</td>
+                    <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                    <td className="destination-cell">{row.destination}</td>
+                    <td><ContainerSummaryText text={row.containerText} /></td>
+                    <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
+                    <td>{row.entryNumber || "—"}</td>
+                    <td>{row.missing === "entry" ? <span className="pill red">Entry</span> : <span className="pill amber">D.O.</span>}</td>
+                    <td>{formatDisplayDate(row.waitingSince)}</td>
+                    <td>{row.waitingSince ? daysSinceDo(row.waitingSince, today) ?? "—" : "—"}</td>
+                    <td>{row.shippingLine || "—"}</td>
+                    <td>
+                      {latest ? (
+                        <>
+                          <div>{latest.chasedByName} · {formatNairobiDateTime(latest.chasedAt)}</div>
+                          <div>{latest.note}</div>
+                        </>
+                      ) : "—"}
+                      {row.followUps.length > 1 ? (
+                        <details>
+                          <summary className="muted">History ({row.followUps.length})</summary>
+                          <ul>
+                            {row.followUps.map((item) => (
+                              <li key={item.id}>{item.chasedByName} · {formatNairobiDateTime(item.chasedAt)} · {item.note}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
+                    </td>
+                    <td>
+                      {canConfirm ? (
+                        <FieldInlineForm label="Log follow-up" saveLabel="Save follow-up" action="/api/field-loading" context={`${row.blNumber} · ${row.consignee}`} hidden={[{ name: "action", value: "follow-up" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
+                          <label className="field">When
+                            <input type="datetime-local" name="chasedAt" required defaultValue={chasedAtDefault} />
+                          </label>
+                          <label className="field">Who chased
+                            <input name="chasedByName" required defaultValue={user.name} />
+                          </label>
+                          <label className="field">Note
+                            <input name="note" required minLength={3} maxLength={240} placeholder="What was said" />
+                          </label>
+                        </FieldInlineForm>
+                      ) : <span className="muted">View only</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : tab === "delivered" ? (
+          <table>
+            <thead>
+              <tr>
+                <th>BL no</th>
+                <th>Client</th>
+                <th>Consignee</th>
+                <th>Location</th>
+                <th>Destination</th>
+                <th>Containers</th>
+                <th>Discharge / Gate in</th>
+                <th>Loading date</th>
+                <th>Loaded by</th>
+                <th>Trucks</th>
+                <th>Transport company</th>
+                <th>Notes</th>
+                <th>Confirmed by</th>
+                <th>Confirmed at</th>
+                {canUndo ? <th></th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
+                  <td>{row.client}</td>
+                  <td>{row.consignee}</td>
+                  <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                  <td className="destination-cell">{row.destination}</td>
+                  <td><ContainerSummaryText text={row.containerText} /></td>
+                  <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
+                  <td>{formatDisplayDate(row.loadedOn)}</td>
+                  <td>{row.loadedByName || "—"}</td>
+                  <td>{row.truckLines.length ? row.truckLines.map((line, index) => <div key={`${line.plate}-${index}`}><TruckRecord {...line} /></div>) : (row.trucks || "—")}</td>
+                  <td>{row.transportCompany || "—"}</td>
+                  <td>{row.notes || "—"}</td>
+                  <td>{row.confirmedByName || "—"}</td>
+                  <td>{row.confirmedAt ? formatNairobiDateTime(row.confirmedAt) : "—"}</td>
+                  {canUndo ? (
+                    <td>
+                      <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
+                        <input type="hidden" name="action" value="undo" />
+                        <input type="hidden" name="blId" value={row.id} />
+                        <input type="hidden" name="back" value={back} />
+                        <button className="btn secondary tiny" type="submit" value="Undo loading">Undo</button>
+                      </ConfirmForm>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>BL no</th>
+                <th>Client</th>
+                <th>Consignee</th>
+                <th>Location</th>
+                <th>Destination</th>
+                <th>Containers</th>
+                <th>Discharge / Gate in</th>
+                <th>Entry no</th>
+                <th>D.O. date</th>
+                <th>Days waiting</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={row.id} className={row.late ? "entry-alert" : undefined}>
+                  <td>{row.blNumber}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
+                  <td>{row.client}</td>
+                  <td>{row.consignee}</td>
+                  <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
+                  <td className="destination-cell">{row.destination}</td>
+                  <td><ContainerSummaryText text={row.containerText} /></td>
+                  <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
+                  <td>{row.entryNumber || "—"}</td>
+                  <td>{formatDisplayDate(row.doDate)}</td>
+                  <td>{row.daysWaiting == null ? "—" : row.daysWaiting}</td>
+                  <td>
+                    {canConfirm ? (
+                      <FieldInlineForm label="Confirm loaded" saveLabel="Save" action="/api/field-loading" context={`${row.blNumber} · ${row.consignee}`} hidden={[{ name: "action", value: "confirm" }, { name: "blId", value: row.id }, { name: "back", value: back }]}>
+                        <label className="field">Loading date
+                          <input type="date" name="loadedOn" required defaultValue={today} max={today} />
+                        </label>
+                        <label className="field">Who loaded
+                          <select name="loadedById" defaultValue="">
+                            <option value="">Choose a staff member</option>
+                            {staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                          </select>
+                        </label>
+                        <label className="field">Or type a name if they are not a user
+                          <input name="loadedByName" placeholder="Name" />
+                        </label>
+                        {row.containers.length ? <p className="muted">Tick the containers from this BL that are being loaded now. You cannot add a container that is not on the file.</p> : <p className="muted">This BL has no containers on record. Confirming loads the whole file.</p>}
+                        {row.containers.map((number, index) => (
+                          <div key={number}>
+                            <label><input type="checkbox" name={`load_${index}`} value="yes" /> Load <ContainerSummaryText text={row.containerLabels[index] || number} /></label>
+                            <input type="hidden" name={`container_${index}`} value={number} />
+                            <p className="field">Truck for <ContainerSummaryText text={row.containerLabels[index] || number} /></p>
+                            <TruckPick index={index} trucks={trucks} />
+                          </div>
+                        ))}
+                        {!row.containers.length ? (
+                          <>
+                            <p className="field">Truck</p>
+                            <TruckPick index={0} trucks={trucks} />
+                          </>
+                        ) : null}
+                        <label className="field">Transport company
+                          <input name="transportCompany" placeholder="Optional" />
+                        </label>
+                        <label className="field">Notes
+                          <input name="notes" placeholder="Optional" />
+                        </label>
+                      </FieldInlineForm>
+                    ) : <span className="muted">View only</span>}
+                    {canUndo && row.loadedByName ? (
+                      <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
+                        <input type="hidden" name="action" value="undo" />
+                        <input type="hidden" name="blId" value={row.id} />
+                        <input type="hidden" name="back" value={back} />
+                        <button className="btn secondary tiny" type="submit" value="Undo loading">Undo partial</button>
+                      </ConfirmForm>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {!shown.length ? <p className="muted">{tab === "delivered" ? "No delivered loads match." : tab === "pending" ? "No files are waiting to load." : "No files are waiting on a D.O. or an entry."}</p> : null}
+      {tab === "awaiting" ? <p className="muted">A row is red when the entry or the D.O., whichever came first, is more than 2 days old. When the missing piece is saved, the file moves to Pending Loading.</p> : null}
+      {tab === "pending" ? <p className="muted">A row older than 2 days since the D.O. is highlighted. Pending Loading needs a registered entry and a D.O. Issued tick, the same issued files as Delivery Order. The menu count is how many are waiting to load.</p> : null}
+    </>
+  );
+}
