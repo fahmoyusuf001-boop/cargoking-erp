@@ -9,9 +9,11 @@ import {
   pendingTruckLockMessage,
 } from "../src/lib/fuel-records";
 import { fuelSlipFromRecord } from "../src/lib/fuel-slip";
+import { fuelLookupQueryRaw } from "./fuel-lookup-query";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $queryRaw: vi.fn(async () => []),
     epraFuelPrice: { findFirst: vi.fn() },
     truck: { findUnique: vi.fn() },
     container: { findMany: vi.fn(async () => []) },
@@ -70,6 +72,10 @@ describe("pending container fuel", () => {
     }) as never);
     vi.mocked(prisma.container.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.billOfLading.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation(fuelLookupQueryRaw(
+      async () => vi.mocked(prisma.container.findMany)() as never,
+      async () => vi.mocked(prisma.billOfLading.findMany)() as never,
+    ) as never);
     vi.mocked(prisma.trip.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.fuelCompanyDiscount.findFirst).mockResolvedValue(null);
   });

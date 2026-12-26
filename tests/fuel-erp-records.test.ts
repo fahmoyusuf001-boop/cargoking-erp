@@ -3,10 +3,12 @@ import { makePrincipal } from "../src/lib/permissions";
 import { BL_NOT_IN_RECORDS, CONTAINER_ALREADY_FUELED, CONTAINER_NOT_IN_RECORDS } from "../src/lib/fuel-records";
 import { fuelSlipFromRecord } from "../src/lib/fuel-slip";
 import { searchFuelRecords } from "../src/lib/fuel-records";
+import { fuelLookupQueryRaw } from "./fuel-lookup-query";
 
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $queryRaw: vi.fn(async () => []),
     epraFuelPrice: { findFirst: vi.fn() },
     truck: { findUnique: vi.fn(), findFirst: vi.fn(async () => null) },
     container: { findMany: vi.fn(async () => []) },
@@ -58,6 +60,10 @@ describe("fuel ERP record checks", () => {
     vi.mocked(prisma.fuelRecord.create).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "fuel-erp", ...data }) as never);
     vi.mocked(prisma.container.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.billOfLading.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation(fuelLookupQueryRaw(
+      async () => vi.mocked(prisma.container.findMany)() as never,
+      async () => vi.mocked(prisma.billOfLading.findMany)() as never,
+    ) as never);
     vi.mocked(prisma.fuelCompanyDiscount.findFirst).mockResolvedValue(null);
   });
 

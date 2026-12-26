@@ -325,13 +325,65 @@ export async function addFuelCompany(user: Principal, name: string) {
   return clean;
 }
 
+function likeContains(value: string): string {
+  return `%${value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
+}
+
+function rowsInIdOrder<T extends { id: string }>(ids: string[], rows: T[]): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.map((id) => byId.get(id)).filter((row): row is T => Boolean(row));
+}
+
+async function containerIdsByCompact(key: string, mode: "exact" | "contains"): Promise<string[]> {
+  if (mode === "exact") {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Container"
+      WHERE regexp_replace(upper(number), '[\\s-]+', '', 'g') = ${key}
+      ORDER BY number ASC
+      LIMIT 1
+    `;
+    return rows.map((row) => row.id);
+  }
+  const like = likeContains(key);
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Container"
+    WHERE regexp_replace(upper(number), '[\\s-]+', '', 'g') LIKE ${like} ESCAPE '\\'
+    ORDER BY number ASC
+    LIMIT 8
+  `;
+  return rows.map((row) => row.id);
+}
+
+async function looseBlIdsByCompact(key: string, mode: "exact" | "contains"): Promise<string[]> {
+  if (mode === "exact") {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "BillOfLading"
+      WHERE "cargoType" = 'LOOSE'
+        AND regexp_replace(upper("blNumber"), '\\s+', '', 'g') = ${key}
+      ORDER BY "blNumber" ASC
+      LIMIT 1
+    `;
+    return rows.map((row) => row.id);
+  }
+  const like = likeContains(key);
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "BillOfLading"
+    WHERE "cargoType" = 'LOOSE'
+      AND regexp_replace(upper("blNumber"), '\\s+', '', 'g') LIKE ${like} ESCAPE '\\'
+    ORDER BY "blNumber" ASC
+    LIMIT 8
+  `;
+  return rows.map((row) => row.id);
+}
+
 async function linkedContainer(containerNumber: string) {
   const key = fuelContainerKey(containerNumber);
   if (!key) return null;
+  const ids = await containerIdsByCompact(key, "exact");
+  if (!ids.length) return null;
   const rows = await prisma.container.findMany({
-    where: { number: { contains: key.slice(0, 4), mode: "insensitive" } },
+    where: { id: { in: ids } },
     include: { bl: { include: { consignee: true } } },
-    take: 40,
   });
   return rows.find((row) => fuelContainerKey(row.number) === key) || null;
 }
@@ -596,10 +648,11 @@ export async function fuelAnalytics(user: Principal, month: string) {
 async function looseFuelLink(blNumber: string) {
   const key = looseBlKey(blNumber);
   if (!key) return null;
+  const ids = await looseBlIdsByCompact(key, "exact");
+  if (!ids.length) return null;
   const rows = await prisma.billOfLading.findMany({
-    where: { cargoType: "LOOSE" },
+    where: { id: { in: ids }, cargoType: "LOOSE" },
     include: { consignee: true },
-    take: 400,
   });
   const match = rows.find((row) => looseBlKey(row.blNumber) === key);
   return match ? { blNumber: match.blNumber, consignee: match.consignee?.name || "" } : null;
@@ -616,12 +669,12 @@ async function looseFuelOnDate(truckNumber: string, blNumber: string, fuelingDat
 export async function suggestLooseBls(query: string) {
   const needle = looseBlKey(query);
   if (needle.length < 2) return [];
-  const rows = await prisma.billOfLading.findMany({
-    where: { cargoType: "LOOSE" },
+  const ids = await looseBlIdsByCompact(needle, "contains");
+  if (!ids.length) return [];
+  const rows = rowsInIdOrder(ids, await prisma.billOfLading.findMany({
+    where: { id: { in: ids }, cargoType: "LOOSE" },
     include: { consignee: true },
-    orderBy: { blNumber: "asc" },
-    take: 400,
-  });
+  }));
   return rows
     .filter((row) => looseBlKey(row.blNumber).includes(needle))
     .slice(0, 8)
@@ -660,11 +713,12 @@ export async function pumpFuelForLoose(truckNumber: string, blNumber: string): P
 export async function suggestFuelContainers(query: string) {
   const needle = fuelContainerKey(query);
   if (needle.length < 2) return [];
-  const rows = await prisma.container.findMany({
+  const ids = await containerIdsByCompact(needle, "contains");
+  if (!ids.length) return [];
+  const rows = rowsInIdOrder(ids, await prisma.container.findMany({
+    where: { id: { in: ids } },
     include: { bl: { include: { consignee: true } } },
-    orderBy: { number: "asc" },
-    take: 400,
-  });
+  }));
   return rows
     .filter((row) => fuelContainerKey(row.number).includes(needle))
     .slice(0, 8)

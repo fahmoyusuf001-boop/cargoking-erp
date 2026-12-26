@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import { CONTAINER_ALREADY_FUELED, TRUCK_NOT_REGISTERED, truckFuelDetails } from "../src/lib/fuel-records";
 import { fleetOwnerFromCompany } from "../src/lib/transport";
+import { fuelLookupQueryRaw } from "./fuel-lookup-query";
 
 const registered = {
   id: "truck-1",
@@ -13,6 +14,7 @@ const registered = {
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $queryRaw: vi.fn(async () => []),
     epraFuelPrice: { findFirst: vi.fn() },
     truck: { findUnique: vi.fn() },
     container: { findMany: vi.fn(async () => [{ number: "MSCU1234567", bl: { blNumber: "BLMSCU1", consignee: { name: "DEMO Mill" } } }]) },
@@ -59,6 +61,10 @@ describe("fuel store registered truck rule", () => {
     vi.mocked(prisma.truck.findUnique).mockReset();
     vi.mocked(prisma.fuelRecord.create).mockReset();
     vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation(fuelLookupQueryRaw(
+      async () => vi.mocked(prisma.container.findMany)() as never,
+      async () => [],
+    ) as never);
   });
 
   it("rejects an unregistered truck with the no-fuel message", async () => {
