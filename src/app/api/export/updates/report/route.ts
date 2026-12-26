@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
-import { blWithContainers, daysWaited, storageHoldLabel } from "@/lib/office";
+import { blWithContainers, daysWaited, matchesUpdatesCargo, storageHoldLabel } from "@/lib/office";
 import { can } from "@/lib/permissions";
 import { contentDisposition, downloadRequested, pdfFileName } from "@/lib/file-download";
 import { updatesReportPdf, type ReportRow } from "@/lib/updates-report-pdf";
@@ -15,8 +15,9 @@ export async function GET(req: Request) {
   const tab = url.searchParams.get("tab") === "gate" ? "gate" : "discharge";
   const q = (url.searchParams.get("q") || "").trim().toLowerCase();
   const client = (url.searchParams.get("client") || "all").trim();
+  const cargoType = (url.searchParams.get("cargoType") || "").trim();
   const { rows, today } = await listUpdates(user, tab);
-  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const visible = (q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows).filter((row) => matchesUpdatesCargo(row.cargoType, cargoType));
   const shown = client.toLowerCase() === "all" ? visible : visible.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
   const stationOrder = ["CNT/PORT CLEARANCE", "MCT", "FOCUS", "AUT", "LPC"];
   const source = [...shown].sort((a, b) => {

@@ -14,7 +14,7 @@ import { SearchBanner } from "@/components/search-banner";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
-import { AUTO_MOVED_DISCHARGE_ALERT, blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, isAutoMovedToDischarged, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
+import { AUTO_MOVED_DISCHARGE_ALERT, blNumberFlag, containerKindLabel, dangerousTag, daysWaited, daysWaitedTone, isAutoMovedToDischarged, matchesUpdatesCargo, pendingEntryHeading, plugLabel, statementClientTabs, storageHoldLabel, updatesStage, type UpdatesListTab } from "@/lib/office";
 import { showsEstimatedDischargeNote } from "@/lib/vessel-arrival";
 import { getSettings } from "@/server/queries";
 
@@ -53,7 +53,7 @@ function stationGroups(rows: UpdateRow[]) {
   return [...fixed, ...rest];
 }
 
-export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string; find?: string }> }) {
+export default async function UpdatesPage({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string; q?: string; client?: string; find?: string; cargoType?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!can(user, "CLEARING", "edit")) {
     return <section className="section"><h1>Updates is for the updates team.</h1></section>;
@@ -75,25 +75,35 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const { rows, today } = lists[tab];
   const requested = new Set(requestedIds);
   const q = (query.q || "").trim().toLowerCase();
-  const visible = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const cargoType = (query.cargoType || "").trim().toUpperCase();
+  const cargoFilter = cargoType === "LOOSE" || cargoType === "CONTAINERIZED" ? cargoType : "";
+  const searched = q ? rows.filter((row) => `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase().includes(q)) : rows;
+  const visible = searched.filter((row) => matchesUpdatesCargo(row.cargoType, cargoFilter));
   const pin = notice?.pinId;
   const pinned = pin ? [...visible].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : visible;
   const client = (query.client || "all").trim();
   const listed = client.toLowerCase() === "all" ? pinned : pinned.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
   const shown = pin ? [...listed].sort((a, b) => Number(b.id === pin) - Number(a.id === pin)) : listed;
-  const clientHref = (next: string) => {
+  const updatesHref = (nextTab: string, nextClient = "all") => {
     const params = new URLSearchParams();
-    params.set("tab", tab);
-    if (next !== "all") params.set("client", next);
-    const text = params.toString();
-    return text ? `/updates?${text}` : "/updates";
+    params.set("tab", nextTab);
+    if (query.q) params.set("q", query.q);
+    if (cargoFilter) params.set("cargoType", cargoFilter);
+    if (nextClient !== "all") params.set("client", nextClient);
+    return `/updates?${params.toString()}`;
   };
+  const clientHref = (next: string) => updatesHref(tab, next);
+  const tabCount = (list: UpdateRow[]) => list.filter((row) => {
+    const text = `${row.blNumber} ${row.consigneeName} ${row.goodsDescription} ${row.vessel} ${row.voyage} ${row.shippingLine}`.toLowerCase();
+    return (!q || text.includes(q)) && matchesUpdatesCargo(row.cargoType, cargoFilter);
+  }).length;
   const editor = canEditUpdates(user);
   const bulk = editor ? (isSuperAdmin(user) ? "erase" : "request") : null;
   const showDays = tab === "gate" || tab === "registered";
   const backParams = new URLSearchParams();
   backParams.set("tab", tab);
   if (query.q) backParams.set("q", query.q);
+  if (cargoFilter) backParams.set("cargoType", cargoFilter);
   if (client.toLowerCase() !== "all") backParams.set("client", client);
   const back = backParams.toString() ? `/updates?${backParams.toString()}` : "/updates";
   const stageName = (row: UpdateRow) => {
@@ -198,23 +208,37 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           {editor ? <Link className="btn" href="/updates/new">New file</Link> : null}
           <SheetLink className="btn secondary" href={`/api/export/updates?tab=${tab}&format=xlsx`}>Excel</SheetLink>
           <DocLink className="btn secondary" href={`/api/export/updates?tab=${tab}&format=pdf`}>PDF</DocLink>
-          {tab === "discharge" || tab === "gate" ? <DocLink className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}`}>Print PDF</DocLink> : null}
+          {tab === "discharge" || tab === "gate" ? <DocLink className="btn secondary" href={`/api/export/updates/report?tab=${tab}&q=${encodeURIComponent(query.q || "")}&client=${encodeURIComponent(client)}&cargoType=${encodeURIComponent(cargoFilter)}`}>Print PDF</DocLink> : null}
         </div>
       </div>
       <div className="row">
         <Tabs tabs={[
-          { href: "/updates?tab=all", label: "All files", count: all.rows.length, active: tab === "all" },
-          { href: "/updates?tab=vessel", label: "Awaiting Vessel", count: vessel.rows.length, active: tab === "vessel" },
-          { href: "/updates?tab=discharge", label: "Awaiting Discharge", count: discharge.rows.length, active: tab === "discharge" },
-          { href: "/updates?tab=gate", label: "Discharged/Gate In", count: gate.rows.length, active: tab === "gate" },
-          { href: "/updates?tab=registered", label: "Entry Registered", count: registered.rows.length, active: tab === "registered" },
+          { href: updatesHref("all"), label: "All files", count: tabCount(all.rows), active: tab === "all" },
+          { href: updatesHref("vessel"), label: "Awaiting Vessel", count: tabCount(vessel.rows), active: tab === "vessel" },
+          { href: updatesHref("discharge"), label: "Awaiting Discharge", count: tabCount(discharge.rows), active: tab === "discharge" },
+          { href: updatesHref("gate"), label: "Discharged/Gate In", count: tabCount(gate.rows), active: tab === "gate" },
+          { href: updatesHref("registered"), label: "Entry Registered", count: tabCount(registered.rows), active: tab === "registered" },
         ]} />
         <form className="updates-search" action="/updates" method="get">
           <input type="hidden" name="tab" value={tab} />
           {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+          {cargoFilter ? <input type="hidden" name="cargoType" value={cargoFilter} /> : null}
           <input className="pill-search" name="q" placeholder="BL or consignee" defaultValue={query.q || ""} />
         </form>
       </div>
+      <form className="row" action="/updates" method="get">
+        <input type="hidden" name="tab" value={tab} />
+        {client.toLowerCase() !== "all" ? <input type="hidden" name="client" value={client} /> : null}
+        {query.q ? <input type="hidden" name="q" value={query.q} /> : null}
+        <label className="field">Type of Cargo
+          <select name="cargoType" defaultValue={cargoFilter}>
+            <option value="">All cargo</option>
+            <option value="CONTAINERIZED">Containerized Cargo</option>
+            <option value="LOOSE">Loose Cargo</option>
+          </select>
+        </label>
+        <button className="btn" type="submit">Display</button>
+      </form>
       <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: visible.length, active: client.toLowerCase() === "all" },
         ...statementClientTabs(visible.map((row) => row.clientLabel)).map((label) => ({

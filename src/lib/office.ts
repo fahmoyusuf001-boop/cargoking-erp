@@ -866,6 +866,14 @@ export function doIssuedBlockers(input: { telex?: TelexAnswer | null; depositNee
 }
 
 /** Match a delivery-order search against the client, the BL, a container number, or the destination. */
+export function matchesUpdatesCargo(cargoType: string | null | undefined, filter: string | null | undefined): boolean {
+  const wanted = (filter || "").trim().toUpperCase();
+  if (!wanted || wanted === "ALL") return true;
+  if (wanted === "LOOSE") return cargoType === "LOOSE";
+  if (wanted === "CONTAINERIZED" || wanted === "CONTAINERISED") return cargoType === "CONTAINERIZED";
+  return true;
+}
+
 export function matchesDoSearch(q: string, row: { blNumber: string; clientLabel: string; consigneeName?: string; destination?: string; containers?: { number: string }[] }): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
