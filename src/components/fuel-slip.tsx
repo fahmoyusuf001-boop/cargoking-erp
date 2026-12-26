@@ -32,6 +32,7 @@ export function FuelSlipModal({ slip, onConfirm }: { slip: FuelSlip; onConfirm: 
             <div>
               <h2 id="fuel-slip-title">AYG Energy · Fuel Slip</h2>
               <span className="pill green">SAVED</span>
+              {slip.pending ? <span className="pill ink">PENDING CONTAINER</span> : null}
             </div>
           </header>
           <p className="fuel-slip-meta">{slip.referenceId}</p>

@@ -111,6 +111,7 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .fuel-slip-total { font-weight: 800; }
 .fuel-slip-actions { display: flex; flex-direction: column; gap: 8px; }
 .fuel-slip-actions .btn { width: 100%; min-height: 48px; justify-content: center; font-size: 16px; }
+.fuel-pending-chip { margin: 8px 0; }
 .destination-cell, .total-cell { white-space: nowrap; }
 .field:has(.destination-combo) { grid-column: 1 / -1; }
 .destination-combo { position: relative; width: 100%; }

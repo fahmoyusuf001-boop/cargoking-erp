@@ -57,6 +57,7 @@ const filledForm: FuelEntryForm = {
   litres: "180",
   approvedBy: "AYG",
   givenBy: "Pump Attendant",
+  containerPending: "",
 };
 
 describe("AYG Energy Fuel Slip", () => {
@@ -127,6 +128,7 @@ describe("AYG Energy Fuel Slip", () => {
       litres: "",
       approvedBy: "",
       givenBy: "Pump Attendant",
+      containerPending: "",
     });
   });
 

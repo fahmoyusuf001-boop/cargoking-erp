@@ -14,6 +14,7 @@ export type FuelEntryForm = {
   litres: string;
   approvedBy: string;
   givenBy: string;
+  containerPending: string;
 };
 
 export type FuelSlipRow = { label: string; value: string; bold?: boolean };
@@ -25,6 +26,7 @@ export type FuelSlip = {
   truckNumber: string;
   rows: FuelSlipRow[];
   fileName: string;
+  pending: boolean;
 };
 
 function kes(value: number): string {
@@ -49,18 +51,25 @@ export function fuelSlipFileName(truckNumber: string, fuelingDate: string): stri
 }
 
 export function fuelSlipFromRecord(record: FuelRecordView, recordedBy = ""): FuelSlip {
+  const pending = Boolean(record.containerPending);
   const loose = fuelCargoType(record.cargoType) === "LOOSE";
   const rows: FuelSlipRow[] = [
     { label: "Fueling Date", value: displayDate(record.fuelingDate) },
     { label: "Truck Number", value: record.truckNumber || "—" },
     { label: "Truck Owner", value: record.truckOwner || "—" },
     { label: "Truck Company", value: record.truckCompany || "—" },
-    { label: "Cargo Type", value: loose ? "Loose Cargo" : "Containerized" },
-    loose
-      ? { label: "BL Number", value: record.blNumber || "—" }
-      : { label: "Container Number", value: record.containerNumber || "—" },
   ];
-  if (loose && record.loadNote.trim()) rows.push({ label: "Load Note", value: record.loadNote.trim() });
+  if (pending) {
+    rows.push({ label: "Container / BL", value: "PENDING CONTAINER", bold: true });
+  } else {
+    rows.push(
+      { label: "Cargo Type", value: loose ? "Loose Cargo" : "Containerized" },
+      loose
+        ? { label: "BL Number", value: record.blNumber || "—" }
+        : { label: "Container Number", value: record.containerNumber || "—" },
+    );
+    if (loose && record.loadNote.trim()) rows.push({ label: "Load Note", value: record.loadNote.trim() });
+  }
   rows.push(
     { label: "Litres", value: `${record.litres.toFixed(2)} L` },
     { label: "Price / Litre", value: fuelSlipPriceLabel(record) },
@@ -75,6 +84,7 @@ export function fuelSlipFromRecord(record: FuelRecordView, recordedBy = ""): Fue
     truckNumber: record.truckNumber,
     rows,
     fileName: fuelSlipFileName(record.truckNumber, record.fuelingDate),
+    pending,
   };
 }
 
@@ -93,5 +103,6 @@ export function resetFuelEntryForm(form: FuelEntryForm, today: string): FuelEntr
     litres: "",
     approvedBy: "",
     givenBy: form.givenBy,
+    containerPending: "",
   };
 }

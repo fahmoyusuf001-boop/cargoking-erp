@@ -23,11 +23,12 @@ import {
   ADMIN_RECORD_OVERRIDE,
   CONTAINER_NOT_IN_RECORDS,
   BL_NOT_IN_RECORDS,
+  pendingTruckLockMessage,
   type EpraPriceRow,
   type FuelRecordView,
 } from "@/lib/fuel-records";
 
-type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean; ready: boolean };
+type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean; ready: boolean; allowPending?: boolean };
 type ContainerHint = { number: string; blNumber: string; consignee: string };
 type LooseBlHint = { blNumber: string; consignee: string };
 
@@ -89,6 +90,7 @@ export function FuelRecords({
     litres: "",
     approvedBy: "",
     givenBy,
+    containerPending: "",
   });
   const [link, setLink] = useState({ blNumber: "", consignee: "", warning: "", missing: "" });
   const [confirmSecond, setConfirmSecond] = useState(false);
@@ -103,10 +105,16 @@ export function FuelRecords({
   const lookupSeq = useRef(0);
   const [slip, setSlip] = useState<FuelSlip | null>(null);
   const [slipResetsForm, setSlipResetsForm] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [confirmRow, setConfirmRow] = useState<FuelRecordView | null>(null);
+  const pendingCount = records.filter((row) => row.containerPending).length;
+  const pendingLock = form.truckId ? records.find((row) => row.containerPending && (row.truckNumber.replace(/\s+/g, "").toUpperCase() === form.truckNumber.replace(/\s+/g, "").toUpperCase())) : null;
+  const lockMessage = pendingLock ? pendingTruckLockMessage(form.truckNumber || pendingLock.truckNumber, pendingLock.fuelingDate, pendingLock.litres) : "";
   const loose = form.cargoType === "LOOSE";
   const activeTrucks = trucks.filter((truck) => truck.active);
   const truckMatches = activeTrucks.filter((truck) => !truckQuery.trim() || truckPlateKey(truck.registration).includes(truckPlateKey(truckQuery)));
   const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId && truck.ready) || null;
+  const pendingFuel = form.containerPending === "1" && Boolean(pickedTruck?.allowPending);
   const pricePerLitre = price?.pricePerLitre || 0;
   const companyDiscount = companyRates.find((row) => row.companyName === (pickedTruck?.company || form.truckCompany))?.discountPerLitre || 0;
   const effectivePrice = discountedPumpPrice(pricePerLitre, companyDiscount);
@@ -145,13 +153,14 @@ export function FuelRecords({
     setOk("");
     if (!priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
     if (!form.truckId) { setError(TRUCK_NOT_REGISTERED_NOTICE); return; }
-    if (link.missing && !(canManage && confirmMissing)) { setError(link.missing); return; }
-    if (link.warning && !(canManage && confirmSecond)) { setError(link.warning); return; }
+    if (lockMessage) { setError(lockMessage); return; }
+    if (!pendingFuel && link.missing && !(canManage && confirmMissing)) { setError(link.missing); return; }
+    if (!pendingFuel && link.warning && !(canManage && confirmSecond)) { setError(link.warning); return; }
     setBusy(true);
     const response = await fetch("/api/fuel", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ ...form, pricePerLitre: editId ? undefined : pricePerLitre, id: editId || undefined, adminOverride: canManage && (confirmSecond || confirmMissing) ? "1" : "" }),
+      body: JSON.stringify({ ...form, containerPending: pendingFuel ? "1" : "", pricePerLitre: editId ? undefined : pricePerLitre, id: editId || undefined, adminOverride: canManage && (confirmSecond || confirmMissing) ? "1" : "" }),
     });
     const body = await response.json() as { error?: string; record?: FuelRecordView };
     setBusy(false);
@@ -217,6 +226,7 @@ export function FuelRecords({
       litres: String(row.litres),
       approvedBy: row.approvedBy,
       givenBy: row.givenBy,
+      containerPending: "",
     });
     setLink({ blNumber: row.blNumber, consignee: row.consignee, warning: "", missing: "" });
     setConfirmMissing(false);
@@ -233,6 +243,7 @@ export function FuelRecords({
       litres: String(row.litres),
       approvedBy: row.approvedBy,
       givenBy: row.givenBy,
+      containerPending: "",
     });
   }
 
@@ -331,7 +342,7 @@ export function FuelRecords({
                       <button type="button" onClick={() => {
                         setTruckQuery(truck.registration);
                         setTruckOpen(false);
-                        setForm((current) => ({ ...current, truckId: truck.id, truckNumber: truck.registration, truckOwner: truck.owner, truckCompany: truck.company }));
+                        setForm((current) => ({ ...current, truckId: truck.id, truckNumber: truck.registration, truckOwner: truck.owner, truckCompany: truck.company, containerPending: truck.allowPending ? current.containerPending : "" }));
                       }}>{truck.registration} · {truck.owner} · {truck.company}</button>
                     ) : (
                       <span>{truck.registration} is missing Owner/Company — complete it in Register new truck before fueling.</span>
@@ -344,7 +355,17 @@ export function FuelRecords({
           </label>
           <label className="field">Truck Owner<input readOnly value={pickedTruck?.owner || form.truckOwner} /></label>
           <label className="field">Truck Company<input readOnly value={pickedTruck?.company || form.truckCompany} /></label>
-          {loose ? (
+          {lockMessage ? <p className="flash bad" role="alert">{lockMessage}</p> : null}
+          {pickedTruck?.allowPending ? (
+            <label className="field">
+              <input type="checkbox" checked={form.containerPending === "1"} onChange={(event) => {
+                const on = event.target.checked;
+                setForm((current) => ({ ...current, containerPending: on ? "1" : "", containerNumber: on ? "" : current.containerNumber, blNumber: on ? "" : current.blNumber, loadNote: on ? "" : current.loadNote }));
+                setLink({ blNumber: "", consignee: "", warning: "", missing: "" });
+              }} /> Container / BL pending (confirm later)
+            </label>
+          ) : null}
+          {pendingFuel ? <p className="muted">Container / BL can be confirmed later in Fuel Records. This truck stays locked until then.</p> : loose ? (
             <>
               <label className="field fuel-combo">BL Number
                 <input required value={form.blNumber} autoCapitalize="characters" autoComplete="off" placeholder="Type Loose Cargo BL" onFocus={() => setBlOpen(true)} onChange={(event) => {
@@ -381,7 +402,7 @@ export function FuelRecords({
                 <input value={form.loadNote} maxLength={80} placeholder="Wideload, HRC coils, 28 tons" onChange={(event) => set("loadNote", event.target.value)} />
               </label>
             </>
-          ) : (
+          ) : pendingFuel ? null : (
           <label className="field fuel-combo">Container Number
             <input required value={form.containerNumber} autoCapitalize="characters" autoComplete="off" onFocus={() => setContainerOpen(true)} onChange={(event) => {
               const value = event.target.value;
@@ -414,11 +435,11 @@ export function FuelRecords({
             ) : null}
           </label>
           )}
-          {link.blNumber ? <p>BL {link.blNumber} · {link.consignee || "Consignee not named"}</p> : null}
-          {link.missing ? <p className="flash bad" role="alert">{link.missing}</p> : null}
-          {link.missing && canManage ? <label><input type="checkbox" checked={confirmMissing} onChange={(event) => setConfirmMissing(event.target.checked)} /> {ADMIN_RECORD_OVERRIDE}</label> : null}
-          {link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
-          {link.warning && canManage ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> {loose ? "Admin override: allow this truck and Loose Cargo BL to be fueled again today" : "Admin override: allow this container to be fueled again"}</label> : null}
+          {!pendingFuel && link.blNumber ? <p>BL {link.blNumber} · {link.consignee || "Consignee not named"}</p> : null}
+          {!pendingFuel && link.missing ? <p className="flash bad" role="alert">{link.missing}</p> : null}
+          {!pendingFuel && link.missing && canManage ? <label><input type="checkbox" checked={confirmMissing} onChange={(event) => setConfirmMissing(event.target.checked)} /> {ADMIN_RECORD_OVERRIDE}</label> : null}
+          {!pendingFuel && link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
+          {!pendingFuel && link.warning && canManage ? <label><input type="checkbox" checked={confirmSecond} onChange={(event) => setConfirmSecond(event.target.checked)} /> {loose ? "Admin override: allow this truck and Loose Cargo BL to be fueled again today" : "Admin override: allow this container to be fueled again"}</label> : null}
           <label className="field">Number of Litres<input required inputMode="decimal" value={form.litres} onChange={(event) => set("litres", event.target.value)} /></label>
           <label className="field">Price per Litre<input readOnly value={editId ? String(shownPrice) : priceActive ? String(shownPrice) : ""} /></label>
           {companyDiscount > 0 && priceActive ? <p className="warn">{discountRateNote(pricePerLitre, companyDiscount)}</p> : null}
@@ -428,7 +449,7 @@ export function FuelRecords({
             <input required list="fuel-approvers" value={form.approvedBy} onChange={(event) => set("approvedBy", event.target.value)} />
             <datalist id="fuel-approvers">{approvers.map((name) => <option key={name} value={name} />)}</datalist>
           </label>
-          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={(!priceActive && !editId) || busy || Boolean(link.missing && !(canManage && confirmMissing)) || Boolean(link.warning && !(canManage && confirmSecond))}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
+          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={(!priceActive && !editId) || busy || Boolean(lockMessage) || Boolean(!pendingFuel && link.missing && !(canManage && confirmMissing)) || Boolean(!pendingFuel && link.warning && !(canManage && confirmSecond))}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
         </form>
       ) : null}
       {!fuelOnly ? (
@@ -439,7 +460,7 @@ export function FuelRecords({
               <button className="btn secondary" type="button" onClick={() => setOpenCompany(openCompany === group.company ? "" : group.company)}>
                 {group.company} · {group.fuelings} fuelings · {group.litres} L · KES {group.spend.toLocaleString("en-KE")}
               </button>
-              {openCompany === group.company ? <FuelTable rows={group.rows} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} /> : null}
+              {openCompany === group.company ? <FuelTable rows={group.rows} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} onConfirm={setConfirmRow} /> : null}
             </div>
           ))}
           {!groups.length ? <p className="muted">{searching ? "No fuel records match this search." : "No fuel records for this month."}</p> : null}
@@ -447,6 +468,8 @@ export function FuelRecords({
       ) : null}
       <section className="section">
         <h2>{fuelOnly ? "Saved records" : "Fuel Records"}</h2>
+        <button className={pendingOnly ? "btn" : "btn secondary"} type="button" onClick={() => setPendingOnly((current) => !current)}>Pending Container ({pendingCount})</button>
+        {pendingOnly ? <p className="muted">Showing every open pending container fuel order, including earlier months.</p> : null}
         <form className="fuel-search" onSubmit={(event) => event.preventDefault()}>
           <label className="field">Search Fuel Records
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Container number, BL number, truck, or company" aria-label="Search Fuel Records" />
@@ -461,9 +484,10 @@ export function FuelRecords({
             <div><span className="muted">Total Spend (KES)</span><b>{summary.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</b></div>
           </div>
         ) : null}
-        <FuelTable rows={fuelOnly && !searching ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} compact={fuelOnly && !searching} />
+        <FuelTable rows={pendingOnly ? searchFuelRecords(records.filter((row) => row.containerPending), query, "all") : fuelOnly && !searching ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} onConfirm={setConfirmRow} compact={fuelOnly && !searching && !pendingOnly} />
       </section>
       {slip ? <FuelSlipModal slip={slip} onConfirm={confirmSlip} /> : null}
+      {confirmRow ? <ConfirmContainerModal row={confirmRow} canManage={canManage} onClose={() => setConfirmRow(null)} onSaved={() => { setConfirmRow(null); router.refresh(); }} /> : null}
     </div>
   );
 }
@@ -590,7 +614,7 @@ function CompanyDiscounts({ companies, discounts, reviewNeeded, onSaved, onError
   );
 }
 
-function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, compact = false }: { rows: FuelRecordView[]; canManage: boolean; onDelete: (id: string) => void; onEdit: (row: FuelRecordView) => void; onSlip: (row: FuelRecordView) => void; compact?: boolean }) {
+function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, onConfirm, compact = false }: { rows: FuelRecordView[]; canManage: boolean; onDelete: (id: string) => void; onEdit: (row: FuelRecordView) => void; onSlip: (row: FuelRecordView) => void; onConfirm: (row: FuelRecordView) => void; compact?: boolean }) {
   if (!rows.length) return <p className="muted">No fuel records yet.</p>;
   if (compact) {
     return (
@@ -598,9 +622,11 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, compact = false 
         {rows.map((row) => (
           <article className="field-card" key={row.id}>
             <b>{row.truckNumber}</b>
-            <span>{row.fuelingDate.split("-").reverse().join("/")} · {fuelCargoLabel(row)}</span>
+            <span>{row.fuelingDate.split("-").reverse().join("/")} · {row.containerPending ? "PENDING CONTAINER" : fuelCargoLabel(row)}</span>
             <span>{row.litres} L · KES {row.totalCost.toLocaleString("en-KE")}</span>
+            {row.containerPending ? <span className="pill ink">Pending Container</span> : null}
             <button className="btn secondary tiny" type="button" onClick={() => onSlip(row)}>Slip</button>
+            {row.containerPending ? <button className="btn tiny" type="button" onClick={() => onConfirm(row)}>Confirm Container</button> : null}
           </article>
         ))}
       </div>
@@ -614,8 +640,8 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, compact = false 
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{row.fuelingDate.split("-").reverse().join("/")}</td>
-            <td>{row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</td>
-            <td>{row.cargoType === "LOOSE" ? (row.blNumber || "—") : `${row.containerNumber || "—"}${row.blNumber ? ` · ${row.blNumber}` : ""}`}</td>
+            <td>{row.containerPending ? <span className="pill ink">Pending Container</span> : row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</td>
+            <td>{row.containerPending ? "PENDING CONTAINER" : row.cargoType === "LOOSE" ? (row.blNumber || "—") : `${row.containerNumber || "—"}${row.blNumber ? ` · ${row.blNumber}` : ""}`}</td>
             <td>{row.truckNumber}</td>
             <td>{row.truckCompany}</td>
             <td>{row.litres}</td>
@@ -623,18 +649,102 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, compact = false 
             <td>{row.discountPerLitre ? `${row.discountPerLitre} KES/L` : "—"}</td>
             <td>{row.pricePerLitre}</td>
             <td>{row.totalCost.toLocaleString("en-KE")}</td>
-            <td>{row.tripStatus || "No trip yet"}</td>
+            <td>{row.containerPending ? "Pending container" : row.tripStatus || "No trip yet"}</td>
             <td>{row.cargoType === "LOOSE" ? (row.loadNote || "—") : "—"}</td>
             <td>{row.givenBy}</td>
             <td>{row.approvedBy}</td>
             <td>
               <button className="btn secondary tiny" type="button" onClick={() => onSlip(row)}>Slip</button>
-              {canManage ? <> <button className="btn secondary tiny" type="button" onClick={() => onEdit(row)}>Edit</button> <button className="btn secondary tiny" type="button" onClick={() => onDelete(row.id)}>Delete</button></> : null}
+              {row.containerPending ? <button className="btn tiny" type="button" onClick={() => onConfirm(row)}>Confirm Container</button> : null}
+              {canManage && !row.containerPending ? <> <button className="btn secondary tiny" type="button" onClick={() => onEdit(row)}>Edit</button> <button className="btn secondary tiny" type="button" onClick={() => onDelete(row.id)}>Delete</button></> : null}
+              {canManage && row.containerPending ? <> <button className="btn secondary tiny" type="button" onClick={() => onDelete(row.id)}>Delete</button></> : null}
             </td>
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
+  );
+}
+
+function ConfirmContainerModal({ row, canManage, onClose, onSaved }: { row: FuelRecordView; canManage: boolean; onClose: () => void; onSaved: () => void }) {
+  const [cargoType, setCargoType] = useState("CONTAINERIZED");
+  const [containerNumber, setContainerNumber] = useState("");
+  const [blNumber, setBlNumber] = useState("");
+  const [loadNote, setLoadNote] = useState("");
+  const [link, setLink] = useState({ blNumber: "", consignee: "", missing: "", warning: "" });
+  const [override, setOverride] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const loose = cargoType === "LOOSE";
+
+  async function lookup() {
+    const params = loose
+      ? new URLSearchParams({ cargo: "loose", bl: blNumber, truck: row.truckNumber, date: row.fuelingDate })
+      : new URLSearchParams({ container: containerNumber, truck: row.truckNumber });
+    const response = await fetch(`/api/fuel/lookup?${params}`, { headers: { accept: "application/json" } });
+    if (!response.ok) return;
+    const body = await response.json() as { found?: boolean; blNumber?: string; consignee?: string; missing?: string; warning?: string | null };
+    setLink({
+      blNumber: body.found === false ? "" : (body.blNumber || ""),
+      consignee: body.found === false ? "" : (body.consignee || ""),
+      missing: body.found === false ? (body.missing || (loose ? BL_NOT_IN_RECORDS : CONTAINER_NOT_IN_RECORDS)) : "",
+      warning: body.warning || "",
+    });
+    setOverride(false);
+  }
+
+  async function save() {
+    setError("");
+    if (link.missing && !(canManage && override)) { setError(link.missing); return; }
+    if (link.warning && !(canManage && override)) { setError(link.warning); return; }
+    setBusy(true);
+    const response = await fetch("/api/fuel", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        intent: "confirm",
+        id: row.id,
+        cargoType,
+        containerNumber,
+        blNumber,
+        loadNote,
+        adminOverride: canManage && override ? "1" : "",
+      }),
+    });
+    const body = await response.json() as { error?: string };
+    setBusy(false);
+    if (!response.ok) { setError(body.error || "Could not confirm the container"); return; }
+    onSaved();
+  }
+
+  return (
+    <div className="modal-back" role="presentation">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-container-title">
+        <h2 id="confirm-container-title">Confirm Container</h2>
+        <p>{row.truckNumber} · {row.fuelingDate.split("-").reverse().join("/")} · {row.litres} L · KES {row.totalCost.toLocaleString("en-KE")}</p>
+        <fieldset className="field">
+          <legend>Cargo Type</legend>
+          <label><input type="radio" checked={!loose} onChange={() => { setCargoType("CONTAINERIZED"); setLink({ blNumber: "", consignee: "", missing: "", warning: "" }); }} /> Containerized</label>
+          {" "}
+          <label><input type="radio" checked={loose} onChange={() => { setCargoType("LOOSE"); setLink({ blNumber: "", consignee: "", missing: "", warning: "" }); }} /> Loose Cargo</label>
+        </fieldset>
+        {loose ? (
+          <>
+            <label className="field">BL Number<input value={blNumber} autoCapitalize="characters" onChange={(event) => setBlNumber(event.target.value)} onBlur={() => lookup()} /></label>
+            <label className="field">Cargo / Load Description<input value={loadNote} maxLength={80} onChange={(event) => setLoadNote(event.target.value)} /></label>
+          </>
+        ) : (
+          <label className="field">Container Number<input value={containerNumber} autoCapitalize="characters" onChange={(event) => setContainerNumber(event.target.value)} onBlur={() => lookup()} /></label>
+        )}
+        {link.blNumber ? <p>BL {link.blNumber} · {link.consignee || "Consignee not named"}</p> : null}
+        {link.missing ? <p className="flash bad" role="alert">{link.missing}</p> : null}
+        {link.warning ? <p className="flash bad" role="alert">{link.warning}</p> : null}
+        {(link.missing || link.warning) && canManage ? <label><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> {link.missing ? ADMIN_RECORD_OVERRIDE : "Admin override: allow this fueling again"}</label> : null}
+        {error ? <p className="flash bad">{error}</p> : null}
+        <button className="btn" type="button" disabled={busy || Boolean((link.missing || link.warning) && !(canManage && override))} onClick={() => save()}>Confirm Container</button>
+        <button className="btn secondary" type="button" onClick={onClose}>Close</button>
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readFields } from "@/lib/http";
 import { canSeeFuelRecords } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { createFuelRecord, deleteFuelRecord, fuelDeskData, updateFuelRecord } from "@/server/fuel-store";
+import { confirmPendingFuel, createFuelRecord, deleteFuelRecord, fuelDeskData, updateFuelRecord } from "@/server/fuel-store";
 
 function fail(error: unknown) {
   const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) || 400 : 400;
@@ -25,6 +25,7 @@ export async function POST(req: Request) {
       await deleteFuelRecord(user, fields.id || "");
       return NextResponse.json({ ok: true });
     }
+    if (fields.intent === "confirm") return NextResponse.json({ record: await confirmPendingFuel(user, fields.id || "", fields) });
     if (fields.id) return NextResponse.json({ record: await updateFuelRecord(user, fields.id, fields) });
     return NextResponse.json({ record: await createFuelRecord(user, fields) });
   } catch (error) {

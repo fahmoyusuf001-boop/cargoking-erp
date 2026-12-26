@@ -1563,6 +1563,7 @@ model FuelRecord {
   loadNote        String   @default("")
   blNumber        String   @default("")
   consignee       String   @default("")
+  containerPending Boolean @default(false)
   litres                 Decimal  @db.Decimal(12, 2)
   basePumpPricePerLitre  Decimal? @db.Decimal(12, 2)
   discountPerLitre       Decimal  @default(0) @db.Decimal(12, 2)
@@ -1582,6 +1583,7 @@ model FuelRecord {
   @@index([truckCompany])
   @@index([truckNumber])
   @@index([truckId])
+  @@index([containerPending])
 }
 
 model FuelCompanyDiscount {

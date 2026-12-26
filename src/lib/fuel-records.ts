@@ -7,6 +7,22 @@ export const TRUCK_NOT_REGISTERED_NOTICE = "Truck not registered — no fuel all
 export const CONTAINER_NOT_IN_RECORDS = "Container not in records. Ask the Updates team to update it.";
 export const BL_NOT_IN_RECORDS = "BL not in records. Ask the Updates team to update it.";
 export const ADMIN_RECORD_OVERRIDE = "Admin override: allow saving container/BL not yet in ERP records";
+export const PENDING_CONTAINER_ONLY = "Pending container fuel is only for Cargoking and Nexus trucks.";
+export const PENDING_CONTAINER_LABEL = "PENDING CONTAINER";
+
+export function allowsPendingContainerFuel(truck: { ownerCompany?: string | null; truckCompany?: string | null; transporterName?: string | null; company?: string | null }): boolean {
+  const owner = (truck.ownerCompany || "").trim().toUpperCase();
+  if (owner === "CARGOKING" || owner === "NEXUS") return true;
+  const names = [truck.truckCompany, truck.transporterName, truck.company].map((value) => (value || "").trim().toLowerCase());
+  return names.some((name) => name.includes("cargoking") || name === "nexus" || name.startsWith("nexus "));
+}
+
+export function pendingTruckLockMessage(plate: string, fuelingDate: string, litres: number): string {
+  const [year, month, day] = fuelingDate.split("-");
+  const date = year && month && day ? `${day}/${month}/${year}` : fuelingDate;
+  const shown = Number.isInteger(litres) ? String(litres) : String(litres);
+  return `${plate} has an unconfirmed fuel order from ${date} (${shown} L). Confirm its container/BL in Fuel Records before fueling this truck again.`;
+}
 
 export function normaliseTruckNumber(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
@@ -51,6 +67,7 @@ export type FuelRecordView = {
   tripStatus?: string;
   createdAt?: string;
   createdByName?: string;
+  containerPending?: boolean;
 };
 
 export type EpraPriceRow = {
@@ -363,14 +380,16 @@ export function validateFuelRecord(input: {
   pricePerLitre?: string | number;
   givenBy?: string;
   approvedBy?: string;
+  containerPending?: boolean | string;
 }): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.fuelingDate || ""))) return "Fueling Date is required.";
   if (!String(input.truckNumber || "").trim()) return "Truck Number is required.";
   if (!String(input.truckOwner || "").trim()) return "Truck Owner is required.";
   if (!String(input.truckCompany || "").trim()) return "Truck Company is required.";
-  if (fuelCargoType(input.cargoType) === "LOOSE") {
+  const pending = input.containerPending === true || input.containerPending === "1" || input.containerPending === "true";
+  if (!pending && fuelCargoType(input.cargoType) === "LOOSE") {
     if (!String(input.blNumber || "").trim()) return "BL Number is required.";
-  } else if (!String(input.containerNumber || "").trim()) return "Container Number is required.";
+  } else if (!pending && !String(input.containerNumber || "").trim()) return "Container Number is required.";
   const litres = Number(input.litres);
   if (!Number.isFinite(litres) || litres <= 0) return "Number of Litres must be greater than zero.";
   const price = Number(input.pricePerLitre);
