@@ -61,6 +61,7 @@ export function GateOutBoard({
                 <tr>
                   <th className="pick">Print</th>
                   <th>BL</th>
+                  <th>Entry Number</th>
                   <th>Container</th>
                   <th>Consignee</th>
                   <th>Destination</th>
@@ -84,6 +85,7 @@ export function GateOutBoard({
                       </label>
                     </td>
                     <td>{line.blNumber}</td>
+                    <td>{line.entryNumber || "—"}</td>
                     <td>{line.container || "Loose cargo"}</td>
                     <td className="consignee-cell">{line.consignee}</td>
                     <td className="destination-cell">{line.destination}</td>

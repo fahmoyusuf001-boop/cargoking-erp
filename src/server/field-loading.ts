@@ -292,6 +292,7 @@ export type FieldGatePassLine = {
   lineId: string;
   blId: string;
   blNumber: string;
+  entryNumber: string;
   client: string;
   consignee: string;
   destination: string;
@@ -369,7 +370,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
       loadings: {
         include: {
           lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
-          bl: { select: { id: true, blNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } } } },
+          bl: { select: { id: true, blNumber: true, officeEntryNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } } } },
         },
       },
     },
@@ -389,6 +390,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
           lineId: line.id,
           blId: loading.bl.id,
           blNumber: displayBlNumber(loading.bl.blNumber),
+          entryNumber: (loading.bl.officeEntryNumber || "").trim(),
           client: fieldClientName({ officeClient: loading.bl.officeClient, officeClientOther: loading.bl.officeClientOther, clientName: loading.bl.client.name }),
           consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
           destination: destinationLabel(loading.bl.finalDestinationTown),
@@ -436,7 +438,7 @@ export async function gatePassDocument(id: string) {
       loadings: {
         include: {
           lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
-          bl: { select: { blNumber: true, finalDestinationTown: true, consignee: { select: { name: true } } } },
+          bl: { select: { blNumber: true, officeEntryNumber: true, finalDestinationTown: true, consignee: { select: { name: true } } } },
         },
       },
     },
@@ -446,6 +448,7 @@ export async function gatePassDocument(id: string) {
     const rows = loading.lines.length ? loading.lines : [{ containerNumber: "", plate: loading.trucks, truck: null }];
     return rows.map((line) => ({
       blNumber: displayBlNumber(loading.bl.blNumber),
+      entryNumber: (loading.bl.officeEntryNumber || "").trim(),
       container: line.containerNumber,
       consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
       destination: destinationLabel(loading.bl.finalDestinationTown),

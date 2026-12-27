@@ -8,6 +8,7 @@ export const GATE_PASS_PAGE = { width: 595.28, height: 841.89, margin: 36 };
 
 export type GatePassPdfLine = {
   blNumber: string;
+  entryNumber?: string;
   container: string;
   consignee: string;
   destination: string;
@@ -31,13 +32,14 @@ const MUTED = "#5c6d80";
 const HEAD = "#e7eef6";
 const LINE = "#d5e1ee";
 const COLS = [
-  { key: "blNumber", label: "BL Number", weight: 1.05 },
-  { key: "container", label: "Container", weight: 1.15 },
-  { key: "consignee", label: "Consignee", weight: 1.2 },
-  { key: "destination", label: "Destination", weight: 0.9 },
-  { key: "truck", label: "Truck / Trailer", weight: 0.9 },
-  { key: "driverPhone", label: "Driver Number", weight: 0.95 },
-  { key: "notes", label: "Notes", weight: 0.55 },
+  { key: "blNumber", label: "BL Number", weight: 0.95 },
+  { key: "entryNumber", label: "Entry Number", weight: 0.85 },
+  { key: "container", label: "Container", weight: 1.05 },
+  { key: "consignee", label: "Consignee", weight: 1.1 },
+  { key: "destination", label: "Destination", weight: 0.8 },
+  { key: "truck", label: "Truck / Trailer", weight: 0.85 },
+  { key: "driverPhone", label: "Driver Number", weight: 0.9 },
+  { key: "notes", label: "Notes", weight: 0.5 },
 ] as const;
 
 function logoPath(): string | null {

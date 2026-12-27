@@ -23,7 +23,7 @@ function passMatches(pass: FieldGatePassView, q: string, client: string): boolea
   if (client && !pass.lines.some((line) => line.client === client)) return false;
   const query = q.trim().toLowerCase();
   if (!query) return true;
-  const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
+  const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.entryNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
   return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
 }
 

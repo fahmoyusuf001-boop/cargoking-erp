@@ -34,7 +34,7 @@ function passMatches(pass: FieldGatePassView, q: string, client: string): boolea
   if (client && !pass.lines.some((line) => line.client === client)) return false;
   const query = q.trim().toLowerCase();
   if (!query) return true;
-  const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
+  const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.entryNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
   return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
 }
 
@@ -62,13 +62,13 @@ export async function GET(req: Request) {
     const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
     const shown = matched.filter((pass) => fieldYardMatches(pass, activeYard));
     const rows = shown.flatMap((pass) => pass.lines.filter((line) => selectedParam == null || selected.includes(line.lineId)).map((line): FieldPdfRow => ({
-      cells: [pass.reference, pass.location, line.blNumber, line.container || "Loose cargo", line.consignee, line.destination, line.truck || "—", line.driverPhone || "—", line.gatedOut ? "Out" : "Waiting"],
+      cells: [pass.reference, pass.location, line.blNumber, line.entryNumber || "—", line.container || "Loose cargo", line.consignee, line.destination, line.truck || "—", line.driverPhone || "—", line.gatedOut ? "Out" : "Waiting"],
     })));
     const pdf = await fieldLoadingPdf({
       title: fieldPdfTitle(TITLES.gateout, yardLabel),
       printedAt: stamp,
-      headers: ["Reference", "Location", "BL", "Container", "Consignee", "Destination", "Truck", "Driver Number", "Status"],
-      weights: [1.35, 0.85, 1.05, 1.1, 1.05, 0.9, 0.85, 0.95, 0.7],
+      headers: ["Reference", "Location", "BL", "Entry Number", "Container", "Consignee", "Destination", "Truck", "Driver Number", "Status"],
+      weights: [1.25, 0.8, 1, 0.9, 1.05, 1, 0.85, 0.8, 0.9, 0.65],
       rows,
     });
     return new NextResponse(new Uint8Array(pdf), {
@@ -105,7 +105,7 @@ export async function GET(req: Request) {
       title,
       printedAt: stamp,
       headers: tab === "pending"
-        ? ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
+        ? ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry Number", "D.O. date", "Days waited"]
         : ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Driver Number", "Transport company", "Confirmed by"],
       weights: tab === "pending" ? [1.05, 0.9, 1.05, 0.8, 0.9, 1.55, 1, 0.9, 0.85, 0.65] : [0.9, 0.75, 0.95, 0.7, 0.8, 1.2, 0.9, 0.8, 0.85, 0.9, 0.9, 0.85, 0.85],
       rows: shown.map((row): FieldPdfRow => tab === "pending"

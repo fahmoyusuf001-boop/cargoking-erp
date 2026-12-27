@@ -452,7 +452,7 @@ describe("delivery gate pass", () => {
       preparedBy: "Screen Admin",
       notes: "Load in the order listed. Ground team to sign after loading.",
       lines: [
-        { blNumber: "280409351", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", driverPhone: "0712000351", notes: "" },
+        { blNumber: "280409351", entryNumber: "26NBO1", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", driverPhone: "0712000351", notes: "" },
         { blNumber: "280409351", container: "MRKU6910423", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
         { blNumber: "280409862", container: "TGHU1602906", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 201C", notes: "" },
         { blNumber: "280409862", container: "SUDU7434184", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 202D", notes: "" },
@@ -479,6 +479,8 @@ describe("delivery gate pass", () => {
     expect(text).toContain("RONGTAI 351");
     expect(text).toContain("0712000351");
     expect(text).toContain("Driver Number");
+    expect(text).toContain("Entry Number");
+    expect(text).toContain("26NBO1");
     expect(text).toContain("FULLZE 047");
     const longPdf = await gatePassPdf({
       reference: "CGP-20261226-003",

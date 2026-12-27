@@ -59,6 +59,9 @@ describe("destination display and Transport list", () => {
     expect(plan).toContain("<th>Destination</th>");
     expect(fieldPdf.match(/"Destination"/g)?.length).toBe(4);
     expect(fieldPdf).toContain("Driver Number");
+    expect(fieldPdf).toContain("Entry Number");
+    expect(readFileSync("src/components/gate-out-board.tsx", "utf8")).toContain("<th>Entry Number</th>");
+    expect(readFileSync("src/lib/gate-pass-pdf.ts", "utf8")).toContain("Entry Number");
     expect(statements).toContain("<th>Destination</th>");
     expect(statementPdf).toContain("Destination:");
   });
