@@ -4,7 +4,8 @@ import { ContainerSummaryText } from "@/components/container-summary";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { FieldLoadingPlan } from "@/components/field-loading-plan";
-import { GateOutChoice, TruckChangeDecision } from "@/components/gate-out-choice";
+import { DriverPhone } from "@/components/driver-phone";
+import { GateOutBoard } from "@/components/gate-out-board";
 import { GatePassActions } from "@/components/gate-pass-actions";
 import { EstDate } from "@/components/est-date";
 import { TruckRecord } from "@/components/truck-record";
@@ -141,9 +142,10 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           today={today}
           back={back}
           canConfirm={canConfirm}
+          printQuery={printParams.toString()}
         />
       ) : tab === "gateout" ? (
-        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} trucks={trucks} back={back} />
+        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} trucks={trucks} back={back} printQuery={printParams.toString()} />
       ) : (
         <div className="table-scroll">
           {tab === "awaiting" ? (
@@ -244,83 +246,6 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   );
 }
 
-function GateOutBoard({ passes, canConfirm, canDecideTruck, trucks, back }: { passes: FieldGatePassView[]; canConfirm: boolean; canDecideTruck: boolean; trucks: { id: string; plate: string; label: string }[]; back: string }) {
-  return (
-    <div className="gate-pass-list">
-      {passes.map((pass) => (
-        <section key={pass.id} className="section gate-pass">
-          <p className="label">{pass.reference}</p>
-          <h2>{pass.location}</h2>
-          <p className="muted">{pass.preparedByName} · {formatNairobiDateTime(pass.preparedAt)} · {pass.waiting} waiting</p>
-          <p>{pass.notes || "Load in the order listed. Ground team to sign after loading."}</p>
-          <GatePassActions id={pass.id} reference={pass.reference} />
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>BL</th>
-                  <th>Container</th>
-                  <th>Consignee</th>
-                  <th>Destination</th>
-                  <th>Truck</th>
-                  <th>Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {pass.lines.map((line) => (
-                  <tr key={line.lineId}>
-                    <td>{line.blNumber}</td>
-                    <td>{line.container || "Loose cargo"}</td>
-                    <td className="consignee-cell">{line.consignee}</td>
-                    <td className="destination-cell">{line.destination}</td>
-                    <td>
-                      {line.truck || "—"}
-                      {line.pendingTruckChange ? <div className="muted">Pending: {line.pendingTruckChange.requestedPlate} · waiting for Admin{line.pendingTruckChange.reason ? ` · ${line.pendingTruckChange.reason}` : ""}</div> : null}
-                    </td>
-                    <td>{line.gatedOut ? "Out" : line.pendingTruckChange ? "Waiting · truck change" : "Waiting"}</td>
-                    <td>
-                      {line.pendingTruckChange && canDecideTruck ? <TruckChangeDecision requestId={line.pendingTruckChange.id} back={back} /> : null}
-                      {canConfirm && !line.gatedOut ? (
-                        <GateOutChoice
-                          gatePassId={pass.id}
-                          back={back}
-                          lineId={line.lineId}
-                          label={`${line.blNumber} · ${line.container || "Loose cargo"}`}
-                          currentTruck={line.truck}
-                          pending={Boolean(line.pendingTruckChange)}
-                          trucks={trucks}
-                        />
-                      ) : line.gatedOut ? <span className="muted">Out</span> : line.pendingTruckChange ? <span className="muted">Waiting for Admin</span> : <span className="muted">View only</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {canConfirm && pass.waiting > 0 ? (
-            <GateOutChoice
-              slip
-              gatePassId={pass.id}
-              back={back}
-              label={pass.reference}
-              currentTruck=""
-              trucks={trucks}
-              slipPending={pass.lines.some((line) => !line.gatedOut && line.pendingTruckChange)}
-              slipLines={pass.lines.filter((line) => !line.gatedOut).map((line) => ({
-                lineId: line.lineId,
-                label: `${line.blNumber} · ${line.container || "Loose cargo"}`,
-                truck: line.truck,
-                pending: Boolean(line.pendingTruckChange),
-              }))}
-            />
-          ) : null}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; canUndo: boolean; back: string; done: FieldGatePassView[] }) {
   return (
     <>
@@ -350,6 +275,7 @@ function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; 
             <th>Loading date</th>
             <th>Loaded by</th>
             <th>Trucks</th>
+            <th>Driver Number</th>
             <th>Transport company</th>
             <th>Notes</th>
             <th>Confirmed by</th>
@@ -371,6 +297,7 @@ function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; 
               <td>{formatDisplayDate(row.loadedOn)}</td>
               <td>{row.loadedByName || "—"}</td>
               <td>{row.truckLines.length ? row.truckLines.map((line, index) => <div key={`${line.plate}-${index}`}><TruckRecord {...line} /></div>) : (row.trucks || "—")}</td>
+              <td>{row.truckLines.length ? row.truckLines.map((line, index) => <div key={`${line.plate}-phone-${index}`}><DriverPhone phone={line.driverPhone} /></div>) : "—"}</td>
               <td>{row.transportCompany || "—"}</td>
               <td>{row.notes || "—"}</td>
               <td>{row.confirmedByName || "—"}</td>

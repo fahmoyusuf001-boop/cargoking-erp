@@ -12,6 +12,7 @@ export type GatePassPdfLine = {
   consignee: string;
   destination: string;
   truck: string;
+  driverPhone?: string;
   notes: string;
 };
 
@@ -30,12 +31,13 @@ const MUTED = "#5c6d80";
 const HEAD = "#e7eef6";
 const LINE = "#d5e1ee";
 const COLS = [
-  { key: "blNumber", label: "BL Number", weight: 1.15 },
-  { key: "container", label: "Container", weight: 1.25 },
-  { key: "consignee", label: "Consignee", weight: 1.28 },
-  { key: "destination", label: "Destination", weight: 1 },
-  { key: "truck", label: "Truck / Trailer", weight: 1 },
-  { key: "notes", label: "Notes", weight: 0.7 },
+  { key: "blNumber", label: "BL Number", weight: 1.05 },
+  { key: "container", label: "Container", weight: 1.15 },
+  { key: "consignee", label: "Consignee", weight: 1.2 },
+  { key: "destination", label: "Destination", weight: 0.9 },
+  { key: "truck", label: "Truck / Trailer", weight: 0.9 },
+  { key: "driverPhone", label: "Driver Number", weight: 0.95 },
+  { key: "notes", label: "Notes", weight: 0.55 },
 ] as const;
 
 function logoPath(): string | null {
@@ -114,6 +116,7 @@ export function gatePassPdf(input: GatePassPdfInput): Promise<Buffer> {
     const value = (line[key] || "").trim();
     if (key === "notes") return value || "—";
     if (key === "container") return value || "Loose cargo";
+    if (key === "driverPhone") return value || "—";
     return value || "—";
   }
 

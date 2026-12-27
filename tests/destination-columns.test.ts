@@ -54,9 +54,11 @@ describe("destination display and Transport list", () => {
     expect(delivery).toContain("<th>Destination</th>");
     expect(delivery).toContain("destination");
     const plan = readFileSync("src/components/field-loading-plan.tsx", "utf8");
-    expect(field.match(/<th>Destination<\/th>/g)?.length).toBe(3);
+    expect(field.match(/<th>Destination<\/th>/g)?.length).toBe(2);
+    expect(readFileSync("src/components/gate-out-board.tsx", "utf8")).toContain("<th>Destination</th>");
     expect(plan).toContain("<th>Destination</th>");
     expect(fieldPdf.match(/"Destination"/g)?.length).toBe(4);
+    expect(fieldPdf).toContain("Driver Number");
     expect(statements).toContain("<th>Destination</th>");
     expect(statementPdf).toContain("Destination:");
   });

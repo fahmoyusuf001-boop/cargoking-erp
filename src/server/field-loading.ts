@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canDecideGateTruckChange, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -66,7 +66,7 @@ export type FieldQueueRow = {
   loadedOn: string | null;
   loadedByName: string;
   trucks: string;
-  truckLines: { plate: string; ownerName: string; source: string; truckId: string | null }[];
+  truckLines: { plate: string; ownerName: string; source: string; truckId: string | null; driverPhone: string }[];
   notes: string;
   transportCompany: string;
   confirmedByName: string;
@@ -85,7 +85,7 @@ const include = {
   shippingLine: { select: { name: true } },
   containers: { select: { number: true, size: true, containerType: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
-  fieldLoadings: { include: { confirmedBy: { select: { name: true } }, gatePass: { select: { id: true, reference: true } }, lines: true }, orderBy: { confirmedAt: "desc" as const } },
+  fieldLoadings: { include: { confirmedBy: { select: { name: true } }, gatePass: { select: { id: true, reference: true } }, lines: { include: { truck: { select: { id: true, registration: true, driver: { select: { phone: true } } } } } } }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
 };
 
@@ -112,7 +112,7 @@ function toRow(bl: {
   containers: { number: string; size?: string | null; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
-  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null }[] }[];
+  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; ownerPhone?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null; truck?: { driver?: { phone: string | null } | null } | null }[] }[];
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
   const weightOf = (number: string) => bl.containers.find((container) => container.number === number)?.weightKg;
@@ -162,6 +162,7 @@ function toRow(bl: {
       ownerName: line.ownerName || "",
       source: line.source || "",
       truckId: line.truckId ?? null,
+      driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || line.ownerPhone),
     })).filter((line) => line.plate)),
     trucks: loadings.flatMap((loading) => loading.lines.map((line) => truckRecordText(line)).filter(Boolean)).join(", ") || loadings.map((loading) => loading.trucks).filter(Boolean).join("; "),
     notes: loadings.map((loading) => loading.notes).filter(Boolean).join(" · "),
@@ -256,6 +257,10 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
   awaiting.sort((a, b) => (a.waitingSince || "9999").localeCompare(b.waitingSince || "9999"));
   pending.sort((a, b) => (a.doDate || "9999").localeCompare(b.doDate || "9999"));
   delivered.sort((a, b) => (b.confirmedAt?.getTime() || 0) - (a.confirmedAt?.getTime() || 0));
+  const deliveredPhones = await driverPhonesByPlate(delivered.flatMap((row) => row.truckLines.filter((line) => line.driverPhone === "—").map((line) => line.plate)));
+  for (const row of delivered) {
+    row.truckLines = row.truckLines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.plate, deliveredPhones) }));
+  }
   void ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber }))).catch((error) => {
     console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
   });
@@ -272,6 +277,7 @@ export type FieldGatePassLine = {
   destination: string;
   container: string;
   truck: string;
+  driverPhone: string;
   notes: string;
   gatedOut: boolean;
   pendingTruckChange: { id: string; currentPlate: string; requestedPlate: string; reason: string; requestedByName: string } | null;
@@ -289,13 +295,33 @@ export type FieldGatePassView = {
   waiting: number;
 };
 
+async function driverPhonesByPlate(plates: string[]): Promise<Map<string, string>> {
+  const keys = [...new Set(plates.map(plateKey).filter(Boolean))];
+  if (!keys.length) return new Map();
+  const trucks = await prisma.truck.findMany({
+    where: { driverId: { not: null } },
+    select: { registration: true, driver: { select: { phone: true } } },
+  });
+  const phones = new Map<string, string>();
+  for (const truck of trucks) {
+    const key = plateKey(truck.registration);
+    if (keys.includes(key)) phones.set(key, driverPhoneDisplay(truck.driver?.phone));
+  }
+  return phones;
+}
+
+function phoneForPlate(current: string, plate: string, phones: Map<string, string>): string {
+  if (current && current !== "—") return current;
+  return phones.get(plateKey(plate)) || "—";
+}
+
 async function listGatePasses(): Promise<FieldGatePassView[]> {
   const passes = await prisma.fieldGatePass.findMany({
     include: {
       preparedBy: { select: { name: true } },
       loadings: {
         include: {
-          lines: true,
+          lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
           bl: { select: { id: true, blNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } } } },
         },
       },
@@ -306,9 +332,9 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
     where: { status: "PENDING", gatePassId: { in: passes.map((pass) => pass.id) } },
     include: { requestedBy: { select: { name: true } } },
   });
-  return passes.map((pass) => {
+  const mapped = passes.map((pass) => {
     const lines = pass.loadings.flatMap((loading) => {
-      const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt }];
+      const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt, truck: null }];
       return rows.map((line) => {
         const change = pending.find((item) => item.lineId === line.id || (!item.lineId && item.loadingId === loading.id));
         return {
@@ -321,6 +347,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
           destination: destinationLabel(loading.bl.finalDestinationTown),
           container: line.containerNumber,
           truck: line.plate,
+          driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || ("ownerPhone" in line ? line.ownerPhone : "")),
           notes: loading.notes,
           gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
           pendingTruckChange: change ? { id: change.id, currentPlate: change.currentPlate, requestedPlate: change.requestedPlate, reason: change.reason, requestedByName: change.requestedBy.name } : null,
@@ -339,6 +366,11 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
       waiting: lines.filter((line) => !line.gatedOut).length,
     };
   });
+  const phones = await driverPhonesByPlate(mapped.flatMap((pass) => pass.lines.filter((line) => line.driverPhone === "—").map((line) => line.truck)));
+  return mapped.map((pass) => ({
+    ...pass,
+    lines: pass.lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) })),
+  }));
 }
 
 export async function gatePassDocument(id: string) {
@@ -348,13 +380,26 @@ export async function gatePassDocument(id: string) {
       preparedBy: { select: { name: true } },
       loadings: {
         include: {
-          lines: true,
+          lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
           bl: { select: { blNumber: true, finalDestinationTown: true, consignee: { select: { name: true } } } },
         },
       },
     },
   });
   if (!pass) return null;
+  const lines = pass.loadings.flatMap((loading) => {
+    const rows = loading.lines.length ? loading.lines : [{ containerNumber: "", plate: loading.trucks, truck: null }];
+    return rows.map((line) => ({
+      blNumber: displayBlNumber(loading.bl.blNumber),
+      container: line.containerNumber,
+      consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
+      destination: destinationLabel(loading.bl.finalDestinationTown),
+      truck: line.plate,
+      driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || ("ownerPhone" in line ? line.ownerPhone : "")),
+      notes: "",
+    }));
+  }).sort((left, right) => left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container));
+  const phones = await driverPhonesByPlate(lines.filter((line) => line.driverPhone === "—").map((line) => line.truck));
   return {
     id: pass.id,
     reference: pass.reference,
@@ -362,17 +407,7 @@ export async function gatePassDocument(id: string) {
     preparedAt: pass.preparedAt,
     preparedBy: pass.preparedBy.name,
     notes: pass.notes,
-    lines: pass.loadings.flatMap((loading) => {
-      const rows = loading.lines.length ? loading.lines : [{ containerNumber: "", plate: loading.trucks }];
-      return rows.map((line) => ({
-        blNumber: displayBlNumber(loading.bl.blNumber),
-        container: line.containerNumber,
-        consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
-        destination: destinationLabel(loading.bl.finalDestinationTown),
-        truck: line.plate,
-        notes: "",
-      }));
-    }).sort((left, right) => left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container)),
+    lines: lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) })),
   };
 }
 

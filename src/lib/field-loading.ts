@@ -135,6 +135,19 @@ export function gatePassConsigneeLabel(consignee: string | null | undefined, blN
   return suffix ? `${name} ${suffix}` : name;
 }
 
+/** Driver phone already stored on the truck's Driver record. A blank number shows a dash. */
+export function driverPhoneDisplay(phone: string | null | undefined): string {
+  const cleaned = (phone || "").trim();
+  return cleaned || "—";
+}
+
+export function driverTelHref(phone: string | null | undefined): string | null {
+  const cleaned = (phone || "").trim();
+  if (!cleaned || cleaned === "—") return null;
+  const dial = cleaned.replace(/[^\d+]/g, "");
+  return dial ? `tel:${dial}` : null;
+}
+
 /** Drop a leading or trailing comma or space. The stored BL number is left as it is. */
 export function displayBlNumber(value: string | null | undefined): string {
   const cleaned = (value || "").replace(/^[\s,;:.|/\\_-]+|[\s,;:.|/\\_-]+$/g, "");

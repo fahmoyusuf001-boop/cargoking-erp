@@ -49,6 +49,8 @@ export async function GET(req: Request) {
   const client = (url.searchParams.get("client") || "").trim();
   const missing = url.searchParams.get("missing") === "do" || url.searchParams.get("missing") === "entry" ? url.searchParams.get("missing") : "";
   const yard = (url.searchParams.get("yard") || "").trim();
+  const selectedParam = url.searchParams.get("selected");
+  const selected = (selectedParam || "").split(",").map((item) => item.trim()).filter(Boolean);
   const today = nairobiToday();
   const board = await listFieldLoading();
   const stamp = formatNairobiDateTime(new Date());
@@ -59,14 +61,14 @@ export async function GET(req: Request) {
     const activeYard = yards.some((item) => item.key === yard) ? yard : "";
     const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
     const shown = matched.filter((pass) => fieldYardMatches(pass, activeYard));
-    const rows = shown.flatMap((pass) => pass.lines.map((line): FieldPdfRow => ({
-      cells: [pass.reference, pass.location, line.blNumber, line.container || "Loose cargo", line.consignee, line.destination, line.truck || "—", line.gatedOut ? "Out" : "Waiting"],
+    const rows = shown.flatMap((pass) => pass.lines.filter((line) => selectedParam == null || selected.includes(line.lineId)).map((line): FieldPdfRow => ({
+      cells: [pass.reference, pass.location, line.blNumber, line.container || "Loose cargo", line.consignee, line.destination, line.truck || "—", line.driverPhone || "—", line.gatedOut ? "Out" : "Waiting"],
     })));
     const pdf = await fieldLoadingPdf({
       title: fieldPdfTitle(TITLES.gateout, yardLabel),
       printedAt: stamp,
-      headers: ["Reference", "Location", "BL", "Container", "Consignee", "Destination", "Truck", "Status"],
-      weights: [1.2, 0.9, 1.1, 1.2, 1.1, 1, 0.9, 0.7],
+      headers: ["Reference", "Location", "BL", "Container", "Consignee", "Destination", "Truck", "Driver Number", "Status"],
+      weights: [1.1, 0.85, 1.05, 1.1, 1.05, 0.9, 0.85, 0.9, 0.7],
       rows,
     });
     return new NextResponse(new Uint8Array(pdf), {
@@ -82,7 +84,7 @@ export async function GET(req: Request) {
   const yards = fieldYardTabs(matched);
   const activeYard = yards.some((item) => item.key === yard) ? yard : "";
   const yardLabel = yards.find((item) => item.key === activeYard)?.label || "";
-  const shown = matched.filter((row) => fieldYardMatches(row, activeYard));
+  const shown = matched.filter((row) => fieldYardMatches(row, activeYard) && (tab !== "pending" || selectedParam == null || selected.includes(row.id)));
   const title = fieldPdfTitle(TITLES[tab], yardLabel);
   const pdf = tab === "awaiting"
     ? await fieldLoadingPdf({
@@ -104,11 +106,11 @@ export async function GET(req: Request) {
       printedAt: stamp,
       headers: tab === "pending"
         ? ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry no", "D.O. date", "Days waited"]
-        : ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Transport company", "Confirmed by"],
-      weights: tab === "pending" ? [1.05, 0.9, 1.05, 0.8, 0.9, 1.55, 1, 0.9, 0.85, 0.65] : [0.95, 0.8, 1, 0.75, 0.85, 1.35, 0.95, 0.85, 0.9, 1, 0.95, 0.9],
+        : ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Driver Number", "Transport company", "Confirmed by"],
+      weights: tab === "pending" ? [1.05, 0.9, 1.05, 0.8, 0.9, 1.55, 1, 0.9, 0.85, 0.65] : [0.9, 0.75, 0.95, 0.7, 0.8, 1.2, 0.9, 0.8, 0.85, 0.9, 0.9, 0.85, 0.85],
       rows: shown.map((row): FieldPdfRow => tab === "pending"
         ? { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
-        : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
+        : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.truckLines.map((line) => line.driverPhone).filter((phone) => phone && phone !== "—").join(", ") || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
     });
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

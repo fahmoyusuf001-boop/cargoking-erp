@@ -17,7 +17,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, blLastDigits, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, blLastDigits, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, driverPhoneDisplay, driverTelHref, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { GATE_PASS_TITLE, gatePassPdf } from "@/lib/gate-pass-pdf";
 import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
@@ -432,6 +432,10 @@ describe("delivery gate pass", () => {
     expect(gatePassConsigneeLabel("  ", "142654190051")).toBe("— 051");
     expect(gatePassConsigneeLabel("Northline", "SHORT")).toBe("Northline");
     expect(fieldConsigneeName("Rongtai")).toBe("Rongtai");
+    expect(driverPhoneDisplay("")).toBe("—");
+    expect(driverPhoneDisplay("0712345678")).toBe("0712345678");
+    expect(driverTelHref("0712 345 678")).toBe("tel:0712345678");
+    expect(driverTelHref("—")).toBeNull();
   });
 
   it("prints a portrait CARGOKING DELIVERY GATE PASS that opens as a PDF", async () => {
@@ -442,7 +446,7 @@ describe("delivery gate pass", () => {
       preparedBy: "Screen Admin",
       notes: "Load in the order listed. Ground team to sign after loading.",
       lines: [
-        { blNumber: "280409351", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", notes: "" },
+        { blNumber: "280409351", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", driverPhone: "0712000351", notes: "" },
         { blNumber: "280409351", container: "MRKU6910423", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
         { blNumber: "280409862", container: "TGHU1602906", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 201C", notes: "" },
         { blNumber: "280409862", container: "SUDU7434184", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 202D", notes: "" },
@@ -467,6 +471,8 @@ describe("delivery gate pass", () => {
     const text = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
     expect(text).toContain("280409351");
     expect(text).toContain("RONGTAI 351");
+    expect(text).toContain("0712000351");
+    expect(text).toContain("Driver Number");
     expect(text).toContain("FULLZE 047");
     const longPdf = await gatePassPdf({
       reference: "CGP-20261226-003",

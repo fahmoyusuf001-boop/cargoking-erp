@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ContainerSummaryText } from "@/components/container-summary";
+import { SelectedPdfActions } from "@/components/selected-pdf-actions";
 import { TruckPick } from "@/components/truck-pick";
 
 export type PlanRow = {
@@ -32,6 +33,7 @@ export function FieldLoadingPlan({
   today,
   back,
   canConfirm,
+  printQuery,
 }: {
   rows: PlanRow[];
   staff: { id: string; name: string }[];
@@ -39,8 +41,13 @@ export function FieldLoadingPlan({
   today: string;
   back: string;
   canConfirm: boolean;
+  printQuery: string;
 }) {
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [printed, setPrinted] = useState<Record<string, boolean>>({});
+  const printIds = rows.filter((row) => printed[row.id]).map((row) => row.id);
+  const printHref = `/api/field-loading/pdf?${printQuery}${printQuery ? "&" : ""}selected=${encodeURIComponent(printIds.join(","))}`;
+  const allPrinted = rows.length > 0 && rows.every((row) => printed[row.id]);
   const items = useMemo(() => {
     const list: PickItem[] = [];
     for (const row of rows) {
@@ -86,10 +93,21 @@ export function FieldLoadingPlan({
 
   return (
     <>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <label className="tick">
+          <input type="checkbox" checked={allPrinted} onChange={(event) => {
+            const on = event.target.checked;
+            setPrinted(Object.fromEntries(rows.map((row) => [row.id, on])));
+          }} aria-label="Select all pending rows" />
+          Select all
+        </label>
+        <SelectedPdfActions href={printHref} fileName="Field_Loading_Pending_Loading_selected.pdf" count={printIds.length} />
+      </div>
       <div className="table-scroll">
         <table>
           <thead>
             <tr>
+              <th className="pick">Print</th>
               {canConfirm ? <th className="pick">Plan</th> : null}
               <th>BL no</th>
               <th>Client</th>
@@ -106,6 +124,11 @@ export function FieldLoadingPlan({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className={row.late ? "entry-alert" : undefined}>
+                <td className="pick">
+                  <label className="tick">
+                    <input type="checkbox" checked={Boolean(printed[row.id])} onChange={(event) => setPrinted((current) => ({ ...current, [row.id]: event.target.checked }))} aria-label={`Print ${row.blNumber}`} />
+                  </label>
+                </td>
                 {canConfirm ? (
                   <td className="pick">
                     <label className="tick">
