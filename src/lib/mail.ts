@@ -1,6 +1,8 @@
 import nodemailer from "nodemailer";
 
-export type OutboundMail = { to: string; subject: string; html: string; text: string; cc?: string[]; kind?: string };
+export type MailAttachment = { filename: string; content: Buffer; contentType?: string };
+
+export type OutboundMail = { to: string; subject: string; html: string; text: string; cc?: string[]; kind?: string; attachments?: MailAttachment[] };
 
 export const DEFAULT_OWNER_ALERT_EMAILS = "fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke";
 
@@ -99,6 +101,11 @@ export async function sendMail(message: OutboundMail): Promise<{ sent: boolean }
       subject: message.subject,
       text: message.text,
       html: message.html,
+      attachments: message.attachments?.map((file) => ({
+        filename: file.filename,
+        content: file.content,
+        contentType: file.contentType,
+      })),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "SMTP send failed";
