@@ -877,6 +877,11 @@ export function delayedOverFiveDays(dischargeDate: string | null | undefined, to
   return days != null && days > 5;
 }
 
+/** Entry is registered and the D.O is not issued, whatever the payment or lodging stage. */
+export function entryRegisteredAwaitingDo(row: { entryNumber?: string | null; issued?: boolean | null }): boolean {
+  return Boolean((row.entryNumber || "").trim()) && row.issued !== true;
+}
+
 export type DoCurrentStatus = "D.O Lodged" | "D.O Lodged, No Telex" | "NOT LODGED" | "NOT LODGED, No Telex";
 
 /**
