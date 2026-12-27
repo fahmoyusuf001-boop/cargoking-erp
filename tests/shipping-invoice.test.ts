@@ -90,14 +90,62 @@ describe("shipping invoice parse and compare", () => {
     expect(invoiceCheckNeedsAck(check.status)).toBe(true);
   });
 
-  it("does not compare USD and KSH as if they were the same number", () => {
+  it("matches a KSH payment that records the USD invoice amount, and still converts a KSH equivalent", () => {
     const parsed = parseShippingInvoiceText(withDeposit, "USD");
     const sameNumber = compareShippingInvoice({ parsed, typedAmount: 80, typedCurrency: "KSH", fxRate: 135 });
-    expect(sameNumber.status).toBe("MISMATCH");
-    expect(sameNumber.conversionNote).toMatch(/1 USD = 135 KSH/);
-    expect(sameNumber.expected).toBe(10800);
+    expect(sameNumber.status).toBe("MATCH");
+    expect(sameNumber.expected).toBe(80);
+    expect(sameNumber.conversionNote).toMatch(/invoice amount in USD/i);
+    const wrong = compareShippingInvoice({ parsed, typedAmount: 70, typedCurrency: "KSH", fxRate: 135 });
+    expect(wrong.status).toBe("MISMATCH");
+    expect(wrong.expected).toBe(10800);
     const converted = compareShippingInvoice({ parsed, typedAmount: 10800, typedCurrency: "KSH", fxRate: 135 });
     expect(converted.status).toBe("MATCH");
+    expect(converted.conversionNote).toMatch(/1 USD = 135 KSH/);
+  });
+
+  it("accepts a whole-dollar USD amount rounded up or down, and warns on a larger difference", () => {
+    const parsed = parseShippingInvoiceText(`
+Gulf Badr
+Container Deposits USD 1,000.00
+Total estimated charges USD 1,434.80
+`, "USD");
+    expect(parsed.total).toBe(1434.8);
+    expect(parsed.deposit).toBe(1000);
+    const down = compareShippingInvoice({ parsed, typedAmount: 434, typedCurrency: "USD", fxRate: 135 });
+    const up = compareShippingInvoice({ parsed, typedAmount: 435, typedCurrency: "USD", fxRate: 135 });
+    const exact = compareShippingInvoice({ parsed, typedAmount: 434.8, typedCurrency: "USD", fxRate: 135 });
+    const far = compareShippingInvoice({ parsed, typedAmount: 436, typedCurrency: "USD", fxRate: 135 });
+    expect(down.status).toBe("MATCH");
+    expect(up.status).toBe("MATCH");
+    expect(exact.status).toBe("MATCH");
+    expect(far.status).toBe("MISMATCH");
+    expect(up.note).toMatch(/whole-dollar/i);
+
+    const cents = parseShippingInvoiceText("Invoice Total USD 1,980.20", "USD");
+    expect(compareShippingInvoice({ parsed: cents, typedAmount: 1981, typedCurrency: "USD", fxRate: 135 }).status).toBe("MATCH");
+    expect(compareShippingInvoice({ parsed: cents, typedAmount: 1980, typedCurrency: "USD", fxRate: 135 }).status).toBe("MATCH");
+    expect(compareShippingInvoice({ parsed: cents, typedAmount: 1982, typedCurrency: "USD", fxRate: 135 }).status).toBe("MISMATCH");
+  });
+
+  it("does not let whole-dollar rounding turn an unreadable or uncertain invoice into a match", () => {
+    const unreadable = parseShippingInvoiceText("   ", "USD");
+    expect(compareShippingInvoice({ parsed: unreadable, typedAmount: 435, typedCurrency: "USD", fxRate: 135 }).status).toBe("UNREADABLE");
+    const unclear = parseShippingInvoiceText(unclearDeposit, "USD");
+    expect(compareShippingInvoice({ parsed: unclear, typedAmount: 250, typedCurrency: "USD", fxRate: 135 }).status).toBe("DEPOSIT_UNCLEAR");
+  });
+
+  it("does not use a KES total that OCR turned into a dollar amount", () => {
+    const parsed = parseShippingInvoiceText(`
+DIAMOND SHIPPING
+CONTAINER DEPOSIT USD 5,000.00 675,000.00
+Grand Total 6,411.20 865,467.20
+OCR noise $39,867.20
+Grand Total KSH 839,867.20
+`, "USD");
+    expect(parsed.total).toBe(6411.2);
+    expect(parsed.deposit).toBe(5000);
+    expect(compareShippingInvoice({ parsed, typedAmount: 1411.2, typedCurrency: "USD", fxRate: 135 }).status).toBe("MATCH");
   });
 
   it("treats KES as KSH", () => {

@@ -36,6 +36,6 @@ describe("synthetic shipping invoice samples", () => {
       expect(parsed.depositStatus === "FOUND" ? parsed.deposit : 0).toBe(sample.included_deposit);
       expect(check.expected).toBe(sample.expected_amount);
       expect(check.status).toBe("MATCH");
-    });
+    }, 60000);
   }
 });

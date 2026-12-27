@@ -35,13 +35,14 @@ export type InvoiceCheck = {
   fileName: string;
 };
 
-const PAYABLE_TOTAL = /\b(?:total\s+payable(?:\s+amount)?(?:\s+(?:usd|kes|ksh))?|grand\s+total(?:\s+amount)?(?:\s+in\s+(?:usd|kes|ksh))?|invoice\s+total|total\s+amount|amount\s+due|total\s+due|amount\s+payable|balance\s+due|total\s+usd|total\s+estimated\s+charges|total\s+including\s+tax)\b/i;
+const PAYABLE_TOTAL = /\b(?:total\s+payable\s+amount(?:\s+(?:usd|kes|ksh))?|grand\s+total(?:\s+amount)?(?:\s+in\s+(?:usd|kes|ksh))?|invoice\s+total|total\s+amount|amount\s+due|total\s+due|amount\s+payable|balance\s+due|total\s+usd|total\s+estimated\s+charges|total\s+including\s+tax)\b/i;
 const PLAIN_TOTAL = /(?:^|\s)total(?:\s+amount)?(?:\s*:)?(?:\s|$)/i;
+const TOTAL_HEADER = /\btotal\s+charges\b|\bparticulars\b.*\btotal\s+amount\b|\btotal\s+amount\b.*\b(?:vat|particulars)\b/i;
 const SUBTOTAL = /\bsub[-\s]?total\b/i;
-const IGNORE_TOTAL = /\b(?:tax\s+reporting|tax\s+specification|equivalent(?:\s+in)?|exchange\s+rate|in\s+dkk|dkk\s+total|vat\s+total|total\s+vat|total\s+tax(?:es)?|total\s+net\s+amount|total\s+excluding\s+tax|net\s+amount)\b/i;
+const IGNORE_TOTAL = /\b(?:tax\s+reporting|tax\s+specification|equivalent(?:\s+in)?|exchange\s+rate|in\s+dkk|dkk\s+total|vat\s+total|total\s+vat|total\s+tax(?:es)?|total\s+net\s+amount|total\s+excluding\s+tax|net\s+amount|total\s+weight|total\s+volume|total\s+no\.?\s+of|packages?)\b/i;
 const DEPOSIT_CHARGE = /\b(?:container|cntr|equipment)\s+deposits?(?:\s+charges?)?\b|\bdeposit\s+charges?\b/i;
 const DEPOSIT_NOTE = /\bsubject\s+to(?:\s+payment\s+of)?\s+container\s+deposit\b|\bdeposit\s+amount\s+of\b|\bdeposit\s+(?:is\s+)?(?:not\s+included|payable\s+separately|excluded)\b|\bnot\s+included\s+in\s+(?:the\s+)?(?:grand\s+)?total\b|\bwould\s+be\s+collected\b/i;
-const DEPOSIT_TARIFF = /\b(?:tariff|terms(?:\s+and\s+conditions)?|schedule\s+of\s+deposits?|deposit\s+rates?|std\s+local\s+\(container\s+deposit\))\b/i;
+const DEPOSIT_TARIFF = /\b(?:tariff|terms(?:\s+and\s+conditions)?|schedule\s+of\s+deposits?|deposit\s+rates?|std\s+local\s+\(container\s+deposit\))/i;
 const BANKISH = /\b(?:paybill|pay\s*bill|m-?pesa|account\s+no|account\s+number|a\/c|iban|swift|bank|branch|sort\s+code|vat\s+number|commercial\s+register)\b/i;
 const RATE_LINE = /\b(?:exchange\s+rate|exch(?:ange)?\.?\s*rate|roe|rate\s+of\s+exchange|invoiceex\.\s*rate)\b/i;
 const TAX_PAGE = /\btax\s+specification\b|\bonly\s+for\s+tax\s+reporting\b/i;
@@ -82,11 +83,19 @@ function parseAmountToken(raw: string): number | null {
   return roundMoney(value);
 }
 
+function withoutDates(line: string): string {
+  return line
+    .replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, " ")
+    .replace(/\b\d{1,2}-[A-Za-z]{3}-\d{2,4}\b/g, " ")
+    .replace(/\b[A-Za-z]{3}\s+\d{1,2},\s+\d{4}\b/g, " ");
+}
+
 function moneyTokens(line: string): { raw: string; amount: number }[] {
   const found: { raw: string; amount: number }[] = [];
+  const source = withoutDates(line);
   const pattern = /([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})/g;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(line))) {
+  while ((match = pattern.exec(source))) {
     const raw = match[1];
     if (/\d\.\d{3,}/.test(raw)) continue;
     const amount = parseAmountToken(raw);
@@ -94,7 +103,7 @@ function moneyTokens(line: string): { raw: string; amount: number }[] {
     if (!/[.,]/.test(raw) && amount >= 2020 && amount <= 2035) continue;
     if (!/[.,]/.test(raw) && amount >= 100000) continue;
     if (BANKISH.test(line) && !/[.,]/.test(raw) && amount >= 10000) continue;
-    if (!/[.,]/.test(raw) && amount < 20 && !/\b(?:usd|kes|ksh)\b/i.test(line)) continue;
+    if (!/[.,]/.test(raw) && amount < 20 && !/\b(?:usd|kes|ksh)\b/i.test(source)) continue;
     found.push({ raw, amount });
   }
   return found;
@@ -107,12 +116,19 @@ function currenciesOnLine(line: string): InvoiceCurrency[] {
   return [...found];
 }
 
+function mangledKesDollar(amount: number, text: string): boolean {
+  const tail = amount.toFixed(2).replace(".", "");
+  const kes = [...text.matchAll(/([0-9]{1,3}(?:,[0-9]{3})+\.\d{2}|[0-9]{6,}\.\d{2})/g)]
+    .map((match) => match[1].replace(/,/g, ""));
+  return kes.some((value) => value.replace(".", "").endsWith(tail) && Number(value) > amount * 5);
+}
+
 function fxUsdAmount(amounts: number[]): number | null {
   let best: { usd: number; kes: number } | null = null;
   for (let index = 0; index < amounts.length - 1; index += 1) {
     const usd = amounts[index];
     const kes = amounts[index + 1];
-    if (!(usd > 0) || !(kes > usd)) continue;
+    if (!(usd >= 20) || !(kes >= 2000) || !(kes > usd)) continue;
     const ratio = kes / usd;
     if (ratio >= 100 && ratio <= 200) {
       if (!best || kes > best.kes) best = { usd, kes };
@@ -158,6 +174,11 @@ function amountForCurrency(line: string, currency: InvoiceCurrency | null): numb
   return tokens[tokens.length - 1];
 }
 
+function amountOnlyLine(line: string): boolean {
+  const letters = line.replace(/[^A-Za-z]/g, "");
+  return moneyTokens(line).length > 0 && letters.length <= 6;
+}
+
 function nearbyAmount(lines: string[], index: number, currency: InvoiceCurrency | null): number | null {
   const same = amountForCurrency(lines[index] || "", currency);
   if (same != null) return same;
@@ -166,6 +187,7 @@ function nearbyAmount(lines: string[], index: number, currency: InvoiceCurrency 
     if (!next) continue;
     if (RATE_LINE.test(next) || IGNORE_TOTAL.test(next) || BANKISH.test(next) || TAX_PAGE.test(next)) continue;
     if (PAYABLE_TOTAL.test(next) || DEPOSIT_CHARGE.test(next)) continue;
+    if (!amountOnlyLine(next) && !/^(?:USD|US\$|KES|KSH)\s+[0-9]/i.test(next)) continue;
     const amount = amountForCurrency(next, currency);
     if (amount != null) return amount;
   }
@@ -193,18 +215,34 @@ function detectCurrency(lines: string[], hint?: InvoiceCurrency | null): { curre
   return { currency: list.length === 1 ? list[0] : hint ?? null, found: list };
 }
 
+function usdFromKesGross(lines: string[]): number | null {
+  const text = lines.join("\n");
+  const rateMatch = text.match(/\brate\s+of\s+exchange\s+([0-9]+(?:\.[0-9]+)?)/i);
+  const grossMatch = text.match(/\bgross\s+amount\s+([0-9,]+\.\d{2})/i);
+  if (!rateMatch || !grossMatch) return null;
+  const rate = Number(rateMatch[1]);
+  const gross = Number(grossMatch[1].replace(/,/g, ""));
+  if (!(rate >= 100 && rate <= 200) || !(gross > 0)) return null;
+  const usd = roundMoney(gross / rate);
+  if (!(usd >= 20 && usd < 100000)) return null;
+  if (Math.abs(usd * rate - gross) > 1) return null;
+  return usd;
+}
+
 function findTotal(lines: string[], currency: InvoiceCurrency | null): { amount: number | null; currency: InvoiceCurrency | null } {
   const ranked: { amount: number; currency: InvoiceCurrency | null; rank: number }[] = [];
   lines.forEach((line, index) => {
     if (SUBTOTAL.test(line) || DEPOSIT_CHARGE.test(line) || BANKISH.test(line) || RATE_LINE.test(line) || TAX_PAGE.test(line)) return;
+    if (TOTAL_HEADER.test(line) && moneyTokens(line).length === 0) return;
     if (IGNORE_TOTAL.test(line) && !PAYABLE_TOTAL.test(line)) return;
-    const strong = PAYABLE_TOTAL.test(line);
-    const plain = PLAIN_TOTAL.test(line) && !/\btotal\s+(?:vat|tax|dkk)/i.test(line);
+    const strong = PAYABLE_TOTAL.test(line) && !/\btotal\s+payable\s+amounts\b/i.test(line);
+    const plain = PLAIN_TOTAL.test(line) && !/\btotal\s+(?:vat|tax|dkk|charges|net)\b/i.test(line);
     const usdBare = /^USD\s+[0-9,]+\.\d{2}\b/i.test(line) && moneyTokens(line).length >= 1;
     if (!strong && !plain && !usdBare) return;
     const amount = nearbyAmount(lines, index, currency);
     if (amount == null) return;
     if (currency === "USD" && amount >= 100000) return;
+    if (currency === "USD" && mangledKesDollar(amount, lines.join("\n"))) return;
     const rank = /\btotal\s+payable\b|\bgrand\s+total\b|\btotal\s+usd\b|\btotal\s+estimated\s+charges\b/i.test(line) ? 3 : strong || usdBare ? 2 : 1;
     ranked.push({ amount, currency: currenciesOnLine(line)[0] || currency, rank });
   });
@@ -242,18 +280,15 @@ function readDeposit(lines: string[], currency: InvoiceCurrency | null, total: n
     if (/\bwould\s+be\s+collected\b/i.test(line) || /\bper\s+container\b/i.test(line) && !moneyTokens(line).length) return;
     sawCharge = true;
     const tokens = moneyTokens(line).map((token) => token.amount);
+    if (!tokens.length) return;
     const paired = currency === "USD" ? fxUsdAmount(tokens) : null;
-    const amount = paired ?? (tokens.length > 1 ? Math.max(...tokens) : amountForCurrency(line, currency) ?? nearbyAmount(lines, index, currency));
+    const amount = paired ?? (tokens.length > 1 ? Math.max(...tokens) : amountForCurrency(line, currency));
     if (amount != null && amount > 0) hits.push(amount);
   });
 
   if (!sawCharge) return { amount: 0, excluded: false, unclear: false };
   if (!hits.length) return { amount: null, excluded: false, unclear: true };
-  const unique = [...new Set(hits)];
-  const amount = unique.length === 1 ? unique[0] : Math.max(...unique);
-  if (unique.length > 1 && unique.every((value) => value !== amount && Math.abs(value - amount) > 0.05) && unique.length > 2) {
-    return { amount: null, excluded: false, unclear: true };
-  }
+  const amount = roundMoney(hits.reduce((sum, value) => sum + value, 0));
   if (total != null && amount > total + 0.05) return { amount, excluded: true, unclear: false };
   return { amount, excluded: false, unclear: false };
 }
@@ -279,12 +314,19 @@ function parseOneInvoice(text: string, hint?: InvoiceCurrency | null): ParsedShi
   const textLength = cleaned.replace(/\s+/g, "").length;
   if (textLength < 12 || lines.length === 0) return emptyParsed("The shipping invoice could not be read.", textLength);
   if (TAX_PAGE.test(cleaned) && !/\btotal\s+payable\s+amount\b/i.test(cleaned)) return emptyParsed("Tax reporting pages are ignored.", textLength);
-  if (/\bpage\s+[2-9]\s+of\s+[2-9]\b/i.test(cleaned) && !PAYABLE_TOTAL.test(cleaned) && !/^USD\s+[0-9,]+\.\d{2}/im.test(cleaned)) {
+  if (/\bpage\s+[2-9]\s+of\s+[2-9]\b/i.test(cleaned) && !/\btotal\s+payable\s+amount\b|\bgrand\s+total\b|\btotal\s+usd\b|\btotal\s+amount\s+[0-9]/i.test(cleaned) && !/^USD\s+[0-9,]+\.\d{2}/im.test(cleaned)) {
     return emptyParsed("Continuation pages without a payable total are ignored.", textLength);
   }
 
   const detected = detectCurrency(lines, hint);
   const totalHit = findTotal(lines, detected.currency);
+  if (totalHit.amount == null && (detected.currency === "USD" || detected.currency == null)) {
+    const recovered = usdFromKesGross(lines);
+    if (recovered != null) {
+      totalHit.amount = recovered;
+      totalHit.currency = "USD";
+    }
+  }
   const currency = totalHit.currency || detected.currency;
   const deposit = readDeposit(lines, currency, totalHit.amount);
   const readable = totalHit.amount != null;
@@ -312,7 +354,7 @@ function parseOneInvoice(text: string, hint?: InvoiceCurrency | null): ParsedShi
     currency,
     currenciesFound: detected.found,
     deposit: depositStatus === "FOUND" || depositStatus === "EXCLUDED" ? deposit.amount : depositStatus === "ABSENT" ? 0 : null,
-    depositStatus: readable ? depositStatus : "UNCLEAR",
+    depositStatus: readable || depositStatus === "FOUND" || depositStatus === "EXCLUDED" ? depositStatus : "UNCLEAR",
     depositIncluded,
     invoiceCount: readable ? 1 : 0,
     note,
@@ -349,11 +391,23 @@ function combineInvoices(parsed: ParsedShippingInvoice[]): ParsedShippingInvoice
   };
 }
 
+function withCarriedDeposit(invoice: ParsedShippingInvoice, pages: ParsedShippingInvoice[]): ParsedShippingInvoice {
+  if (invoice.depositStatus === "FOUND" || invoice.depositStatus === "UNCLEAR") return invoice;
+  const carried = pages.find((page) => !page.readable && page.depositStatus === "FOUND" && page.deposit != null && invoice.total != null && page.deposit <= invoice.total + 0.05);
+  if (!carried || carried.deposit == null) return invoice;
+  return {
+    ...invoice,
+    deposit: carried.deposit,
+    depositStatus: "FOUND",
+    depositIncluded: true,
+    note: "Container Deposit Charges were read from a charged invoice line.",
+  };
+}
+
 export function parseShippingInvoiceText(text: string, preferredCurrency?: InvoiceCurrency | null): ParsedShippingInvoice {
   const pages = invoicePages(text);
-  const parsedPages = pages
-    .map((page) => parseOneInvoice(page, preferredCurrency))
-    .filter((row) => row.readable && row.total != null);
+  const pageParses = pages.map((page) => parseOneInvoice(page, preferredCurrency));
+  const parsedPages = pageParses.filter((row) => row.readable && row.total != null);
   if (parsedPages.length <= 1) {
     const invoiceNos = [...text.matchAll(/\binvoice\s*(?:no\.?|number|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9/-]{2,})/gi)]
       .map((match) => match[1].toUpperCase())
@@ -367,8 +421,8 @@ export function parseShippingInvoiceText(text: string, preferredCurrency?: Invoi
   }
   const uniquePages = parsedPages.filter((row, index, all) => all.findIndex((other) => other.total === row.total && other.deposit === row.deposit) === index);
   if (uniquePages.length > 1) return combineInvoices(uniquePages);
-  if (uniquePages.length === 1) return uniquePages[0];
-  if (parsedPages.length === 1) return parsedPages[0];
+  if (uniquePages.length === 1) return withCarriedDeposit(uniquePages[0], pageParses);
+  if (parsedPages.length === 1) return withCarriedDeposit(parsedPages[0], pageParses);
   return parseOneInvoice(text, preferredCurrency);
 }
 
@@ -379,6 +433,12 @@ export function expectedFromInvoice(parsed: ParsedShippingInvoice): number | nul
   const expected = roundMoney(parsed.total - deposit);
   if (expected < 0) return null;
   return expected;
+}
+
+function amountsAgree(typed: number, expected: number, currency: InvoiceCurrency): boolean {
+  if (Math.abs(roundMoney(typed - expected)) <= 0.009) return true;
+  if (currency !== "USD" || !Number.isInteger(typed)) return false;
+  return typed === Math.floor(expected + 1e-9) || typed === Math.ceil(expected - 1e-9);
 }
 
 function convertAmount(amount: number, from: InvoiceCurrency, to: InvoiceCurrency, fxRate: number): number {
@@ -463,13 +523,22 @@ export function compareShippingInvoice(input: {
 
   let conversionNote = "";
   let expected = expectedInvoice;
-  if (input.parsed.currency !== typedCurrency) {
-    expected = convertAmount(expectedInvoice, input.parsed.currency, typedCurrency, fxRate);
-    conversionNote = `Invoice amounts are ${input.parsed.currency}. Compared in ${typedCurrency} using 1 USD = ${fxRate} KSH.`;
+  const invoiceCurrency = input.parsed.currency;
+  if (invoiceCurrency !== typedCurrency) {
+    expected = convertAmount(expectedInvoice, invoiceCurrency, typedCurrency, fxRate);
+    conversionNote = `Invoice amounts are ${invoiceCurrency}. Compared in ${typedCurrency} using 1 USD = ${fxRate} KSH.`;
+  }
+
+  const invoiceCurrencyMatch = amountsAgree(typedAmount, expectedInvoice, invoiceCurrency);
+  const convertedMatch = amountsAgree(typedAmount, expected, typedCurrency);
+  if (!convertedMatch && invoiceCurrency !== typedCurrency && invoiceCurrencyMatch) {
+    expected = expectedInvoice;
+    conversionNote = `The typed amount matches the invoice amount in ${invoiceCurrency}. The payment currency is ${typedCurrency}.`;
   }
 
   const difference = roundMoney(typedAmount - expected);
-  const match = Math.abs(difference) <= 0.009;
+  const match = convertedMatch || (invoiceCurrency !== typedCurrency && invoiceCurrencyMatch);
+  const rounded = match && Math.abs(difference) > 0.009;
   const depositBit = input.parsed.depositStatus === "FOUND"
     ? "Expected amount is invoice total minus charged Container Deposit Charges."
     : input.parsed.depositStatus === "EXCLUDED"
@@ -483,7 +552,7 @@ export function compareShippingInvoice(input: {
     expected,
     difference,
     conversionNote,
-    note: `${match ? "The typed amount matches the shipping invoice." : "The typed amount does not match the shipping invoice."} ${depositBit}${multi}`.trim(),
+    note: `${match ? (rounded ? "The typed whole-dollar amount matches the shipping invoice rounded to a whole dollar." : "The typed amount matches the shipping invoice.") : "The typed amount does not match the shipping invoice."} ${depositBit}${multi}`.trim(),
   };
 }
 
