@@ -270,7 +270,7 @@ function GateOutBoard({ passes, canConfirm, back }: { passes: FieldGatePassView[
                   <tr key={line.lineId}>
                     <td>{line.blNumber}</td>
                     <td>{line.container || "Loose cargo"}</td>
-                    <td>{line.consignee}</td>
+                    <td className="consignee-cell">{line.consignee}</td>
                     <td className="destination-cell">{line.destination}</td>
                     <td>{line.truck || "—"}</td>
                     <td>{line.gatedOut ? "Out" : "Waiting"}</td>

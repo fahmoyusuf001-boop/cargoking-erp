@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -310,7 +310,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
         blId: loading.bl.id,
         blNumber: displayBlNumber(loading.bl.blNumber),
         client: fieldClientName({ officeClient: loading.bl.officeClient, officeClientOther: loading.bl.officeClientOther, clientName: loading.bl.client.name }),
-        consignee: fieldConsigneeName(loading.bl.consignee.name),
+        consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
         destination: destinationLabel(loading.bl.finalDestinationTown),
         container: line.containerNumber,
         truck: line.plate,
@@ -358,7 +358,7 @@ export async function gatePassDocument(id: string) {
       return rows.map((line) => ({
         blNumber: displayBlNumber(loading.bl.blNumber),
         container: line.containerNumber,
-        consignee: fieldConsigneeName(loading.bl.consignee.name),
+        consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
         destination: destinationLabel(loading.bl.finalDestinationTown),
         truck: line.plate,
         notes: "",

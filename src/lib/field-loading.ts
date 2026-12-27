@@ -121,6 +121,20 @@ export function fieldConsigneeName(name: string | null | undefined): string {
   return cleaned || "—";
 }
 
+/** Last three digits of a BL, keeping leading zeros. A shorter BL keeps every digit it has. */
+export function blLastDigits(blNumber: string | null | undefined, count = 3): string {
+  const digits = displayBlNumber(blNumber).replace(/\D+/g, "");
+  if (!digits) return "";
+  return digits.slice(-count);
+}
+
+/** Gate pass Consignee cell: stored name plus the BL suffix. Stored consignee data is unchanged. */
+export function gatePassConsigneeLabel(consignee: string | null | undefined, blNumber: string | null | undefined): string {
+  const name = fieldConsigneeName(consignee);
+  const suffix = blLastDigits(blNumber);
+  return suffix ? `${name} ${suffix}` : name;
+}
+
 /** Drop a leading or trailing comma or space. The stored BL number is left as it is. */
 export function displayBlNumber(value: string | null | undefined): string {
   const cleaned = (value || "").replace(/^[\s,;:.|/\\_-]+|[\s,;:.|/\\_-]+$/g, "");

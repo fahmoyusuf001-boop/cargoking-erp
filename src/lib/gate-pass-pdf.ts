@@ -32,7 +32,7 @@ const LINE = "#d5e1ee";
 const COLS = [
   { key: "blNumber", label: "BL Number", weight: 1.15 },
   { key: "container", label: "Container", weight: 1.25 },
-  { key: "consignee", label: "Consignee", weight: 1.05 },
+  { key: "consignee", label: "Consignee", weight: 1.28 },
   { key: "destination", label: "Destination", weight: 1 },
   { key: "truck", label: "Truck / Trailer", weight: 1 },
   { key: "notes", label: "Notes", weight: 0.7 },

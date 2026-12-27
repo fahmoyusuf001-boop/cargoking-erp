@@ -16,7 +16,7 @@ vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, blLastDigits, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { GATE_PASS_TITLE, gatePassPdf } from "@/lib/gate-pass-pdf";
 import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
@@ -422,6 +422,14 @@ describe("delivery gate pass", () => {
     expect(gatePassReference("2026-12-26", 1)).toBe("CGP-20261226-001");
     expect(gatePassFileName("CGP-20261226-001")).toBe("CARGOKING DELIVERY GATE PASS CGP-20261226-001.pdf");
     expect(gatePassLocationLabel({ key: "foc", label: "FOC" })).toBe("FOCUS CFS");
+    expect(blLastDigits("280409351")).toBe("351");
+    expect(blLastDigits("142654190051")).toBe("051");
+    expect(blLastDigits("BL-12")).toBe("12");
+    expect(blLastDigits("FOCUS-CFS")).toBe("");
+    expect(gatePassConsigneeLabel("Rongtai", "280409351")).toBe("Rongtai 351");
+    expect(gatePassConsigneeLabel("  ", "142654190051")).toBe("— 051");
+    expect(gatePassConsigneeLabel("Northline", "SHORT")).toBe("Northline");
+    expect(fieldConsigneeName("Rongtai")).toBe("Rongtai");
   });
 
   it("prints a portrait CARGOKING DELIVERY GATE PASS that opens as a PDF", async () => {
@@ -432,14 +440,14 @@ describe("delivery gate pass", () => {
       preparedBy: "Screen Admin",
       notes: "Load in the order listed. Ground team to sign after loading.",
       lines: [
-        { blNumber: "FOCUS-CFS-1", container: "MRKU2462735", consignee: "RONGTAI", destination: "NAIROBI", truck: "KDA 101A", notes: "" },
-        { blNumber: "FOCUS-CFS-1", container: "MRKU6910423", consignee: "RONGTAI", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
-        { blNumber: "FOCUS-CFS-2", container: "TGHU1602906", consignee: "MILKY", destination: "ELDORET", truck: "KDB 201C", notes: "" },
-        { blNumber: "FOCUS-CFS-2", container: "SUDU7434184", consignee: "MILKY", destination: "ELDORET", truck: "KDB 202D", notes: "" },
-        { blNumber: "FOCUS-CFS-3", container: "OOLU0531940", consignee: "FULLZE", destination: "NAKURU", truck: "KDC 301E", notes: "" },
-        { blNumber: "FOCUS-CFS-3", container: "CSLU1842639", consignee: "FULLZE", destination: "NAKURU", truck: "KDC 302F", notes: "" },
-        { blNumber: "FOCUS-CFS-4", container: "TEMU8013389", consignee: "NORTHLINE", destination: "MOMBASA", truck: "KDD 401G", notes: "" },
-        { blNumber: "FOCUS-CFS-4", container: "MSKU7327238", consignee: "NORTHLINE", destination: "MOMBASA", truck: "KDD 402H", notes: "" },
+        { blNumber: "280409351", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", notes: "" },
+        { blNumber: "280409351", container: "MRKU6910423", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
+        { blNumber: "280409862", container: "TGHU1602906", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 201C", notes: "" },
+        { blNumber: "280409862", container: "SUDU7434184", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 202D", notes: "" },
+        { blNumber: "280409047", container: "OOLU0531940", consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 301E", notes: "" },
+        { blNumber: "280409047", container: "CSLU1842639", consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 302F", notes: "" },
+        { blNumber: "280409193", container: "TEMU8013389", consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 401G", notes: "" },
+        { blNumber: "280409193", container: "MSKU7327238", consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 402H", notes: "" },
       ],
     });
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
@@ -448,6 +456,32 @@ describe("delivery gate pass", () => {
     const size = doc.getPages()[0].getSize();
     expect(size.height).toBeGreaterThan(size.width);
     expect(GATE_PASS_TITLE).toBe("CARGOKING DELIVERY GATE PASS");
+    const { execFileSync } = await import("child_process");
+    const { mkdtempSync, writeFileSync } = await import("fs");
+    const { tmpdir } = await import("os");
+    const { join } = await import("path");
+    const file = join(mkdtempSync(join(tmpdir(), "gate-pass-")), "pass.pdf");
+    writeFileSync(file, pdf);
+    const text = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
+    expect(text).toContain("280409351");
+    expect(text).toContain("RONGTAI 351");
+    expect(text).toContain("FULLZE 047");
+    const longPdf = await gatePassPdf({
+      reference: "CGP-20261226-003",
+      location: "FOCUS CFS",
+      preparedAt: new Date("2026-12-26T19:48:00.000Z"),
+      preparedBy: "Screen Admin",
+      notes: "",
+      lines: [
+        { blNumber: "280409351", container: "", consignee: "RONGTAI INTERNATIONAL COMMODITIES LIMITED 351", destination: "NAIROBI", truck: "KDA 101A", notes: "" },
+      ],
+    });
+    const longFile = join(mkdtempSync(join(tmpdir(), "gate-pass-long-")), "pass.pdf");
+    writeFileSync(longFile, longPdf);
+    const longText = execFileSync("pdftotext", ["-layout", longFile, "-"], { encoding: "utf8" });
+    expect(longText).toContain("351");
+    expect(longText).toContain("Loose cargo");
+    expect(longText).toContain("280409351");
     const long = await gatePassPdf({
       reference: "CGP-20261226-002",
       location: "FOCUS CFS",
