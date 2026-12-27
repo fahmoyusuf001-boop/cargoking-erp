@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
 
-export function TruckPick({ index, trucks }: { index: number; trucks: { id: string; plate: string; label: string }[] }) {
-  const [mode, setMode] = useState<"registered" | "other">("registered");
+export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
+  const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<{ id: string; plate: string } | null>(null);
+  const [picked, setPicked] = useState<{ id: string; plate: string } | null>(initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
   const matches = useMemo(() => {
     const key = plateKey(query);
     if (!key) return [];
@@ -44,7 +44,7 @@ export function TruckPick({ index, trucks }: { index: number; trucks: { id: stri
           )}
         </>
       ) : (
-        <OtherTruckFields index={index} />
+        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} />
       )}
     </div>
   );
@@ -55,9 +55,9 @@ function plateMessage(value: string): string {
   return otherTruckPlateIssue(value) || "";
 }
 
-function OtherTruckFields({ index }: { index: number }) {
+function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [plate, setPlate] = useState("");
+  const [plate, setPlate] = useState(initialPlate);
   const [tried, setTried] = useState(false);
   const issue = plateMessage(plate);
   useEffect(() => {
@@ -97,9 +97,11 @@ function OtherTruckFields({ index }: { index: number }) {
         />
       </label>
       {shown ? <p className="flash bad" id={`truck-plate-${index}`} role="alert">{shown === "Truck plate is required" ? `${shown}. ${OTHER_TRUCK_PLATE_MESSAGE}` : shown}</p> : null}
-      <label className="field">Truck owner
-        <input name={`owner_${index}`} placeholder="Owner name / company" />
-      </label>
+      {hideOwner ? null : (
+        <label className="field">Truck owner
+          <input name={`owner_${index}`} defaultValue={initialOwner} placeholder="Owner name / company" />
+        </label>
+      )}
     </>
   );
 }

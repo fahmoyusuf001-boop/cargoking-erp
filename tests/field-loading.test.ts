@@ -5,25 +5,26 @@ vi.mock("@/lib/prisma", () => ({
     billOfLading: { findUnique: vi.fn(), findMany: vi.fn() },
     fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
     fieldLoadingTruck: { update: vi.fn() },
-    fieldGatePass: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
+    fieldGatePass: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), update: vi.fn() },
+    driver: { create: vi.fn(), update: vi.fn() },
     fieldGateTruckChange: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
     fieldDoFollowUp: { create: vi.fn() },
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
-    truck: { findMany: vi.fn() },
+    truck: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 
 import { writeAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { alreadyLoadedIssue, awaitingPdfSections, blLastDigits, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, driverPhoneDisplay, driverTelHref, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, awaitingPdfSections, blLastDigits, confirmLoadingIssues, containerSelectionIssue, containerSummary, containerSummaryParts, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, doIssued, doIssuedOnDeliveryTab, driverPhoneDisplay, driverTelHref, entryRegistered, fieldClearancePlace, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldLoadingTab, fieldPdfColumnWidths, fieldPdfFontSize, fieldPdfTitle, fieldRowMatches, fieldShippingLine, fieldTripMismatch, fieldYardMatches, fieldYardTabs, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, isOtherTruck, loadCovered, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, nextFieldPanel, normalizeOtherTruckPlate, openContainerNumbers, otherTruckPlateIssue, plannedCovered, queueBucket, splitContainerWeightLabel, truckChoiceIssue, truckRecordText, trucksFromFields, unregisteredTruckIssue, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { GATE_PASS_TITLE, gatePassPdf } from "@/lib/gate-pass-pdf";
 import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/field-loading-pdf";
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
-import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
-import { confirmFieldLoading, confirmGateOut, decideGateTruckChange, logDoFollowUp, requestGateTruckChange, undoFieldLoading } from "@/server/field-loading";
+import { canConfirmFieldLoading, canEditFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
+import { confirmFieldLoading, confirmGateOut, decideGateTruckChange, editFieldLoading, logDoFollowUp, requestGateTruckChange, undoFieldLoading } from "@/server/field-loading";
 
 const ready = {
   id: "bl1",
@@ -436,6 +437,11 @@ describe("delivery gate pass", () => {
     expect(driverPhoneDisplay("0712345678")).toBe("0712345678");
     expect(driverTelHref("0712 345 678")).toBe("tel:0712345678");
     expect(driverTelHref("—")).toBeNull();
+    expect(fieldDriverPhone("0712999000", "0712000101")).toBe("0712999000");
+    expect(fieldDriverPhone("", "0712000101")).toBe("0712000101");
+    expect(canEditFieldLoading(makePrincipal(["DELIVERY"]))).toBe(false);
+    expect(canEditFieldLoading(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canEditFieldLoading(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
   });
 
   it("prints a portrait CARGOKING DELIVERY GATE PASS that opens as a PDF", async () => {
@@ -600,5 +606,55 @@ describe("delivery gate pass", () => {
       where: { id: "line1" },
       data: expect.objectContaining({ plate: "KDA 202B", truckId: "t2" }),
     });
+  });
+
+  it("lets Admin add a driver number without changing Gate Out, and refuses other users", async () => {
+    const loading = {
+      id: "load1",
+      loadedOn: new Date("2026-12-26T12:00:00.000Z"),
+      loadedByName: "Hassan Ali",
+      notes: "Load carefully",
+      transportCompany: "",
+      trucks: "TEMU1 KDA 101A",
+      gateOutAt: null,
+      gatePassId: "pass1",
+      bl: { id: "bl1", blNumber: "280409351" },
+      gatePass: { id: "pass1", notes: "Load carefully", reference: "CGP-20261227-001" },
+      lines: [{ id: "line1", containerNumber: "TEMU1", plate: "KDA 101A", truckId: "t1", ownerName: "", ownerPhone: "", source: "REGISTERED", gateOutAt: null, truck: { id: "t1", ownerName: null, ownerPhone: null, driverId: null, driver: null } }],
+    };
+    vi.mocked(prisma.fieldLoading.findUnique).mockResolvedValue(loading as never);
+    vi.mocked(prisma.fieldGateTruckChange.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t1", registration: "KDA 101A" }] as never);
+    vi.mocked(prisma.fieldLoadingTruck.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.fieldLoading.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.fieldGatePass.update).mockResolvedValue({} as never);
+    vi.mocked(writeAudit).mockResolvedValue(undefined as never);
+    await expect(editFieldLoading(makePrincipal(["DELIVERY"], { id: "do-1" }), { loadingId: "load1", lineId: "line1", loadedOn: "2026-12-26", loadedByName: "Hassan Ali", phone_0: "0712555000" })).rejects.toThrow(/Admin or Super Admin/);
+    await editFieldLoading(makePrincipal(["OWNER"], { id: "admin-1", name: "Admin" }), {
+      loadingId: "load1",
+      lineId: "line1",
+      loadedOn: "2026-12-26",
+      loadedByName: "Hassan Ali",
+      notes: "Load carefully",
+      transportCompany: "",
+      passNotes: "Load carefully",
+      truckMode_0: "registered",
+      truck_0: "KDA 101A",
+      truckId_0: "t1",
+      owner_0: "CargoKing",
+      phone_0: "0712555000",
+    });
+    expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({
+      where: { id: "line1" },
+      data: expect.objectContaining({ ownerPhone: "0712555000", plate: "KDA 101A" }),
+    });
+    expect(prisma.fieldLoadingTruck.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ gateOutAt: expect.anything() }) }));
+    expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "UPDATE",
+      entity: "FieldLoading",
+      before: expect.objectContaining({ ownerPhone: "", plate: "KDA 101A" }),
+      after: expect.anything(),
+    }));
   });
 });

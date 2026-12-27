@@ -3,6 +3,7 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { ContainerSummaryText } from "@/components/container-summary";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
+import { FieldLoadingEdit } from "@/components/field-loading-edit";
 import { FieldLoadingPlan } from "@/components/field-loading-plan";
 import { DriverPhone } from "@/components/driver-phone";
 import { GateOutBoard } from "@/components/gate-out-board";
@@ -12,7 +13,7 @@ import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { daysSinceDo, fieldLoadingTab, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
-import { canConfirmFieldLoading, canDecideGateTruckChange, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
+import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fieldStaff, fieldTruckChoices, listFieldLoading, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
 
@@ -37,8 +38,8 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const yard = (query.yard || "").trim();
   const [{ awaiting, pending, gateOut, gateDone, delivered }, staff, trucks] = await Promise.all([
     listFieldLoading(),
-    canConfirmFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
-    canConfirmFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
+    canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
+    canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
   ]);
   const queue = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const passSource = tab === "gateout" ? gateOut : [];
@@ -53,6 +54,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const canConfirm = canConfirmFieldLoading(user);
   const canUndo = canUndoFieldLoading(user);
   const canDecideTruck = canDecideGateTruckChange(user);
+  const canEdit = canEditFieldLoading(user);
   const queryOf = (next: { tab?: typeof tab; yard?: string }) => {
     const params = new URLSearchParams();
     const nextTab = next.tab ?? tab;
@@ -145,7 +147,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           printQuery={printParams.toString()}
         />
       ) : tab === "gateout" ? (
-        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} trucks={trucks} back={back} printQuery={printParams.toString()} />
+        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} canEdit={canEdit} staff={staff} trucks={trucks} back={back} printQuery={printParams.toString()} />
       ) : (
         <div className="table-scroll">
           {tab === "awaiting" ? (
@@ -224,7 +226,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
               </tbody>
             </table>
           ) : (
-            <DeliveredTable rows={shown} canUndo={canUndo} back={back} done={gateDone} />
+            <DeliveredTable rows={shown} canUndo={canUndo} canEdit={canEdit} staff={staff} trucks={trucks} back={back} done={gateDone} />
           )}
         </div>
       )}
@@ -246,7 +248,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   );
 }
 
-function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; canUndo: boolean; back: string; done: FieldGatePassView[] }) {
+function DeliveredTable({ rows, canUndo, canEdit, staff, trucks, back, done }: { rows: FieldQueueRow[]; canUndo: boolean; canEdit: boolean; staff: { id: string; name: string }[]; trucks: { id: string; plate: string; label: string }[]; back: string; done: FieldGatePassView[] }) {
   return (
     <>
       {done.length ? (
@@ -281,7 +283,7 @@ function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; 
             <th>Confirmed by</th>
             <th>Confirmed at</th>
             <th>Gate pass</th>
-            {canUndo ? <th></th> : null}
+            {canUndo || canEdit ? <th></th> : null}
           </tr>
         </thead>
         <tbody>
@@ -303,14 +305,27 @@ function DeliveredTable({ rows, canUndo, back, done }: { rows: FieldQueueRow[]; 
               <td>{row.confirmedByName || "—"}</td>
               <td>{row.confirmedAt ? formatNairobiDateTime(row.confirmedAt) : "—"}</td>
               <td>{row.gatePassId ? <GatePassActions id={row.gatePassId} reference={row.gatePassReference} /> : "—"}</td>
-              {canUndo ? (
+              {canUndo || canEdit ? (
                 <td>
-                  <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
-                    <input type="hidden" name="action" value="undo" />
-                    <input type="hidden" name="blId" value={row.id} />
-                    <input type="hidden" name="back" value={back} />
-                    <button className="btn secondary tiny" type="submit" value="Undo loading">Undo</button>
-                  </ConfirmForm>
+                  {canEdit ? row.editLines.map((line) => (
+                    <FieldLoadingEdit
+                      key={line.lineId}
+                      line={line}
+                      label={`${row.blNumber} · ${line.container || "Loose cargo"}`}
+                      back={back}
+                      staff={staff}
+                      trucks={trucks}
+                      missingPhone={!line.driverPhone || line.driverPhone === "—"}
+                    />
+                  )) : null}
+                  {canUndo ? (
+                    <ConfirmForm action="/api/field-loading" subject={`${row.blNumber} · ${row.consignee}`}>
+                      <input type="hidden" name="action" value="undo" />
+                      <input type="hidden" name="blId" value={row.id} />
+                      <input type="hidden" name="back" value={back} />
+                      <button className="btn secondary tiny" type="submit" value="Undo loading">Undo</button>
+                    </ConfirmForm>
+                  ) : null}
                 </td>
               ) : null}
             </tr>

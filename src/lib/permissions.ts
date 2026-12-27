@@ -350,6 +350,11 @@ export function canDecideGateTruckChange(user: { email?: string | null; roleKeys
   return canUndoFieldLoading(user);
 }
 
+/** Only Admin and Super Admin can edit a saved Field Loading record, including truck owner details and driver numbers. */
+export function canEditFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  return canUndoFieldLoading(user);
+}
+
 /** Updates team, clearing officers (operations), Admin, and Super Admin can confirm a Mombasa arrival. */
 export function canConfirmVesselArrival(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
   if (!user) return false;

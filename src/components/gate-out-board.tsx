@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { DriverPhone } from "@/components/driver-phone";
+import { FieldLoadingEdit } from "@/components/field-loading-edit";
 import { GateOutChoice, TruckChangeDecision } from "@/components/gate-out-choice";
 import { GatePassActions } from "@/components/gate-pass-actions";
 import { SelectedPdfActions } from "@/components/selected-pdf-actions";
@@ -12,6 +13,8 @@ export function GateOutBoard({
   passes,
   canConfirm,
   canDecideTruck,
+  canEdit,
+  staff,
   trucks,
   back,
   printQuery,
@@ -19,6 +22,8 @@ export function GateOutBoard({
   passes: FieldGatePassView[];
   canConfirm: boolean;
   canDecideTruck: boolean;
+  canEdit: boolean;
+  staff: { id: string; name: string }[];
   trucks: { id: string; plate: string; label: string }[];
   back: string;
   printQuery: string;
@@ -89,6 +94,33 @@ export function GateOutBoard({
                     <td><DriverPhone phone={line.driverPhone} /></td>
                     <td>{line.gatedOut ? "Out" : line.pendingTruckChange ? "Waiting · truck change" : "Waiting"}</td>
                     <td>
+                      {canEdit ? (
+                        <FieldLoadingEdit
+                          line={{
+                            loadingId: line.loadingId,
+                            lineId: line.lineId,
+                            gatePassId: pass.id,
+                            container: line.container,
+                            plate: line.truck,
+                            ownerName: line.ownerName,
+                            ownerPhone: line.ownerPhone,
+                            driverPhone: line.driverPhone,
+                            source: line.source,
+                            truckId: line.truckId,
+                            loadedOn: line.loadedOn,
+                            loadedByName: line.loadedByName,
+                            transportCompany: line.transportCompany,
+                            notes: line.notes,
+                            passNotes: line.passNotes,
+                            pendingTruckChange: Boolean(line.pendingTruckChange),
+                          }}
+                          label={`${line.blNumber} · ${line.container || "Loose cargo"}`}
+                          back={back}
+                          staff={staff}
+                          trucks={trucks}
+                          missingPhone={!line.driverPhone || line.driverPhone === "—"}
+                        />
+                      ) : null}
                       {line.pendingTruckChange && canDecideTruck ? <TruckChangeDecision requestId={line.pendingTruckChange.id} back={back} /> : null}
                       {canConfirm && !line.gatedOut ? (
                         <GateOutChoice

@@ -1,9 +1,9 @@
 import { cache } from "react";
 import type { Principal } from "@/lib/permissions";
-import { canConfirmFieldLoading, canDecideGateTruckChange, canUndoFieldLoading } from "@/lib/permissions";
+import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -67,6 +67,7 @@ export type FieldQueueRow = {
   loadedByName: string;
   trucks: string;
   truckLines: { plate: string; ownerName: string; source: string; truckId: string | null; driverPhone: string }[];
+  editLines: FieldLoadingEditLine[];
   notes: string;
   transportCompany: string;
   confirmedByName: string;
@@ -112,7 +113,7 @@ function toRow(bl: {
   containers: { number: string; size?: string | null; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
-  fieldLoadings: { loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { containerNumber: string; plate: string; ownerName?: string | null; ownerPhone?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null; truck?: { driver?: { phone: string | null } | null } | null }[] }[];
+  fieldLoadings: { id: string; loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { id: string; containerNumber: string; plate: string; ownerName?: string | null; ownerPhone?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null; truck?: { driver?: { phone: string | null } | null } | null }[] }[];
 }, today: string): FieldQueueRow {
   const numbers = bl.containers.map((container) => container.number);
   const weightOf = (number: string) => bl.containers.find((container) => container.number === number)?.weightKg;
@@ -162,8 +163,26 @@ function toRow(bl: {
       ownerName: line.ownerName || "",
       source: line.source || "",
       truckId: line.truckId ?? null,
-      driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || line.ownerPhone),
+      driverPhone: fieldDriverPhone(line.ownerPhone, line.truck?.driver?.phone),
     })).filter((line) => line.plate)),
+    editLines: loadings.flatMap((loading) => (loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, ownerName: "", ownerPhone: "", source: "", truckId: null, truck: null }]).map((line) => ({
+      loadingId: loading.id,
+      lineId: line.id,
+      gatePassId: loading.gatePass?.id || "",
+      container: line.containerNumber,
+      plate: line.plate,
+      ownerName: line.ownerName || "",
+      ownerPhone: line.ownerPhone || "",
+      driverPhone: fieldDriverPhone(line.ownerPhone, line.truck?.driver?.phone),
+      source: line.source || "",
+      truckId: line.truckId ?? null,
+      loadedOn: isoDate(loading.loadedOn) || "",
+      loadedByName: loading.loadedByName,
+      transportCompany: loading.transportCompany,
+      notes: loading.notes,
+      passNotes: "",
+      pendingTruckChange: false,
+    }))),
     trucks: loadings.flatMap((loading) => loading.lines.map((line) => truckRecordText(line)).filter(Boolean)).join(", ") || loadings.map((loading) => loading.trucks).filter(Boolean).join("; "),
     notes: loadings.map((loading) => loading.notes).filter(Boolean).join(" · "),
     transportCompany: [...new Set(loadings.map((loading) => loading.transportCompany).filter(Boolean))].join(", "),
@@ -257,9 +276,10 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
   awaiting.sort((a, b) => (a.waitingSince || "9999").localeCompare(b.waitingSince || "9999"));
   pending.sort((a, b) => (a.doDate || "9999").localeCompare(b.doDate || "9999"));
   delivered.sort((a, b) => (b.confirmedAt?.getTime() || 0) - (a.confirmedAt?.getTime() || 0));
-  const deliveredPhones = await driverPhonesByPlate(delivered.flatMap((row) => row.truckLines.filter((line) => line.driverPhone === "—").map((line) => line.plate)));
+  const deliveredPhones = await driverPhonesByPlate(delivered.flatMap((row) => [...row.truckLines, ...row.editLines].filter((line) => line.driverPhone === "—").map((line) => line.plate)));
   for (const row of delivered) {
     row.truckLines = row.truckLines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.plate, deliveredPhones) }));
+    row.editLines = row.editLines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.plate, deliveredPhones) }));
   }
   void ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber }))).catch((error) => {
     console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
@@ -278,9 +298,36 @@ export type FieldGatePassLine = {
   container: string;
   truck: string;
   driverPhone: string;
+  ownerName: string;
+  ownerPhone: string;
+  source: string;
+  truckId: string | null;
+  loadedOn: string;
+  loadedByName: string;
+  transportCompany: string;
+  passNotes: string;
   notes: string;
   gatedOut: boolean;
   pendingTruckChange: { id: string; currentPlate: string; requestedPlate: string; reason: string; requestedByName: string } | null;
+};
+
+export type FieldLoadingEditLine = {
+  loadingId: string;
+  lineId: string;
+  gatePassId: string;
+  container: string;
+  plate: string;
+  ownerName: string;
+  ownerPhone: string;
+  driverPhone: string;
+  source: string;
+  truckId: string | null;
+  loadedOn: string;
+  loadedByName: string;
+  transportCompany: string;
+  notes: string;
+  passNotes: string;
+  pendingTruckChange: boolean;
 };
 
 export type FieldGatePassView = {
@@ -334,7 +381,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
   });
   const mapped = passes.map((pass) => {
     const lines = pass.loadings.flatMap((loading) => {
-      const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt, truck: null }];
+      const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt, truck: null, ownerName: "", ownerPhone: "", source: "", truckId: null }];
       return rows.map((line) => {
         const change = pending.find((item) => item.lineId === line.id || (!item.lineId && item.loadingId === loading.id));
         return {
@@ -347,7 +394,15 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
           destination: destinationLabel(loading.bl.finalDestinationTown),
           container: line.containerNumber,
           truck: line.plate,
-          driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || ("ownerPhone" in line ? line.ownerPhone : "")),
+          driverPhone: fieldDriverPhone("ownerPhone" in line ? line.ownerPhone : "", line.truck?.driver?.phone),
+          ownerName: ("ownerName" in line ? line.ownerName : "") || "",
+          ownerPhone: ("ownerPhone" in line ? line.ownerPhone : "") || "",
+          source: ("source" in line ? line.source : "") || "",
+          truckId: ("truckId" in line ? line.truckId : null) ?? null,
+          loadedOn: isoDate(loading.loadedOn) || "",
+          loadedByName: loading.loadedByName,
+          transportCompany: loading.transportCompany,
+          passNotes: pass.notes,
           notes: loading.notes,
           gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
           pendingTruckChange: change ? { id: change.id, currentPlate: change.currentPlate, requestedPlate: change.requestedPlate, reason: change.reason, requestedByName: change.requestedBy.name } : null,
@@ -395,7 +450,7 @@ export async function gatePassDocument(id: string) {
       consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
       destination: destinationLabel(loading.bl.finalDestinationTown),
       truck: line.plate,
-      driverPhone: driverPhoneDisplay(line.truck?.driver?.phone || ("ownerPhone" in line ? line.ownerPhone : "")),
+      driverPhone: fieldDriverPhone("ownerPhone" in line ? line.ownerPhone : "", line.truck?.driver?.phone),
       notes: "",
     }));
   }).sort((left, right) => left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container));
@@ -939,5 +994,133 @@ export async function undoFieldLoading(actor: Principal, fields: Record<string, 
       confirmedAt: row.confirmedAt.toISOString(),
     },
     after: { reason },
+  });
+}
+
+function editSnapshot(loading: { loadedOn: Date; loadedByName: string; notes: string; transportCompany: string; trucks: string; gateOutAt: Date | null }, line: { plate: string; ownerName: string; ownerPhone: string; source: string; truckId: string | null; gateOutAt: Date | null } | null, passNotes: string) {
+  return {
+    loadedOn: isoDate(loading.loadedOn),
+    loadedByName: loading.loadedByName,
+    notes: loading.notes,
+    transportCompany: loading.transportCompany,
+    trucks: loading.trucks,
+    passNotes,
+    plate: line?.plate || "",
+    ownerName: line?.ownerName || "",
+    ownerPhone: line?.ownerPhone || "",
+    source: line?.source || "",
+    truckId: line?.truckId || null,
+    gateOutAt: line?.gateOutAt || loading.gateOutAt,
+  };
+}
+
+/** Admin correction of a saved loading. Does not change Gate Out or delivery status. */
+export async function editFieldLoading(actor: Principal, fields: Record<string, string>) {
+  if (!canEditFieldLoading(actor)) throw new OfficeError("Only an Admin or Super Admin can edit a saved Field Loading record.", 403);
+  const loading = await prisma.fieldLoading.findUnique({
+    where: { id: fields.loadingId || "" },
+    include: {
+      bl: { select: { id: true, blNumber: true } },
+      gatePass: { select: { id: true, notes: true, reference: true } },
+      lines: { include: { truck: { select: { id: true, ownerName: true, ownerPhone: true, driverId: true, driver: { select: { id: true, name: true, phone: true } } } } } },
+    },
+  });
+  if (!loading) throw new OfficeError("That Field Loading record was not found", 404);
+  const lineId = (fields.lineId || "").trim();
+  const line = lineId ? loading.lines.find((item) => item.id === lineId) || null : loading.lines[0] || null;
+  if (lineId && !line) throw new OfficeError("That loading line was not found", 404);
+  const pending = await prisma.fieldGateTruckChange.findFirst({
+    where: {
+      status: "PENDING",
+      OR: [
+        ...(line ? [{ lineId: line.id }] : []),
+        { loadingId: loading.id, lineId: null },
+      ],
+    },
+  });
+  const staff = await prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true } });
+  const who = loadedByChoice(fields, staff);
+  const today = nairobiToday();
+  const issues = confirmLoadingIssues({ loadedOn: fields.loadedOn, loadedBy: who.name, today });
+  if (issues.length) throw new OfficeError(issues[0]);
+  const loadedOn = isoDate(fields.loadedOn);
+  if (!loadedOn) throw new OfficeError("Loading date is required");
+  const notes = (fields.notes || "").trim();
+  const transportCompany = (fields.transportCompany || "").trim();
+  const passNotes = (fields.passNotes || "").trim();
+  const ownerName = (fields.owner_0 || fields.ownerName || "").trim();
+  const driverPhone = (fields.phone_0 || fields.driverPhone || "").trim();
+  const updateFleet = fields.updateFleet === "yes";
+  const before = editSnapshot(loading, line, loading.gatePass?.notes || "");
+  let nextLine = line ? { plate: line.plate, truckId: line.truckId, ownerName: line.ownerName, ownerPhone: line.ownerPhone, source: line.source } : null;
+  if (line) {
+    const fleet = await prisma.truck.findMany({ select: { id: true, registration: true } });
+    const truckSubmitted = Boolean((fields.truck_0 || "").trim() || (fields.truckId_0 || "").trim() || fields.truckMode_0);
+    const samePlate = plateKey(fields.truck_0 || line.plate) === plateKey(line.plate);
+    const wanted = truckSubmitted && !(samePlate && (line.source === "OTHER" || (!line.truckId && line.ownerName)) && !(fields.owner_0 || "").trim())
+      ? truckLine(fields, "0", line.containerNumber, fleet)
+      : { containerNumber: line.containerNumber, plate: line.plate, truckId: line.truckId, ownerName: line.ownerName, ownerPhone: line.ownerPhone, source: line.source };
+    const truckChanged = plateKey(wanted.plate) !== plateKey(line.plate) || (wanted.truckId || null) !== (line.truckId || null) || wanted.source !== (line.source || "");
+    if (pending && truckChanged) throw new OfficeError("A truck change is waiting for Admin. Approve or reject it before changing the truck. You can still add the driver number and owner details.");
+    nextLine = {
+      plate: wanted.plate || line.plate,
+      truckId: wanted.truckId,
+      ownerName,
+      ownerPhone: driverPhone,
+      source: wanted.plate ? wanted.source : line.source,
+    };
+    if (!nextLine.plate) throw new OfficeError("Truck plate is required");
+    await prisma.fieldLoadingTruck.update({
+      where: { id: line.id },
+      data: {
+        plate: nextLine.plate,
+        truckId: nextLine.truckId,
+        ownerName: nextLine.ownerName,
+        ownerPhone: nextLine.ownerPhone,
+        source: nextLine.source,
+      },
+    });
+    await refreshLoadingTrucks(loading.id);
+    if (updateFleet && nextLine.truckId) {
+      const truck = await prisma.truck.findUnique({ where: { id: nextLine.truckId }, include: { driver: true } });
+      if (truck) {
+        await prisma.truck.update({
+          where: { id: truck.id },
+          data: { ownerName: ownerName || truck.ownerName, ownerPhone: driverPhone || truck.ownerPhone },
+        });
+        if (truck.driverId) {
+          await prisma.driver.update({ where: { id: truck.driverId }, data: { phone: driverPhone || truck.driver?.phone || null } });
+        } else if (driverPhone) {
+          const driver = await prisma.driver.create({ data: { name: ownerName || truck.registration, phone: driverPhone } });
+          await prisma.truck.update({ where: { id: truck.id }, data: { driverId: driver.id } });
+        }
+      }
+    }
+  }
+  await prisma.fieldLoading.update({
+    where: { id: loading.id },
+    data: {
+      loadedOn: noon(loadedOn),
+      loadedByName: who.name,
+      loadedById: who.userId,
+      notes,
+      transportCompany,
+    },
+  });
+  if (loading.gatePassId && fields.passNotes !== undefined) {
+    await prisma.fieldGatePass.update({ where: { id: loading.gatePassId }, data: { notes: passNotes } });
+  }
+  const afterLoading = await prisma.fieldLoading.findUnique({ where: { id: loading.id }, include: { lines: true, gatePass: { select: { notes: true } } } });
+  const afterLine = afterLoading?.lines.find((item) => item.id === line?.id) || null;
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "FieldLoading",
+    entityId: loading.id,
+    blId: loading.bl.id,
+    module: "TRANSPORT",
+    summary: `Field Loading edited for ${loading.bl.blNumber}${nextLine?.plate ? ` · ${nextLine.plate}` : ""}${driverPhone ? ` · driver ${driverPhone}` : ""}. Gate Out status was not changed.${updateFleet ? " Fleet truck and driver records were also updated." : " Only this loading line was updated."}`,
+    before,
+    after: afterLoading ? editSnapshot(afterLoading, afterLine, afterLoading.gatePass?.notes || "") : { driverPhone, updateFleet },
   });
 }

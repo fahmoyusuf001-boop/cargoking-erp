@@ -141,6 +141,11 @@ export function driverPhoneDisplay(phone: string | null | undefined): string {
   return cleaned || "—";
 }
 
+/** Line phone wins so an Admin can add a number for this load without changing other shipments. */
+export function fieldDriverPhone(linePhone: string | null | undefined, fleetPhone: string | null | undefined): string {
+  return driverPhoneDisplay((linePhone || "").trim() || fleetPhone);
+}
+
 export function driverTelHref(phone: string | null | undefined): string | null {
   const cleaned = (phone || "").trim();
   if (!cleaned || cleaned === "—") return null;
