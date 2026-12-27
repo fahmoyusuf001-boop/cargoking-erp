@@ -172,7 +172,9 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .gate-pass td.consignee-cell { white-space: normal; min-width: 9rem; overflow-wrap: anywhere; }
 .gate-choice { width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; }
 .gate-choice-actions { display: flex; flex-direction: column; gap: 8px; }
-.gate-choice-actions .btn, .gate-choice form .btn { width: 100%; justify-content: center; }
+.gate-choice-actions .btn, .gate-choice form > .row .btn { width: 100%; justify-content: center; }
+.gate-choice input:not([type="hidden"]) { width: 100%; border: 1px solid var(--line); background: white; border-radius: 8px; padding: 8px 10px; }
+.gate-choice .row { width: 100%; }
 .tabs.yards { margin: 8px 0 12px; }
 .tabs.yards .tab { font-size: 13px; padding: 5px 10px; }
 .tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 999px; padding: 7px 12px; text-decoration: none; font-weight: 700; font-size: 14px; }

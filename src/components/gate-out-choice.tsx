@@ -20,6 +20,7 @@ export function GateOutChoice({
   trucks,
   slipLines,
   slip,
+  slipPending,
 }: {
   gatePassId: string;
   back: string;
@@ -30,6 +31,7 @@ export function GateOutChoice({
   trucks: { id: string; plate: string; label: string }[];
   slipLines?: LineChoice[];
   slip?: boolean;
+  slipPending?: boolean;
 }) {
   const [step, setStep] = useState<"closed" | "choice" | "truck" | "pick">("closed");
   const [picked, setPicked] = useState<LineChoice | null>(lineId ? { lineId, label, truck: currentTruck, pending: Boolean(pending) } : null);
@@ -66,13 +68,17 @@ export function GateOutChoice({
                   >
                     Request to change Truck
                   </button>
-                  <form action="/api/field-loading" method="post">
-                    <input type="hidden" name="action" value="gate-out" />
-                    <input type="hidden" name="gatePassId" value={gatePassId} />
-                    {lineId ? <input type="hidden" name="lineId" value={lineId} /> : null}
-                    <input type="hidden" name="back" value={back} />
-                    <button className="btn" type="submit">Gated Out Done</button>
-                  </form>
+                  {slip && slipPending ? (
+                    <p className="flash bad">A truck change is waiting for Admin. The slip stays in Awaiting Gate Out with the original truck until that request is approved or rejected.</p>
+                  ) : (
+                    <form action="/api/field-loading" method="post">
+                      <input type="hidden" name="action" value="gate-out" />
+                      <input type="hidden" name="gatePassId" value={gatePassId} />
+                      {lineId ? <input type="hidden" name="lineId" value={lineId} /> : null}
+                      <input type="hidden" name="back" value={back} />
+                      <button className="btn" type="submit">Gated Out Done</button>
+                    </form>
+                  )}
                   <button className="btn secondary" type="button" onClick={close}>Cancel</button>
                 </div>
               </>

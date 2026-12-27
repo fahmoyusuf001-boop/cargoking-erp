@@ -276,7 +276,7 @@ function GateOutBoard({ passes, canConfirm, canDecideTruck, trucks, back }: { pa
                     <td className="destination-cell">{line.destination}</td>
                     <td>
                       {line.truck || "—"}
-                      {line.pendingTruckChange ? <div className="muted">Pending: {line.pendingTruckChange.requestedPlate} · waiting for Admin</div> : null}
+                      {line.pendingTruckChange ? <div className="muted">Pending: {line.pendingTruckChange.requestedPlate} · waiting for Admin{line.pendingTruckChange.reason ? ` · ${line.pendingTruckChange.reason}` : ""}</div> : null}
                     </td>
                     <td>{line.gatedOut ? "Out" : line.pendingTruckChange ? "Waiting · truck change" : "Waiting"}</td>
                     <td>
@@ -306,6 +306,7 @@ function GateOutBoard({ passes, canConfirm, canDecideTruck, trucks, back }: { pa
               label={pass.reference}
               currentTruck=""
               trucks={trucks}
+              slipPending={pass.lines.some((line) => !line.gatedOut && line.pendingTruckChange)}
               slipLines={pass.lines.filter((line) => !line.gatedOut).map((line) => ({
                 lineId: line.lineId,
                 label: `${line.blNumber} · ${line.container || "Loose cargo"}`,
