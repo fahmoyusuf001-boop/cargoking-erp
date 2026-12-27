@@ -35,17 +35,16 @@ export type InvoiceCheck = {
   fileName: string;
 };
 
-const PAYABLE_TOTAL = /\b(?:total\s+payable(?:\s+amount)?|grand\s+total(?:\s+amount)?(?:\s+in\s+(?:usd|kes|ksh))?|invoice\s+total|total\s+amount|amount\s+due|total\s+due|amount\s+payable|total\s+payable\s+amount|balance\s+due|net\s+amount)\b/i;
+const PAYABLE_TOTAL = /\b(?:total\s+payable(?:\s+amount)?(?:\s+(?:usd|kes|ksh))?|grand\s+total(?:\s+amount)?(?:\s+in\s+(?:usd|kes|ksh))?|invoice\s+total|total\s+amount|amount\s+due|total\s+due|amount\s+payable|balance\s+due|total\s+usd|total\s+estimated\s+charges|total\s+including\s+tax)\b/i;
 const PLAIN_TOTAL = /(?:^|\s)total(?:\s+amount)?(?:\s*:)?(?:\s|$)/i;
 const SUBTOTAL = /\bsub[-\s]?total\b/i;
-const IGNORE_TOTAL = /\b(?:tax\s+reporting|equivalent(?:\s+in)?|exchange\s+rate|in\s+dkk|dkk\s+total|vat\s+total|total\s+vat|total\s+tax)\b/i;
-const DEPOSIT_LINE = /\b(?:container|cntr|equipment)\s+deposits?(?:\s+charges?)?\b|\bdeposit\s+charges?\b/i;
-const DEPOSIT_NOTE = /\bsubject\s+to\s+container\s+deposit\b|\bdeposit\s+(?:is\s+)?(?:not\s+included|payable\s+separately|excluded)\b|\bnot\s+included\s+in\s+(?:the\s+)?(?:grand\s+)?total\b/i;
-const DEPOSIT_TARIFF = /\b(?:tariff|terms(?:\s+and\s+conditions)?|schedule\s+of\s+deposits?|deposit\s+rates?)\b/i;
-const BANKISH = /\b(?:paybill|pay\s*bill|m-?pesa|account\s+no|a\/c|iban|swift|bank|branch|sort\s+code)\b/i;
-const RATE_LINE = /\b(?:exchange\s+rate|exch(?:ange)?\.?\s*rate|roe|rate\s+of\s+exchange)\b/i;
-const DATE_LINE = /\b(?:invoice\s+date|due\s+date|dated)\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/i;
-const INVOICE_NO = /\binvoice\s*(?:no\.?|number|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9/-]{2,})/gi;
+const IGNORE_TOTAL = /\b(?:tax\s+reporting|tax\s+specification|equivalent(?:\s+in)?|exchange\s+rate|in\s+dkk|dkk\s+total|vat\s+total|total\s+vat|total\s+tax(?:es)?|total\s+net\s+amount|total\s+excluding\s+tax|net\s+amount)\b/i;
+const DEPOSIT_CHARGE = /\b(?:container|cntr|equipment)\s+deposits?(?:\s+charges?)?\b|\bdeposit\s+charges?\b/i;
+const DEPOSIT_NOTE = /\bsubject\s+to(?:\s+payment\s+of)?\s+container\s+deposit\b|\bdeposit\s+amount\s+of\b|\bdeposit\s+(?:is\s+)?(?:not\s+included|payable\s+separately|excluded)\b|\bnot\s+included\s+in\s+(?:the\s+)?(?:grand\s+)?total\b|\bwould\s+be\s+collected\b/i;
+const DEPOSIT_TARIFF = /\b(?:tariff|terms(?:\s+and\s+conditions)?|schedule\s+of\s+deposits?|deposit\s+rates?|std\s+local\s+\(container\s+deposit\))\b/i;
+const BANKISH = /\b(?:paybill|pay\s*bill|m-?pesa|account\s+no|account\s+number|a\/c|iban|swift|bank|branch|sort\s+code|vat\s+number|commercial\s+register)\b/i;
+const RATE_LINE = /\b(?:exchange\s+rate|exch(?:ange)?\.?\s*rate|roe|rate\s+of\s+exchange|invoiceex\.\s*rate)\b/i;
+const TAX_PAGE = /\btax\s+specification\b|\bonly\s+for\s+tax\s+reporting\b/i;
 
 export function normalizeInvoiceCurrency(value: string | null | undefined): InvoiceCurrency | null {
   const text = (value || "").trim().toUpperCase().replace(/[^A-Z$]/g, "");
@@ -68,6 +67,9 @@ function recoverLayout(text: string): string {
     .replace(/\u00a0/g, " ")
     .replace(/USDEquivalent/gi, "USD Equivalent")
     .replace(/KESEquivalent/gi, "KES Equivalent")
+    .replace(/Equivalentin/gi, "Equivalent in")
+    .replace(/\b\d{4}\.\d{2}\.\d{2}\b/g, " ")
+    .replace(/\b0\d{3}\.\d{2}\.\d{2}\b/g, " ")
     .replace(/(\d\.\d{2})(?=\d)/g, "$1 ")
     .replace(/(\d\.\d{2})(?=[A-Za-z])/g, "$1 ");
 }
@@ -75,22 +77,13 @@ function recoverLayout(text: string): string {
 function parseAmountToken(raw: string): number | null {
   const text = raw.replace(/\s/g, "").replace(/,/g, "");
   if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
-  if (/\.\d{3,}$/.test(raw.replace(/,/g, ""))) return null;
   const value = Number(text);
   if (!Number.isFinite(value) || value < 0) return null;
   return roundMoney(value);
 }
 
-function looksLikeYear(value: number, raw: string): boolean {
-  return !/[.,]/.test(raw) && value >= 2020 && value <= 2035;
-}
-
-function looksLikePaybill(value: number, raw: string, line: string): boolean {
-  return BANKISH.test(line) && !/[.,]/.test(raw) && value >= 10000;
-}
-
-function moneyTokens(line: string): { raw: string; amount: number; index: number }[] {
-  const found: { raw: string; amount: number; index: number }[] = [];
+function moneyTokens(line: string): { raw: string; amount: number }[] {
+  const found: { raw: string; amount: number }[] = [];
   const pattern = /([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(line))) {
@@ -98,10 +91,11 @@ function moneyTokens(line: string): { raw: string; amount: number; index: number
     if (/\d\.\d{3,}/.test(raw)) continue;
     const amount = parseAmountToken(raw);
     if (amount == null || amount <= 0) continue;
-    if (looksLikeYear(amount, raw)) continue;
-    if (looksLikePaybill(amount, raw, line)) continue;
+    if (!/[.,]/.test(raw) && amount >= 2020 && amount <= 2035) continue;
+    if (!/[.,]/.test(raw) && amount >= 100000) continue;
+    if (BANKISH.test(line) && !/[.,]/.test(raw) && amount >= 10000) continue;
     if (!/[.,]/.test(raw) && amount < 20 && !/\b(?:usd|kes|ksh)\b/i.test(line)) continue;
-    found.push({ raw, amount, index: match.index });
+    found.push({ raw, amount });
   }
   return found;
 }
@@ -113,154 +107,115 @@ function currenciesOnLine(line: string): InvoiceCurrency[] {
   return [...found];
 }
 
-function headerColumns(lines: string[]): InvoiceCurrency[] {
-  for (const line of lines) {
-    const usd = line.search(/\bUSD\b/i);
-    const kes = line.search(/\b(?:KES|KSH)\b/i);
-    if (usd >= 0 && kes >= 0) return usd < kes ? ["USD", "KSH"] : ["KSH", "USD"];
-  }
-  return [];
-}
-
-function amountForCurrency(line: string, currency: InvoiceCurrency | null, columns: InvoiceCurrency[]): number | null {
-  if (RATE_LINE.test(line) || BANKISH.test(line) || DATE_LINE.test(line) && !PAYABLE_TOTAL.test(line)) {
-    if (!PAYABLE_TOTAL.test(line) && !DEPOSIT_LINE.test(line)) return null;
-  }
-  const tokens = moneyTokens(line);
-  if (!tokens.length) return null;
-  if (currency) {
-    const labeled = currency === "USD"
-      ? [...line.matchAll(/(?:USD|US\$|\$)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})/gi)]
-      : [...line.matchAll(/(?:KSH|KES|KSHS)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})/gi)];
-    const labeledAmounts = labeled.map((match) => parseAmountToken(match[1])).filter((value): value is number => value != null && value > 0);
-    if (labeledAmounts.length) return labeledAmounts[labeledAmounts.length - 1];
-    const lineCurrencies = currenciesOnLine(line);
-    if (lineCurrencies.length && !lineCurrencies.includes(currency) && !columns.length) return null;
-    if (columns.length === 2 && tokens.length >= 2) {
-      const index = columns.indexOf(currency);
-      if (index >= 0 && tokens[index]) return tokens[index].amount;
+function fxUsdAmount(amounts: number[]): number | null {
+  let best: { usd: number; kes: number } | null = null;
+  for (let index = 0; index < amounts.length - 1; index += 1) {
+    const usd = amounts[index];
+    const kes = amounts[index + 1];
+    if (!(usd > 0) || !(kes > usd)) continue;
+    const ratio = kes / usd;
+    if (ratio >= 100 && ratio <= 200) {
+      if (!best || kes > best.kes) best = { usd, kes };
     }
   }
-  return tokens[tokens.length - 1].amount;
+  return best?.usd ?? null;
 }
 
-function nearbyAmount(lines: string[], index: number, currency: InvoiceCurrency | null, columns: InvoiceCurrency[]): number | null {
-  const same = amountForCurrency(lines[index] || "", currency, columns);
+function labeledAmount(line: string, currency: InvoiceCurrency): number | null {
+  const pattern = currency === "USD"
+    ? /(?:USD|US\$)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})|([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2})\s*(?:USD|US\$)/gi
+    : /(?:KSH|KES|KSHS)\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2}|[0-9]{2,})|([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+\.[0-9]{1,2})\s*(?:KSH|KES)/gi;
+  const amounts = [...line.matchAll(pattern)]
+    .map((match) => parseAmountToken(match[1] || match[2] || ""))
+    .filter((value): value is number => value != null && value > 0);
+  return amounts.length ? amounts[amounts.length - 1] : null;
+}
+
+function amountForCurrency(line: string, currency: InvoiceCurrency | null): number | null {
+  if ((RATE_LINE.test(line) || BANKISH.test(line)) && !PAYABLE_TOTAL.test(line) && !DEPOSIT_CHARGE.test(line)) return null;
+  const tokens = moneyTokens(line).map((token) => token.amount);
+  if (!tokens.length) return null;
+  if (currency) {
+    if (currency === "USD") {
+      const paired = fxUsdAmount(tokens);
+      if (paired != null) return paired;
+    }
+    const labeled = labeledAmount(line, currency);
+    if (labeled != null) return labeled;
+    if (currency === "KSH") {
+      const paired = fxUsdAmount(tokens);
+      if (paired != null) {
+        const kes = tokens.find((amount) => amount > paired && amount / paired >= 100 && amount / paired <= 200);
+        if (kes != null) return kes;
+      }
+    }
+    const lineCurrencies = currenciesOnLine(line);
+    if (lineCurrencies.length && !lineCurrencies.includes(currency)) return null;
+  }
+  if (tokens.length === 1) return tokens[0];
+  const paired = fxUsdAmount(tokens);
+  if (paired != null && currency !== "KSH") return paired;
+  return tokens[tokens.length - 1];
+}
+
+function nearbyAmount(lines: string[], index: number, currency: InvoiceCurrency | null): number | null {
+  const same = amountForCurrency(lines[index] || "", currency);
   if (same != null) return same;
   for (const offset of [1, 2, 3]) {
     const next = lines[index + offset];
     if (!next) continue;
-    if (RATE_LINE.test(next) || IGNORE_TOTAL.test(next) || BANKISH.test(next)) continue;
-    if (PAYABLE_TOTAL.test(next) || DEPOSIT_LINE.test(next)) continue;
-    const amount = amountForCurrency(next, currency, columns);
+    if (RATE_LINE.test(next) || IGNORE_TOTAL.test(next) || BANKISH.test(next) || TAX_PAGE.test(next)) continue;
+    if (PAYABLE_TOTAL.test(next) || DEPOSIT_CHARGE.test(next)) continue;
+    const amount = amountForCurrency(next, currency);
     if (amount != null) return amount;
   }
   return null;
 }
 
 function detectCurrency(lines: string[], hint?: InvoiceCurrency | null): { currency: InvoiceCurrency | null; found: InvoiceCurrency[] } {
+  const text = lines.join("\n");
   const found = new Set<InvoiceCurrency>();
   for (const line of lines) {
     for (const currency of currenciesOnLine(line)) found.add(currency);
-    if (/\bin\s+usd\b/i.test(line)) found.add("USD");
-    if (/\bin\s+(?:kes|ksh)\b/i.test(line) && !/equivalent/i.test(line)) found.add("KSH");
+    if (/\bin\s+usd\b|\bamount\s+usd\b|\bcurrency:\s*usd\b|\binvoice\s+currency\s+usd\b/i.test(line)) found.add("USD");
+    if (/\bin\s+(?:kes|ksh)\b|\bamount\s*\(?ksh\)?/i.test(line) && !/equivalent/i.test(line)) found.add("KSH");
   }
-  const payable = [...lines].reverse().find((line) => PAYABLE_TOTAL.test(line) && !IGNORE_TOTAL.test(line));
-  if (payable) {
-    if (/\bUSD\b/i.test(payable) || /\bin\s+usd\b/i.test(payable)) return { currency: "USD", found: [...found] };
-    if (/\b(?:KES|KSH)\b/i.test(payable) && !/equivalent/i.test(payable)) return { currency: "KSH", found: [...found] };
+  if (/\b(?:currency|invoice\s+currency)\s*:?\s*USD\b/i.test(text) || /\bUSD\s+payments\b/i.test(text)) {
+    return { currency: "USD", found: [...found, "USD"] };
+  }
+  if (/\btotal\s+payable\s+usd\b|\btotal\s+usd\b|\bgrand\s+total\s+amount\s+in\s+usd\b|\bamount\s+in\s+usd\b/i.test(text)) {
+    return { currency: "USD", found: [...found, "USD"] };
   }
   const list = [...found];
   if (list.length === 1) return { currency: list[0], found: list };
-  if (hint && found.has(hint) && list.length > 1) return { currency: hint, found: list };
-  if (found.has("USD") && /equivalent\s+in\s+(?:ksh|kes)/i.test(lines.join("\n"))) return { currency: "USD", found: list };
-  return { currency: list.length === 1 ? list[0] : null, found: list };
+  if (found.has("USD")) return { currency: "USD", found: list };
+  if (hint && found.has(hint)) return { currency: hint, found: list };
+  return { currency: list.length === 1 ? list[0] : hint ?? null, found: list };
 }
 
-function isChargeLine(line: string): boolean {
-  if (PAYABLE_TOTAL.test(line) || SUBTOTAL.test(line) || IGNORE_TOTAL.test(line) || DEPOSIT_LINE.test(line)) return false;
-  if (BANKISH.test(line) || RATE_LINE.test(line)) return false;
-  return moneyTokens(line).length > 0 && /[A-Za-z]{3,}/.test(line);
-}
-
-function chargeSum(lines: string[], currency: InvoiceCurrency | null, columns: InvoiceCurrency[], includeDeposit: boolean): number {
-  let sum = 0;
-  for (const line of lines) {
-    if (!includeDeposit && DEPOSIT_LINE.test(line)) continue;
-    if (!includeDeposit && !isChargeLine(line)) continue;
-    if (includeDeposit && !(isChargeLine(line) || DEPOSIT_LINE.test(line))) continue;
-    const amount = amountForCurrency(line, currency, columns);
-    if (amount != null) sum += amount;
-  }
-  return roundMoney(sum);
-}
-
-function nearly(a: number, b: number): boolean {
-  return Math.abs(a - b) <= 0.05;
-}
-
-type DepositHit = { amount: number | null; excluded: boolean; unclear: boolean };
-
-function readDeposit(lines: string[], currency: InvoiceCurrency | null, columns: InvoiceCurrency[], total: number | null): DepositHit {
-  const text = lines.join("\n");
-  if (DEPOSIT_NOTE.test(text)) {
-    const noteLine = lines.find((line) => DEPOSIT_NOTE.test(line) || (/container\s+deposit/i.test(line) && /subject\s+to|not\s+included/i.test(text)));
-    const amount = noteLine ? amountForCurrency(noteLine, currency, columns) ?? nearbyAmount(lines, lines.indexOf(noteLine), currency, columns) : null;
-    return { amount, excluded: true, unclear: false };
-  }
-
-  const hits: { amount: number | null; tariff: boolean }[] = [];
-  lines.forEach((line, index) => {
-    if (!DEPOSIT_LINE.test(line) && !(/\bdeposit\b/i.test(line) && /container|cntr/i.test(line))) return;
-    if (BANKISH.test(line)) return;
-    const tariff = DEPOSIT_TARIFF.test(line) || DEPOSIT_TARIFF.test(lines[index - 1] || "") || DEPOSIT_TARIFF.test(lines[index + 1] || "");
-    const tokens = moneyTokens(line).map((token) => token.amount);
-    const picked = columns.length === 2
-      ? amountForCurrency(line, currency, columns)
-      : tokens.length > 1
-        ? Math.max(...tokens)
-        : amountForCurrency(line, currency, columns) ?? nearbyAmount(lines, index, currency, columns);
-    hits.push({ amount: picked, tariff });
-  });
-
-  const charged = hits.filter((hit) => !hit.tariff);
-  if (!charged.length) return { amount: 0, excluded: false, unclear: false };
-  const readable = charged.filter((hit) => hit.amount != null && hit.amount > 0);
-  if (!readable.length) return { amount: null, excluded: false, unclear: true };
-  const amounts = [...new Set(readable.map((hit) => hit.amount as number))];
-  if (amounts.length > 1) return { amount: null, excluded: false, unclear: true };
-  const amount = amounts[0];
-  if (total != null && amount > total + 0.05) return { amount, excluded: true, unclear: false };
-  if (total != null) {
-    const withDeposit = chargeSum(lines, currency, columns, true);
-    const withoutDeposit = chargeSum(lines, currency, columns, false);
-    if (withoutDeposit > 0 && nearly(withoutDeposit, total) && !nearly(withDeposit, total)) {
-      return { amount, excluded: true, unclear: false };
-    }
-  }
-  return { amount, excluded: false, unclear: false };
-}
-
-function findTotal(lines: string[], currency: InvoiceCurrency | null, columns: InvoiceCurrency[]): { amount: number | null; currency: InvoiceCurrency | null } {
+function findTotal(lines: string[], currency: InvoiceCurrency | null): { amount: number | null; currency: InvoiceCurrency | null } {
   const ranked: { amount: number; currency: InvoiceCurrency | null; rank: number }[] = [];
   lines.forEach((line, index) => {
-    if (SUBTOTAL.test(line) || IGNORE_TOTAL.test(line) || DEPOSIT_LINE.test(line) || BANKISH.test(line) || RATE_LINE.test(line)) return;
+    if (SUBTOTAL.test(line) || DEPOSIT_CHARGE.test(line) || BANKISH.test(line) || RATE_LINE.test(line) || TAX_PAGE.test(line)) return;
+    if (IGNORE_TOTAL.test(line) && !PAYABLE_TOTAL.test(line)) return;
     const strong = PAYABLE_TOTAL.test(line);
-    const plain = PLAIN_TOTAL.test(line) && !/\btotal\s+(?:vat|tax|dkk|kes\s+equivalent)/i.test(line);
-    if (!strong && !plain) return;
-    const amount = nearbyAmount(lines, index, currency, columns);
+    const plain = PLAIN_TOTAL.test(line) && !/\btotal\s+(?:vat|tax|dkk)/i.test(line);
+    const usdBare = /^USD\s+[0-9,]+\.\d{2}\b/i.test(line) && moneyTokens(line).length >= 1;
+    if (!strong && !plain && !usdBare) return;
+    const amount = nearbyAmount(lines, index, currency);
     if (amount == null) return;
-    const lineCurrency = currenciesOnLine(line)[0] || currency;
-    ranked.push({ amount, currency: lineCurrency, rank: strong ? 2 : 1 });
+    if (currency === "USD" && amount >= 100000) return;
+    const rank = /\btotal\s+payable\b|\bgrand\s+total\b|\btotal\s+usd\b|\btotal\s+estimated\s+charges\b/i.test(line) ? 3 : strong || usdBare ? 2 : 1;
+    ranked.push({ amount, currency: currenciesOnLine(line)[0] || currency, rank });
   });
   if (!ranked.length) {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
       const next = lines[index + 1] || "";
       const standalone = moneyTokens(line);
-      if (standalone.length === 1 && /^(?:USD|KES|KSH)?\s*[0-9,]+\.\d{2}$/i.test(line.replace(/\s+/g, " ").trim())) {
-        if (/\b(?:USD|KES|KSH)\b/i.test(line) || /\b(?:USD|KES|KSH|equivalent)\b/i.test(next)) {
-          return { amount: standalone[0].amount, currency: currenciesOnLine(line)[0] || currenciesOnLine(next)[0] || currency };
+      if (standalone.length === 1 && /^[0-9,]+\.\d{2}$/.test(line.replace(/\s+/g, ""))) {
+        if (/\b(?:USD|KES|KSH|equivalent)\b/i.test(next) || /\bUSD\b/i.test(line)) {
+          return { amount: standalone[0].amount, currency: currency || "USD" };
         }
       }
     }
@@ -268,19 +223,39 @@ function findTotal(lines: string[], currency: InvoiceCurrency | null, columns: I
   }
   const bestRank = Math.max(...ranked.map((row) => row.rank));
   const chosen = [...ranked].reverse().find((row) => row.rank === bestRank) || ranked[ranked.length - 1];
-  return { amount: chosen.amount, currency: chosen.currency || currency };
+  return { amount: chosen.amount, currency: chosen.currency === "KSH" && currency === "USD" ? "USD" : chosen.currency || currency };
 }
 
-function invoiceSections(text: string): string[] {
-  const matches = [...text.matchAll(INVOICE_NO)].map((match) => match[1].toUpperCase()).filter((value) => /\d/.test(value));
-  const unique = [...new Set(matches)];
-  if (unique.length < 2) return [text];
-  const parts: string[] = [];
-  const splitter = new RegExp(`(?=invoice\\s*(?:no|number|#|num)?\\s*[:.]?\\s*(?:${unique.map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))`, "i");
-  for (const part of text.split(splitter)) {
-    if (part.trim()) parts.push(part);
+type DepositHit = { amount: number | null; excluded: boolean; unclear: boolean };
+
+function readDeposit(lines: string[], currency: InvoiceCurrency | null, total: number | null): DepositHit {
+  const text = lines.join("\n");
+  if (DEPOSIT_NOTE.test(text) && !lines.some((line) => DEPOSIT_CHARGE.test(line) && moneyTokens(line).length > 0 && !DEPOSIT_NOTE.test(line) && !DEPOSIT_TARIFF.test(line))) {
+    return { amount: null, excluded: true, unclear: false };
   }
-  return parts.length > 1 ? parts : [text];
+
+  const hits: number[] = [];
+  let sawCharge = false;
+  lines.forEach((line, index) => {
+    if (!DEPOSIT_CHARGE.test(line) && !(/\bdeposit\b/i.test(line) && /container|cntr/i.test(line))) return;
+    if (BANKISH.test(line) || DEPOSIT_NOTE.test(line) || DEPOSIT_TARIFF.test(line) || DEPOSIT_TARIFF.test(lines[index - 1] || "")) return;
+    if (/\bwould\s+be\s+collected\b/i.test(line) || /\bper\s+container\b/i.test(line) && !moneyTokens(line).length) return;
+    sawCharge = true;
+    const tokens = moneyTokens(line).map((token) => token.amount);
+    const paired = currency === "USD" ? fxUsdAmount(tokens) : null;
+    const amount = paired ?? (tokens.length > 1 ? Math.max(...tokens) : amountForCurrency(line, currency) ?? nearbyAmount(lines, index, currency));
+    if (amount != null && amount > 0) hits.push(amount);
+  });
+
+  if (!sawCharge) return { amount: 0, excluded: false, unclear: false };
+  if (!hits.length) return { amount: null, excluded: false, unclear: true };
+  const unique = [...new Set(hits)];
+  const amount = unique.length === 1 ? unique[0] : Math.max(...unique);
+  if (unique.length > 1 && unique.every((value) => value !== amount && Math.abs(value - amount) > 0.05) && unique.length > 2) {
+    return { amount: null, excluded: false, unclear: true };
+  }
+  if (total != null && amount > total + 0.05) return { amount, excluded: true, unclear: false };
+  return { amount, excluded: false, unclear: false };
 }
 
 function emptyParsed(note: string, textLength = 0): ParsedShippingInvoice {
@@ -303,12 +278,15 @@ function parseOneInvoice(text: string, hint?: InvoiceCurrency | null): ParsedShi
   const lines = cleaned.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const textLength = cleaned.replace(/\s+/g, "").length;
   if (textLength < 12 || lines.length === 0) return emptyParsed("The shipping invoice could not be read.", textLength);
+  if (TAX_PAGE.test(cleaned) && !/\btotal\s+payable\s+amount\b/i.test(cleaned)) return emptyParsed("Tax reporting pages are ignored.", textLength);
+  if (/\bpage\s+[2-9]\s+of\s+[2-9]\b/i.test(cleaned) && !PAYABLE_TOTAL.test(cleaned) && !/^USD\s+[0-9,]+\.\d{2}/im.test(cleaned)) {
+    return emptyParsed("Continuation pages without a payable total are ignored.", textLength);
+  }
 
-  const columns = headerColumns(lines);
   const detected = detectCurrency(lines, hint);
-  const totalHit = findTotal(lines, detected.currency, columns);
+  const totalHit = findTotal(lines, detected.currency);
   const currency = totalHit.currency || detected.currency;
-  const deposit = readDeposit(lines, currency, columns, totalHit.amount);
+  const deposit = readDeposit(lines, currency, totalHit.amount);
   const readable = totalHit.amount != null;
   let depositStatus: DepositRead = "ABSENT";
   let depositIncluded = false;
@@ -341,11 +319,13 @@ function parseOneInvoice(text: string, hint?: InvoiceCurrency | null): ParsedShi
   };
 }
 
-export function parseShippingInvoiceText(text: string, preferredCurrency?: InvoiceCurrency | null): ParsedShippingInvoice {
-  const sections = invoiceSections(recoverLayout(text || ""));
-  if (sections.length === 1) return parseOneInvoice(sections[0], preferredCurrency);
-  const parsed = sections.map((section) => parseOneInvoice(section, preferredCurrency)).filter((row) => row.readable && row.total != null);
-  if (parsed.length <= 1) return parsed[0] || parseOneInvoice(text, preferredCurrency);
+function invoicePages(text: string): string[] {
+  const pages = recoverLayout(text || "").split(/\n\s*\n/).map((page) => page.trim()).filter(Boolean);
+  return pages.length ? pages : [text];
+}
+
+function combineInvoices(parsed: ParsedShippingInvoice[]): ParsedShippingInvoice {
+  if (parsed.length === 1) return parsed[0];
   const currencies = [...new Set(parsed.map((row) => row.currency).filter(Boolean))];
   if (currencies.length > 1) {
     return { ...parsed[0], readable: false, note: "This PDF has invoices in more than one currency. Needs manual review." };
@@ -367,6 +347,29 @@ export function parseShippingInvoiceText(text: string, preferredCurrency?: Invoi
     invoiceCount: parsed.length,
     note: `This PDF contains ${parsed.length} invoices. The payable totals were added together.`,
   };
+}
+
+export function parseShippingInvoiceText(text: string, preferredCurrency?: InvoiceCurrency | null): ParsedShippingInvoice {
+  const pages = invoicePages(text);
+  const parsedPages = pages
+    .map((page) => parseOneInvoice(page, preferredCurrency))
+    .filter((row) => row.readable && row.total != null);
+  if (parsedPages.length <= 1) {
+    const invoiceNos = [...text.matchAll(/\binvoice\s*(?:no\.?|number|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9/-]{2,})/gi)]
+      .map((match) => match[1].toUpperCase())
+      .filter((value) => /\d/.test(value));
+    const uniqueNos = [...new Set(invoiceNos)];
+    if (uniqueNos.length > 1) {
+      const splitter = new RegExp(`(?=invoice\\s*(?:no\\.?|number|#)\\s*[:.]?\\s*(?:${uniqueNos.map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))`, "i");
+      const parts = text.split(splitter).map((part) => parseOneInvoice(part, preferredCurrency)).filter((row) => row.readable && row.total != null);
+      if (parts.length > 1) return combineInvoices(parts);
+    }
+  }
+  const uniquePages = parsedPages.filter((row, index, all) => all.findIndex((other) => other.total === row.total && other.deposit === row.deposit) === index);
+  if (uniquePages.length > 1) return combineInvoices(uniquePages);
+  if (uniquePages.length === 1) return uniquePages[0];
+  if (parsedPages.length === 1) return parsedPages[0];
+  return parseOneInvoice(text, preferredCurrency);
 }
 
 export function expectedFromInvoice(parsed: ParsedShippingInvoice): number | null {
