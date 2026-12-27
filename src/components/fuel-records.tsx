@@ -8,6 +8,7 @@ import { FuelSlipModal } from "@/components/fuel-slip";
 import { fuelSlipFromRecord, resetFuelEntryForm, type FuelSlip } from "@/lib/fuel-slip";
 import {
   DISCOUNT_REVIEW_ALERT,
+  DISCOUNT_REVIEW_LOCK,
   EPRA_PRICE_EXPIRED,
   discountRateNote,
   discountedPumpPrice,
@@ -43,6 +44,7 @@ export function FuelRecords({
   companyRates,
   discounts,
   discountReviewNeeded,
+  discountReviewLocked,
   trucks,
   approvers,
   canRegister,
@@ -59,6 +61,7 @@ export function FuelRecords({
   companyRates: CompanyRate[];
   discounts: DiscountRow[];
   discountReviewNeeded: boolean;
+  discountReviewLocked: boolean;
   trucks: TruckChoice[];
   approvers: string[];
   canRegister: boolean;
@@ -154,6 +157,7 @@ export function FuelRecords({
     setError("");
     setOk("");
     if (!priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
+    if (discountReviewLocked && !editId) { setError(DISCOUNT_REVIEW_LOCK); return; }
     if (!form.truckId) { setError(TRUCK_NOT_REGISTERED_NOTICE); return; }
     if (lockMessage) { setError(lockMessage); return; }
     if (!pendingFuel && link.missing && !(canManage && confirmMissing)) { setError(link.missing); return; }
@@ -298,6 +302,7 @@ export function FuelRecords({
         </div>
       </div>
       {!priceActive ? <p className="flash bad">{EPRA_PRICE_EXPIRED}</p> : null}
+      {priceActive && discountReviewLocked ? <p className="flash bad" role="alert">{DISCOUNT_REVIEW_LOCK}</p> : null}
       {canManage && discountReviewNeeded ? <p className="flash bad" role="alert">{DISCOUNT_REVIEW_ALERT}</p> : null}
       {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} onSave={savePrice} /> : null}
       {canManage ? <CompanyDiscounts companies={companies} discounts={discounts} reviewNeeded={discountReviewNeeded} onSaved={() => router.refresh()} onError={setError} /> : null}
@@ -451,7 +456,7 @@ export function FuelRecords({
             <input required list="fuel-approvers" value={form.approvedBy} onChange={(event) => set("approvedBy", event.target.value)} />
             <datalist id="fuel-approvers">{approvers.map((name) => <option key={name} value={name} />)}</datalist>
           </label>
-          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={(!priceActive && !editId) || busy || Boolean(lockMessage) || Boolean(!pendingFuel && link.missing && !(canManage && confirmMissing)) || Boolean(!pendingFuel && link.warning && !(canManage && confirmSecond))}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
+          <button className={fuelOnly ? "btn fuel-submit" : "btn"} type="submit" disabled={((!priceActive || discountReviewLocked) && !editId) || busy || Boolean(lockMessage) || Boolean(!pendingFuel && link.missing && !(canManage && confirmMissing)) || Boolean(!pendingFuel && link.warning && !(canManage && confirmSecond))}>{editId ? "Save changes" : fuelOnly ? "Save fuel record" : "Save"}</button>
         </form>
       ) : null}
       {!fuelOnly ? (
@@ -489,7 +494,7 @@ export function FuelRecords({
         <FuelTable rows={pendingOnly ? searchFuelRecords(records.filter((row) => row.containerPending), query, "all") : fuelOnly && !searching ? records.slice(0, 8) : visible} canManage={canManage} onDelete={remove} onEdit={startEdit} onSlip={openSlip} onConfirm={setConfirmRow} compact={fuelOnly && !searching && !pendingOnly} />
       </section>
       {slip ? <FuelSlipModal slip={slip} onConfirm={confirmSlip} /> : null}
-      {confirmRow ? <ConfirmContainerModal row={confirmRow} canManage={canManage} price={price} priceActive={priceActive} givenBy={givenBy} companyRates={companyRates} onClose={() => setConfirmRow(null)} onSaved={() => { setConfirmRow(null); router.refresh(); }} /> : null}
+      {confirmRow ? <ConfirmContainerModal row={confirmRow} canManage={canManage} price={price} priceActive={priceActive} discountReviewLocked={discountReviewLocked} givenBy={givenBy} companyRates={companyRates} onClose={() => setConfirmRow(null)} onSaved={() => { setConfirmRow(null); router.refresh(); }} /> : null}
     </div>
   );
 }
@@ -669,7 +674,7 @@ function FuelTable({ rows, canManage, onDelete, onEdit, onSlip, onConfirm, compa
   );
 }
 
-function ConfirmContainerModal({ row, canManage, price, priceActive, givenBy, companyRates, onClose, onSaved }: { row: FuelRecordView; canManage: boolean; price: EpraPriceRow | null; priceActive: boolean; givenBy: string; companyRates: CompanyRate[]; onClose: () => void; onSaved: () => void }) {
+function ConfirmContainerModal({ row, canManage, price, priceActive, discountReviewLocked, givenBy, companyRates, onClose, onSaved }: { row: FuelRecordView; canManage: boolean; price: EpraPriceRow | null; priceActive: boolean; discountReviewLocked: boolean; givenBy: string; companyRates: CompanyRate[]; onClose: () => void; onSaved: () => void }) {
   const [cargoType, setCargoType] = useState("CONTAINERIZED");
   const [containerNumber, setContainerNumber] = useState("");
   const [blNumber, setBlNumber] = useState("");
@@ -687,7 +692,8 @@ function ConfirmContainerModal({ row, canManage, price, priceActive, givenBy, co
   const additionalCost = parsedAdditional && parsedAdditional > 0 ? fuelTotal(parsedAdditional, activePrice) : 0;
   const combinedLitres = Math.round((row.litres + (parsedAdditional || 0)) * 100) / 100;
   const combinedCost = Math.round((row.totalCost + additionalCost) * 100) / 100;
-  const topUpBlocked = Boolean(parsedAdditional && parsedAdditional > 0 && !priceActive);
+  const topUpBlocked = Boolean(parsedAdditional && parsedAdditional > 0 && (!priceActive || discountReviewLocked));
+  const topUpLockMessage = !priceActive ? EPRA_PRICE_EXPIRED : DISCOUNT_REVIEW_LOCK;
 
   async function lookup() {
     const params = loose
@@ -712,6 +718,7 @@ function ConfirmContainerModal({ row, canManage, price, priceActive, givenBy, co
     if (parsedAdditional == null) { setError("Enter Additional Fuel (Litres) as 0 or a positive number."); return; }
     if (parsedAdditional > 0 && !approvedBy.trim()) { setError("Approved By is required when additional fuel is added."); return; }
     if (parsedAdditional > 0 && !priceActive) { setError(EPRA_PRICE_EXPIRED); return; }
+    if (parsedAdditional > 0 && discountReviewLocked) { setError(DISCOUNT_REVIEW_LOCK); return; }
     setBusy(true);
     const response = await fetch("/api/fuel", {
       method: "POST",
@@ -769,7 +776,7 @@ function ConfirmContainerModal({ row, canManage, price, priceActive, givenBy, co
           </div>
         ) : null}
         {parsedAdditional != null && parsedAdditional > 0 ? <label className="field">Approved By<input value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label> : null}
-        {topUpBlocked ? <p className="flash bad" role="alert">{EPRA_PRICE_EXPIRED}</p> : null}
+        {topUpBlocked ? <p className="flash bad" role="alert">{topUpLockMessage}</p> : null}
         {error ? <p className="flash bad">{error}</p> : null}
         <button className="btn" type="button" disabled={busy || topUpBlocked || Boolean((link.missing || link.warning) && !(canManage && override))} onClick={() => save()}>Confirm Container</button>
         <button className="btn secondary" type="button" onClick={onClose}>Close</button>
