@@ -87,6 +87,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           destinations={destinations}
           id={row.id}
           flags={row.flags}
+          stationLocked={row.entryRegistered && Boolean(row.entryStation)}
           initial={{
             blNumber: row.blNumber,
             goodsDescription: row.goodsDescription,

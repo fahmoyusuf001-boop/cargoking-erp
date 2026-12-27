@@ -470,6 +470,48 @@ export function clearanceLabel(station?: string | null, other?: string | null): 
   return (station || "").trim() || DEFAULT_CLEARANCE_STATION;
 }
 
+/** Map an entry-registration station onto the file's station of clearance. */
+export function clearanceStationFromEntry(entryStation?: string | null): { station: string; other: string } | null {
+  const raw = (entryStation || "").trim();
+  if (!raw) return null;
+  const key = raw.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  if (["CNT", "PORT", "CNTPORT", "PORTCNT", "CNTPORTCLEARANCE", "PORTCNTCLEARANCE", "PORTCLEARANCE", "CNTCLEARANCE"].includes(key)) {
+    return { station: "CNT/PORT CLEARANCE", other: "" };
+  }
+  if (key === "FOCUS" || key === "FOC") return { station: "FOCUS", other: "" };
+  if (key === "MCT") return { station: "MCT", other: "" };
+  if (CLEARANCE_STATIONS.includes(raw as (typeof CLEARANCE_STATIONS)[number])) return { station: raw, other: "" };
+  return { station: "OTHER", other: raw };
+}
+
+export function entryLocksClearance(input: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  entryNumber?: string | null;
+  entryStation?: string | null;
+}): boolean {
+  const registered = input.entryStatus === "REGISTERED" && Boolean((input.officeEntryNumber || input.entryNumber || "").trim());
+  return registered && Boolean(clearanceStationFromEntry(input.entryStation));
+}
+
+/** Registered entry station is the final station of clearance. A blank entry station keeps the file station. */
+export function effectiveClearance(input: {
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  entryNumber?: string | null;
+  entryStation?: string | null;
+  clearanceStation?: string | null;
+  clearanceStationOther?: string | null;
+}): { station: string; other: string } {
+  if (entryLocksClearance(input)) {
+    return clearanceStationFromEntry(input.entryStation)!;
+  }
+  return {
+    station: (input.clearanceStation || "").trim() || DEFAULT_CLEARANCE_STATION,
+    other: (input.clearanceStationOther || "").trim(),
+  };
+}
+
 export function pendingEntryHeading(station?: string | null, other?: string | null): string {
   return `PENDING ENTRY ${clearanceLabel(station, other)}`;
 }

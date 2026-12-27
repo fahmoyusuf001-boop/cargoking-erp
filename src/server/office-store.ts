@@ -24,6 +24,8 @@ import {
   filePhase,
   clearanceIssues,
   clearanceLabel,
+  effectiveClearance,
+  entryLocksClearance,
   destinationChoiceIssue,
   destinationKey,
   finalDestinationIssue,
@@ -260,6 +262,7 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
   const discharge = containers.find((container) => container.kind === "REEFER")?.dischargeDate || fileDischarge;
   const storageGate = loose ? isoDate(bl.gateInDate) : earliestDate(containers.map((container) => container.gatedInDate));
   const gateEstimated = loose ? Boolean(bl.gateEstimated && storageGate) : Boolean(containers.find((container) => container.gatedInDate === storageGate)?.gateEstimated);
+  const station = effectiveClearance(bl);
   const phase = filePhase({ dischargeDate: fileDischarge, gateInDate: storageGate });
   const freeDays = freeDaysForTypes(containers.map((container) => container.kind), bl.dangerousCargo);
   const check = matchingCheck(bl.vesselChecks?.[0], bl.vessel, bl.voyage);
@@ -318,9 +321,9 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     entryNumber: bl.officeEntryNumber ?? "",
     entryRegisteredAt: bl.entryRegisteredAt ? nairobiToday(bl.entryRegisteredAt) : null,
     entryStation: bl.entryStation ?? null,
-    clearanceStation: bl.clearanceStation || "CNT/PORT CLEARANCE",
-    clearanceStationOther: bl.clearanceStationOther ?? "",
-    clearanceLabel: clearanceLabel(bl.clearanceStation, bl.clearanceStationOther),
+    clearanceStation: station.station,
+    clearanceStationOther: station.other,
+    clearanceLabel: clearanceLabel(station.station, station.other),
     finalDestinationTown: (bl.finalDestinationTown || "").trim(),
     dischargedCount,
     containerCount: containers.length,
@@ -479,6 +482,15 @@ export async function saveEntry(
   const issues = entryIssues({ ...input, previousEntryNumber: bl.officeEntryNumber });
   if (issues.length) throw new OfficeError(issues[0]);
   const registered = input.status === "REGISTERED";
+  const locked = registered ? effectiveClearance({
+    entryStatus: "REGISTERED",
+    officeEntryNumber: input.entryNumber,
+    entryStation: input.station,
+    clearanceStation: bl.clearanceStation,
+    clearanceStationOther: bl.clearanceStationOther,
+  }) : null;
+  const beforeStation = clearanceLabel(bl.clearanceStation, bl.clearanceStationOther);
+  const afterStation = locked ? clearanceLabel(locked.station, locked.other) : beforeStation;
   await prisma.billOfLading.update({
     where: { id: bl.id },
     data: {
@@ -486,6 +498,7 @@ export async function saveEntry(
       officeEntryNumber: registered ? input.entryNumber.trim() : null,
       entryRegisteredAt: registered ? bl.entryRegisteredAt ?? new Date() : null,
       entryStation: registered ? input.station : null,
+      ...(locked ? { clearanceStation: locked.station, clearanceStationOther: locked.station === "OTHER" ? locked.other : null } : {}),
     },
   });
   if (registered) {
@@ -495,6 +508,7 @@ export async function saveEntry(
     if (!gate.id) continue;
     await prisma.container.updateMany({ where: { id: gate.id, blId: bl.id }, data: { gatedInDate: day(gate.gatedInDate) } });
   }
+  const stationNote = locked && beforeStation !== afterStation ? `. Station of clearance ${beforeStation} -> ${afterStation}` : "";
   await writeAudit({
     userId: actorId,
     action: "UPDATE",
@@ -502,7 +516,9 @@ export async function saveEntry(
     entityId: bl.id,
     blId: bl.id,
     module: "CLEARING",
-    summary: registered ? `Entry registered ${input.entryNumber.trim()} at ${input.station}` : "Entry marked Not Registered",
+    summary: registered ? `Entry registered ${input.entryNumber.trim()} at ${input.station}${stationNote}` : "Entry marked Not Registered",
+    before: locked ? { "Station of Clearance": beforeStation } : undefined,
+    after: locked ? { "Station of Clearance": afterStation } : undefined,
   });
 }
 
@@ -579,6 +595,49 @@ export async function backfillDeliveryGateIn(): Promise<number> {
   return updated;
 }
 
+/**
+ * Existing open files whose registered entry station differs from the file station
+ * pick up the entry station. Closed files and fully delivered shipments keep the stored station.
+ */
+export async function backfillEntryClearanceStations(): Promise<number> {
+  const { deliveredCovered, fieldLoadPack } = await import("@/lib/field-loading");
+  const rows = await prisma.billOfLading.findMany({
+    where: {
+      closedAt: null,
+      entryStatus: "REGISTERED",
+      AND: [{ officeEntryNumber: { not: null } }, { NOT: { officeEntryNumber: "" } }],
+      entryStation: { not: null },
+    },
+    select: {
+      id: true,
+      entryStatus: true,
+      officeEntryNumber: true,
+      entryStation: true,
+      clearanceStation: true,
+      clearanceStationOther: true,
+      containers: { select: { number: true } },
+      fieldLoadings: { select: { gateOutAt: true, lines: { select: { containerNumber: true, gateOutAt: true } } } },
+    },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    if (!entryLocksClearance(row)) continue;
+    const packs = row.fieldLoadings.map((loading) => fieldLoadPack(loading));
+    if (deliveredCovered(row.containers.map((container) => container.number), packs)) continue;
+    const next = effectiveClearance(row);
+    const sameStation = (row.clearanceStation || "") === next.station;
+    const sameOther = (row.clearanceStationOther || "") === (next.station === "OTHER" ? next.other : "");
+    if (sameStation && sameOther) continue;
+    await prisma.billOfLading.update({
+      where: { id: row.id },
+      data: { clearanceStation: next.station, clearanceStationOther: next.station === "OTHER" ? next.other : null },
+    });
+    updated += 1;
+  }
+  if (updated) console.info(`entry clearance station backfill updated=${updated}`);
+  return updated;
+}
+
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   if (actorId) await requireUpdatesEditor(actorId);
   const blNumber = input.blNumber.trim();
@@ -601,9 +660,16 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
   if (!input.eta) throw new OfficeError("ETA date is required");
   const clientProblem = clientIssues(input.client || "", input.clientOther || "");
   if (clientProblem.length) throw new OfficeError(clientProblem[0]);
-  const station = (input.clearanceStation || "CNT/PORT CLEARANCE").trim();
-  const stationOther = station === "OTHER" ? (input.clearanceStationOther || "").trim() : "";
-  const stationProblem = clearanceIssues(station, stationOther);
+  const currentEntry = existingId
+    ? await prisma.billOfLading.findUnique({
+      where: { id: existingId },
+      select: { entryStatus: true, officeEntryNumber: true, entryStation: true, clearanceStation: true, clearanceStationOther: true },
+    })
+    : null;
+  const lockedStation = currentEntry && entryLocksClearance(currentEntry) ? effectiveClearance(currentEntry) : null;
+  const station = lockedStation?.station || (input.clearanceStation || "CNT/PORT CLEARANCE").trim();
+  const stationOther = lockedStation ? lockedStation.other : (station === "OTHER" ? (input.clearanceStationOther || "").trim() : "");
+  const stationProblem = lockedStation ? [] : clearanceIssues(station, stationOther);
   if (stationProblem.length) throw new OfficeError(stationProblem[0]);
   const numbers = (await prisma.billOfLading.findMany({ select: { blNumber: true, id: true } })).filter((row) => row.id !== existingId).map((row) => row.blNumber);
   if (duplicateBl(numbers, blNumber)) throw new OfficeError("This BL number already exists", 409);
@@ -825,6 +891,7 @@ export async function saveClearanceStation(actorId: string, blId: string, statio
   if (problem.length) throw new OfficeError(problem[0]);
   const bl = await prisma.billOfLading.findUnique({ where: { id: blId } });
   if (!bl) throw new OfficeError("BL not found", 404);
+  if (entryLocksClearance(bl)) throw new OfficeError("Station of registration is final. Change it on Entry registration.");
   const before = clearanceLabel(bl.clearanceStation, bl.clearanceStationOther);
   const after = clearanceLabel(key, name);
   if (before === after && (bl.clearanceStation || "") === key) return;

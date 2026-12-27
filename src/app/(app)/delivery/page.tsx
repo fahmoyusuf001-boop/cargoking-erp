@@ -209,6 +209,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
               client: row.clientLabel,
               consignee: row.consigneeName,
               destination: row.destination,
+              station: row.clearanceLabel,
               containers: row.containers,
               shippingLine: row.shippingLine,
               gateIn: row.gateInDate,
@@ -247,7 +248,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         <div className="table-scroll">
         <table>
           <thead>
-            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>Destination</th><th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
+            <tr><th>Gate in</th><th>Storage</th><th>Consignee</th><th>Destination</th><th>Station</th><th>BL</th>{tab === "status" ? <th>D.O Current Status</th> : null}<th>Entry Registered</th><th>Cargo</th><th>Shipping</th><th>Days since discharge</th><th></th></tr>
           </thead>
           <tbody>
             {shown.map((row) => (
@@ -256,6 +257,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
                 <td>{row.hold || (row.storage ? <span className={`pill ${row.storage.tone === "green" ? "green" : row.storage.tone === "amber" ? "amber" : "red"}`}>{row.storage.daysLeft < 0 ? `${Math.abs(row.storage.daysLeft)} overdue` : `${row.storage.daysLeft}d left`}</span> : "—")}{row.gateEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
                 <td>{fieldConsigneeName(row.consigneeName)}</td>
                 <td className="destination-cell">{row.destination}</td>
+                <td>{row.clearanceLabel}</td>
                 <td>
                   <Link href={`/delivery/${row.id}${tab === "status" ? "?tab=status" : ""}`}><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></Link>
                   {row.additional ? <div className="pill amber">ADDITIONAL</div> : null}
