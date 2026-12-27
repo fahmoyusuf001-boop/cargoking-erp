@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { sendMail } from "@/lib/mail";
-import { monthlyReportFileName, monthlyReportPreview, MONTHLY_REPORT_LOCK_KEY, MONTHLY_REPORT_RECIPIENTS, monthlyReportDue } from "@/lib/monthly-reports";
+import { monthlyReportFileName, monthlyReportPreview, MONTHLY_REPORT_BUILD_TRIES, MONTHLY_REPORT_LOCK_KEY, MONTHLY_REPORT_RECIPIENTS, monthlyReportDue } from "@/lib/monthly-reports";
 import { monthlyReportWorkbook } from "@/lib/monthly-report-xlsx";
 import { collectMonthlyReports } from "@/server/monthly-report-data";
 
@@ -35,8 +35,11 @@ export async function runMonthlyReports(now = new Date()): Promise<{ ran: boolea
   const claimed = await claimMonth(monthKey);
   if (!claimed) return { ran: false, monthKey, sent: false };
   try {
-    const report = await collectMonthlyReports(monthKey);
-    const preview = monthlyReportPreview(monthKey, report.summary);
+    let report = await collectMonthlyReports(monthKey);
+    for (let attempt = 1; report.failed.length && attempt < MONTHLY_REPORT_BUILD_TRIES; attempt += 1) {
+      report = await collectMonthlyReports(monthKey);
+    }
+    const preview = monthlyReportPreview(monthKey, report.summary, report.failed);
     const workbook = await monthlyReportWorkbook(monthKey, report.sheets, report.summary);
     const [to, ...cc] = MONTHLY_REPORT_RECIPIENTS;
     const result = await sendMail({
@@ -55,7 +58,7 @@ export async function runMonthlyReports(now = new Date()): Promise<{ ran: boolea
     if (!result.sent) throw new Error("Monthly report email was not sent");
     await prisma.monthlyReportSend.update({
       where: { monthKey },
-      data: { status: "SENT", sentAt: new Date(), lastError: "" },
+      data: { status: "SENT", sentAt: new Date(), lastError: report.failed.length ? `Incomplete: ${report.failed.join(", ")}` : "" },
     });
     console.info(`monthly report ${monthKey} sent`);
     return { ran: true, monthKey, sent: true };

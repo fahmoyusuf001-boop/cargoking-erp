@@ -1,9 +1,11 @@
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { fuelCargoType, PENDING_CONTAINER_LABEL } from "@/lib/fuel-records";
-import { accountingBreakdown, clientLabel, eirSlot } from "@/lib/office";
+import { accountingBreakdown, clientLabel, eirSlot, freeDaysForTypes, storageClock } from "@/lib/office";
+import { clientBalanceRows, currencyTotals } from "@/lib/monthly-reports";
 import { prisma } from "@/lib/prisma";
-import { detentionBill, emptyReturnLabel, netOwed, truckOwnerName } from "@/lib/transport";
+import { DEFAULT_DROP_DAYS, detentionBill, emptyReturnLabel, netOwed, truckOwnerName } from "@/lib/transport";
 import { creditsForBls, listStatements } from "@/server/flow-store";
+import { getSettings } from "@/server/queries";
 import { monthlyTrips } from "@/server/transport-store";
 
 export type ReportSheet = {
@@ -12,6 +14,8 @@ export type ReportSheet = {
   headers: string[];
   rows: (string | number | null)[][];
   total?: number;
+  totalLabel?: string;
+  failed?: boolean;
   notes: string;
 };
 
@@ -58,14 +62,14 @@ async function carriedUnpaid(monthKey: string) {
   });
 }
 
-export async function collectMonthlyReports(monthKey: string): Promise<{ sheets: ReportSheet[]; summary: { name: string; rows: number; total: string; notes: string }[] }> {
+export async function collectMonthlyReports(monthKey: string): Promise<{ sheets: ReportSheet[]; summary: { name: string; rows: number; total: string; notes: string }[]; failed: string[] }> {
   const sheets: ReportSheet[] = [];
   const add = async (name: string, build: () => Promise<ReportSheet>) => {
     try {
       sheets.push(await build());
     } catch (error) {
       const message = error instanceof Error ? error.message : "Report failed";
-      sheets.push({ name, title: name, headers: ["Error"], rows: [[message]], notes: "This report failed. The other reports were still prepared." });
+      sheets.push({ name, title: name, headers: ["Error"], rows: [[message]], failed: true, notes: "This report failed. The other reports were still prepared." });
     }
   };
 
@@ -147,32 +151,26 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
     const credits = await creditsForBls(statements.rows.map((row) => row.id));
     const paidByBl = new Map<string, number>();
     for (const credit of credits) paidByBl.set(credit.blId, (paidByBl.get(credit.blId) || 0) + credit.amount);
-    const statementRows = statements.rows.flatMap((row) => {
+    const statementFacts = statements.rows.map((row) => {
       const total = accountingBreakdown(row.draft).totalKsh + row.extras.reduce((sum, extra) => sum + extra.ksh, 0);
-      const paid = paidByBl.get(row.id) || 0;
-      const balance = Math.round((total - paid) * 100) / 100;
-      if (balance <= 0.5) return [];
-      return [[row.clientLabel, row.blNumber, row.entryNumber || "—", total, paid, balance]];
+      const received = paidByBl.get(row.id) || 0;
+      return { id: row.id, client: row.clientLabel, blNumber: row.blNumber, entryNumber: row.entryNumber || "—", total, received, balance: Math.round((total - received) * 100) / 100 };
     });
-    const invoices = await prisma.invoice.findMany({ include: { lines: true, receipts: true, client: true, bl: { select: { blNumber: true } } }, orderBy: { issuedAt: "desc" } });
-    const invoiceRows = invoices.flatMap((invoice) => {
+    const invoices = await prisma.invoice.findMany({ include: { lines: true, receipts: true, client: true, bl: { select: { id: true, blNumber: true } } }, orderBy: { issuedAt: "desc" } });
+    const invoiceFacts = invoices.map((invoice) => {
       const total = invoice.lines.reduce((sum, line) => sum + num(line.amount), 0);
-      const paid = invoice.receipts.reduce((sum, line) => sum + num(line.amount), 0);
-      const balance = Math.round((total - paid) * 100) / 100;
-      if (balance <= 0.5) return [];
-      return [[invoice.client.name, invoice.bl.blNumber, invoice.number, invoice.status, total, balance]];
+      const received = invoice.receipts.reduce((sum, line) => sum + num(line.amount), 0);
+      return { blId: invoice.bl.id, client: invoice.client.name, blNumber: invoice.bl.blNumber, number: invoice.number, status: invoice.status, total, received, balance: Math.round((total - received) * 100) / 100 };
     });
-    const total = statementRows.reduce((sum, row) => sum + Number(row[5] || 0), 0) + invoiceRows.reduce((sum, row) => sum + Number(row[5] || 0), 0);
+    const rows = clientBalanceRows({ statements: statementFacts, invoices: invoiceFacts });
+    const total = rows.reduce((sum, row) => sum + Number(row[5] || 0), 0);
     return {
       name: "Client balances",
       title: "Client balances and outstanding invoices",
-      headers: ["Client", "BL", "Entry / Invoice", "Status / Total", "Received", "Balance"],
-      rows: [
-        ...statementRows.map((row) => [row[0], row[1], row[2], row[3], row[4], row[5]]),
-        ...invoiceRows.map((row) => [row[0], row[1], row[2], row[3], row[4], row[5]]),
-      ],
+      headers: ["Client", "BL", "Entry / Invoice", "Total", "Received", "Balance"],
+      rows,
       total,
-      notes: "Statement balances and invoices still outstanding.",
+      notes: "Statement balances, plus outstanding invoices only when that BL has no statement balance.",
     };
   });
 
@@ -187,7 +185,10 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
       include: { container: true, bl: { select: { blNumber: true, officeClient: true, officeClientOther: true } } },
       orderBy: { expiryDate: "asc" },
     });
-    const total = deposits.reduce((sum, row) => sum + num(row.amount), 0) + guarantees.reduce((sum, row) => sum + num(row.amount), 0);
+    const moneyRows = [
+      ...deposits.map((row) => ({ amount: num(row.amount), currency: row.currency || "KES" })),
+      ...guarantees.map((row) => ({ amount: num(row.amount), currency: row.currency || "KES" })),
+    ];
     return {
       name: "Deposits guarantees",
       title: "Container deposits and guarantees waiting to be refunded or released",
@@ -196,18 +197,20 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
         ...deposits.map((row) => ["Deposit", clientLabel(row.bl.officeClient, row.bl.officeClientOther), row.bl.blNumber, row.shippingLine, num(row.amount), row.currency, "Waiting refund", isoDate(row.paidOn)]),
         ...guarantees.map((row) => ["Guarantee", clientLabel(row.bl.officeClient, row.bl.officeClientOther), row.bl.blNumber, row.container.number, num(row.amount), row.currency, row.refundStatus, isoDate(row.expiryDate)]),
       ],
-      total,
-      notes: "Deposits not refunded and guarantees not released.",
+      totalLabel: currencyTotals(moneyRows) || "—",
+      notes: "Deposits not refunded and guarantees not released. Totals stay in each currency.",
     };
   });
 
   await add("Empty returns", async () => {
     const today = nairobiToday();
+    const settings = await getSettings();
+    const freeDays = settings.emptyDropDays > 0 ? settings.emptyDropDays : DEFAULT_DROP_DAYS;
     const containers = await prisma.container.findMany({
       include: {
         emptyReturn: true,
         trips: { orderBy: { loadingDate: "asc" }, take: 1 },
-        bl: { select: { blNumber: true, officeClient: true, officeClientOther: true, attachments: { select: { slotKey: true, superseded: true, missingNote: true } } } },
+        bl: { select: { blNumber: true, officeClient: true, officeClientOther: true, dangerousCargo: true, gateInDate: true, accounting: { select: { portCfs: true } }, containers: { select: { containerType: true } }, attachments: { select: { slotKey: true, superseded: true, missingNote: true } } } },
       },
       orderBy: { number: "asc" },
     });
@@ -220,34 +223,44 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
       const returned = Boolean(returnedOn || container.emptyReturn?.dropConfirmed || hasEir);
       if (!inMonth && returned) return [];
       const loadingDate = isoDate(trip?.loadingDate) || "";
-      const bill = detentionBill({ size: container.size || "", loadingDate, today, dropped: returned, freeDays: 7 });
+      const bill = detentionBill({ size: container.size || "", loadingDate, today, dropped: returned, freeDays });
+      const gateIn = isoDate(container.gatedInDate) || isoDate(container.bl.gateInDate);
+      const storageFree = freeDaysForTypes([container.containerType], container.bl.dangerousCargo);
+      const clock = gateIn ? storageClock(gateIn, returnedOn || today, storageFree) : null;
+      const portCfs = num(container.bl.accounting?.portCfs);
       return [[
         clientLabel(container.bl.officeClient, container.bl.officeClientOther),
         container.bl.blNumber,
         container.number,
         returnedOn || "Not returned",
         emptyReturnLabel({ containerId: container.id, eirAttached: hasEir }),
+        gateIn || "—",
+        storageFree,
+        clock ? clock.daysLeft : "—",
+        clock?.overdue ? Math.abs(clock.daysLeft) : 0,
+        portCfs || "—",
         bill?.days || 0,
         bill?.rate || 0,
         bill?.total || 0,
       ]];
     });
-    const total = rows.reduce((sum, row) => sum + Number(row[7] || 0), 0);
+    const detention = rows.reduce((sum, row) => sum + Number(row[12] || 0), 0);
+    const storageCharges = rows.reduce((sum, row) => sum + (typeof row[9] === "number" ? row[9] : 0), 0);
     return {
       name: "Empty returns",
-      title: `Empty container returns and detention charges for ${monthKey}`,
-      headers: ["Client", "BL", "Container", "Returned", "Empty return", "Detention days", "Rate USD/day", "Detention USD"],
+      title: `Empty container returns, port storage, and detention charges for ${monthKey}`,
+      headers: ["Client", "BL", "Container", "Returned", "Empty return", "Gate in", "Storage free days", "Storage days left", "Storage overdue days", "PORT/CFS charge KES", "Detention days", "Rate USD/day", "Detention USD"],
       rows,
-      total,
-      notes: "Returns confirmed in the month, plus containers still out and any detention charge.",
+      totalLabel: `Detention USD ${detention.toLocaleString("en-KE")} · PORT/CFS KES ${storageCharges.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      notes: "Returns confirmed in the month, plus containers still out. Storage uses the ERP free-day clock. PORT/CFS is the recorded statement charge, not a new rate.",
     };
   });
 
   const summary = sheets.map((sheet) => ({
     name: sheet.name,
-    rows: sheet.headers[0] === "Error" ? 0 : sheet.rows.length,
-    total: sheet.total == null ? "" : sheet.name === "Empty returns" ? `USD ${sheet.total.toLocaleString("en-KE")}` : money(sheet.total),
+    rows: sheet.failed ? 0 : sheet.rows.length,
+    total: sheet.totalLabel || (sheet.total == null ? "" : money(sheet.total)),
     notes: sheet.notes,
   }));
-  return { sheets, summary };
+  return { sheets, summary, failed: sheets.filter((sheet) => sheet.failed).map((sheet) => sheet.name) };
 }

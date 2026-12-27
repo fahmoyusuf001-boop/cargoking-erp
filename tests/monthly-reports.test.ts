@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
-import { monthlyReportDue, monthlyReportFileName, monthlyReportPreview, MONTHLY_REPORT_RECIPIENTS } from "@/lib/monthly-reports";
+import { clientBalanceRows, currencyTotals, monthlyReportDue, monthlyReportFileName, monthlyReportPreview, MONTHLY_REPORT_RECIPIENTS } from "@/lib/monthly-reports";
 import { monthlyReportWorkbook } from "@/lib/monthly-report-xlsx";
 
 vi.mock("@/lib/prisma", () => ({
@@ -57,6 +57,18 @@ describe("monthly report schedule", () => {
     ]);
     expect(monthlyReportFileName("2026-12")).toBe("Cargoking_Monthly_Reports_2026-12.xlsx");
     expect(monthlyReportPreview("2026-12", summary).subject).toContain("December 2026");
+    expect(monthlyReportPreview("2026-12", summary, ["Fuel records"]).subject).toContain("INCOMPLETE: Fuel records");
+    expect(currencyTotals([{ amount: 50000, currency: "KES" }, { amount: 200, currency: "USD" }, { amount: 100, currency: "KES" }])).toBe("KES 50,100.00 · USD 200.00");
+    expect(clientBalanceRows({
+      statements: [{ id: "bl1", client: "KAISH", blNumber: "280409351", entryNumber: "26NBO1", total: 1000, received: 200, balance: 800 }],
+      invoices: [
+        { blId: "bl1", client: "KAISH", blNumber: "280409351", number: "INV-1", status: "ISSUED", total: 1000, received: 200, balance: 800 },
+        { blId: "bl2", client: "MILKY", blNumber: "280409862", number: "INV-2", status: "ISSUED", total: 500, received: 100, balance: 400 },
+      ],
+    })).toEqual([
+      ["KAISH", "280409351", "26NBO1", 1000, 200, 800],
+      ["MILKY", "280409862", "INV-2", 500, 100, 400],
+    ]);
   });
 
   it("sends once, skips a completed month, and retries a failed send", async () => {
@@ -71,6 +83,7 @@ describe("monthly report schedule", () => {
     vi.mocked(collectMonthlyReports).mockResolvedValue({
       sheets: [],
       summary: [{ name: "Monthly trips", rows: 0, total: "KES 0.00", notes: "" }],
+      failed: [],
     });
     vi.mocked(sendMail).mockResolvedValue({ sent: true });
     vi.mocked(prisma.monthlyReportSend.update).mockResolvedValue({} as never);
@@ -106,5 +119,29 @@ describe("monthly report schedule", () => {
     const retry = await runMonthlyReports(new Date("2027-01-02T06:00:00.000Z"));
     expect(retry.sent).toBe(false);
     expect(prisma.monthlyReportSend.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+  });
+
+  it("retries a failed report and flags the email if it is still incomplete", async () => {
+    vi.mocked(collectMonthlyReports).mockClear();
+    vi.mocked(sendMail).mockClear();
+    vi.mocked(prisma.$transaction).mockImplementation(async (fn) => fn({
+      $queryRaw: vi.fn().mockResolvedValue([{ locked: true }]),
+      monthlyReportSend: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({}),
+        update: vi.fn(),
+      },
+    } as never));
+    vi.mocked(collectMonthlyReports).mockResolvedValue({
+      sheets: [{ name: "Fuel records", title: "Fuel", headers: ["Error"], rows: [["failed"]], failed: true, notes: "failed" }],
+      summary: [{ name: "Fuel records", rows: 0, total: "", notes: "failed" }],
+      failed: ["Fuel records"],
+    });
+    vi.mocked(sendMail).mockResolvedValue({ sent: true });
+    vi.mocked(prisma.monthlyReportSend.update).mockResolvedValue({} as never);
+    const result = await runMonthlyReports(new Date("2027-01-01T04:05:00.000Z"));
+    expect(result.sent).toBe(true);
+    expect(collectMonthlyReports).toHaveBeenCalledTimes(3);
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ subject: expect.stringContaining("INCOMPLETE: Fuel records") }));
   });
 });

@@ -14,11 +14,14 @@ export async function monthlyReportWorkbook(monthKey: string, sheets: ReportShee
     page.addRow([sheet.title]);
     page.addRow(sheet.headers);
     for (const row of sheet.rows) page.addRow(row);
-    if (sheet.total != null && sheet.headers[0] !== "Error") {
+    if ((sheet.total != null || sheet.totalLabel) && !sheet.failed) {
       const total = sheet.headers.map(() => "");
       total[0] = "Total";
-      const amountAt = sheet.headers.findIndex((header) => /net owed|amount paid|total spend|balance|detention usd|amount/i.test(header));
-      if (amountAt >= 0) total[amountAt] = String(sheet.total);
+      if (sheet.totalLabel) total[1] = sheet.totalLabel;
+      else {
+        const amountAt = sheet.headers.findIndex((header) => /net owed|amount paid|total spend|balance|detention usd/i.test(header));
+        if (amountAt >= 0) total[amountAt] = String(sheet.total);
+      }
       page.addRow(total);
     }
   }
