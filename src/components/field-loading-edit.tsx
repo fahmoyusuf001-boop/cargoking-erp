@@ -32,10 +32,32 @@ export function FieldLoadingEdit({
             <p id={`edit-${line.lineId}`}>Edit Field Loading · {label}</p>
             <p className="muted">Saving does not change Gate Out or delivery status. By default only this loading line is updated.</p>
             <form action="/api/field-loading" method="post">
+              <div className="gate-choice-scroll">
               <input type="hidden" name="action" value="edit" />
               <input type="hidden" name="loadingId" value={line.loadingId} />
               <input type="hidden" name="lineId" value={line.lineId} />
               <input type="hidden" name="back" value={back} />
+              <label className="field">Driver number
+                <input name="phone_0" defaultValue={line.ownerPhone || (line.driverPhone === "—" ? "" : line.driverPhone)} placeholder="Phone number" inputMode="tel" />
+              </label>
+              <label className="field">Truck owner
+                <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" />
+              </label>
+              <p>Current truck <b>{line.plate || "—"}</b>{line.ownerName ? ` · ${line.ownerName}` : ""}</p>
+              {line.pendingTruckChange ? (
+                <>
+                  <p className="flash bad">A truck change is waiting. Approve or reject it before changing the truck. You can still add the driver number and owner details.</p>
+                  <input type="hidden" name="truckMode_0" value={registered ? "registered" : "other"} />
+                  <input type="hidden" name="truck_0" value={line.plate} />
+                  <input type="hidden" name="truckId_0" value={line.truckId || ""} />
+                </>
+              ) : (
+                <TruckPick index={0} trucks={trucks} hideOwner initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
+              )}
+              <label className="tick">
+                <input type="checkbox" name="updateFleet" value="yes" />
+                <span>Also update the fleet truck and driver records. Other shipments using this truck will then show the new owner details and driver number.</span>
+              </label>
               <label className="field">Loading date
                 <input type="date" name="loadedOn" required defaultValue={line.loadedOn} />
               </label>
@@ -59,27 +81,7 @@ export function FieldLoadingEdit({
                   <input name="passNotes" defaultValue={line.passNotes} />
                 </label>
               ) : null}
-              <p>Current truck <b>{line.plate || "—"}</b>{line.ownerName ? ` · ${line.ownerName}` : ""}</p>
-              {line.pendingTruckChange ? (
-                <>
-                  <p className="flash bad">A truck change is waiting. Approve or reject it before changing the truck. You can still add the driver number and owner details.</p>
-                  <input type="hidden" name="truckMode_0" value={registered ? "registered" : "other"} />
-                  <input type="hidden" name="truck_0" value={line.plate} />
-                  <input type="hidden" name="truckId_0" value={line.truckId || ""} />
-                </>
-              ) : (
-                <TruckPick index={0} trucks={trucks} hideOwner initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
-              )}
-              <label className="field">Truck owner
-                <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" />
-              </label>
-              <label className="field">Driver number
-                <input name="phone_0" defaultValue={line.ownerPhone || (line.driverPhone === "—" ? "" : line.driverPhone)} placeholder="Phone number" inputMode="tel" />
-              </label>
-              <label className="tick">
-                <input type="checkbox" name="updateFleet" value="yes" />
-                Also update the fleet truck and driver records. Other shipments using this truck will then show the new owner details and driver number.
-              </label>
+              </div>
               <div className="row">
                 <button className="btn" type="submit">Save details</button>
                 <button className="btn secondary" type="button" onClick={() => setOpen(false)}>Cancel</button>

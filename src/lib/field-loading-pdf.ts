@@ -94,7 +94,9 @@ export function fieldLoadingPdf(input: {
   }
 
   function drawColumns() {
-    const height = font + 8;
+    doc.font("Helvetica-Bold").fontSize(Math.max(7, font - 0.5)).fillColor("#102040");
+    const headerHeights = input.headers.map((label, index) => doc.heightOfString(label, { width: Math.max(12, widths[index] - 4) }));
+    const height = Math.max(font + 8, ...headerHeights) + 6;
     if (y + height > bottom) nextPage();
     doc.save();
     doc.rect(left, y, contentWidth, height).fill(HEAD);
@@ -102,7 +104,7 @@ export function fieldLoadingPdf(input: {
     doc.font("Helvetica-Bold").fontSize(Math.max(7, font - 0.5)).fillColor("#102040");
     let x = left;
     input.headers.forEach((label, index) => {
-      doc.text(label, x + 2, y + 3, { width: widths[index] - 4, lineBreak: false });
+      doc.text(label, x + 2, y + 3, { width: Math.max(12, widths[index] - 4) });
       x += widths[index];
     });
     y += height;

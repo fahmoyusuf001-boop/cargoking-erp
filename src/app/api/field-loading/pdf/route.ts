@@ -68,7 +68,7 @@ export async function GET(req: Request) {
       title: fieldPdfTitle(TITLES.gateout, yardLabel),
       printedAt: stamp,
       headers: ["Reference", "Location", "BL", "Entry Number", "Container", "Consignee", "Destination", "Truck", "Driver Number", "Status"],
-      weights: [1.25, 0.8, 1, 0.9, 1.05, 1, 0.85, 0.8, 0.9, 0.65],
+      weights: [1.5, 0.7, 0.95, 0.9, 1.05, 0.95, 0.8, 0.75, 1.05, 0.65],
       rows,
     });
     return new NextResponse(new Uint8Array(pdf), {
@@ -107,7 +107,7 @@ export async function GET(req: Request) {
       headers: tab === "pending"
         ? ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Entry Number", "D.O. date", "Days waited"]
         : ["BL", "Client", "Consignee", "Location", "Destination", "Containers", "Discharge / Gate in", "Loading date", "Loaded by", "Trucks", "Driver Number", "Transport company", "Confirmed by"],
-      weights: tab === "pending" ? [1.05, 0.9, 1.05, 0.8, 0.9, 1.55, 1, 0.9, 0.85, 0.65] : [0.9, 0.75, 0.95, 0.7, 0.8, 1.2, 0.9, 0.8, 0.85, 0.9, 0.9, 0.85, 0.85],
+      weights: tab === "pending" ? [1.05, 0.85, 1, 0.75, 0.85, 1.4, 0.95, 1.05, 0.85, 0.65] : [0.9, 0.75, 0.95, 0.7, 0.8, 1.2, 0.9, 0.8, 0.85, 0.9, 0.9, 0.85, 0.85],
       rows: shown.map((row): FieldPdfRow => tab === "pending"
         ? { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), row.entryNumber || "—", formatDisplayDate(row.doDate), row.daysWaiting == null ? "—" : String(row.daysWaiting)] }
         : { cells: [row.blNumber, row.client, row.consignee, placeCell(row), row.destination, row.containerText, portCell(row), formatDisplayDate(row.loadedOn), row.loadedByName || "—", row.trucks || "—", row.truckLines.map((line) => line.driverPhone).filter((phone) => phone && phone !== "—").join(", ") || "—", row.transportCompany || "—", row.confirmedByName || "—"] }),
