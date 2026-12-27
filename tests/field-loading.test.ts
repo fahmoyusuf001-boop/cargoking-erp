@@ -6,6 +6,7 @@ vi.mock("@/lib/prisma", () => ({
     fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
     fieldLoadingTruck: { update: vi.fn() },
     fieldGatePass: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
+    fieldGateTruckChange: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
     fieldDoFollowUp: { create: vi.fn() },
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
@@ -22,7 +23,7 @@ import { FIELD_PDF_PAGE, fieldLoadingPdf, layoutContainerPieces } from "@/lib/fi
 import { PDFDocument } from "pdf-lib";
 import { doRecordTab } from "@/lib/office";
 import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading, makePrincipal } from "@/lib/permissions";
-import { confirmFieldLoading, confirmGateOut, logDoFollowUp, undoFieldLoading } from "@/server/field-loading";
+import { confirmFieldLoading, confirmGateOut, decideGateTruckChange, logDoFollowUp, requestGateTruckChange, undoFieldLoading } from "@/server/field-loading";
 
 const ready = {
   id: "bl1",
@@ -313,6 +314,7 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.fieldGatePass.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.fieldGatePass.create).mockResolvedValue({ id: "pass1", reference: "CGP-20261226-001" } as never);
     vi.mocked(prisma.fieldGatePass.delete).mockResolvedValue({} as never);
+    vi.mocked(prisma.fieldGateTruckChange.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.officeAlert.updateMany).mockReset();
     vi.mocked(prisma.officeAlert.findFirst).mockReset();
     vi.mocked(prisma.officeAlert.create).mockReset();
@@ -522,6 +524,8 @@ describe("delivery gate pass", () => {
         id: "pass1",
         loadings: [{ gateOutAt: null, lines: [{ gateOutAt: new Date() }, { gateOutAt: null }] }],
       } as never);
+    vi.mocked(prisma.fieldGateTruckChange.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.fieldLoadingTruck.update).mockReset();
     vi.mocked(prisma.fieldLoadingTruck.update).mockResolvedValue({} as never);
     vi.mocked(prisma.fieldLoading.findUnique).mockResolvedValue({
       id: "load1",
@@ -539,5 +543,56 @@ describe("delivery gate pass", () => {
     const one = await confirmGateOut(actor, { gatePassId: "pass1", lineId: "line1" });
     expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({ where: { id: "line1" }, data: expect.objectContaining({ gateOutById: "do-1" }) });
     expect(one.delivered).toBe(false);
+  });
+
+  it("keeps the original truck until Admin approves a change, and notifies through an office alert", async () => {
+    const editor = makePrincipal(["DELIVERY"], { id: "do-1", name: "DO Person" });
+    vi.mocked(prisma.fieldLoadingTruck.update).mockReset();
+    vi.mocked(prisma.fieldGatePass.findUnique).mockResolvedValue({
+      id: "pass1",
+      reference: "CGP-20261227-001",
+      loadings: [{
+        id: "load1",
+        blId: "bl1",
+        gateOutAt: null,
+        trucks: "TEMU1 KDA 101A",
+        lines: [{ id: "line1", containerNumber: "TEMU1", plate: "KDA 101A", truckId: "t1", gateOutAt: null }],
+        bl: { blNumber: "280409351" },
+      }],
+    } as never);
+    vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t2", registration: "KDA 202B" }] as never);
+    vi.mocked(prisma.fieldGateTruckChange.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.fieldGateTruckChange.create).mockResolvedValue({ id: "chg1", reason: "Wrong truck" } as never);
+    vi.mocked(prisma.officeAlert.create).mockResolvedValue({} as never);
+    vi.mocked(writeAudit).mockResolvedValue(undefined as never);
+    await requestGateTruckChange(editor, { gatePassId: "pass1", lineId: "line1", truckMode_0: "registered", truck_0: "KDA 202B", truckId_0: "t2", reason: "Wrong truck" });
+    expect(prisma.fieldLoadingTruck.update).not.toHaveBeenCalled();
+    expect(prisma.officeAlert.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ kind: "TRUCK_CHANGE", module: "FIELD", message: expect.stringContaining("waiting for Admin") }),
+    });
+    await expect(decideGateTruckChange(editor, { requestId: "chg1", decision: "APPROVE" })).rejects.toThrow(/Admin or Super Admin/);
+    vi.mocked(prisma.fieldGateTruckChange.findUnique).mockResolvedValue({
+      id: "chg1",
+      status: "PENDING",
+      lineId: "line1",
+      loadingId: "load1",
+      currentPlate: "KDA 101A",
+      requestedPlate: "KDA 202B",
+      requestedTruckId: "t2",
+      requestedOwnerName: "",
+      requestedOwnerPhone: "",
+      requestedSource: "REGISTERED",
+      line: { id: "line1" },
+      requestedBy: { name: "DO Person" },
+    } as never);
+    vi.mocked(prisma.fieldGateTruckChange.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.fieldLoading.findUnique).mockResolvedValue({ id: "load1", trucks: "TEMU1 KDA 101A", lines: [{ containerNumber: "TEMU1", plate: "KDA 202B" }] } as never);
+    vi.mocked(prisma.fieldLoading.update).mockResolvedValue({} as never);
+    vi.mocked(prisma.officeAlert.updateMany).mockResolvedValue({ count: 1 } as never);
+    await decideGateTruckChange(makePrincipal(["OWNER"], { id: "admin-1", name: "Admin" }), { requestId: "chg1", decision: "APPROVE" });
+    expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({
+      where: { id: "line1" },
+      data: expect.objectContaining({ plate: "KDA 202B", truckId: "t2" }),
+    });
   });
 });

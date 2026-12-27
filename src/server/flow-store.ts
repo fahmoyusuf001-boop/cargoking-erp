@@ -8,6 +8,7 @@ import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, SUPER_ADMIN_USER_MESSAGE, deact
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { TRANSPORT_PAY, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
+import { listPendingGateTruckChanges } from "@/server/field-loading";
 import { tripStatementLines } from "@/server/transport-store";
 import { findUserByEmail } from "@/lib/users";
 import {
@@ -1232,6 +1233,17 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
   });
   for (const note of telexNotes) {
     items.push({ tone: "amber", title: "Telex pending", detail: note.message, href: note.blId ? `/delivery/${note.blId}?tab=status` : "/delivery?tab=telex" });
+  }
+  if (isAdmin(user) || isSuperAdmin(user)) {
+    const truckChanges = await listPendingGateTruckChanges();
+    for (const change of truckChanges) {
+      items.push({
+        tone: "amber",
+        title: "Truck change waiting",
+        detail: `${change.currentPlate || "—"} to ${change.requestedPlate}. Requested by ${change.requestedBy.name}. The original truck stays until you approve or reject.`,
+        href: "/field-loading?tab=gateout",
+      });
+    }
   }
   return items;
 }

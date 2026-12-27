@@ -154,6 +154,8 @@ model User {
   fieldLoadsRecorded    FieldLoadCapture[] @relation("FieldLoadRecorded")
   fieldGatePasses       FieldGatePass[] @relation("FieldGatePassPrepared")
   fieldGateOuts         FieldLoading[] @relation("FieldGateOutBy")
+  fieldTruckChangesRequested FieldGateTruckChange[] @relation("FieldTruckChangeRequested")
+  fieldTruckChangesDecided   FieldGateTruckChange[] @relation("FieldTruckChangeDecided")
   vesselArrivals        BillOfLading[] @relation("VesselArrivedBy")
   truckDelays           TruckDelay[]
 }
@@ -1267,8 +1269,36 @@ model FieldLoadingTruck {
   source          String       @default("")
   gateOutAt       DateTime?
   gateOutById     String?
+  truckChanges    FieldGateTruckChange[]
 
   @@index([fieldLoadingId])
+}
+
+model FieldGateTruckChange {
+  id                   String            @id @default(cuid())
+  gatePassId           String
+  loadingId            String
+  lineId               String?
+  line                 FieldLoadingTruck? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  currentPlate         String            @default("")
+  requestedPlate       String
+  requestedTruckId     String?
+  requestedOwnerName   String            @default("")
+  requestedOwnerPhone  String            @default("")
+  requestedSource      String            @default("")
+  reason               String            @default("")
+  status               String            @default("PENDING")
+  requestedById        String
+  requestedBy          User              @relation("FieldTruckChangeRequested", fields: [requestedById], references: [id])
+  requestedAt          DateTime          @default(now())
+  decidedById          String?
+  decidedBy            User?             @relation("FieldTruckChangeDecided", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt            DateTime?
+  decisionNote         String            @default("")
+
+  @@index([gatePassId, status])
+  @@index([lineId, status])
+  @@index([loadingId, status])
 }
 
 model FieldLoadCapture {

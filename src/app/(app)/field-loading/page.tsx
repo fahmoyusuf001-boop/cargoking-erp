@@ -4,13 +4,14 @@ import { ContainerSummaryText } from "@/components/container-summary";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { FieldLoadingPlan } from "@/components/field-loading-plan";
+import { GateOutChoice, TruckChangeDecision } from "@/components/gate-out-choice";
 import { GatePassActions } from "@/components/gate-pass-actions";
 import { EstDate } from "@/components/est-date";
 import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { daysSinceDo, fieldLoadingTab, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
-import { canConfirmFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
+import { canConfirmFieldLoading, canDecideGateTruckChange, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fieldStaff, fieldTruckChoices, listFieldLoading, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
 
@@ -50,6 +51,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const today = nairobiToday();
   const canConfirm = canConfirmFieldLoading(user);
   const canUndo = canUndoFieldLoading(user);
+  const canDecideTruck = canDecideGateTruckChange(user);
   const queryOf = (next: { tab?: typeof tab; yard?: string }) => {
     const params = new URLSearchParams();
     const nextTab = next.tab ?? tab;
@@ -141,7 +143,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           canConfirm={canConfirm}
         />
       ) : tab === "gateout" ? (
-        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} back={back} />
+        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} trucks={trucks} back={back} />
       ) : (
         <div className="table-scroll">
           {tab === "awaiting" ? (
@@ -242,7 +244,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   );
 }
 
-function GateOutBoard({ passes, canConfirm, back }: { passes: FieldGatePassView[]; canConfirm: boolean; back: string }) {
+function GateOutBoard({ passes, canConfirm, canDecideTruck, trucks, back }: { passes: FieldGatePassView[]; canConfirm: boolean; canDecideTruck: boolean; trucks: { id: string; plate: string; label: string }[]; back: string }) {
   return (
     <div className="gate-pass-list">
       {passes.map((pass) => (
@@ -272,18 +274,24 @@ function GateOutBoard({ passes, canConfirm, back }: { passes: FieldGatePassView[
                     <td>{line.container || "Loose cargo"}</td>
                     <td className="consignee-cell">{line.consignee}</td>
                     <td className="destination-cell">{line.destination}</td>
-                    <td>{line.truck || "—"}</td>
-                    <td>{line.gatedOut ? "Out" : "Waiting"}</td>
                     <td>
+                      {line.truck || "—"}
+                      {line.pendingTruckChange ? <div className="muted">Pending: {line.pendingTruckChange.requestedPlate} · waiting for Admin</div> : null}
+                    </td>
+                    <td>{line.gatedOut ? "Out" : line.pendingTruckChange ? "Waiting · truck change" : "Waiting"}</td>
+                    <td>
+                      {line.pendingTruckChange && canDecideTruck ? <TruckChangeDecision requestId={line.pendingTruckChange.id} back={back} /> : null}
                       {canConfirm && !line.gatedOut ? (
-                        <form action="/api/field-loading" method="post">
-                          <input type="hidden" name="action" value="gate-out" />
-                          <input type="hidden" name="gatePassId" value={pass.id} />
-                          <input type="hidden" name="lineId" value={line.lineId} />
-                          <input type="hidden" name="back" value={back} />
-                          <button className="btn tiny" type="submit">Confirm Gate Out</button>
-                        </form>
-                      ) : line.gatedOut ? <span className="muted">Out</span> : <span className="muted">View only</span>}
+                        <GateOutChoice
+                          gatePassId={pass.id}
+                          back={back}
+                          lineId={line.lineId}
+                          label={`${line.blNumber} · ${line.container || "Loose cargo"}`}
+                          currentTruck={line.truck}
+                          pending={Boolean(line.pendingTruckChange)}
+                          trucks={trucks}
+                        />
+                      ) : line.gatedOut ? <span className="muted">Out</span> : line.pendingTruckChange ? <span className="muted">Waiting for Admin</span> : <span className="muted">View only</span>}
                     </td>
                   </tr>
                 ))}
@@ -291,12 +299,20 @@ function GateOutBoard({ passes, canConfirm, back }: { passes: FieldGatePassView[
             </table>
           </div>
           {canConfirm && pass.waiting > 0 ? (
-            <form action="/api/field-loading" method="post">
-              <input type="hidden" name="action" value="gate-out" />
-              <input type="hidden" name="gatePassId" value={pass.id} />
-              <input type="hidden" name="back" value={back} />
-              <button className="btn" type="submit">Confirm Gate Out for this slip</button>
-            </form>
+            <GateOutChoice
+              slip
+              gatePassId={pass.id}
+              back={back}
+              label={pass.reference}
+              currentTruck=""
+              trucks={trucks}
+              slipLines={pass.lines.filter((line) => !line.gatedOut).map((line) => ({
+                lineId: line.lineId,
+                label: `${line.blNumber} · ${line.container || "Loose cargo"}`,
+                truck: line.truck,
+                pending: Boolean(line.pendingTruckChange),
+              }))}
+            />
           ) : null}
         </section>
       ))}

@@ -1,9 +1,9 @@
 import { cache } from "react";
 import type { Principal } from "@/lib/permissions";
-import { canConfirmFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
+import { canConfirmFieldLoading, canDecideGateTruckChange, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -274,6 +274,7 @@ export type FieldGatePassLine = {
   truck: string;
   notes: string;
   gatedOut: boolean;
+  pendingTruckChange: { id: string; currentPlate: string; requestedPlate: string; reason: string; requestedByName: string } | null;
 };
 
 export type FieldGatePassView = {
@@ -301,22 +302,30 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
     },
     orderBy: { preparedAt: "desc" },
   });
+  const pending = await prisma.fieldGateTruckChange.findMany({
+    where: { status: "PENDING", gatePassId: { in: passes.map((pass) => pass.id) } },
+    include: { requestedBy: { select: { name: true } } },
+  });
   return passes.map((pass) => {
     const lines = pass.loadings.flatMap((loading) => {
       const rows = loading.lines.length ? loading.lines : [{ id: loading.id, containerNumber: "", plate: loading.trucks, gateOutAt: loading.gateOutAt }];
-      return rows.map((line) => ({
-        loadingId: loading.id,
-        lineId: line.id,
-        blId: loading.bl.id,
-        blNumber: displayBlNumber(loading.bl.blNumber),
-        client: fieldClientName({ officeClient: loading.bl.officeClient, officeClientOther: loading.bl.officeClientOther, clientName: loading.bl.client.name }),
-        consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
-        destination: destinationLabel(loading.bl.finalDestinationTown),
-        container: line.containerNumber,
-        truck: line.plate,
-        notes: loading.notes,
-        gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
-      }));
+      return rows.map((line) => {
+        const change = pending.find((item) => item.lineId === line.id || (!item.lineId && item.loadingId === loading.id));
+        return {
+          loadingId: loading.id,
+          lineId: line.id,
+          blId: loading.bl.id,
+          blNumber: displayBlNumber(loading.bl.blNumber),
+          client: fieldClientName({ officeClient: loading.bl.officeClient, officeClientOther: loading.bl.officeClientOther, clientName: loading.bl.client.name }),
+          consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
+          destination: destinationLabel(loading.bl.finalDestinationTown),
+          container: line.containerNumber,
+          truck: line.plate,
+          notes: loading.notes,
+          gatedOut: Boolean(line.gateOutAt || loading.gateOutAt),
+          pendingTruckChange: change ? { id: change.id, currentPlate: change.currentPlate, requestedPlate: change.requestedPlate, reason: change.reason, requestedByName: change.requestedBy.name } : null,
+        };
+      });
     }).sort((left, right) => Number(left.gatedOut) - Number(right.gatedOut) || left.blNumber.localeCompare(right.blNumber) || left.container.localeCompare(right.container));
     return {
       id: pass.id,
@@ -633,6 +642,17 @@ export async function confirmGateOut(actor: Principal, fields: Record<string, st
   const chosen = lineId ? targets.filter((item) => item.line.id === lineId) : targets.filter((item) => !item.line.gateOutAt && !item.loading.gateOutAt);
   const bare = lineId ? [] : pass.loadings.filter((loading) => !loading.lines.length && !loading.gateOutAt);
   if (!chosen.length && !bare.length) throw new OfficeError(lineId ? "That container is not on this gate pass" : "Every container on this gate pass is already out");
+  const pendingChange = await prisma.fieldGateTruckChange.findFirst({
+    where: {
+      status: "PENDING",
+      gatePassId: pass.id,
+      OR: [
+        { lineId: { in: chosen.map((item) => item.line.id) } },
+        { loadingId: { in: [...chosen.map((item) => item.loading.id), ...bare.map((loading) => loading.id)] }, lineId: null },
+      ],
+    },
+  });
+  if (pendingChange) throw new OfficeError("A truck change is waiting for Admin. The container stays in Awaiting Gate Out with the original truck until that request is approved or rejected.");
   for (const item of chosen) {
     if (item.line.gateOutAt) continue;
     await prisma.fieldLoadingTruck.update({ where: { id: item.line.id }, data: { gateOutAt: now, gateOutById: actor.id } });
@@ -664,6 +684,167 @@ export async function confirmGateOut(actor: Principal, fields: Record<string, st
   const refreshed = await prisma.fieldGatePass.findUnique({ where: { id: pass.id }, include: { loadings: { include: { lines: true } } } });
   const waiting = refreshed?.loadings.some((loading) => loading.lines.some((line) => !line.gateOutAt) || (!loading.lines.length && !loading.gateOutAt));
   return { delivered: !waiting };
+}
+
+async function refreshLoadingTrucks(loadingId: string) {
+  const loading = await prisma.fieldLoading.findUnique({ where: { id: loadingId }, include: { lines: true } });
+  if (!loading) return;
+  const trucks = loading.lines.map((line) => [line.containerNumber, line.plate].filter(Boolean).join(" ")).filter(Boolean).join("; ") || loading.trucks;
+  await prisma.fieldLoading.update({ where: { id: loadingId }, data: { trucks } });
+}
+
+export async function requestGateTruckChange(actor: Principal, fields: Record<string, string>) {
+  if (!canConfirmFieldLoading(actor)) throw new OfficeError("You can look at Field Loading. Requesting a truck change needs Delivery Order access, or Admin or Super Admin.", 403);
+  const pass = await prisma.fieldGatePass.findUnique({
+    where: { id: fields.gatePassId || "" },
+    include: { loadings: { include: { lines: true, bl: { select: { blNumber: true } } } } },
+  });
+  if (!pass) throw new OfficeError("That gate pass was not found", 404);
+  const lineId = (fields.lineId || "").trim();
+  if (!lineId) throw new OfficeError("Choose the container whose truck should change");
+  const loading = pass.loadings.find((item) => item.lines.some((line) => line.id === lineId) || (!item.lines.length && item.id === lineId));
+  if (!loading) throw new OfficeError("That container is not on this gate pass", 404);
+  const line = loading.lines.find((item) => item.id === lineId);
+  if (line?.gateOutAt || (!line && loading.gateOutAt)) throw new OfficeError("This container is already gated out");
+  const open = await prisma.fieldGateTruckChange.findFirst({ where: { status: "PENDING", OR: [{ lineId }, { loadingId: loading.id, lineId: null }] } });
+  if (open) throw new OfficeError("A truck change is already waiting for Admin on this container");
+  const fleet = await prisma.truck.findMany({ select: { id: true, registration: true } });
+  const next = truckLine(fields, "0", line?.containerNumber || "", fleet);
+  if (!next.plate) throw new OfficeError("Choose a replacement truck");
+  const currentPlate = line?.plate || loading.trucks;
+  if (plateKey(next.plate) === plateKey(currentPlate) && (next.truckId || null) === (line?.truckId || null)) {
+    throw new OfficeError("Choose a different truck from the one already on this container");
+  }
+  const saved = await prisma.fieldGateTruckChange.create({
+    data: {
+      gatePassId: pass.id,
+      loadingId: loading.id,
+      lineId: line?.id || null,
+      currentPlate,
+      requestedPlate: next.plate,
+      requestedTruckId: next.truckId,
+      requestedOwnerName: next.ownerName,
+      requestedOwnerPhone: next.ownerPhone,
+      requestedSource: next.source,
+      reason: (fields.reason || "").trim(),
+      requestedById: actor.id,
+    },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "CREATE",
+    entity: "FieldGateTruckChange",
+    entityId: saved.id,
+    blId: loading.blId,
+    module: "TRANSPORT",
+    summary: `Truck change requested on ${pass.reference}: ${currentPlate || "—"} to ${next.plate}. The current truck stays until Admin approves.`,
+    after: { currentPlate, requestedPlate: next.plate, reason: saved.reason },
+  });
+  await prisma.officeAlert.create({
+    data: {
+      module: "FIELD",
+      kind: "TRUCK_CHANGE",
+      blId: loading.blId,
+      status: "OPEN",
+      message: `Truck change ${saved.id} waiting for Admin on ${pass.reference}: ${line?.containerNumber || "Loose cargo"} ${currentPlate || "—"} to ${next.plate}. The container stays in Awaiting Gate Out with the original truck until approved.`,
+    },
+  });
+  return saved;
+}
+
+async function resolveTruckChangeAlert(requestId: string, actorId: string) {
+  await prisma.officeAlert.updateMany({
+    where: { kind: "TRUCK_CHANGE", status: "OPEN", message: { contains: requestId } },
+    data: { status: "RESOLVED", resolvedAt: new Date(), resolvedById: actorId },
+  });
+}
+
+export async function countPendingGateTruckChanges(): Promise<number> {
+  return prisma.fieldGateTruckChange.count({ where: { status: "PENDING" } });
+}
+
+export async function listPendingGateTruckChanges() {
+  return prisma.fieldGateTruckChange.findMany({
+    where: { status: "PENDING" },
+    include: { requestedBy: { select: { name: true } } },
+    orderBy: { requestedAt: "asc" },
+  });
+}
+
+export async function decideGateTruckChange(actor: Principal, fields: Record<string, string>) {
+  if (!canDecideGateTruckChange(actor)) throw new OfficeError("Only an Admin or Super Admin can approve or reject a truck change.", 403);
+  const decision = fields.decision === "REJECT" ? "REJECT" : fields.decision === "APPROVE" ? "APPROVE" : "";
+  if (!decision) throw new OfficeError("Choose Approve or Reject");
+  const request = await prisma.fieldGateTruckChange.findUnique({
+    where: { id: fields.requestId || "" },
+    include: { line: true, requestedBy: { select: { name: true } } },
+  });
+  if (!request || request.status !== "PENDING") throw new OfficeError("That truck change is no longer waiting", 404);
+  const note = (fields.decisionNote || fields.reason || "").trim();
+  if (decision === "REJECT") {
+    await prisma.fieldGateTruckChange.update({
+      where: { id: request.id },
+      data: { status: "REJECTED", decidedById: actor.id, decidedAt: new Date(), decisionNote: note },
+    });
+    await writeAudit({
+      userId: actor.id,
+      action: "UPDATE",
+      entity: "FieldGateTruckChange",
+      entityId: request.id,
+      module: "TRANSPORT",
+      summary: `Truck change rejected on gate pass. ${request.currentPlate || "—"} stays. Requested ${request.requestedPlate}.${note ? ` ${note}` : ""}`,
+      before: { plate: request.currentPlate },
+      after: { plate: request.currentPlate, status: "REJECTED" },
+    });
+    await resolveTruckChangeAlert(request.id, actor.id);
+    return;
+  }
+  const claimed = await prisma.fieldGateTruckChange.updateMany({
+    where: { id: request.id, status: "PENDING" },
+    data: { status: "APPROVED", decidedById: actor.id, decidedAt: new Date(), decisionNote: note },
+  });
+  if (claimed.count !== 1) throw new OfficeError("That truck change is no longer waiting");
+  if (request.lineId) {
+    await prisma.fieldLoadingTruck.update({
+      where: { id: request.lineId },
+      data: {
+        plate: request.requestedPlate,
+        truckId: request.requestedTruckId,
+        ownerName: request.requestedOwnerName,
+        ownerPhone: request.requestedOwnerPhone,
+        source: request.requestedSource,
+      },
+    });
+  } else {
+    await prisma.fieldLoading.update({ where: { id: request.loadingId }, data: { trucks: request.requestedPlate } });
+  }
+  await refreshLoadingTrucks(request.loadingId);
+  if (request.requestedSource === "OTHER" && request.requestedPlate) {
+    const loading = await prisma.fieldLoading.findUnique({ where: { id: request.loadingId }, include: { bl: { select: { blNumber: true } } } });
+    if (loading) {
+      const owner = [request.requestedOwnerName, request.requestedOwnerPhone].filter(Boolean).join(", ");
+      await prisma.officeAlert.create({
+        data: {
+          module: "TRANSPORT",
+          kind: "NEW_TRUCK",
+          blId: loading.blId,
+          status: "OPEN",
+          message: `New truck ${request.requestedPlate} (owner ${owner}) used on BL ${loading.bl.blNumber} – please register the truck/owner`,
+        },
+      });
+    }
+  }
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "FieldGateTruckChange",
+    entityId: request.id,
+    module: "TRANSPORT",
+    summary: `Truck change approved: ${request.currentPlate || "—"} replaced with ${request.requestedPlate}.`,
+    before: { plate: request.currentPlate },
+    after: { plate: request.requestedPlate, status: "APPROVED" },
+  });
+  await resolveTruckChangeAlert(request.id, actor.id);
 }
 
 export async function undoFieldLoading(actor: Principal, fields: Record<string, string>) {

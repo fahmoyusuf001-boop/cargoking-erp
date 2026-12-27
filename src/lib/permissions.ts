@@ -345,6 +345,11 @@ export function canUndoFieldLoading(user: { email?: string | null; roleKeys?: st
   return isSuperAdmin(user) || isAdmin(user as Principal);
 }
 
+/** Only Admin and Super Admin can approve or reject a gate-pass truck change. */
+export function canDecideGateTruckChange(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  return canUndoFieldLoading(user);
+}
+
 /** Updates team, clearing officers (operations), Admin, and Super Admin can confirm a Mombasa arrival. */
 export function canConfirmVesselArrival(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
   if (!user) return false;
