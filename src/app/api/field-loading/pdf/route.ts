@@ -68,7 +68,7 @@ export async function GET(req: Request) {
       title: fieldPdfTitle(TITLES.gateout, yardLabel),
       printedAt: stamp,
       headers: ["Reference", "Location", "BL", "Container", "Consignee", "Destination", "Truck", "Driver Number", "Status"],
-      weights: [1.1, 0.85, 1.05, 1.1, 1.05, 0.9, 0.85, 0.9, 0.7],
+      weights: [1.35, 0.85, 1.05, 1.1, 1.05, 0.9, 0.85, 0.95, 0.7],
       rows,
     });
     return new NextResponse(new Uint8Array(pdf), {
