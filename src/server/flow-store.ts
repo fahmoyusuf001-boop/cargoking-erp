@@ -90,6 +90,8 @@ import { depositStatusIssues } from "@/lib/deposits";
 import { applyContainerDeposit } from "@/server/deposits";
 import { getSettings } from "@/server/queries";
 import { OfficeError } from "@/server/office-store";
+import { invoiceCheckData, paymentNeedsInvoiceAck, requireInvoiceCheck } from "@/server/shipping-invoice";
+import { invoiceCheckFromPayment } from "@/lib/shipping-invoice";
 
 function day(value: string | null | undefined): Date | null {
   if (!value) return null;
@@ -470,7 +472,7 @@ async function notePayment(paymentId: string, kind: string, actorId: string, not
   await prisma.paymentEvent.create({ data: { paymentId, kind, actorName: actor?.name || "Staff", note } });
 }
 
-export async function submitDoPayment(actorId: string, blId: string, amount: number, currency: MoneyCurrency) {
+export async function submitDoPayment(actorId: string, blId: string, amount: number, currency: MoneyCurrency, proceedAnyway = false) {
   await requireFile(actorId, blId, "DELIVERY");
   const bl = await loadBl(blId);
   if (!bl || !containerFacts(bl).gate) throw new OfficeError("Gate in is required before a DO payment");
@@ -481,9 +483,10 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
     throw new OfficeError(blocked || "This BL already has a payment request that is open or paid.");
   }
   if (current && amountChangeResetsApproval(current.status, num(current.amount), current.currency, amount, currency)) {
+    const check = await requireInvoiceCheck({ blId: bl.id, amount, currency, proceedAnyway });
     await prisma.paymentRequest.update({
       where: { id: current.id },
-      data: { amount, currency, status: "PENDING", rejectReason: null, submittedById: actorId, submittedAt: new Date(), reviewedById: null, reviewedAt: null },
+      data: { amount, currency, status: "PENDING", rejectReason: null, submittedById: actorId, submittedAt: new Date(), reviewedById: null, reviewedAt: null, ...invoiceCheckData(check, actorId, proceedAnyway) },
     });
     await audit(actorId, bl.id, "UPDATE", `Approved shipping amount changed ${current.currency} ${num(current.amount)} -> ${currency} ${amount}. Sent back for approval.`, true, {
       before: { amount: num(current.amount), currency: current.currency, status: current.status },
@@ -495,6 +498,7 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
   const hasInvoice = Boolean(await currentSlot(bl.id, doInvoiceSlot()));
   const issues = payBlockers(amount, hasInvoice);
   if (issues.length) throw new OfficeError(issues[0]);
+  const check = await requireInvoiceCheck({ blId: bl.id, amount, currency, proceedAnyway });
   const data = {
     kind: "DO",
     chargeType: "SHIPPING",
@@ -504,13 +508,14 @@ export async function submitDoPayment(actorId: string, blId: string, amount: num
     rejectReason: null,
     submittedById: actorId,
     submittedAt: new Date(),
+    ...invoiceCheckData(check, actorId, proceedAnyway),
   };
   const saved = current
     ? await prisma.paymentRequest.update({ where: { id: current.id }, data })
     : await prisma.paymentRequest.create({ data: { blId: bl.id, ...data } });
   if (current?.status === "REJECTED") await notePayment(saved.id, "REDO", actorId, current.rejectReason || "");
-  await notePayment(saved.id, "REQUESTED", actorId, `${currency} ${amount}`);
-  await audit(actorId, bl.id, "CREATE", `DO payment requested, ${currency} ${amount}`, true);
+  await notePayment(saved.id, "REQUESTED", actorId, `${currency} ${amount}${check.flagged ? `. Invoice check ${check.status}${proceedAnyway ? ". Proceeded anyway" : ""}` : ". Invoice matched"}`);
+  await audit(actorId, bl.id, "CREATE", `DO payment requested, ${currency} ${amount}. Invoice check ${check.status}${check.flagged && proceedAnyway ? ". Proceeded anyway" : ""}`, true);
 }
 
 export async function setDeliveryShippingLine(actorId: string, blId: string, name: string) {
@@ -768,6 +773,8 @@ export async function listApprovals() {
       slot,
       fileId: file?.id ?? "",
       fileName: file?.fileName ?? "",
+      invoiceCheck: invoiceCheckFromPayment(row),
+      invoiceProceedAnyway: row.invoiceProceedAnyway,
     };
   });
 }
@@ -779,7 +786,7 @@ async function openPaymentBls() {
   });
 }
 
-export async function decidePayment(actorId: string, paymentId: string, decision: "approve" | "reject", reason: string, overrideReason = "") {
+export async function decidePayment(actorId: string, paymentId: string, decision: "approve" | "reject", reason: string, overrideReason = "", invoiceAck = false) {
   const payment = await prisma.paymentRequest.findUnique({ where: { id: paymentId }, include: { bl: true } });
   if (!payment || payment.status !== "PENDING") throw new OfficeError("This request is not waiting for approval");
   if (decision === "reject") {
@@ -806,9 +813,20 @@ export async function decidePayment(actorId: string, paymentId: string, decision
     await notePayment(payment.id, "DUPLICATE_OVERRIDE", actorId, overrideReason.trim());
     await audit(actorId, payment.blId, "UPDATE", `Possible double payment overridden by ${actor.name}. Reason: ${overrideReason.trim()}`, true);
   }
+  if (paymentNeedsInvoiceAck(payment) && !invoiceAck) {
+    throw new OfficeError("This payment has a shipping invoice warning. Acknowledge the warning before approval.");
+  }
   await prisma.paymentRequest.update({
     where: { id: payment.id },
-    data: { status: "APPROVED", approvedAmount: payment.amount, rejectReason: null, reviewedById: actorId, reviewedAt: new Date() },
+    data: {
+      status: "APPROVED",
+      approvedAmount: payment.amount,
+      rejectReason: null,
+      reviewedById: actorId,
+      reviewedAt: new Date(),
+      invoiceAckById: paymentNeedsInvoiceAck(payment) ? actorId : payment.invoiceAckById,
+      invoiceAckAt: paymentNeedsInvoiceAck(payment) ? new Date() : payment.invoiceAckAt,
+    },
   });
   await notePayment(payment.id, "APPROVED", actorId, `${payment.currency} ${num(payment.amount)}`);
   if (payment.kind === "DO") {

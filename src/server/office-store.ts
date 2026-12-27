@@ -582,7 +582,7 @@ export async function backfillDeliveryGateIn(): Promise<number> {
 export async function saveUpdateFile(input: FileInput & { demo?: boolean }, existingId?: string, actorId?: string) {
   if (actorId) await requireUpdatesEditor(actorId);
   const blNumber = input.blNumber.trim();
-  const blProblem = blNumberIssue(blNumber, input.consigneeName, input.client, input.clientOther);
+  const blProblem = input.demo && !/\d/.test(blNumber) ? null : blNumberIssue(blNumber, input.consigneeName, input.client, input.clientOther);
   if (blProblem) throw new OfficeError(blProblem);
   const goodsProblem = goodsDescriptionIssue(input.goodsDescription);
   if (goodsProblem) throw new OfficeError(goodsProblem);

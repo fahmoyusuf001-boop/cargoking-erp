@@ -221,6 +221,18 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .flash { padding: 10px 12px; border-radius: 8px; }
 .flash.bad { background: var(--red-bg); color: var(--red); }
 .flash.good { background: var(--green-bg); color: var(--green); }
+.invoice-check { padding: 12px 14px; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.invoice-check.warn { background: var(--red-bg); color: var(--red); border: 1px solid #f0b4ae; }
+.invoice-check.match { background: var(--green-bg); color: var(--green); border: 1px solid #b7e0c8; }
+.invoice-check-title { font-weight: 800; }
+.invoice-check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
+.invoice-check-grid div { background: rgba(255,255,255,0.55); border-radius: 8px; padding: 8px; }
+.invoice-check-grid dt { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.invoice-check-grid dd { margin: 2px 0 0; font-weight: 750; }
+.invoice-ack-modal { width: min(560px, 100%); }
+.invoice-ack-modal .tick { justify-content: flex-start; align-items: center; min-height: 0; }
+.invoice-ack-modal .tick input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
+.fileline { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .stamp { border: 2px solid currentColor; border-radius: 8px; padding: 6px 10px; letter-spacing: 0.04em; }
 .stamp.red { color: var(--red); background: var(--red-bg); }
 .stamp.green { color: var(--green); background: var(--green-bg); }

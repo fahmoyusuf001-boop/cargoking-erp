@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import Link from "next/link";
+import { InvoiceCheckBanner } from "@/components/invoice-check-banner";
 import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
 import { BlMark } from "@/components/bl-mark";
@@ -12,6 +14,7 @@ import { isSuperAdmin } from "@/lib/account-guards";
 import { getCurrentUser } from "@/lib/session";
 import { ContainerDeposits } from "@/components/container-deposits";
 import { SearchBanner } from "@/components/search-banner";
+import { ApprovePaymentForm } from "@/components/approve-payment-form";
 import { listApprovals, listStatements } from "@/server/flow-store";
 import { countDeposits } from "@/server/deposits";
 import { searchInModule } from "@/server/module-search";
@@ -58,43 +61,29 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
             <thead><tr><th>BL</th><th>Client</th><th>Type</th><th>Amount</th><th>Invoice</th><th></th></tr></thead>
             <tbody>
               {approvals.map((row) => (
-                <tr key={row.id}>
+                <Fragment key={row.id}>
+                <tr>
                   <td><BlMark blNumber={row.blNumber} badge={row.containerBadge} /></td>
                   <td>{row.clientLabel}</td>
-                  <td>{row.additional ? <span className="pill amber">ADDITIONAL</span> : null} {row.doPayment ? "DO payment" : row.label}{row.duplicate ? <div className="pill red">Possible double payment</div> : null}</td>
+                  <td>{row.additional ? <span className="pill amber">ADDITIONAL</span> : null} {row.doPayment ? "DO payment" : row.label}{row.duplicate ? <div className="pill red">Possible double payment</div> : null}{row.invoiceCheck?.flagged ? <div className="pill red">Invoice warning</div> : null}</td>
                   <td>{row.currency} {row.amount.toLocaleString("en-KE")} · KSH {row.ksh.toLocaleString("en-KE")}</td>
                   <td>{row.fileId ? <DocLink href={`/api/attachments/${row.fileId}`}>{row.fileName}</DocLink> : "Missing"}</td>
                   <td>
                     {can(user, "ACCOUNTS", "edit") ? (
-                      row.duplicate && !admin ? (
-                        <>
-                          <p className="flash bad">Possible double payment. An Admin must approve with a reason.</p>
-                          <form action="/api/accounting/decide" method="post" className="row">
-                            <input type="hidden" name="paymentId" value={row.id} />
-                            <input type="hidden" name="decision" value="reject" />
-                            <input name="reason" required placeholder="Reason to reject" />
-                            <button className="btn secondary" type="submit">Reject</button>
-                          </form>
-                        </>
-                      ) : (
-                        <>
-                          <form action="/api/accounting/decide" method="post" className="row">
-                            <input type="hidden" name="paymentId" value={row.id} />
-                            <input type="hidden" name="decision" value="approve" />
-                            {row.duplicate ? <input name="overrideReason" required placeholder="Reason to override the duplicate" /> : null}
-                            <button className="btn" type="submit">Approve</button>
-                          </form>
-                          <form action="/api/accounting/decide" method="post" className="row">
-                            <input type="hidden" name="paymentId" value={row.id} />
-                            <input type="hidden" name="decision" value="reject" />
-                            <input name="reason" required placeholder="Reason to reject" />
-                            <button className="btn secondary" type="submit">Reject</button>
-                          </form>
-                        </>
-                      )
+                      <ApprovePaymentForm paymentId={row.id} duplicate={row.duplicate} admin={admin} invoiceCheck={row.invoiceCheck} proceeded={row.invoiceProceedAnyway} />
+                    ) : row.invoiceCheck ? (
+                      <p className={row.invoiceCheck.flagged ? "flash bad" : "flash good"}>{row.invoiceCheck.note}</p>
                     ) : null}
                   </td>
                 </tr>
+                {row.invoiceCheck ? (
+                  <tr>
+                    <td colSpan={6}>
+                      <InvoiceCheckBanner check={row.invoiceCheck} proceeded={row.invoiceProceedAnyway} audience="accounts" />
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
               ))}
             </tbody>
           </table>

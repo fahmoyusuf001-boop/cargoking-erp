@@ -1,0 +1,285 @@
+{
+ "description": "Fully synthetic, anonymized replicas of the shipping invoices still failing on fix 694787a (221 of 238 read correctly). Built from scratch with reportlab; scans are image-only PDFs. No original PDF content or customer identifiers are included.",
+ "parser_under_test": "shipping invoice parser at fix 694787a; comparison uses fxRate 135 when payment currency is KSH",
+ "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit, in USD. Where payment_currency is KSH, the recorded payment equals the USD expected amount numerically; the parser instead converts it to KSH.",
+ "coverage": "17 remaining failures are represented by 12 samples. The 8 Gulf Badr text invoices are covered by 3 layout variants.",
+ "samples": [
+  {
+   "file": "gulf-badr-single-40ft-december-charges-till.pdf",
+   "shipping_line": "Gulf Badr",
+   "layout": "Proforma invoice, 1 page, one 40ft; 'Total estimated charges till 11/12/2026 USD 1,325.80'",
+   "pages": 1,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1325.8,
+   "included_deposit": 1000.0,
+   "expected_amount": 325.8,
+   "payment_currency": "USD",
+   "covers_original_failures": 5,
+   "observed_on_694787a": {
+    "total": 12,
+    "deposit": 1000,
+    "deposit_status": "EXCLUDED",
+    "invoice_count": 1,
+    "expected": 12
+   },
+   "reproduces_failure": true
+  },
+  {
+   "file": "gulf-badr-two-20ft-deposit-500-december-charges-till.pdf",
+   "shipping_line": "Gulf Badr",
+   "layout": "Proforma invoice, 1 page, two 20ft, deposit 500 x 2 = 1,000; charges till 02/12/2026, total USD 1,430.40",
+   "pages": 1,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1430.4,
+   "included_deposit": 1000.0,
+   "expected_amount": 430.4,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 12,
+    "deposit": 1000,
+    "deposit_status": "EXCLUDED",
+    "invoice_count": 1,
+    "expected": 12
+   },
+   "reproduces_failure": true
+  },
+  {
+   "file": "gulf-badr-mixed-20ft-40ft-two-deposit-lines.pdf",
+   "shipping_line": "Gulf Badr",
+   "layout": "Proforma invoice, 1 page, mixed 20ft + 40ft, two deposit lines 500 + 1,000; charges till 18/12/2026, total USD 2,000.40",
+   "pages": 1,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 2000.4,
+   "included_deposit": 1500.0,
+   "expected_amount": 500.4,
+   "payment_currency": "USD",
+   "covers_original_failures": 2,
+   "observed_on_694787a": {
+    "total": 12,
+    "deposit": 1000,
+    "deposit_status": "EXCLUDED",
+    "invoice_count": 1,
+    "expected": 12
+   },
+   "reproduces_failure": true,
+   "note": "Original mixed invoice also had the parser read deposit 1,000 rather than 1,500."
+  },
+  {
+   "file": "scanned-gulf-badr-single-40ft-december-charges-till.pdf",
+   "shipping_line": "Gulf Badr (scanned)",
+   "layout": "Image-only scan of the Gulf Badr proforma, one 40ft; charges till 16/12/2026, total USD 1,325.80",
+   "pages": 1,
+   "scanned": true,
+   "currency": "USD",
+   "expected_invoice_total": 1325.8,
+   "included_deposit": 1000.0,
+   "expected_amount": 325.8,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "method": "ocr",
+    "total": 12,
+    "deposit": 1000,
+    "deposit_status": "EXCLUDED",
+    "invoice_count": 1,
+    "expected": 12
+   },
+   "reproduces_failure": true
+  },
+  {
+   "file": "gulf-badr-three-40ft-payment-in-ksh.pdf",
+   "shipping_line": "Gulf Badr",
+   "layout": "Proforma invoice, 1 page, three 40ft, deposit 1,000 x 3 = 3,000; charges till 10/12/2026, total USD 3,815.00; payment recorded in KSH",
+   "pages": 1,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 3815.0,
+   "included_deposit": 3000.0,
+   "expected_amount": 815.0,
+   "payment_currency": "KSH",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 3815,
+    "deposit": 3000,
+    "deposit_status": "FOUND",
+    "invoice_count": 1,
+    "expected": 110025
+   },
+   "reproduces_failure": true,
+   "note": "Extra KSH-payment case beyond the two named (CMA CGM, Blue Funnel). Amounts are read correctly; the USD expected amount 815 is multiplied by 135 because the payment is in KSH. The December '12' bug does not trigger here because 3,815 / 12 is outside 100-200."
+  },
+  {
+   "file": "maersk-3page-container-overflow-7cnt.pdf",
+   "shipping_line": "Maersk",
+   "layout": "IMPORT INVOICE, 3 pages; 7 containers overflow onto page 2, which still carries the disclaimer 'rounding off on total payable amounts'; DKK tax specification on page 3",
+   "pages": 3,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1583.0,
+   "included_deposit": 0.0,
+   "expected_amount": 1583.0,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 1683,
+    "deposit": 0,
+    "invoice_count": 2,
+    "expected": 1683
+   },
+   "reproduces_failure": true,
+   "note": "Continuation page 2 is counted as a second invoice worth USD 100."
+  },
+  {
+   "file": "maersk-3page-container-overflow-13cnt.pdf",
+   "shipping_line": "Maersk",
+   "layout": "IMPORT INVOICE, 3 pages; 13 containers overflow onto page 2 with the same disclaimer; DKK tax specification on page 3",
+   "pages": 3,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 2779.0,
+   "included_deposit": 0.0,
+   "expected_amount": 2779.0,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 2879,
+    "deposit": 0,
+    "invoice_count": 2,
+    "expected": 2879
+   },
+   "reproduces_failure": true,
+   "note": "Continuation page 2 is counted as a second invoice worth USD 100."
+  },
+  {
+   "file": "cma-cgm-three-invoices-payment-in-ksh.pdf",
+   "shipping_line": "CMA CGM",
+   "layout": "Three CMA CGM invoices in one PDF, one per page: USD 80.00 + 81.20 + 862.00; payment recorded in KSH",
+   "pages": 3,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1023.2,
+   "included_deposit": 0.0,
+   "expected_amount": 1023.2,
+   "payment_currency": "KSH",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 1023.2,
+    "deposit": 0,
+    "invoice_count": 3,
+    "expected": 138132
+   },
+   "reproduces_failure": true,
+   "invoices": [
+    {
+     "total": 80.0
+    },
+    {
+     "total": 81.2
+    },
+    {
+     "total": 862.0
+    }
+   ],
+   "note": "Invoice totals are read and summed correctly; the USD sum is converted to KSH (x135)."
+  },
+  {
+   "file": "blue-funnel-two-invoices-payment-in-ksh.pdf",
+   "shipping_line": "Blue Funnel",
+   "layout": "Two Blue Funnel import invoices with draft pages, 4 pages: USD 240.00 + 121.80; payment recorded in KSH",
+   "pages": 4,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 361.8,
+   "included_deposit": 0.0,
+   "expected_amount": 361.8,
+   "payment_currency": "KSH",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 361.8,
+    "deposit": 0,
+    "invoice_count": 2,
+    "expected": 48843
+   },
+   "reproduces_failure": true,
+   "invoices": [
+    {
+     "total": 240.0
+    },
+    {
+     "total": 121.8
+    }
+   ],
+   "note": "Invoice totals are read and summed correctly; the USD sum is converted to KSH (x135)."
+  },
+  {
+   "file": "scanned-diamond-shipping-kes-column.pdf",
+   "shipping_line": "Diamond Shipping Services (scanned)",
+   "layout": "Image-only CamScanner-style scan of a Diamond Shipping proforma with USD and KSH amount columns; USD grand total 6,411.20 (includes container deposit 5,000), KSH grand total 865,467.20",
+   "pages": 1,
+   "scanned": true,
+   "currency": "USD",
+   "expected_invoice_total": 6411.2,
+   "included_deposit": 5000.0,
+   "expected_amount": 1411.2,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "method": "ocr",
+    "total": 6411.2,
+    "deposit": 5000,
+    "deposit_status": "FOUND",
+    "invoice_count": 1,
+    "expected": 1411.2
+   },
+   "reproduces_failure": false,
+   "note": "Does NOT reproduce the original error. On the original scan, OCR mangled the KSH grand total 839,867.20 into '$39,867.20' and the parser took 39,867.20 as the USD total (expected 34,867.20). On this replica OCR reads the KSH column cleanly, so the parser returns the correct USD total. The failure depends on the original scan's OCR noise; scan-quality trials did not reproduce it and were stopped."
+  },
+  {
+   "file": "arrival-notice-proforma-invoice-two-pages.pdf",
+   "shipping_line": "Inchcape (arrival notice)",
+   "layout": "ARRIVAL NOTICE/PROFORMA INVOICE, 2 pages: page 1 charge lines including CONTAINER DEPOSIT 1,000.00 and Total Amount 1,525.00; page 2 invoice summary USD 1,525.00",
+   "pages": 2,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1525.0,
+   "included_deposit": 1000.0,
+   "expected_amount": 525.0,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 1526,
+    "deposit": 1000,
+    "deposit_status": "EXCLUDED",
+    "invoice_count": 2,
+    "expected": 1526
+   },
+   "reproduces_failure": true,
+   "note": "Regression: previously read correctly. Page 1 is counted as a separate invoice (total 1) and added to 1,525; the deposit is treated as not included."
+  },
+  {
+   "file": "pro-forma-tax-invoice-two-pages.pdf",
+   "shipping_line": "Logwin (pro forma tax invoice)",
+   "layout": "PRO FORMA TAX INVOICE, 2 pages: page 1 TOTAL CHARGES block with a VAT line '906.48@16.00%=145.04'; page 2 TOTAL USD 1,630.13",
+   "pages": 2,
+   "scanned": false,
+   "currency": "USD",
+   "expected_invoice_total": 1630.13,
+   "included_deposit": 0.0,
+   "expected_amount": 1630.13,
+   "payment_currency": "USD",
+   "covers_original_failures": 1,
+   "observed_on_694787a": {
+    "total": 1775.17,
+    "deposit": 0,
+    "invoice_count": 2,
+    "expected": 1775.17
+   },
+   "reproduces_failure": true,
+   "note": "Regression: previously read correctly. The VAT amount 145.04 on page 1 is counted as a second invoice and added to 1,630.13."
+  }
+ ]
+}

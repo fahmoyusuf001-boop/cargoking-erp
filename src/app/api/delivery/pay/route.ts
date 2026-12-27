@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { submitDoPayment } from "@/server/flow-store";
+import { InvoiceCheckHold } from "@/server/shipping-invoice";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -12,8 +13,15 @@ export async function POST(req: Request) {
   const fields = await readFields(req);
   const back = `/delivery/${fields.blId}`;
   try {
-    await submitDoPayment(user!.id, fields.blId, amountOrZero(fields.amount), (fields.currency === "USD" ? "USD" : "KSH") as MoneyCurrency);
+    await submitDoPayment(
+      user!.id,
+      fields.blId,
+      amountOrZero(fields.amount),
+      (fields.currency === "USD" ? "USD" : "KSH") as MoneyCurrency,
+      fields.proceedAnyway === "1" || fields.proceedAnyway === "true" || fields.proceedAnyway === "on",
+    );
   } catch (error) {
+    if (error instanceof InvoiceCheckHold) return respond(req, error.status, error.message, back, { check: error.check });
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     throw error;
   }

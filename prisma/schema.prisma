@@ -1140,6 +1140,24 @@ model PaymentRequest {
   duplicateOverrideReason String?
   duplicateOverrideById   String?
   duplicateOverrideAt     DateTime?
+  invoiceCheckStatus      String?
+  invoiceTotal            Decimal?       @db.Decimal(18, 2)
+  invoiceDeposit          Decimal?       @db.Decimal(18, 2)
+  invoiceDepositStatus    String?
+  invoiceExpected         Decimal?       @db.Decimal(18, 2)
+  invoiceCurrency         String?
+  invoiceTypedAmount      Decimal?       @db.Decimal(18, 2)
+  invoiceTypedCurrency    String?
+  invoiceDifference       Decimal?       @db.Decimal(18, 2)
+  invoiceCheckNote        String         @default("")
+  invoiceCheckedFileId    String?
+  invoiceFxRate           Decimal?       @db.Decimal(18, 6)
+  invoiceConversionNote   String         @default("")
+  invoiceProceedAnyway    Boolean        @default(false)
+  invoiceProceedById      String?
+  invoiceProceedAt        DateTime?
+  invoiceAckById          String?
+  invoiceAckAt            DateTime?
   createdAt               DateTime       @default(now())
   updatedAt               DateTime       @updatedAt
   events                  PaymentEvent[]

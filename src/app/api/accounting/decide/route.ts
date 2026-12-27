@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const decision = paymentDecision(fields.decision);
   if (!decision) return respond(req, 400, "Choose approve or reject", "/accounting?tab=approval");
   try {
-    await decidePayment(user!.id, fields.paymentId, decision, fields.reason || "", fields.overrideReason || "");
+    await decidePayment(user!.id, fields.paymentId, decision, fields.reason || "", fields.overrideReason || "", fields.invoiceAck === "1" || fields.invoiceAck === "true" || fields.invoiceAck === "on");
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, "/accounting?tab=approval");
     throw error;
