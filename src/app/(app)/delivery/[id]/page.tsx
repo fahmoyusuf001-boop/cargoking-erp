@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { DoStatusForm } from "@/components/do-status-form";
 import { HistoryPanel } from "@/components/history-panel";
 import { PayForm } from "@/components/pay-form";
+import { InvoiceCheckBanner } from "@/components/invoice-check-banner";
+import { invoiceCheckFromPayment } from "@/lib/shipping-invoice";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { DocLink, FileLink } from "@/components/file-link";
 import { DoPerformanceMark } from "@/components/do-performance-mark";
@@ -186,13 +188,15 @@ export default async function DeliveryFilePage({ params, searchParams }: { param
           <p className="flash bad">Rejected{row.reviewedByName ? ` by ${row.reviewedByName}` : ""}{payment.reviewedAt ? ` · ${formatNairobiDateTime(payment.reviewedAt)}` : ""}: {payment.rejectReason}</p>
         ) : null}
         {row.paymentBlock && !showRecord ? <p className="flash bad">{row.paymentBlock}</p> : null}
+        {payment?.status === "PENDING" && invoiceCheckFromPayment(payment) ? (
+          <InvoiceCheckBanner check={invoiceCheckFromPayment(payment)!} proceeded={payment.invoiceProceedAnyway} audience="accounts" />
+        ) : null}
         {showPayForm ? (
           <>
-            <UploadSlot blId={row.id} slot={doInvoiceSlot()} label="Shipping invoice (required)" back={`/delivery/${row.id}`} />
             {row.files.filter((file) => file.slotKey === doInvoiceSlot()).map((file) => (
               <div key={file.id} className={`fileline ${file.superseded ? "old" : ""}`}>
                 <FileLink file={file} />
-                <span>v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}{file.superseded ? " · replaced" : ""}</span>
+                <span> · v{file.version} · {file.uploadedBy} · {formatNairobiStamp(file.uploadedAt)}{file.superseded ? " · replaced" : ""}</span>
               </div>
             ))}
             <PayForm blId={row.id} hasInvoice={row.hasShippingInvoice} fxRate={row.fxRate} amountDefault={payment ? Number(payment.amount) : undefined} currencyDefault={payment?.currency === "USD" ? "USD" : "KSH"} blocked={payment?.status === "REJECTED" ? null : row.paymentBlock} resubmit={payment?.status === "REJECTED"} />
