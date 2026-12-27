@@ -26,7 +26,7 @@ export function InvoiceCheckBanner({
       {check.conversionNote ? <p>{check.conversionNote}</p> : null}
       <dl className="invoice-check-grid">
         <div><dt>Invoice total</dt><dd>{formatInvoiceMoney(check.invoiceTotal, check.invoiceCurrency || check.typedCurrency)}</dd></div>
-        <div><dt>Container Deposit Charges</dt><dd>{check.depositStatus === "ABSENT" ? "None on invoice" : check.depositStatus === "UNCLEAR" ? "Could not be read reliably" : formatInvoiceMoney(check.invoiceDeposit, check.invoiceCurrency || check.typedCurrency)}</dd></div>
+        <div><dt>Container Deposit Charges</dt><dd>{check.depositStatus === "ABSENT" ? "None charged on invoice" : check.depositStatus === "UNCLEAR" ? "Could not be read reliably" : check.depositStatus === "EXCLUDED" ? `${formatInvoiceMoney(check.invoiceDeposit, check.invoiceCurrency || check.typedCurrency)} listed separately, not included` : formatInvoiceMoney(check.invoiceDeposit, check.invoiceCurrency || check.typedCurrency)}</dd></div>
         <div><dt>Expected amount</dt><dd>{formatInvoiceMoney(check.expected, check.typedCurrency)}</dd></div>
         <div><dt>Typed amount</dt><dd>{formatInvoiceMoney(check.typedAmount, check.typedCurrency)}</dd></div>
         <div><dt>Difference</dt><dd>{check.difference == null ? "—" : formatInvoiceMoney(Math.abs(check.difference), check.typedCurrency)}</dd></div>

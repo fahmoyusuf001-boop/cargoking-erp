@@ -34,7 +34,7 @@ export async function checkShippingInvoice(input: {
   const file = await currentInvoiceFile(input.blId);
   if (!file?.storedFile) {
     return compareShippingInvoice({
-      parsed: { readable: false, textLength: 0, total: null, currency: null, currenciesFound: [], deposit: null, depositStatus: "UNCLEAR", note: "Invoice required" },
+      parsed: { readable: false, textLength: 0, total: null, currency: null, currenciesFound: [], deposit: null, depositStatus: "UNCLEAR", depositIncluded: false, invoiceCount: 0, note: "Invoice required" },
       typedAmount: input.amount,
       typedCurrency: officeCurrency(input.currency),
       fxRate: settings.usdToKsh,
@@ -47,7 +47,7 @@ export async function checkShippingInvoice(input: {
   });
   const parsed = extracted.readable
     ? parseShippingInvoiceText(extracted.text, officeCurrency(input.currency))
-    : { readable: false, textLength: 0, total: null, currency: null, currenciesFound: [], deposit: null, depositStatus: "UNCLEAR" as const, note: "The shipping invoice could not be read." };
+    : { readable: false, textLength: 0, total: null, currency: null, currenciesFound: [], deposit: null, depositStatus: "UNCLEAR" as const, depositIncluded: false, invoiceCount: 0, note: "The shipping invoice could not be read." };
   if (extracted.readable && !parsed.readable) parsed.note = parsed.note || "The shipping invoice could not be verified.";
   return compareShippingInvoice({
     parsed,
