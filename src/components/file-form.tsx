@@ -16,11 +16,13 @@ export function FileForm({
   initial,
   flags = [],
   destinations = [],
+  stationLocked = false,
 }: {
   mode: "create" | "edit";
   id?: string;
   flags?: FileFlag[];
   destinations?: string[];
+  stationLocked?: boolean;
   initial?: {
     blNumber: string;
     goodsDescription?: string | null;
@@ -226,10 +228,11 @@ export function FileForm({
           <input name="shippingLine" defaultValue={initial?.shippingLine ?? ""} placeholder="Strongly recommended" />
         </label>
         <label className="field">Station of Clearance
-          <select value={station} onChange={(event) => setStation(event.target.value)}>
+          <select value={station} disabled={stationLocked} onChange={(event) => setStation(event.target.value)}>
             {CLEARANCE_STATIONS.map((option) => <option key={option} value={option}>{option}</option>)}
             <option value="OTHER">Other</option>
           </select>
+          {stationLocked ? <small className="muted">Entry station is final.</small> : null}
         </label>
         {station === "OTHER" ? (
           <label className="field">Station name
