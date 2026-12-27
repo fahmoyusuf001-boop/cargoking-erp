@@ -5,6 +5,7 @@ import { checkOpenVessels } from "@/server/vessel-check";
 import { logDatabaseSize } from "@/server/stored-files";
 import { runDetentionMail } from "@/server/detention-mail";
 import { ensureTelexReminders } from "@/server/telex-reminder";
+import { runMonthlyReports } from "@/server/monthly-reports";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -64,6 +65,9 @@ export function startReminderScheduler() {
     // Telex mail stays on this timer. A Delivery Order page load must not wait for SMTP.
     ensureTelexReminders().catch((error) => {
       console.warn("Telex reminder failed.", error instanceof Error ? error.message : error);
+    });
+    runMonthlyReports().catch((error) => {
+      console.warn("Monthly report failed.", error instanceof Error ? error.message : error);
     });
   }, 5 * 60 * 1000);
   boot.unref?.();
