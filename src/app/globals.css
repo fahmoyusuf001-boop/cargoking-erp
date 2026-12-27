@@ -166,6 +166,30 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .plan-container { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
 .plan-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .plan-line { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f8fbfe; }
+.plan-open td { box-shadow: inset 3px 0 0 var(--navy); }
+.plan-inline-row td { background: #f4f8fc; padding: 10px 12px 14px; }
+.plan-inline-row:hover td { background: #f4f8fc; }
+.plan-inline { position: sticky; left: 12px; width: min(980px, calc(100vw - 280px)); display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.plan-inline-head h2 { font-size: 18px; margin: 0 0 4px; }
+.plan-inline-line { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 8px 12px; align-items: start; padding: 10px; }
+.plan-inline-label { margin: 6px 0 0; }
+.plan-inline .btn.tiny { min-height: 36px; }
+.plan-inline > .btn { align-self: flex-start; }
+.plan-shared { display: grid; grid-template-columns: 150px minmax(230px, 1.5fr) minmax(170px, 1fr) minmax(150px, 1fr) minmax(180px, 1.2fr); gap: 8px; }
+.plan-shared .field { margin: 0; }
+.plan-shared select, .plan-shared input { width: 100%; min-width: 0; }
+.plan-sticky { position: sticky; top: 66px; z-index: 4; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; margin: 0 0 12px; padding: 10px 14px; background: #102040; color: #fff; border-radius: 12px; }
+.plan-sticky .muted, .plan-sticky .field { color: #d7e4f2; }
+.plan-sticky .field input, .plan-sticky .field select { color: var(--ink); }
+.plan-sticky-copy { display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; }
+.plan-sticky .plan-shared { flex: 2 1 420px; }
+.plan-sticky .flash.bad { margin: 0; }
+.plan-sticky .btn { flex: 0 0 auto; }
+@media (max-width: 900px) {
+  .plan-inline { width: min(980px, calc(100vw - 48px)); }
+  .plan-inline-line { grid-template-columns: 1fr; }
+  .plan-shared { grid-template-columns: 1fr 1fr; }
+}
 .gate-pass-list { display: flex; flex-direction: column; gap: 16px; }
 .gate-pass h2 { margin: 4px 0 8px; }
 .gate-pass .table-scroll table { min-width: 720px; }
