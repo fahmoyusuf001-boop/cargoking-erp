@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { makePrincipal, canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords, fuelOnlyPathAllowed, isFuelOnlyUser, officeLinks } from "../src/lib/permissions";
 import {
   CONTAINER_ALREADY_FUELED,
+  DISCOUNT_REVIEW_LOCK,
   EPRA_PRICE_EXPIRED,
+  discountReviewLocksFuel,
   TRUCK_NOT_REGISTERED,
   epraCycleStart,
   epraPriceActive,
@@ -59,6 +61,18 @@ describe("EPRA 15th cycle", () => {
     expect(epraPriceActive(november, new Date("2026-12-14T12:00:00+03:00"))).toBe(true);
     expect(epraPriceActive(november, new Date("2026-12-15T00:10:00+03:00"))).toBe(false);
     expect(epraPriceActive({ cycleStart: "2026-12-15", confirmedAt: "2026-12-15T09:00:00.000Z" }, new Date("2026-12-25T08:00:00+03:00"))).toBe(true);
+  });
+
+  it("locks fueling only while a carried-over discount still needs review", () => {
+    const prior = { companyName: "JERAAR", discountPerLitre: 4, cycleStart: "2026-11-15", reviewStatus: "NEEDS_REVIEW", approvedAt: "2026-11-20T09:00:00.000Z" };
+    expect(discountReviewLocksFuel([prior], "2026-12-15")).toBe(true);
+    expect(discountReviewLocksFuel([{ ...prior, cycleStart: "2026-12-15", reviewStatus: "APPROVED" }], "2026-12-15")).toBe(false);
+    expect(discountReviewLocksFuel([
+      prior,
+      { companyName: "JERAAR", discountPerLitre: 0, cycleStart: "2026-12-15", reviewStatus: "REMOVED", approvedAt: "2026-12-16T09:00:00.000Z" },
+    ], "2026-12-15")).toBe(false);
+    expect(discountReviewLocksFuel([], "2026-12-15")).toBe(false);
+    expect(DISCOUNT_REVIEW_LOCK).toContain("follow up with Admin");
   });
 
   it("blocks a new fuel record with HTTP 400 until Admin confirms the cycle price", async () => {

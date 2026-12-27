@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { nairobiToday } from "@/lib/dates";
 import {
+  DISCOUNT_REVIEW_LOCK,
   EPRA_PRICE_EXPIRED,
   FUEL_COMPANY_DEFAULTS,
+  discountReviewLocksFuel,
   epraCycleStart,
   epraPriceActive,
   discountedPumpPrice,
@@ -185,9 +187,7 @@ export async function fuelDeskData(user?: Principal) {
     if (!latestByCompany.has(key)) latestByCompany.set(key, row);
   }
   const currentDiscounts = [...latestByCompany.values()].filter((row) => row.cycleStart === cycleStart);
-  const priorApproved = [...latestByCompany.values()].filter((row) => row.cycleStart !== cycleStart && (row.reviewStatus === "APPROVED" || row.reviewStatus === "NEEDS_REVIEW") && row.discountPerLitre > 0);
-  const reviewed = new Set(currentDiscounts.map((row) => row.companyName));
-  const needsReview = priorApproved.some((row) => !reviewed.has(row.companyName));
+  const needsReview = discountReviewLocksFuel(discounts, cycleStart);
   const publicPrice = price ? { pricePerLitre: price.pricePerLitre, cycleStart: price.cycleStart, confirmedAt: price.confirmedAt, updatedByName: price.updatedByName } : null;
   return {
     records: await withTripStatus(records.map((row) => view(row, admin))),
@@ -204,9 +204,14 @@ export async function fuelDeskData(user?: Principal) {
       discountPerLitre: row.discountPerLitre,
       approvedBy: row.approvedBy,
       cycleStart: row.cycleStart,
-      reviewStatus: row.cycleStart === cycleStart ? row.reviewStatus : "NEEDS_REVIEW",
+      reviewStatus: row.reviewStatus === "REMOVED" || !(row.discountPerLitre > 0)
+        ? "REMOVED"
+        : row.cycleStart === cycleStart
+          ? row.reviewStatus
+          : "NEEDS_REVIEW",
     })) : [],
     discountReviewNeeded: admin && needsReview,
+    discountReviewLocked: needsReview,
     trucks: trucks.flatMap((truck) => {
       const status = (truck.status || "").toUpperCase();
       if (status === "INACTIVE" || status === "RETIRED") return [];
@@ -254,7 +259,17 @@ export async function saveEpraPrice(user: Principal, input: { pricePerLitre?: st
       data: { reviewStatus: "NEEDS_REVIEW" },
     });
   }
-  return { pricePerLitre: price, cycleStart, discountReviewNeeded: newCycle };
+  const discounts = await prisma.fuelCompanyDiscount.findMany({ orderBy: { approvedAt: "desc" } });
+  return { pricePerLitre: price, cycleStart, discountReviewNeeded: discountReviewLocksFuel(discounts, cycleStart) };
+}
+
+async function assertCanIssueNewFuel(now = new Date()) {
+  const price = await latestEpraPrice();
+  if (!epraPriceActive(price, now)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
+  const cycleStart = epraCycleStart();
+  const discounts = await prisma.fuelCompanyDiscount.findMany({ orderBy: { approvedAt: "desc" } });
+  if (discountReviewLocksFuel(discounts, cycleStart)) throw Object.assign(new Error(DISCOUNT_REVIEW_LOCK), { status: 400 });
+  return price!;
 }
 
 export async function approveCompanyDiscount(user: Principal, input: { companyName?: string; discountPerLitre?: string; approvedBy?: string }) {
@@ -451,8 +466,7 @@ async function assertFuelErpRecord(cargoType: "CONTAINERIZED" | "LOOSE", fields:
 
 export async function createFuelRecord(user: Principal, fields: Record<string, string>, now = new Date()) {
   if (!canCreateFuelRecord(user)) throw Object.assign(new Error("You cannot record fuel."), { status: 403 });
-  const price = await latestEpraPrice();
-  if (!epraPriceActive(price, now)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
+  const price = await assertCanIssueNewFuel(now);
   const { truck: registered, details } = await fuelTruck(fields);
   const givenBy = canManageFuelRecords(user) ? (fields.givenBy || user.name) : user.name;
   const discountPerLitre = await approvedDiscount(details.company, price!.cycleStart);
@@ -610,10 +624,9 @@ export async function confirmPendingFuel(user: Principal, id: string, fields: Re
   let additionalPricePerLitre: number | null = null;
   let additionalTotalCost = 0;
   if (additionalLitres > 0) {
-    const price = await latestEpraPrice();
-    if (!epraPriceActive(price)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
-    const discountPerLitre = await approvedDiscount(existing.truckCompany, price!.cycleStart);
-    additionalPricePerLitre = discountedPumpPrice(price!.pricePerLitre, discountPerLitre);
+    const price = await assertCanIssueNewFuel();
+    const discountPerLitre = await approvedDiscount(existing.truckCompany, price.cycleStart);
+    additionalPricePerLitre = discountedPumpPrice(price.pricePerLitre, discountPerLitre);
     additionalTotalCost = fuelTotal(additionalLitres, additionalPricePerLitre);
   }
   const initialLitres = num(existing.litres);

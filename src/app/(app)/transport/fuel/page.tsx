@@ -19,6 +19,7 @@ export default async function FuelRecordsPage() {
         companyRates={data.companyRates}
         discounts={data.discounts}
         discountReviewNeeded={data.discountReviewNeeded}
+        discountReviewLocked={data.discountReviewLocked}
         trucks={data.trucks}
         approvers={data.approvers}
         canRegister={canRegisterFuelTruck(user)}

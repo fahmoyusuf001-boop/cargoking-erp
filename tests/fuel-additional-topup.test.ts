@@ -12,7 +12,7 @@ vi.mock("@/lib/prisma", () => ({
     container: { findMany: vi.fn(async () => []) },
     billOfLading: { findMany: vi.fn(async () => []) },
     fuelRecord: { create: vi.fn(), findMany: vi.fn(async () => []), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    fuelCompanyDiscount: { findFirst: vi.fn(async () => null) },
+    fuelCompanyDiscount: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     trip: { findMany: vi.fn(async () => []), update: vi.fn() },
   },
 }));

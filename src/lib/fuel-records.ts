@@ -2,6 +2,7 @@ import { nairobiToday } from "@/lib/dates";
 import { normaliseContainer } from "@/lib/transport";
 
 export const EPRA_PRICE_EXPIRED = "Pump price expired — please follow up with Admin to update the latest EPRA price.";
+export const DISCOUNT_REVIEW_LOCK = "Company discounts from the previous cycle still need Admin review — please follow up with Admin before issuing fuel.";
 export const TRUCK_NOT_REGISTERED = "Truck is not registered — no fuel allowed for unregistered trucks.";
 export const TRUCK_NOT_REGISTERED_NOTICE = "Truck not registered — no fuel allowed until office registers this truck.";
 export const CONTAINER_NOT_IN_RECORDS = "Container not in records. Ask the Updates team to update it.";
@@ -100,6 +101,48 @@ export type EpraPriceRow = {
 };
 
 export const DISCOUNT_REVIEW_ALERT = "EPRA price cycle updated — please review and re-approve Company Discounts for this cycle.";
+
+export type DiscountReviewRow = {
+  companyName: string;
+  discountPerLitre: number;
+  cycleStart: string;
+  reviewStatus: string;
+  approvedAt: Date | string;
+};
+
+function approvedAtMs(value: Date | string): number {
+  const ms = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Latest discount action for each company, newest approval first. */
+export function latestDiscountByCompany<T extends DiscountReviewRow>(rows: T[]): T[] {
+  const latest = new Map<string, T>();
+  const ordered = [...rows].sort((a, b) => approvedAtMs(b.approvedAt) - approvedAtMs(a.approvedAt));
+  for (const row of ordered) {
+    if (!latest.has(row.companyName)) latest.set(row.companyName, row);
+  }
+  return [...latest.values()];
+}
+
+/**
+ * A carried-over company discount still needs Admin review when the latest action
+ * for that company is a previous-cycle discount greater than zero.
+ * A later removal (0) does not carry into later cycles.
+ */
+export function companyDiscountNeedsReview(row: DiscountReviewRow, cycleStart: string): boolean {
+  if (row.reviewStatus === "REMOVED" || !(row.discountPerLitre > 0)) return false;
+  if (row.cycleStart === cycleStart && row.reviewStatus === "APPROVED") return false;
+  return row.cycleStart !== cycleStart && (row.reviewStatus === "APPROVED" || row.reviewStatus === "NEEDS_REVIEW");
+}
+
+export function discountsNeedingReview(rows: DiscountReviewRow[], cycleStart: string): DiscountReviewRow[] {
+  return latestDiscountByCompany(rows).filter((row) => companyDiscountNeedsReview(row, cycleStart));
+}
+
+export function discountReviewLocksFuel(rows: DiscountReviewRow[], cycleStart: string): boolean {
+  return discountsNeedingReview(rows, cycleStart).length > 0;
+}
 
 export function epraCycleEnd(cycleStart: string): string {
   const [year, month] = cycleStart.split("-").map(Number);
