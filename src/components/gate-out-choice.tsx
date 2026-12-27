@@ -56,7 +56,7 @@ export function GateOutChoice({
             {step === "choice" ? (
               <>
                 <p id="gate-choice-title">{slip ? "Choose what to do for this slip" : `Choose what to do for ${label}`}</p>
-                <p className="muted">Nothing changes until you pick an option. Closing this box leaves the container waiting.</p>
+                <p className="muted">Nothing changes until you pick an option. Closing this box leaves the {slip ? "slip" : "container"} waiting.</p>
                 <div className="gate-choice-actions">
                   <button
                     className="btn secondary"
