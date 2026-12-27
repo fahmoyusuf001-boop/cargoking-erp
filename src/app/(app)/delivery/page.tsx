@@ -7,8 +7,10 @@ import { Tabs } from "@/components/tabs";
 import { seesDoEntryAlert, can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { EstDate } from "@/components/est-date";
-import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
-import { daysWaited, daysWaitedTone, delayedOverFiveDays, depositPending, doCurrentStatus, doShippingLineName, lodgedOverTwoDays, matchesDoSearch, matchesDoShippingLine, paidNotLodged } from "@/lib/office";
+import { formatDisplayDate, formatNairobiDateTime, nairobiToday } from "@/lib/dates";
+import { daysWaited, daysWaitedTone, delayedOverFiveDays, depositPending, doCurrentStatus, doShippingLineName, entryRegisteredAwaitingDo, lodgedOverTwoDays, matchesDoSearch, matchesDoShippingLine, paidNotLodged } from "@/lib/office";
+import { doStatusPdfFileName, doStatusPdfHref, doStatusViewNote, parseDoStatusFilters } from "@/lib/do-status-report";
+import { DoStatusPdfActions } from "@/components/do-status-pdf-actions";
 import { fieldConsigneeName } from "@/lib/field-loading";
 import { statementClientTabs } from "@/lib/office";
 import { DoLiveMark, DoPerformancePanel } from "@/components/do-performance-mark";
@@ -41,18 +43,22 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const query = await searchParams;
   const asked = query.tab === "pending" ? "fresh" : query.tab;
   const tab = TABS.some((item) => item[0] === asked) ? (asked as (typeof TABS)[number][0]) : "fresh";
-  const [fresh, approval, approved, status, issued, rejected] = await Promise.all([
+  const [fresh, approval, approved, status, issued, rejected, open] = await Promise.all([
     listDelivery(user, "fresh"),
     listDelivery(user, "approval"),
     listDelivery(user, "approved"),
     listDelivery(user, "status"),
     listDelivery(user, "issued"),
     listDelivery(user, "rejected"),
+    tab === "status" ? listDelivery(user, "open") : Promise.resolve({ today: "", rows: [] as Awaited<ReturnType<typeof listDelivery>>["rows"] }),
   ]);
   const editable = can(user, "DELIVERY", "edit");
   const lists = { fresh, approval, approved, status, issued, rejected };
   const fileTab = tab === "performance" || tab === "telex" || tab === "deposits" ? null : tab;
-  const rows = fileTab ? lists[fileTab].rows : [];
+  const filters = parseDoStatusFilters(query);
+  const view = filters.view;
+  const statusRows = tab === "status" && view === "entry-registered" ? open.rows.filter((row) => entryRegisteredAwaitingDo(row)) : fileTab ? lists[fileTab].rows : [];
+  const rows = tab === "status" ? statusRows : fileTab ? lists[fileTab].rows : [];
   const period = parsePeriod(query.from, query.to);
   const sort = parseSort(query.sort);
   const dir = query.dir === "asc" ? "asc" : "desc";
@@ -68,15 +74,15 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
   const actors = clockRules ? await stepActorsByBl(rows.map((row) => row.id)) : new Map();
   const scoreOf = (row: (typeof rows)[number]) => clockRules ? scoreListed(row, clockRules, actors.get(row.id)) : null;
   if (tab !== "deposits" && notice?.tab && notice.tab !== tab && notice.tab !== "deposits") redirect(`/delivery?tab=${notice.tab}&find=${encodeURIComponent(find)}`);
-  const q = (query.q || "").trim();
+  const q = filters.q;
   const visible = q ? rows.filter((row) => matchesDoSearch(q, row)) : rows;
-  const client = (query.client || "all").trim();
-  const line = (query.line || "all").trim() || "all";
-  const delayed5d = query.delayed5d === "1";
-  const view = query.view === "not-lodged" || query.view === "lodged-2d" ? query.view : "all";
+  const client = filters.client;
+  const line = filters.line;
+  const delayed5d = filters.delayed5d;
   const statusToday = lists.status.today;
-  const lineChoices = [...new Set(lists.status.rows.map((row) => doShippingLineName(row)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const matchesView = (row: (typeof rows)[number]) => view === "not-lodged" ? paidNotLodged(row) : view === "lodged-2d" ? lodgedOverTwoDays(row) : true;
+  const lineSource = tab === "status" && view === "entry-registered" ? rows : lists.status.rows;
+  const lineChoices = [...new Set(lineSource.map((row) => doShippingLineName(row)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const matchesView = (row: (typeof rows)[number]) => view === "not-lodged" ? paidNotLodged(row) : view === "lodged-2d" ? lodgedOverTwoDays(row) : view === "entry-registered" ? entryRegisteredAwaitingDo(row) : true;
   const matchesLine = (row: (typeof rows)[number]) => tab !== "status" || matchesDoShippingLine(row, line);
   const matchesDelay = (row: (typeof rows)[number]) => tab !== "status" || !delayed5d || delayedOverFiveDays(row.dischargeDate, statusToday);
   const scoped = visible.filter((row) => matchesLine(row) && matchesDelay(row));
@@ -98,12 +104,20 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
     return `/delivery?${params.toString()}`;
   };
   const clientHref = (next: string) => statusParams({ client: next });
-  const viewCount = (next: "all" | "not-lodged" | "lodged-2d") => {
-    const pool = client.toLowerCase() === "all" ? scoped : scoped.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  const viewPool = (source: typeof lists.status.rows) => {
+    const searched = q ? source.filter((row) => matchesDoSearch(q, row)) : source;
+    const lined = searched.filter((row) => matchesDoShippingLine(row, line) && (!delayed5d || delayedOverFiveDays(row.dischargeDate, statusToday)));
+    return client.toLowerCase() === "all" ? lined : lined.filter((row) => row.clientLabel.toUpperCase() === client.toUpperCase());
+  };
+  const viewCount = (next: "all" | "not-lodged" | "lodged-2d" | "entry-registered") => {
+    if (next === "entry-registered") return viewPool(open.rows).filter((row) => entryRegisteredAwaitingDo(row)).length;
+    const pool = viewPool(lists.status.rows);
     if (next === "not-lodged") return pool.filter((row) => paidNotLodged(row)).length;
     if (next === "lodged-2d") return pool.filter((row) => lodgedOverTwoDays(row)).length;
     return pool.length;
   };
+  const pdfHref = doStatusPdfHref(filters);
+  const pdfName = doStatusPdfFileName(view, nairobiToday());
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -117,6 +131,7 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <h1>{TABS.find((item) => item[0] === tab)?.[1]}</h1>
           <p>Fresh files are discharged or gated in. Request payment, then Accounts approves it before it can be paid.</p>
         </div>
+        {tab === "status" ? <DoStatusPdfActions href={pdfHref} fileName={pdfName} /> : null}
       </div>
       <Tabs tabs={TABS.map(([key, label]) => ({ href: `/delivery?tab=${key}`, label, count: key === "performance" ? performance?.files.length : key === "telex" ? telex.length : key === "deposits" ? depositCounts.pending : lists[key].rows.length, active: tab === key }))} />
       {performance ? (
@@ -166,7 +181,9 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
         { href: statusParams({ view: "all" }), label: "All", count: viewCount("all"), active: view === "all" },
         { href: statusParams({ view: "not-lodged" }), label: "Paid & Not Lodged", count: viewCount("not-lodged"), active: view === "not-lodged" },
         { href: statusParams({ view: "lodged-2d" }), label: "Lodged > 2 days", count: viewCount("lodged-2d"), active: view === "lodged-2d" },
+        { href: statusParams({ view: "entry-registered" }), label: "Entry Registered", count: viewCount("entry-registered"), active: view === "entry-registered" },
       ]} /> : null}
+      {tab === "status" && view === "entry-registered" ? <p className="muted">{doStatusViewNote("entry-registered")}</p> : null}
       {tab === "performance" || tab === "telex" || tab === "deposits" ? null : <Tabs tabs={[
         { href: clientHref("all"), label: "All my clients", count: (tab === "status" ? clientBase : visible).length, active: client.toLowerCase() === "all" },
         ...statementClientTabs((tab === "status" ? clientBase : visible).map((row) => row.clientLabel)).map((label) => ({

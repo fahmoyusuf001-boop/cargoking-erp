@@ -213,7 +213,7 @@ const deliverySource = cache(async (userId: string) => {
   return { today, rows, names: new Map(staff.map((person) => [person.id, person.name])) };
 });
 
-export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued") {
+export async function listDelivery(user: Principal, tab: "fresh" | "approval" | "approved" | "status" | "rejected" | "pending" | "issued" | "open") {
   const key = tab === "pending" ? "fresh" : tab;
   const { today, rows, names } = await deliverySource(user.id);
   const mapped = rows.map((bl) => {
@@ -324,6 +324,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
   if (key === "approved") return { today, rows: ordered(mapped.filter((row) => showsOnApprovedPayments({ awaitingPay: row.awaitingPay, issued: row.issued, unpaidExtras: row.unpaidExtras.length }))) };
   if (key === "status") return { today, rows: ordered(mapped.filter((row) => staysOnDoStatus({ doPaid: row.doPaid, issued: row.issued, telexConfirmed: row.telexConfirmed }))) };
   if (key === "issued") return { today, rows: ordered(mapped.filter((row) => doRecordTab({ doPaid: row.doPaid, issued: row.issued }) === "issued")) };
+  if (key === "open") return { today, rows: ordered(mapped.filter((row) => !row.issued)) };
   if (key === "rejected") return { today, rows: ordered(mapped.filter((row) => row.hasRejected && !row.issued)) };
   return { today, rows: ordered(mapped.filter((row) => row.stage === "fresh" && !row.awaitingAccounts && !row.issued)) };
 }
