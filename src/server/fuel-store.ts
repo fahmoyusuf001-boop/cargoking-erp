@@ -104,19 +104,38 @@ function view(row: {
   };
 }
 
-export async function ensureFuelCompanies() {
+const fuelCompanyState = globalThis as { __ckFuelCompaniesReady?: Promise<void> | null };
+
+async function seedFuelCompanies() {
   const count = await prisma.fuelCompany.count();
   if (!count) await prisma.fuelCompany.createMany({ data: FUEL_COMPANY_DEFAULTS.map((name) => ({ name })), skipDuplicates: true });
-  const trucks = await prisma.truck.findMany({ select: { ownerName: true, truckCompany: true, transporterName: true, ownerOther: true } });
+  const [trucks, existing] = await Promise.all([
+    prisma.truck.findMany({ select: { ownerName: true, truckCompany: true, transporterName: true, ownerOther: true } }),
+    prisma.fuelCompany.findMany({ select: { name: true } }),
+  ]);
+  const have = new Set(existing.map((row) => row.name));
   const names = new Set<string>();
   for (const truck of trucks) {
     const details = truckFuelDetails(truck);
     if (details?.company) names.add(details.company);
     if (details?.owner) names.add(details.owner);
   }
-  for (const name of names) {
-    await prisma.fuelCompany.upsert({ where: { name }, update: {}, create: { name } });
+  const missing = [...names].filter((name) => !have.has(name));
+  if (missing.length) await prisma.fuelCompany.createMany({ data: missing.map((name) => ({ name })), skipDuplicates: true });
+}
+
+export function resetFuelCompaniesMemo() {
+  fuelCompanyState.__ckFuelCompaniesReady = null;
+}
+
+export async function ensureFuelCompanies() {
+  if (!fuelCompanyState.__ckFuelCompaniesReady) {
+    fuelCompanyState.__ckFuelCompaniesReady = seedFuelCompanies().catch((error) => {
+      fuelCompanyState.__ckFuelCompaniesReady = null;
+      throw error;
+    });
   }
+  return fuelCompanyState.__ckFuelCompaniesReady;
 }
 
 export async function latestEpraPrice(): Promise<EpraPriceRow | null> {

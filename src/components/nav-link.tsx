@@ -9,7 +9,7 @@ export function NavLink({ href, exact, children }: { href: string; exact?: boole
   const [pending, setPending] = useState(false);
   const active = exact || href === "/" ? path === href : path === href || path.startsWith(`${href}/`);
   return (
-    <Link href={href} prefetch className={active ? "active" : pending ? "pending" : undefined} onClick={() => setPending(true)}>
+    <Link href={href} prefetch={false} className={active ? "active" : pending ? "pending" : undefined} onClick={() => setPending(true)}>
       {children}
     </Link>
   );

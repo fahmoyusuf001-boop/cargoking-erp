@@ -2,6 +2,7 @@
 
 import ExcelJS from "exceljs";
 import { detectAiProvider } from "./ai-plan";
+import { englishGoodsName, hsForChineseGoods, looksLikeChineseHeader, moneyAmount, ZH_CBM, ZH_CTNS, ZH_DESC, ZH_FOB, ZH_QTY, ZH_SPEC, ZH_TT_CBM, ZH_TT_KG, ZH_UNIT_KG } from "./packing-zh";
 import { isSummaryFooterRow } from "./summary-row";
 import {
   ACD_LINE_CAP,
@@ -102,6 +103,7 @@ export type DiscussResult = RegroupResult & {
 type ColMap = {
   descEn?: number;
   descCn?: number;
+  spec?: number;
   hs?: number;
   ctns?: number;
   qty?: number;
@@ -123,6 +125,7 @@ type ItemRow = {
   kg: number;
   fob: number;
   unnamed: boolean;
+  sourceRows: number[];
 };
 
 type Block = {
@@ -131,8 +134,10 @@ type Block = {
 };
 
 const CJK = /[\u4e00-\u9fff]/;
-const HEADER_HINT = /chinese|description|desc|品名|货物|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs/i;
-const FOB_HINT = /fob|amount|total\s*price|总价|金额|usd|value/i;
+const HEADER_HINT = /chinese|description|desc|品名|货物|材料名称|商品名称|货物名称|规格|型号|箱数|件数|包数|总重量|毛重|总毛重|件重量|单重|总体积|体积|方数|金额|总价|货值|数量|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs/i;
+const FOB_HINT = /fob|amount|total\s*price|总价|金额|货值|usd|value/i;
+export const PACKING_AI_FETCH_TIMEOUT_MS = 45_000;
+export const PACKING_AI_ROUTE_BUDGET_MS = 50_000;
 const REF_ERR = /^#(?:REF|VALUE|N\/A|DIV\/0|NAME|NULL|NUM)!?$/i;
 const TOTAL_WORD = /\b(total|grand|合计|总计|小计|sub-?total)\b/i;
 
@@ -142,6 +147,8 @@ const HS_HINTS: { test: RegExp; hs: string; hint: string }[] = [
   { test: /filling\s*machine|fuel\s*dispens|加油机|加油/i, hs: "84131100", hint: "HS 8413.11 — fuel / lubricant dispensers" },
   { test: /cutting\s*wheels?|grinding\s*wheels?|砂轮/i, hs: "68042200", hint: "HS 6804 — millstones and grinding wheels" },
   { test: /steel\s*machin|machine|machinery|设备|机器/i, hs: "84798900", hint: "HS 8479 — machines with individual functions" },
+  { test: /ceramic\s*tiles?|瓷砖/i, hs: "69072100", hint: "HS 6907 — ceramic tiles" },
+  { test: /steel\s*security\s*doors?|钢质入户门|入户门/i, hs: "73083000", hint: "HS 7308 — steel doors" },
 ];
 
 function cellText(value: unknown): string {
@@ -192,6 +199,16 @@ export function totalsOf(lines: RegroupLine[]): RegroupTotals {
     kg: round3(lines.reduce((sum, line) => sum + (Number(line.kg) || 0), 0)),
     fob: round2(lines.reduce((sum, line) => sum + (Number(line.fob) || 0), 0)),
     lines: lines.length,
+  };
+}
+
+function snapPrintedTotals(totals: RegroupTotals, printed: { ctns: number | null; cbm: number | null; kg: number | null } | null): RegroupTotals {
+  if (!printed) return totals;
+  return {
+    ...totals,
+    ctns: printed.ctns != null && nearly(totals.ctns, printed.ctns, 0.01) ? printed.ctns : totals.ctns,
+    cbm: printed.cbm != null && nearly(totals.cbm, printed.cbm, 0.05) ? round3(printed.cbm) : totals.cbm,
+    kg: printed.kg != null && nearly(totals.kg, printed.kg, 1) ? printed.kg : totals.kg,
   };
 }
 
@@ -251,29 +268,32 @@ function rowHasRef(row: unknown[]) {
 function looksLikeHeader(row: unknown[]) {
   const texts = row.map(cellText).filter(Boolean);
   if (texts.length < 3) return false;
-  if (texts.some((text) => cellNumber(text) != null && !HEADER_HINT.test(text))) return false;
-  const hits = texts.filter((text) => HEADER_HINT.test(text)).length;
+  if (texts.some((text) => cellNumber(text) != null && !HEADER_HINT.test(text) && !looksLikeChineseHeader(text))) return false;
+  const hits = texts.filter((text) => HEADER_HINT.test(text) || looksLikeChineseHeader(text)).length;
   return hits >= 3;
 }
 
 function mapColumns(row: unknown[]): ColMap {
   const cols: ColMap = {};
   row.forEach((cell, index) => {
-    const text = cellText(cell).toLowerCase();
+    const raw = cellText(cell);
+    const text = raw.toLowerCase();
     if (!text) return;
-    if (/tt\s*cbm|total\s*cbm|总体积/.test(text)) cols.ttCbm = index;
-    else if (/tt\s*kg|total\s*(kg|weight|gw)|总毛重|总重量/.test(text)) cols.ttKg = index;
-    else if (/^cbm$|volume|体积|m3|m³/.test(text) && cols.cbm == null) cols.cbm = index;
-    else if (/^(kg|kgs|gw|gross)/.test(text) || text === "重量") cols.kg = index;
-    else if (/ctns?|carton|箱数|packages?/.test(text) && cols.ctns == null) cols.ctns = index;
+    if (/tt\s*cbm|total\s*cbm/.test(text) || ZH_TT_CBM.test(raw)) cols.ttCbm = index;
+    else if (/tt\s*kg|total\s*(kg|weight|gw)/.test(text) || ZH_TT_KG.test(raw)) cols.ttKg = index;
+    else if ((/^cbm$|volume|m3|m³/.test(text) || ZH_CBM.test(raw)) && cols.cbm == null) cols.cbm = index;
+    else if (/^(kg|kgs|gw|gross)/.test(text) || text === "重量" || ZH_UNIT_KG.test(raw)) cols.kg = index;
+    else if ((/ctns?|carton|packages?/.test(text) || ZH_CTNS.test(raw)) && cols.ctns == null) cols.ctns = index;
     else if (/tt\s*qty|total\s*qty/.test(text)) { /* skip running qty */ }
-    else if (/qty|quantity|数量/.test(text) && cols.qty == null) cols.qty = index;
-    else if (/chinese|中文|品名/.test(text) && cols.descCn == null) cols.descCn = index;
-    else if (/description|english|货物|goods|item\s*name/.test(text) && cols.descEn == null) cols.descEn = index;
+    else if ((/qty|quantity/.test(text) || (ZH_QTY.test(raw) && !/包装/.test(raw))) && cols.qty == null) cols.qty = index;
+    else if (ZH_SPEC.test(raw) && cols.spec == null) cols.spec = index;
+    else if ((/chinese|中文/.test(text) || ZH_DESC.test(raw)) && cols.descCn == null) cols.descCn = index;
+    else if (/description|english|goods|item\s*name/.test(text) && cols.descEn == null) cols.descEn = index;
     else if (/hs|h\.s/.test(text) && cols.hs == null) cols.hs = index;
-    else if (FOB_HINT.test(text) && cols.fob == null) cols.fob = index;
+    else if ((FOB_HINT.test(text) || ZH_FOB.test(raw)) && !/单价|unit\s*price/.test(text) && cols.fob == null) cols.fob = index;
   });
   if (cols.descEn == null && cols.descCn != null) cols.descEn = cols.descCn;
+  if (cols.descCn == null && cols.descEn != null) cols.descCn = cols.descEn;
   return cols;
 }
 
@@ -292,7 +312,26 @@ function lineKg(row: unknown[], cols: ColMap) {
   const total = cellNumber(pick(row, cols.ttKg));
   const unit = cellNumber(pick(row, cols.kg));
   if (total != null) return total;
+  if (unit == null) return null;
+  const ctns = cellNumber(pick(row, cols.ctns));
+  if (cols.ttKg != null && cols.kg != null && ctns && ctns > 0) return unit * ctns;
   return unit;
+}
+
+function lineFob(row: unknown[], cols: ColMap) {
+  return moneyAmount(pick(row, cols.fob)) || 0;
+}
+
+function hasPackedQty(ctns: number, cbm: number, kg: number) {
+  return Boolean(ctns || cbm || kg);
+}
+
+function appendSharedName(item: ItemRow, desc: string, descCn: string) {
+  const names = [...item.desc.split(/\s*,\s*/), desc].map((part) => part.trim()).filter(Boolean);
+  const unique = [...new Set(names)];
+  item.desc = unique.join(", ");
+  const chinese = [...item.descCn.split(/[，,]\s*/), descCn].map((part) => part.trim()).filter(Boolean);
+  item.descCn = [...new Set(chinese)].join("，");
 }
 
 function numbersOnRow(row: unknown[]) {
@@ -439,28 +478,51 @@ function parseSheet(grid: SheetGrid) {
       closeBlock();
       return;
     }
-    const descEn = cellText(pick(row, cols.descEn));
-    const descCn = cellText(pick(row, cols.descCn));
-    const desc = descEn || descCn;
-    const ctns = cellNumber(pick(row, cols.ctns)) || 0;
+    const spec = cellText(pick(row, cols.spec));
+    let descEn = cellText(pick(row, cols.descEn));
+    let descCn = cellText(pick(row, cols.descCn));
+    const last = current.items[current.items.length - 1];
+    const ctnsRaw = cellNumber(pick(row, cols.ctns));
+    const ctns = ctnsRaw || 0;
     const qty = cellNumber(pick(row, cols.qty)) || ctns;
     const cbm = lineCbm(row, cols);
     const kg = lineKg(row, cols) || 0;
-    const fob = cellNumber(pick(row, cols.fob)) || 0;
+    const fob = lineFob(row, cols);
     const hs = cellText(pick(row, cols.hs)).replace(/\D/g, "");
+    // Continuation cartons such as 毛巾架 row 79 keep their own kg/CBM but inherit the name above.
+    // Unnamed AYG cartons have CBM and no kg, so they stay unnamed.
+    if (!descEn && !descCn && last && kg > 0 && (ctns || cbm)) {
+      descEn = last.desc;
+      descCn = last.descCn;
+    }
+    const desc = descEn || descCn;
     if (!desc && !ctns && !cbm && !kg) return;
     if (!desc && current.items.length && (ctns || cbm || kg) && !cbm && !kg) return;
+    const packed = hasPackedQty(ctns, cbm, kg);
+    if (desc && !packed && last) {
+      const extraEn = englishGoodsName(descEn || descCn, descCn);
+      appendSharedName(last, extraEn || desc, descCn || desc);
+      last.sourceRows.push(index + 1);
+      last.fob += fob;
+      last.qty += qty;
+      return;
+    }
+    if (!packed && desc) return;
+    const english = englishGoodsName(descEn || descCn, descCn || descEn);
+    const chinese = CJK.test(descCn || descEn) ? (descCn || descEn) : (descCn && descCn !== descEn ? descCn : "");
+    const named = spec && english && !english.includes(spec) ? english : english || desc;
     current.items.push({
       row: index + 1,
-      desc: descEn || descCn,
-      descCn: descCn && descEn ? descCn : descCn && !descEn ? descCn : "",
-      hs,
-      ctns: ctns || (desc ? 1 : 0),
+      desc: named,
+      descCn: chinese,
+      hs: hs || hsForChineseGoods(descEn || descCn, descCn),
+      ctns: ctns || (desc && packed ? 1 : 0),
       qty,
       cbm,
       kg,
       fob,
       unnamed: !desc,
+      sourceRows: [index + 1],
     });
   });
   closeBlock();
@@ -505,7 +567,7 @@ function linesFromBlocks(blocks: Block[]): RegroupLine[] {
         fob,
         members: named.members,
         unnamedCartons: named.unnamedCartons,
-        sourceRows: block.items.map((item) => item.row),
+        sourceRows: block.items.flatMap((item) => item.sourceRows?.length ? item.sourceRows : [item.row]),
       }, lines.length));
       continue;
     }
@@ -519,9 +581,9 @@ function linesFromBlocks(blocks: Block[]): RegroupLine[] {
         cbm: item.cbm,
         kg: item.kg,
         fob: item.fob,
-        members: item.desc ? [item.desc] : [],
+        members: item.desc ? item.desc.split(/\s*,\s*/).filter(Boolean) : [],
         unnamedCartons: item.unnamed ? item.ctns || 1 : 0,
-        sourceRows: [item.row],
+        sourceRows: item.sourceRows?.length ? item.sourceRows : [item.row],
       }, lines.length));
     }
   }
@@ -577,7 +639,7 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
   if (!lines.some((line) => line.fob)) notes.push("This packing list has no FOB / Amount. Lines can still be imported so FOB can be typed or estimated for ACD.");
   const capped = consolidateForAcd(lines);
   const ready = annotateAcdLines(capped.lines);
-  const readyTotals = totalsOf(ready);
+  const readyTotals = snapPrintedTotals(totalsOf(ready), printedTotals);
   const highlights = highlightsOf(ready);
   const note = consolidationNote(rawLineCount || ready.length, ready.length);
   notes.push(note);
@@ -712,15 +774,63 @@ export function xaiPackingModels(env: NodeJS.ProcessEnv) {
   return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_DISCUSS_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
 }
 
-async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv, options: { discuss?: boolean } = {}) {
+export function packingAiTimeoutMs(env: NodeJS.ProcessEnv = process.env) {
+  const parsed = Number(env.PACKING_AI_TIMEOUT_MS);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : PACKING_AI_FETCH_TIMEOUT_MS;
+}
+
+export function packingAiBudgetMs(env: NodeJS.ProcessEnv = process.env) {
+  const parsed = Number(env.PACKING_AI_BUDGET_MS);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : PACKING_AI_ROUTE_BUDGET_MS;
+}
+
+function isTimeoutError(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const item = error as { name?: string; message?: string };
+  return item.name === "TimeoutError" || item.name === "AbortError" || /timed out|aborted|TimeoutError/i.test(String(item.message || ""));
+}
+
+async function fetchWithBudget(fetchImpl: typeof fetch, url: string, init: RequestInit, timeoutMs: number, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    const error = new Error("AI packing call timed out");
+    error.name = "TimeoutError";
+    throw error;
+  }
+  const ms = Math.max(1, Math.min(timeoutMs, remaining));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const timeout = new Promise<never>((_, reject) => {
+    const fail = () => {
+      const error = new Error("AI packing call timed out");
+      error.name = "TimeoutError";
+      reject(error);
+    };
+    if (controller.signal.aborted) fail();
+    else controller.signal.addEventListener("abort", fail, { once: true });
+  });
+  try {
+    return await Promise.race([
+      fetchImpl(url, { ...init, signal: controller.signal }),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv, options: { discuss?: boolean; timeoutMs?: number; deadline?: number } = {}) {
   const provider = detectAiProvider(env);
   if (!provider) return { provider: null, raw: "", model: "" };
+  const timeoutMs = options.timeoutMs ?? packingAiTimeoutMs(env);
+  const deadline = options.deadline ?? (Date.now() + packingAiBudgetMs(env));
+  const postJson = (url: string, headers: Record<string, string>, body: Record<string, unknown>) => fetchWithBudget(fetchImpl, url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  }, timeoutMs, deadline);
   if (provider.name === "anthropic") {
-    const response = await fetchImpl(provider.url, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: provider.model, max_tokens: 2200, system, messages: [{ role: "user", content: user }] }),
-    });
+    const response = await postJson(provider.url, { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" }, { model: provider.model, max_tokens: 2200, system, messages: [{ role: "user", content: user }] });
     if (!response.ok) {
       console.error(`Anthropic packing call failed model=${provider.model} status=${response.status}`);
       throw new Error(`AI provider returned ${response.status}`);
@@ -729,11 +839,7 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
     return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "", model: provider.model };
   }
   const models = provider.name === "xai" ? xaiPackingModels(env) : [provider.model];
-  const post = (body: Record<string, unknown>) => fetchImpl(provider.url, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
-    body: JSON.stringify(body),
-  });
+  const post = (body: Record<string, unknown>) => postJson(provider.url, { "content-type": "application/json", authorization: `Bearer ${provider.key}` }, body);
   let lastStatus = 0;
   let lastModel = models[0] || provider.model;
   for (const model of models) {
@@ -781,7 +887,7 @@ function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, sou
     lines,
     originalLines,
     previousValues: previous.length ? previous : base.previousValues || [],
-    totals: totalsOf(lines),
+    totals: snapPrintedTotals(totalsOf(lines), base.printedTotals),
     highlights: highlightsOf(lines),
     acdLineCount: lines.length,
     consolidationNote: note,
@@ -811,22 +917,31 @@ export async function regroupPackingList(input: {
   const provider = detectAiProvider(env);
   const stampOriginal = (result: RegroupResult): RegroupResult => ({ ...result, originalLines: result.lines.map((line, index) => decorate(line, index)) });
   if (!provider) return stampOriginal(finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null, previous));
+  const started = Date.now();
   try {
     const { raw, provider: name } = await callProvider(
       "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"id\":\"\",\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[],\"sourceRows\":[]}],\"summary\":\"short\"}.",
       JSON.stringify({ sheets: base.sheets.map((sheet) => ({ name: sheet.name, previewRows: sheet.previewRows })), deterministic: base.lines, totals: base.totals }),
       input.fetchImpl || fetch,
       env,
+      { timeoutMs: packingAiTimeoutMs(env), deadline: started + packingAiBudgetMs(env) },
     );
     const parsed = parseJsonObject(raw);
     const lines = parsed ? asLines(parsed.lines, base.lines) : null;
     if (!lines || !totalsMatch(totalsOf(lines), base.totals)) {
+      console.info(`packing-regroup AI fallback ${Date.now() - started}ms provider=${name || provider.name}`);
       return stampOriginal(finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name, previous));
     }
     const summary = typeof parsed?.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 400) : base.summary;
+    console.info(`packing-regroup AI ok ${Date.now() - started}ms provider=${name || provider.name}`);
     return stampOriginal(finish({ ...base, lines, summary, originalLines: lines }, "ai", "", name, previous));
-  } catch {
-    return stampOriginal(finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name, previous));
+  } catch (error) {
+    const timedOut = isTimeoutError(error);
+    const notice = timedOut
+      ? "The AI service timed out, so the built-in regrouper cleaned the packing list."
+      : "The AI service could not be reached, so the built-in regrouper cleaned the packing list.";
+    console.error(`packing-regroup AI ${timedOut ? "timeout" : "error"} ${Date.now() - started}ms`, error instanceof Error ? error.message : error);
+    return stampOriginal(finish(base, "fallback", notice, provider.name, previous));
   }
 }
 
@@ -1273,6 +1388,7 @@ export async function discussRegroup(input: {
 
   try {
     const history = (input.history || []).slice(-16).map((turn) => ({ role: turn.role, text: turn.text }));
+    const started = Date.now();
     const { raw, provider: name } = await callProvider(
       DISCUSS_SYSTEM,
       JSON.stringify({
@@ -1288,8 +1404,9 @@ export async function discussRegroup(input: {
       }),
       input.fetchImpl || fetch,
       env,
-      { discuss: true },
+      { discuss: true, timeoutMs: packingAiTimeoutMs(env), deadline: started + packingAiBudgetMs(env) },
     );
+    console.info(`packing-regroup discuss AI ok ${Date.now() - started}ms provider=${name || provider.name}`);
     const parsed = parseJsonObject(raw);
     const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 2000) : "";
     let lines = parsed ? asLines(parsed.lines, currentLines) : null;
@@ -1306,7 +1423,10 @@ export async function discussRegroup(input: {
     const changed = Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((line) => line.desc + line.hs)) !== JSON.stringify(currentLines.map((line) => line.desc + line.hs));
     return apply(lines, reply, changed, "ai", "", name, confirmedRemoval || wantsRestore(input.message), changed ? "" : aiPending);
   } catch (error) {
-    const reason = `Live Grok could not be reached (${error instanceof Error ? error.message : "AI error"}). The built-in assistant answered.`;
+    const timedOut = isTimeoutError(error);
+    const reason = timedOut
+      ? "Live Grok timed out. The built-in assistant answered."
+      : `Live Grok could not be reached (${error instanceof Error ? error.message : "AI error"}). The built-in assistant answered.`;
     console.error(reason);
     return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, provider.name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason);
   }

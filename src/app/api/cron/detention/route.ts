@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runDetentionMail } from "@/server/detention-mail";
+import { runEmptyReturnJobs } from "@/server/transport-store";
 
 async function sweep(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -8,6 +9,7 @@ async function sweep(req: Request) {
   if (header !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const dry = new URL(req.url).searchParams.get("dry") === "1";
   const result = await runDetentionMail(new Date(), { dry });
+  const empty = dry ? null : await runEmptyReturnJobs();
   return NextResponse.json({
     ok: true,
     dry,
@@ -18,6 +20,7 @@ async function sweep(req: Request) {
     totalUsd: result.totalUsd,
     guarantees: result.guarantees.length,
     to: result.to,
+    emptyAlerts: empty,
   });
 }
 

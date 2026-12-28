@@ -6,6 +6,8 @@ import { logDatabaseSize } from "@/server/stored-files";
 import { runDetentionMail } from "@/server/detention-mail";
 import { ensureTelexReminders } from "@/server/telex-reminder";
 import { runMonthlyReports } from "@/server/monthly-reports";
+import { runEmptyReturnJobs } from "@/server/transport-store";
+import { ensureFuelCompanies } from "@/server/fuel-store";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -56,9 +58,20 @@ export function startReminderScheduler() {
       console.warn("Reminder sweep failed.", error instanceof Error ? error.message : error);
     });
   };
-  const boot = setTimeout(tick, 15_000);
+  const boot = setTimeout(() => {
+    tick();
+    runEmptyReturnJobs().catch((error) => {
+      console.warn("Empty-return alert sync failed.", error instanceof Error ? error.message : error);
+    });
+    ensureFuelCompanies().catch((error) => {
+      console.warn("Fuel company seed failed.", error instanceof Error ? error.message : error);
+    });
+  }, 15_000);
   const timer = setInterval(tick, REMINDER_INTERVAL_MS);
   const detention = setInterval(() => {
+    runEmptyReturnJobs().catch((error) => {
+      console.warn("Empty-return alert sync failed.", error instanceof Error ? error.message : error);
+    });
     runDetentionMail().catch((error) => {
       console.warn("Detention alert failed.", error instanceof Error ? error.message : error);
     });

@@ -24,27 +24,35 @@ export async function POST(req: Request) {
   if (!message) return NextResponse.json({ error: "Type a question or instruction for the packing list" }, { status: 400 });
   if (!Array.isArray(body.lines) || !body.lines.length) return NextResponse.json({ error: "Regroup the packing list before discussing it" }, { status: 400 });
 
+  const started = Date.now();
+  console.info("packing-regroup discuss start");
   const originalLines = Array.isArray(body.originalLines) && body.originalLines.length ? body.originalLines : body.lines;
   const previousValues = Array.isArray(body.previousValues)
     ? body.previousValues
     : await previousHintsForLines(originalLines);
 
-  const result = await discussRegroup({
-    message,
-    lines: body.lines,
-    originalLines,
-    sheets: body.sheets,
-    history: Array.isArray(body.history) ? body.history : [],
-    file: body.file,
-    previousValues,
-    pendingRemoval: typeof body.pendingRemoval === "string" ? body.pendingRemoval : "",
-  });
-  return NextResponse.json({
-    saved: false,
-    ...result,
-    originalLines: result.originalLines,
-    previousValues: result.previousValues,
-    pendingRemoval: result.pendingRemoval,
-    fallbackReason: result.fallbackReason,
-  });
+  try {
+    const result = await discussRegroup({
+      message,
+      lines: body.lines,
+      originalLines,
+      sheets: body.sheets,
+      history: Array.isArray(body.history) ? body.history : [],
+      file: body.file,
+      previousValues,
+      pendingRemoval: typeof body.pendingRemoval === "string" ? body.pendingRemoval : "",
+    });
+    console.info(`packing-regroup discuss done ${Date.now() - started}ms source=${result.source} changed=${result.changed}`);
+    return NextResponse.json({
+      saved: false,
+      ...result,
+      originalLines: result.originalLines,
+      previousValues: result.previousValues,
+      pendingRemoval: result.pendingRemoval,
+      fallbackReason: result.fallbackReason,
+    });
+  } catch (error) {
+    console.error(`packing-regroup discuss error ${Date.now() - started}ms`, error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not discuss this packing list" }, { status: 400 });
+  }
 }

@@ -69,8 +69,9 @@ describe("ACD 20-line cap and duty-safe grouping", () => {
     expect(canProceedAcd(20)).toBe(true);
     const names = ["Quartz", "Nylon", "Copper", "Marble", "Cotton", "Rubber", "Glass", "Leather", "Bamboo", "Ceramic", "Plastic", "Wool", "Silk", "Linen", "Granite", "Bronze", "Nickel", "Zinc", "Tin", "Lead", "Cobalt"];
     const wide = consolidateForAcd(names.map((name, index) => line({ desc: `${name} sample`, hs: `${String(index + 1).padStart(2, "0")}010000`, cbm: 1, kg: 10 })));
-    expect(wide.lines.length).toBeGreaterThan(20);
-    expect(canProceedAcd(wide.lines.length)).toBe(false);
+    expect(wide.lines.length).toBeLessThanOrEqual(20);
+    expect(canProceedAcd(21)).toBe(false);
+    expect(canProceedAcd(wide.lines.length)).toBe(true);
   });
 
   it("keeps scanner-sensitive goods visible after consolidation", () => {
