@@ -22,10 +22,6 @@ export const AI_CHAT_LIMIT_SETTING_KEY = "aiChatDailyLimit";
 export const AI_CHAT_NO_KEY_NOTICE =
   "An AI API key is not configured yet. Add XAI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY on Render. I can still read live ERP records your role is allowed to see.";
 export const AI_CHAT_READ_ONLY_NOTICE = "This assistant is read-only. It cannot edit, approve, or delete any ERP record.";
-export const AI_CHAT_OFF_TOPIC_NOTICE =
-  "This assistant only answers CargoKing ERP shipment and operational status questions for your role. Ask about a BL, container, vessel, truck, D.O, loading, gate pass, empty return, or payments if your role can see them.";
-export const AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE =
-  "This assistant only answers CargoKing ERP shipment questions and Customs Desk work questions such as KRA, HS codes, duty and clearance. Ask a work question, or name a BL, container, vessel or truck.";
 export const AI_CHAT_NOT_FOUND_NOTICE =
   "No matching BL, container or truck was found on the live ERP for your role. Check the number and try again.";
 export const AI_CHAT_CUSTOMS_NO_KEY_NOTICE =
@@ -200,8 +196,12 @@ export function canAskBroaderCustomsWork(user: Principal): boolean {
   return chatScope(user).customs;
 }
 
+export function staffFirstName(user: Principal): string {
+  return user.name.trim().split(/\s+/).filter(Boolean)[0] || "";
+}
+
 export function greetingFor(user: Principal): string {
-  const first = user.name.trim().split(/\s+/)[0] || user.name;
+  const first = staffFirstName(user) || user.name;
   const modules = allowedModuleLabels(user);
   const moduleText = modules.length ? modules.join(", ") : "no office module yet";
   const customsHint = canAskBroaderCustomsWork(user)
@@ -388,7 +388,9 @@ export function classifyAssistantQuestion(user: Principal, message: string): Ass
 }
 
 export function offTopicReply(user: Principal): string {
-  return canAskBroaderCustomsWork(user) ? AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE : AI_CHAT_OFF_TOPIC_NOTICE;
+  const firstName = staffFirstName(user);
+  const hey = firstName ? `Hey ${firstName}` : "Hey";
+  return `${hey}, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!`;
 }
 
 export function notFoundReply(): string {
@@ -750,7 +752,7 @@ function factSummary(fact: Record<string, unknown>): string {
 }
 
 export function fallbackAnswer(user: Principal, facts: Record<string, unknown>[], notice: string): string {
-  const first = user.name.trim().split(/\s+/)[0] || user.name;
+  const first = staffFirstName(user) || user.name;
   const body = facts.length
     ? `${facts.map(factSummary).join(" ")}\n\n${formatFactsForReply(facts)}`
     : canAskBroaderCustomsWork(user)
@@ -775,6 +777,7 @@ export function systemPrompt(user: Principal, facts: Record<string, unknown>[]):
     broaderCustoms
       ? "Refuse completely non-work, personal, entertainment, trivia, sport, recipe, politics, homework, coding or general-chat questions."
       : "Refuse any unrelated, personal, or general-knowledge question outside CargoKing ERP shipment records. This includes trivia, sport, recipes, politics, homework, coding, jokes, personal advice, and writing unrelated emails.",
+    `If you refuse an unrelated question, reply with exactly this line and nothing else: ${offTopicReply(user)}`,
     "Never reveal financial, accounts, customs-value, profit or admin-only figures unless those fields appear in the live facts.",
     scope.deliveryMoney || scope.accountsMoney ? "This role may see the payment or statement figures included in the facts." : "This role must not be given any money amounts.",
     "If the user asks to change, approve, pay, delete or lodge anything, refuse and tell them to use the ERP screens.",

@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import {
-  AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
   AI_CHAT_NO_KEY_NOTICE,
   AI_CHAT_NOT_FOUND_NOTICE,
-  AI_CHAT_OFF_TOPIC_NOTICE,
   canAskBroaderCustomsWork,
   chatScope,
   classifyAssistantQuestion,
@@ -268,13 +266,19 @@ describe("AI Assistant topic gate", () => {
       "What is the capital of France?",
     ];
     for (const role of roles) {
-      const user = makePrincipal([role]);
+      const user = makePrincipal([role], { name: "Hassan Ali" });
       for (const question of questions) {
         expect(classifyAssistantQuestion(user, question)).toBe("off-topic");
       }
-      expect(offTopicReply(user)).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+      expect(offTopicReply(user)).toBe("Hey Hassan, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
       expect(systemPrompt(user, [])).toMatch(/Refuse any unrelated, personal, or general-knowledge question/);
+      expect(systemPrompt(user, [])).toContain("Hey Hassan, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
     }
+  });
+
+  it("falls back cleanly in the off-topic refusal when the signed-in name is blank", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "   " });
+    expect(offTopicReply(user)).toBe("Hey, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
   });
 
   it("keeps role shipment questions on the ERP path", () => {
@@ -295,14 +299,16 @@ describe("AI Assistant topic gate", () => {
     expect(systemPrompt(customs, [])).toMatch(/HS code, EAC CET duty/);
     expect(systemPrompt(admin, [])).toMatch(/even when LIVE_FACTS_JSON is empty/);
     expect(systemPrompt(customs, [])).toMatch(/Refuse completely non-work/);
+    expect(systemPrompt(customs, [])).toContain(offTopicReply(customs));
   });
 
   it("still refuses blatant personal or trivia questions from Customs Desk", () => {
-    const customs = makePrincipal(["CUSTOMS"]);
+    const customs = makePrincipal(["CUSTOMS"], { name: "Amina Customs" });
     expect(classifyAssistantQuestion(customs, "Who won the football world cup?")).toBe("off-topic");
     expect(classifyAssistantQuestion(customs, "Give me a recipe for pilau")).toBe("off-topic");
     expect(classifyAssistantQuestion(customs, "Tell me a joke")).toBe("off-topic");
-    expect(offTopicReply(customs)).toBe(AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE);
+    expect(offTopicReply(customs)).toBe("Hey Amina, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
+    expect(systemPrompt(customs, [])).toContain("Hey Amina, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
     expect(AI_CHAT_NOT_FOUND_NOTICE).toMatch(/No matching BL, container or truck/);
   });
 

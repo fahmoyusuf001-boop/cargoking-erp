@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import {
-  AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
   AI_CHAT_NO_KEY_NOTICE,
   AI_CHAT_NOT_FOUND_NOTICE,
-  AI_CHAT_OFF_TOPIC_NOTICE,
   limitReachedMessage,
+  offTopicReply,
 } from "../src/lib/ai-chat";
 
 const findMany = vi.fn();
@@ -222,7 +221,7 @@ describe("AI Assistant API", () => {
     ] as const;
 
     for (const [role, id] of roles) {
-      const user = makePrincipal([role], { id, name: `${role} Staff` });
+      const user = makePrincipal([role], { id, name: "Hassan Ali" });
       vi.mocked(getCurrentUser).mockResolvedValue(user);
       const response = await POST(new Request("http://local/api/ai-chat", {
         method: "POST",
@@ -232,11 +231,12 @@ describe("AI Assistant API", () => {
       const body = await response.json() as { reply?: string; source?: string };
       expect(response.status).toBe(200);
       expect(body.source).toBe("off-topic");
-      expect(body.reply).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+      expect(body.reply).toBe("Hey Hassan, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
+      expect(body.reply).toBe(offTopicReply(user));
 
       const direct = await answerChat({ user, message: "Give me a recipe for chicken stew", fetchImpl });
       expect(direct).toMatchObject({ status: 200, calledProvider: false, source: "off-topic" });
-      expect("reply" in direct && direct.reply).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+      expect("reply" in direct && direct.reply).toBe(offTopicReply(user));
     }
 
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -310,6 +310,7 @@ describe("AI Assistant API", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const customsPayload = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body || "{}")) as { messages?: { content: string }[] };
     expect(JSON.stringify(customsPayload)).toMatch(/HS code, EAC CET duty/);
+    expect(JSON.stringify(customsPayload)).toContain("Hey Amina, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!");
   });
 
   it("still refuses blatant non-work trivia from Customs Desk before calling the AI provider", async () => {
@@ -326,7 +327,7 @@ describe("AI Assistant API", () => {
       status: 200,
       calledProvider: false,
       source: "off-topic",
-      reply: AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
+      reply: "Hey Amina, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!",
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
