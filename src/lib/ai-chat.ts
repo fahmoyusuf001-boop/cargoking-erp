@@ -1,0 +1,681 @@
+/** Role-scoped, read-only AI Assistant helpers. Live ERP facts are projected here before any model call. */
+
+import { daysBetween, nairobiToday } from "@/lib/dates";
+import { clientLabel, clearanceLabel, doCurrentStatus } from "@/lib/office";
+import { isSuperAdmin } from "@/lib/account-guards";
+import {
+  can,
+  canSeeDeposits,
+  canSeeFieldLoading,
+  canSeeFuelRecords,
+  canUseCustoms,
+  isAdmin,
+  isFuelOnlyUser,
+  type Principal,
+} from "@/lib/permissions";
+import { detectAiProvider } from "@/lib/duty/ai-plan";
+import { deliveredCovered, doIssuedOnDeliveryTab, entryRegistered, fieldLoadPack, queueBucket } from "@/lib/field-loading";
+import { isoDate } from "@/lib/dates";
+
+export const DEFAULT_AI_CHAT_DAILY_LIMIT = 30;
+export const AI_CHAT_LIMIT_SETTING_KEY = "aiChatDailyLimit";
+export const AI_CHAT_NO_KEY_NOTICE =
+  "An AI API key is not configured yet. Add XAI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY on Render. I can still read live ERP records your role is allowed to see.";
+export const AI_CHAT_READ_ONLY_NOTICE = "This assistant is read-only. It cannot edit, approve, or delete any ERP record.";
+
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+export type ChatScope = {
+  updates: boolean;
+  delivery: boolean;
+  fieldLoading: boolean;
+  transport: boolean;
+  empty: boolean;
+  accounts: boolean;
+  admin: boolean;
+  customs: boolean;
+  fuel: boolean;
+  deposits: boolean;
+  deliveryMoney: boolean;
+  accountsMoney: boolean;
+};
+
+export type LookupTokens = { codes: string[]; names: string[] };
+
+export type LiveShipmentRecord = {
+  id: string;
+  blNumber: string;
+  officeClient?: string | null;
+  officeClientOther?: string | null;
+  cargoType: string;
+  vessel?: string | null;
+  voyage?: string | null;
+  eta?: Date | string | null;
+  arrivalDate?: Date | string | null;
+  vesselArrivedAt?: Date | string | null;
+  dischargeDate?: Date | string | null;
+  dischargeStatus?: string | null;
+  dischargedCount?: number | null;
+  gateInDate?: Date | string | null;
+  entryStatus?: string | null;
+  officeEntryNumber?: string | null;
+  entryStation?: string | null;
+  clearanceStation?: string | null;
+  clearanceStationOther?: string | null;
+  customsValue?: { toString(): string } | number | null;
+  consignee?: { name: string } | null;
+  containers: {
+    number: string;
+    size: string;
+    dischargeDate?: Date | string | null;
+    gatedInDate?: Date | string | null;
+    emptyReturn?: { dateReturned?: Date | string | null; confirmedBy?: string | null; depot?: string | null; dropConfirmed?: boolean | null } | null;
+  }[];
+  doRecord?: {
+    paid?: boolean | null;
+    lodged?: boolean | null;
+    issued?: boolean | null;
+    telexConfirmed?: boolean | null;
+    doExpiry?: Date | string | null;
+    guaranteeExpiry?: Date | string | null;
+    lodgedAt?: Date | string | null;
+    issuedAt?: Date | string | null;
+  } | null;
+  payments?: {
+    kind: string;
+    chargeType: string;
+    amount: { toString(): string } | number;
+    currency: string;
+    status: string;
+    paidAmount?: { toString(): string } | number | null;
+  }[];
+  accounting?: {
+    portCfs: { toString(): string } | number;
+    shippingAmount: { toString(): string } | number;
+    shippingCurrency: string;
+    kraFacilitation: { toString(): string } | number;
+    operations: { toString(): string } | number;
+    transportation: { toString(): string } | number;
+    extraTransport: { toString(): string } | number;
+    entryNumber?: string | null;
+  } | null;
+  fieldLoadings?: {
+    loadedOn?: Date | string | null;
+    trucks?: string | null;
+    transportCompany?: string | null;
+    gateOutAt?: Date | string | null;
+    gatePass?: { reference: string; location: string } | null;
+    lines: {
+      containerNumber: string;
+      plate: string;
+      ownerName?: string | null;
+      gateOutAt?: Date | string | null;
+      truck?: {
+        registration?: string | null;
+        transporterName?: string | null;
+        ownerName?: string | null;
+        ownerCompany?: string | null;
+        driver?: { name?: string | null; phone?: string | null } | null;
+      } | null;
+    }[];
+  }[];
+  trips?: {
+    status: string;
+    destinationName?: string | null;
+    outsideTransporter?: string | null;
+    container?: { number: string } | null;
+    truck?: {
+      registration: string;
+      transporterName?: string | null;
+      ownerName?: string | null;
+      ownerCompany?: string | null;
+      driver?: { name?: string | null; phone?: string | null } | null;
+    } | null;
+    driver?: { name?: string | null; phone?: string | null } | null;
+  }[];
+};
+
+const STOP = new Set([
+  "about", "after", "again", "been", "being", "could", "does", "doing", "have", "having", "here", "just",
+  "please", "shall", "should", "that", "their", "there", "these", "they", "this", "those", "what", "when",
+  "where", "which", "while", "with", "would", "your", "from", "into", "than", "then", "them", "were",
+  "will", "status", "shipment", "container", "vessel", "truck", "loading", "delivery", "order", "entry",
+  "registered", "station", "discharge", "discharging", "started", "count", "plan", "gate", "pass",
+  "awaiting", "delivered", "assigned", "today", "file", "files", "tell", "show", "check", "whether",
+]);
+
+export function chatScope(user: Principal): ChatScope {
+  const admin = isAdmin(user) || isSuperAdmin(user);
+  const delivery = admin || can(user, "DELIVERY", "view");
+  const accounts = admin || can(user, "ACCOUNTS", "view");
+  return {
+    updates: admin || can(user, "CLEARING", "view") || can(user, "CLEARING", "edit"),
+    delivery,
+    fieldLoading: canSeeFieldLoading(user),
+    transport: admin || can(user, "TRANSPORT", "view"),
+    empty: admin || can(user, "EMPTY", "view"),
+    accounts,
+    admin,
+    customs: canUseCustoms(user),
+    fuel: canSeeFuelRecords(user),
+    deposits: canSeeDeposits(user),
+    deliveryMoney: delivery,
+    accountsMoney: accounts,
+  };
+}
+
+export function canUseAiChat(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (user.roleKeys.includes("CLIENT")) return false;
+  if (isFuelOnlyUser(user)) return false;
+  return true;
+}
+
+export function allowedModuleLabels(user: Principal): string[] {
+  const scope = chatScope(user);
+  const labels: string[] = [];
+  if (scope.updates) labels.push("Updates");
+  if (scope.delivery) labels.push("Delivery Order");
+  if (scope.transport) labels.push("Transport");
+  if (scope.empty) labels.push("Empty Return");
+  if (scope.fieldLoading) labels.push("Field Loading");
+  if (scope.accounts) labels.push("Accounting");
+  if (scope.customs) labels.push("Customs Desk");
+  if (scope.fuel) labels.push("Fuel Records");
+  if (scope.admin) labels.push("Admin");
+  return labels;
+}
+
+export function greetingFor(user: Principal): string {
+  const first = user.name.trim().split(/\s+/)[0] || user.name;
+  const modules = allowedModuleLabels(user);
+  const moduleText = modules.length ? modules.join(", ") : "no office module yet";
+  return `Hello ${first}. I can look up live CargoKing ERP status for the modules on your account: ${moduleText}. Ask about a BL, container, consignee, vessel or truck. ${AI_CHAT_READ_ONLY_NOTICE}`;
+}
+
+export function starterQuestions(user: Principal): string[] {
+  const scope = chatScope(user);
+  if (scope.admin) {
+    return [
+      "What is the D.O status of DEMOBL-OPEN?",
+      "Has DEMOBL-WAIT started discharging?",
+      "Which trucks are assigned on Field Loading?",
+    ];
+  }
+  if (scope.delivery && !scope.updates) {
+    return [
+      "Has the D.O for DEMOBL-OPEN been lodged?",
+      "Is DEMOBL-URGENT D.O issued or still out?",
+      "What is the entry registration and station for DEMOBL-FRESH?",
+    ];
+  }
+  if (scope.updates && !scope.delivery) {
+    return [
+      "Has the vessel for DEMOBL-WAIT started discharging?",
+      "What is the ETA and container count for DEMOBL-C20?",
+      "What is the discharge status of DEMOBL-WAIT?",
+    ];
+  }
+  if (scope.accounts && !scope.delivery) {
+    return [
+      "What payments are waiting on DEMOBL-REVIEW?",
+      "Has DEMOBL-OPEN shipping been paid?",
+      "What is the statement status of DEMOBL-BACK?",
+    ];
+  }
+  if (scope.empty && !scope.updates && !scope.delivery) {
+    return [
+      "Who carried container DMOU9000001?",
+      "Has DEMOBL-BACK been returned, and which truck carried it?",
+      "Is DEMOBL-OPEN still waiting on empty return?",
+    ];
+  }
+  if (scope.transport || scope.fieldLoading) {
+    return [
+      "What is the Field Loading status of DEMOBL-OPEN?",
+      "Is DEMOBL-LATE awaiting gate out or delivered?",
+      "Which trucks are assigned to DEMOBL-OPEN?",
+    ];
+  }
+  return [
+    "What can I ask with my role?",
+    "Look up DEMOBL-WAIT",
+    "Look up container DMOU1000001",
+  ];
+}
+
+export function nairobiDayKey(now = new Date()): string {
+  return nairobiToday(now);
+}
+
+export function nextNairobiMidnightIso(now = new Date()): string {
+  const today = nairobiDayKey(now);
+  const [year, month, day] = today.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1) - 3 * 60 * 60 * 1000);
+  return next.toISOString();
+}
+
+export function parseDailyLimit(value: unknown): number | null {
+  const raw = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  if (!Number.isInteger(raw) || raw < 1 || raw > 500) return null;
+  return raw;
+}
+
+export function dailyLimitFrom(setting: unknown, env: NodeJS.ProcessEnv = process.env): number {
+  return parseDailyLimit(setting) ?? parseDailyLimit(env.AI_CHAT_DAILY_LIMIT) ?? DEFAULT_AI_CHAT_DAILY_LIMIT;
+}
+
+export function remainingMessages(used: number, limit: number): number {
+  return Math.max(0, limit - Math.max(0, used));
+}
+
+export function limitReachedMessage(limit: number): string {
+  return `You have reached today's AI Assistant limit of ${limit} messages. The count resets at midnight East Africa Time (Africa/Nairobi).`;
+}
+
+export function extractLookupTokens(message: string): LookupTokens {
+  const text = message.trim();
+  const codes = new Set<string>();
+  const names = new Set<string>();
+  for (const match of text.toUpperCase().matchAll(/\b[A-Z]{4}\s*\d{7}\b/g)) {
+    codes.add(match[0].replace(/\s+/g, ""));
+  }
+  for (const match of text.toUpperCase().matchAll(/\b[A-Z]{2,}\d{2,}[A-Z0-9\-\/]*\b/g)) {
+    codes.add(match[0].replace(/\s+/g, ""));
+  }
+  for (const match of text.toUpperCase().matchAll(/\b[A-Z0-9]+(?:[\-\/][A-Z0-9]+)+\b/g)) {
+    codes.add(match[0].replace(/\s+/g, ""));
+  }
+  for (const match of text.toUpperCase().matchAll(/\bK[A-Z]{2}\s*\d{3}\s*[A-Z]\b/g)) {
+    codes.add(match[0].replace(/\s+/g, ""));
+  }
+  const words = text.split(/[^A-Za-z0-9\-\/]+/).map((word) => word.trim()).filter(Boolean);
+  for (const word of words) {
+    const upper = word.toUpperCase();
+    if (codes.has(upper.replace(/\s+/g, ""))) continue;
+    if (word.length < 4) continue;
+    if (STOP.has(word.toLowerCase())) continue;
+    if (/^\d+$/.test(word)) continue;
+    names.add(word);
+  }
+  return { codes: [...codes].slice(0, 8), names: [...names].slice(0, 6) };
+}
+
+function moneyText(value: { toString(): string } | number | null | undefined): string | null {
+  if (value == null || value === "") return null;
+  const amount = Number(value.toString());
+  if (!Number.isFinite(amount)) return String(value);
+  return amount.toLocaleString("en-KE", { maximumFractionDigits: 2 });
+}
+
+function dischargeLabel(status: string | null | undefined, count: number | null | undefined, total: number): string {
+  if ((status || "NONE_DISCHARGED") !== "DISCHARGED") return "NONE DISCHARGED";
+  if (count != null && total > 0 && count < total) return `PARTIAL DISCHARGE (${count} of ${total})`;
+  return count != null ? `DISCHARGED (${count}${total ? ` of ${total}` : ""})` : "DISCHARGED";
+}
+
+function loadingLabel(row: LiveShipmentRecord): string {
+  const loaded = Boolean(row.fieldLoadings?.length);
+  const bucket = queueBucket({
+    entryStatus: row.entryStatus,
+    officeEntryNumber: row.officeEntryNumber,
+    issued: row.doRecord?.issued,
+    loaded,
+    gateInDate: row.gateInDate,
+    dischargeDate: row.dischargeDate,
+    containers: row.containers.map((container) => ({ gatedInDate: container.gatedInDate, dischargeDate: container.dischargeDate })),
+  });
+  const packs = (row.fieldLoadings || []).map((loading) => fieldLoadPack(loading));
+  const recorded = row.containers.map((container) => container.number);
+  if (loaded && deliveredCovered(recorded, packs)) return "Delivered";
+  if (loaded && packs.some((pack) => pack.gatedContainers.length > 0 && !pack.gatedOut)) return "Awaiting gate out";
+  if (loaded) return "Gate pass / loaded, awaiting gate out";
+  if (bucket === "pending") return "Pending loading";
+  if (bucket === "awaiting") return "Awaiting loading";
+  if (bucket === "delivered") return "Delivered";
+  return "Not ready for loading";
+}
+
+function containerKey(value: string | null | undefined): string {
+  return (value || "").replace(/\s+/g, "").toUpperCase();
+}
+
+function uniqueText(values: (string | null | undefined)[]): string {
+  const unique = [...new Set(values.map((value) => (value || "").trim()).filter(Boolean))];
+  return unique.length === 1 ? unique[0] : "";
+}
+
+function transporterLabel(input: {
+  transportCompany?: string | null;
+  ownerName?: string | null;
+  outsideTransporter?: string | null;
+  truck?: { transporterName?: string | null; ownerName?: string | null; ownerCompany?: string | null } | null;
+}): string {
+  return (input.transportCompany || "").trim()
+    || (input.ownerName || "").trim()
+    || (input.outsideTransporter || "").trim()
+    || (input.truck?.transporterName || "").trim()
+    || (input.truck?.ownerCompany || "").trim()
+    || (input.truck?.ownerName || "").trim();
+}
+
+function matchContainerTransport(row: LiveShipmentRecord, containerNumber: string) {
+  const key = containerKey(containerNumber);
+  let loading = (row.fieldLoadings || []).find((item) => item.lines.some((line) => containerKey(line.containerNumber) === key));
+  const line = loading?.lines.find((item) => containerKey(item.containerNumber) === key);
+  if (!loading && (row.fieldLoadings || []).length === 1) loading = row.fieldLoadings?.[0];
+  const trip = (row.trips || []).find((item) => containerKey(item.container?.number) === key)
+    || ((row.trips || []).length === 1 && row.containers.length === 1 ? row.trips?.[0] : undefined);
+  const loadingTrucks = (loading?.trucks || "").split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
+  const carriedByTruck = (line?.plate || "").trim()
+    || (line?.truck?.registration || "").trim()
+    || uniqueText(loadingTrucks)
+    || uniqueText((row.fieldLoadings || []).flatMap((item) => [item.trucks || "", ...item.lines.map((entry) => entry.plate)]))
+    || (trip?.truck?.registration || "").trim()
+    || uniqueText((row.trips || []).map((item) => item.truck?.registration));
+  const driver = (trip?.driver?.name || trip?.truck?.driver?.name || line?.truck?.driver?.name || "").trim();
+  const driverPhone = (trip?.driver?.phone || trip?.truck?.driver?.phone || line?.truck?.driver?.phone || "").trim();
+  const transporter = transporterLabel({
+    transportCompany: loading?.transportCompany,
+    ownerName: line?.ownerName,
+    outsideTransporter: trip?.outsideTransporter,
+    truck: line?.truck || trip?.truck,
+  });
+  return {
+    carriedByTruck,
+    driver,
+    driverPhone,
+    transporter,
+    destination: (trip?.destinationName || "").trim(),
+    gateOutAt: line?.gateOutAt || loading?.gateOutAt || null,
+    tripStatus: trip?.status || "",
+  };
+}
+
+function seesTransportOps(scope: ChatScope): boolean {
+  return scope.fieldLoading || scope.transport || scope.empty || scope.admin;
+}
+
+export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord, now = new Date()): Record<string, unknown> {
+  const scope = chatScope(user);
+  const facts: Record<string, unknown> = {
+    blNumber: row.blNumber,
+    consignee: row.consignee?.name || "",
+    client: clientLabel(row.officeClient, row.officeClientOther),
+    cargoType: row.cargoType,
+  };
+
+  if (scope.updates || scope.delivery || scope.accounts || scope.admin || scope.empty || scope.fieldLoading) {
+    facts.containerCount = row.containers.length;
+    facts.containerNumbers = row.containers.map((container) => container.number);
+  }
+
+  if (scope.updates || scope.accounts || scope.admin) {
+    facts.vessel = row.vessel || "";
+    facts.voyage = row.voyage || "";
+    facts.eta = isoDate(row.eta);
+    facts.arrivalDate = isoDate(row.arrivalDate);
+    facts.vesselArrived = Boolean(row.vesselArrivedAt);
+    facts.dischargeStatus = dischargeLabel(row.dischargeStatus, row.dischargedCount, row.containers.length);
+    facts.dischargedCount = row.dischargedCount ?? 0;
+    facts.dischargeDate = isoDate(row.dischargeDate);
+    facts.gateInDate = isoDate(row.gateInDate);
+  }
+
+  if (scope.updates || scope.delivery || scope.fieldLoading || scope.accounts || scope.admin) {
+    facts.entryRegistered = entryRegistered(row);
+    facts.entryStatus = row.entryStatus || (entryRegistered(row) ? "REGISTERED" : "PENDING");
+    facts.entryNumber = row.officeEntryNumber || "";
+    facts.entryStation = row.entryStation || "";
+    facts.station = clearanceLabel(row.clearanceStation, row.clearanceStationOther);
+  }
+
+  if (scope.delivery || scope.accounts || scope.admin) {
+    facts.gateInDate = isoDate(row.gateInDate);
+    facts.dischargeDate = isoDate(row.dischargeDate);
+    facts.doPaid = Boolean(row.doRecord?.paid);
+    facts.doLodged = Boolean(row.doRecord?.lodged);
+    facts.doIssued = Boolean(row.doRecord?.issued);
+    facts.doIssuedOnDeliveryTab = doIssuedOnDeliveryTab({
+      issued: row.doRecord?.issued,
+      gateInDate: row.gateInDate,
+      dischargeDate: row.dischargeDate,
+      containers: row.containers.map((container) => ({ gatedInDate: container.gatedInDate, dischargeDate: container.dischargeDate })),
+    });
+    facts.doStatus = row.doRecord?.issued ? "D.O Issued / out" : doCurrentStatus({ lodged: row.doRecord?.lodged, telexConfirmed: row.doRecord?.telexConfirmed });
+    facts.telexConfirmed = row.doRecord?.telexConfirmed ?? null;
+    facts.doExpiry = isoDate(row.doRecord?.doExpiry);
+    facts.guaranteeExpiry = isoDate(row.doRecord?.guaranteeExpiry);
+  } else if (scope.fieldLoading || scope.empty) {
+    facts.doIssued = Boolean(row.doRecord?.issued);
+    facts.entryRegistered = entryRegistered(row);
+  }
+
+  if (seesTransportOps(scope)) {
+    const trucks = [...new Set((row.fieldLoadings || []).flatMap((loading) => [
+      ...(loading.trucks || "").split(/[,\s]+/).filter(Boolean),
+      ...loading.lines.map((line) => line.plate).filter(Boolean),
+    ]))];
+    facts.loadingStatus = loadingLabel(row);
+    facts.assignedTrucks = trucks;
+    facts.gatePass = (row.fieldLoadings || []).map((loading) => loading.gatePass?.reference).filter(Boolean);
+    facts.gateOut = (row.fieldLoadings || []).some((loading) => Boolean(loading.gateOutAt) || loading.lines.some((line) => Boolean(line.gateOutAt)));
+    facts.loadedOn = isoDate(row.fieldLoadings?.[0]?.loadedOn);
+    facts.transportCompany = uniqueText((row.fieldLoadings || []).map((loading) => loading.transportCompany));
+  }
+
+  if (scope.transport || scope.empty || scope.admin) {
+    facts.trips = (row.trips || []).map((trip) => ({
+      status: trip.status,
+      truck: trip.truck?.registration || "",
+      container: trip.container?.number || "",
+      driver: trip.driver?.name || trip.truck?.driver?.name || "",
+      driverPhone: trip.driver?.phone || trip.truck?.driver?.phone || "",
+      transporter: transporterLabel({ outsideTransporter: trip.outsideTransporter, truck: trip.truck }),
+      destination: trip.destinationName || "",
+    }));
+  }
+
+  if (scope.empty || scope.accounts || scope.admin) {
+    const today = nairobiToday(now);
+    facts.emptyReturns = row.containers.map((container) => {
+      const returned = Boolean(container.emptyReturn?.dateReturned || container.emptyReturn?.dropConfirmed);
+      const matched = matchContainerTransport(row, container.number);
+      const gateOutDate = isoDate(matched.gateOutAt);
+      return {
+        container: container.number,
+        returned,
+        dateReturned: isoDate(container.emptyReturn?.dateReturned),
+        depot: container.emptyReturn?.depot || "",
+        confirmedBy: container.emptyReturn?.confirmedBy || "",
+        carriedByTruck: matched.carriedByTruck,
+        driver: matched.driver,
+        driverPhone: matched.driverPhone,
+        transporter: matched.transporter,
+        destination: matched.destination,
+        gateOutDate,
+        daysUnreturned: !returned && gateOutDate ? daysBetween(gateOutDate, today) : null,
+      };
+    });
+  }
+
+  if (scope.deliveryMoney || scope.accountsMoney) {
+    facts.payments = (row.payments || []).map((payment) => ({
+      kind: payment.kind,
+      chargeType: payment.chargeType,
+      status: payment.status,
+      amount: moneyText(payment.amount),
+      currency: payment.currency,
+      paidAmount: moneyText(payment.paidAmount),
+    }));
+  }
+
+  if (scope.accountsMoney) {
+    facts.customsValue = moneyText(row.customsValue);
+    if (row.accounting) {
+      facts.statement = {
+        portCfs: moneyText(row.accounting.portCfs),
+        shippingAmount: moneyText(row.accounting.shippingAmount),
+        shippingCurrency: row.accounting.shippingCurrency,
+        kraFacilitation: moneyText(row.accounting.kraFacilitation),
+        operations: moneyText(row.accounting.operations),
+        transportation: moneyText(row.accounting.transportation),
+        extraTransport: moneyText(row.accounting.extraTransport),
+        entryNumber: row.accounting.entryNumber || "",
+      };
+    }
+  }
+
+  return facts;
+}
+
+const MONEY_KEY = /(amount|paid|customsValue|portCfs|shippingAmount|facilitation|transportation|operations|balance|profit|invoiceTotal|currency)/i;
+
+export function stripUnauthorizedFacts(user: Principal, facts: Record<string, unknown>): Record<string, unknown> {
+  const scope = chatScope(user);
+  if (scope.deliveryMoney || scope.accountsMoney) return facts;
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(facts)) {
+    if (MONEY_KEY.test(key)) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+export function factsContainMoney(facts: unknown): boolean {
+  const text = JSON.stringify(facts);
+  return /"(amount|paidAmount|customsValue|portCfs|shippingAmount|kraFacilitation|transportation)"\s*:/.test(text);
+}
+
+const FACT_LABELS: Record<string, string> = {
+  blNumber: "BL",
+  consignee: "Consignee",
+  client: "Client",
+  cargoType: "Cargo",
+  containerCount: "Containers",
+  containerNumbers: "Container numbers",
+  vessel: "Vessel",
+  voyage: "Voyage",
+  eta: "ETA",
+  arrivalDate: "Arrival",
+  vesselArrived: "Vessel arrived",
+  dischargeStatus: "Discharge status",
+  dischargedCount: "Discharged count",
+  dischargeDate: "Discharge date",
+  gateInDate: "Gate in",
+  entryRegistered: "Entry registered",
+  entryStatus: "Entry status",
+  entryNumber: "Entry number",
+  entryStation: "Entry station",
+  station: "Station",
+  doPaid: "Shipping paid",
+  doLodged: "D.O lodged",
+  doIssued: "D.O issued / out",
+  doIssuedOnDeliveryTab: "D.O issued on the delivery board",
+  doStatus: "D.O status",
+  telexConfirmed: "Telex confirmed",
+  doExpiry: "D.O expiry",
+  guaranteeExpiry: "Guarantee expiry",
+  loadingStatus: "Loading status",
+  assignedTrucks: "Assigned trucks",
+  gatePass: "Gate pass",
+  gateOut: "Gate out",
+  loadedOn: "Loaded on",
+  trips: "Trips",
+  emptyReturns: "Empty returns",
+  carriedByTruck: "Carried by",
+  driver: "Driver",
+  driverPhone: "Driver phone",
+  transporter: "Transporter",
+  destination: "Destination",
+  gateOutDate: "Gate out date",
+  daysUnreturned: "Days unreturned",
+  transportCompany: "Transport company",
+  payments: "Payments",
+  customsValue: "Customs value",
+  statement: "Statement",
+};
+
+function factValue(value: unknown): string {
+  if (value == null || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.length ? value.map((item) => factValue(item)).join(", ") : "—";
+  if (typeof value === "object") return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${FACT_LABELS[key] || key}: ${factValue(item)}`).join("; ");
+  return String(value);
+}
+
+function usefulFact(value: unknown): boolean {
+  if (value == null || value === "" || value === "—") return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+export function formatFactsForReply(facts: Record<string, unknown>[]): string {
+  if (!facts.length) return "No matching live ERP file is visible to your role.";
+  return facts.map((fact) => {
+    const lines = Object.entries(fact)
+      .filter(([, value]) => usefulFact(value))
+      .map(([key, value]) => `${FACT_LABELS[key] || key}: ${factValue(value)}`);
+    return lines.join("\n");
+  }).join("\n\n");
+}
+
+function factSummary(fact: Record<string, unknown>): string {
+  const bl = String(fact.blNumber || "This file");
+  const bits: string[] = [];
+  if (typeof fact.doStatus === "string") bits.push(`D.O status is ${fact.doStatus}`);
+  if (typeof fact.doLodged === "boolean") bits.push(fact.doLodged ? "the D.O is lodged" : "the D.O is not lodged");
+  if (typeof fact.doIssued === "boolean") bits.push(fact.doIssued ? "the D.O is issued / out" : "the D.O is not issued yet");
+  if (typeof fact.dischargeStatus === "string") bits.push(`discharge status is ${fact.dischargeStatus}`);
+  if (typeof fact.eta === "string" && fact.eta) bits.push(`ETA is ${fact.eta}`);
+  if (typeof fact.containerCount === "number") bits.push(`${fact.containerCount} container${fact.containerCount === 1 ? "" : "s"}`);
+  if (typeof fact.entryRegistered === "boolean") bits.push(fact.entryRegistered ? "entry is registered" : "entry is not registered");
+  if (typeof fact.station === "string" && fact.station) bits.push(`station is ${fact.station}`);
+  if (typeof fact.loadingStatus === "string") bits.push(`loading status is ${fact.loadingStatus}`);
+  if (Array.isArray(fact.assignedTrucks) && fact.assignedTrucks.length) bits.push(`assigned trucks: ${fact.assignedTrucks.join(", ")}`);
+  if (Array.isArray(fact.emptyReturns)) {
+    for (const item of fact.emptyReturns) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as { container?: string; carriedByTruck?: string; returned?: boolean; daysUnreturned?: number | null; gateOutDate?: string | null };
+      const container = row.container || "container";
+      if (row.carriedByTruck) bits.push(`${container} carried by ${row.carriedByTruck}`);
+      if (row.gateOutDate) bits.push(`${container} gated out on ${row.gateOutDate}`);
+      if (row.returned === false && typeof row.daysUnreturned === "number") {
+        bits.push(`empty has not been returned for ${row.daysUnreturned} day${row.daysUnreturned === 1 ? "" : "s"}`);
+      } else if (row.returned === true) {
+        bits.push(`${container} empty has been returned`);
+      }
+    }
+  }
+  return bits.length ? `${bl}: ${bits.join("; ")}.` : `${bl} is on the live ERP record for your role.`;
+}
+
+export function fallbackAnswer(user: Principal, facts: Record<string, unknown>[], notice: string): string {
+  const first = user.name.trim().split(/\s+/)[0] || user.name;
+  const body = facts.length
+    ? `${facts.map(factSummary).join(" ")}\n\n${formatFactsForReply(facts)}`
+    : `${first}, ask about a BL number, container, consignee, vessel or truck and I will look up the live record your role can see.`;
+  return notice ? `${body}\n\n${notice}` : body;
+}
+
+export function systemPrompt(user: Principal, facts: Record<string, unknown>[]): string {
+  const scope = chatScope(user);
+  return [
+    `You are the CargoKing ERP assistant. Address the staff member as ${user.name}.`,
+    `Their roles: ${user.roleKeys.join(", ") || "none"}. Allowed modules: ${allowedModuleLabels(user).join(", ") || "none"}.`,
+    AI_CHAT_READ_ONLY_NOTICE,
+    "Answer only from the live ERP facts below. If a fact is missing, say it is not on the live record. Never invent a BL, container, vessel, truck, amount or status.",
+    "Never reveal financial, accounts, customs-value, profit or admin-only figures unless those fields appear in the live facts.",
+    scope.deliveryMoney || scope.accountsMoney ? "This role may see the payment or statement figures included in the facts." : "This role must not be given any money amounts.",
+    "If the user asks to change, approve, pay, delete or lodge anything, refuse and tell them to use the ERP screens.",
+    scope.empty ? "When answering empty-return questions, name the truck plate that carried each container and the daysUnreturned count when those facts are present. If the empty is already returned, say so." : "",
+    "Keep replies short and specific.",
+    `LIVE_FACTS_JSON:\n${JSON.stringify(facts)}`,
+  ].filter(Boolean).join("\n");
+}
+
+export function aiChatConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(detectAiProvider(env));
+}
+
+export { detectAiProvider };

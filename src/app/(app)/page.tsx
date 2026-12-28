@@ -4,6 +4,7 @@ import { isAdmin } from "@/lib/permissions";
 import { canPrintShippingDue } from "@/server/shipping-due";
 import { getCurrentUser } from "@/lib/session";
 import { dashboardFor } from "@/server/flow-store";
+import { AiChat } from "@/components/ai-chat";
 
 export default async function DashboardPage() {
   const user = await getCurrentUser();
@@ -65,6 +66,7 @@ export default async function DashboardPage() {
           </section>
         ))}
       </div>
+      <AiChat userName={user.name} />
     </>
   );
 }

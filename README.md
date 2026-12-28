@@ -81,7 +81,8 @@ Required environment:
 | `APP_URL` | Optional. Used in reset links. Defaults to `https://erp.cargokingexp.co.ke`. |
 | `CRON_SECRET` | Optional. The web service already runs the reminder sweep every hour. Set this only if you also want a manual `GET` or `POST /api/cron/reminders` with header `Authorization: Bearer <CRON_SECRET>`. If it is unset, that endpoint is disabled. Do not commit the secret. |
 | `OWNER_ALERT_EMAILS` | Optional. Comma-separated copies on every reminder. Defaults to `fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke`. |
-| `OPENAI_API_KEY` / `XAI_API_KEY` / `ANTHROPIC_API_KEY` | Optional. Enables the Customs Desk packing-list instruction planner. The ERP duty engine still calculates every tax. If none is set, staff can still tick lines and use the built-in planner. |
+| `OPENAI_API_KEY` / `XAI_API_KEY` / `ANTHROPIC_API_KEY` | Optional. Enables the Customs Desk packing-list instruction planner and the dashboard AI Assistant. Default chat model is `XAI_MODEL=grok-4.3` when `XAI_API_KEY` is set. The ERP duty engine still calculates every tax. If none is set, staff can still tick lines, use the built-in planner, and the assistant replies with a no-key notice plus live role-scoped facts. |
+| `AI_CHAT_DAILY_LIMIT` | Optional. Per-user AI Assistant messages per Nairobi day. Defaults to 30. Admins can override it on the Users page. The count resets at midnight Africa/Nairobi. |
 
 Uploaded files are stored in Postgres. A restart does not remove them.
 

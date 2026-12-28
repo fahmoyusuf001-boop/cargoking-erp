@@ -1,0 +1,327 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import type { Principal } from "@/lib/permissions";
+import { officeAccessWhere } from "@/server/client-access";
+import {
+  AI_CHAT_LIMIT_SETTING_KEY,
+  AI_CHAT_NO_KEY_NOTICE,
+  canUseAiChat,
+  dailyLimitFrom,
+  detectAiProvider,
+  extractLookupTokens,
+  fallbackAnswer,
+  greetingFor,
+  limitReachedMessage,
+  nairobiDayKey,
+  nextNairobiMidnightIso,
+  projectShipmentFacts,
+  remainingMessages,
+  starterQuestions,
+  stripUnauthorizedFacts,
+  systemPrompt,
+  chatScope,
+  type ChatTurn,
+  type LiveShipmentRecord,
+} from "@/lib/ai-chat";
+
+function chatSeesMoney(user: Principal): boolean {
+  const scope = chatScope(user);
+  return scope.deliveryMoney || scope.accountsMoney;
+}
+
+const FILE_INCLUDE = {
+  consignee: { select: { name: true } },
+  containers: {
+    select: {
+      number: true,
+      size: true,
+      dischargeDate: true,
+      gatedInDate: true,
+      emptyReturn: { select: { dateReturned: true, confirmedBy: true, depot: true, dropConfirmed: true } },
+    },
+  },
+  doRecord: true,
+  fieldLoadings: {
+    select: {
+      loadedOn: true,
+      trucks: true,
+      transportCompany: true,
+      gateOutAt: true,
+      gatePass: { select: { reference: true, location: true } },
+      lines: {
+        select: {
+          containerNumber: true,
+          plate: true,
+          ownerName: true,
+          gateOutAt: true,
+          truck: {
+            select: {
+              registration: true,
+              transporterName: true,
+              ownerName: true,
+              ownerCompany: true,
+              driver: { select: { name: true, phone: true } },
+            },
+          },
+        },
+      },
+    },
+  },
+  trips: {
+    select: {
+      status: true,
+      destinationName: true,
+      outsideTransporter: true,
+      container: { select: { number: true } },
+      driver: { select: { name: true, phone: true } },
+      truck: {
+        select: {
+          registration: true,
+          transporterName: true,
+          ownerName: true,
+          ownerCompany: true,
+          driver: { select: { name: true, phone: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.BillOfLadingInclude;
+
+export async function ensureAiChatUsageTable() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "AiChatUsage" (
+      "id" TEXT NOT NULL,
+      "userId" TEXT NOT NULL,
+      "day" TEXT NOT NULL,
+      "count" INTEGER NOT NULL DEFAULT 0,
+      "updatedAt" TIMESTAMP(3) NOT NULL,
+      CONSTRAINT "AiChatUsage_pkey" PRIMARY KEY ("id")
+    )
+  `);
+  await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "AiChatUsage_userId_day_key" ON "AiChatUsage"("userId", "day")`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "AiChatUsage_day_idx" ON "AiChatUsage"("day")`);
+}
+
+export async function readDailyLimit(): Promise<number> {
+  const row = await prisma.setting.findUnique({ where: { key: AI_CHAT_LIMIT_SETTING_KEY } });
+  return dailyLimitFrom(row?.value);
+}
+
+export async function saveDailyLimit(limit: number) {
+  await prisma.setting.upsert({
+    where: { key: AI_CHAT_LIMIT_SETTING_KEY },
+    create: { key: AI_CHAT_LIMIT_SETTING_KEY, value: limit },
+    update: { value: limit },
+  });
+}
+
+export async function usageFor(userId: string, now = new Date()) {
+  await ensureAiChatUsageTable();
+  const day = nairobiDayKey(now);
+  const limit = await readDailyLimit();
+  const row = await prisma.aiChatUsage.findUnique({ where: { userId_day: { userId, day } } });
+  const used = row?.count ?? 0;
+  return { day, limit, used, remaining: remainingMessages(used, limit), resetAt: nextNairobiMidnightIso(now) };
+}
+
+export async function consumeDailyMessage(userId: string, now = new Date()) {
+  const snapshot = await usageFor(userId, now);
+  if (snapshot.remaining <= 0) return { ...snapshot, allowed: false as const };
+  const row = await prisma.aiChatUsage.upsert({
+    where: { userId_day: { userId, day: snapshot.day } },
+    create: { userId, day: snapshot.day, count: 1 },
+    update: { count: { increment: 1 } },
+  });
+  if (row.count > snapshot.limit) {
+    await prisma.aiChatUsage.update({
+      where: { userId_day: { userId, day: snapshot.day } },
+      data: { count: snapshot.limit },
+    });
+    return { ...snapshot, used: snapshot.limit, remaining: 0, allowed: false as const };
+  }
+  return {
+    day: snapshot.day,
+    limit: snapshot.limit,
+    used: row.count,
+    remaining: remainingMessages(row.count, snapshot.limit),
+    resetAt: snapshot.resetAt,
+    allowed: true as const,
+  };
+}
+
+function searchWhere(tokens: { codes: string[]; names: string[] }): Prisma.BillOfLadingWhereInput | null {
+  const ors: Prisma.BillOfLadingWhereInput[] = [];
+  for (const code of tokens.codes) {
+    ors.push({ blNumber: { contains: code, mode: "insensitive" } });
+    ors.push({ containers: { some: { number: { contains: code, mode: "insensitive" } } } });
+    ors.push({ fieldLoadings: { some: { OR: [{ trucks: { contains: code, mode: "insensitive" } }, { lines: { some: { plate: { contains: code, mode: "insensitive" } } } }] } } });
+    ors.push({ trips: { some: { truck: { registration: { contains: code, mode: "insensitive" } } } } });
+  }
+  for (const name of tokens.names) {
+    ors.push({ consignee: { name: { contains: name, mode: "insensitive" } } });
+    ors.push({ vessel: { contains: name, mode: "insensitive" } });
+    ors.push({ blNumber: { contains: name, mode: "insensitive" } });
+  }
+  if (!ors.length) return null;
+  return { OR: ors };
+}
+
+export async function lookupLiveFacts(user: Principal, message: string): Promise<Record<string, unknown>[]> {
+  const tokens = extractLookupTokens(message);
+  const where = searchWhere(tokens);
+  if (!where) return [];
+  const access = await officeAccessWhere(user, "any");
+  const money = chatSeesMoney(user);
+  const rows = await prisma.billOfLading.findMany({
+    where: { AND: [where, access] },
+    include: {
+      ...FILE_INCLUDE,
+      ...(money ? {
+        payments: { select: { kind: true, chargeType: true, amount: true, currency: true, status: true, paidAmount: true } },
+        accounting: true,
+      } : {}),
+    },
+    take: 6,
+    orderBy: { blNumber: "asc" },
+  });
+  return rows.map((row) => stripUnauthorizedFacts(user, projectShipmentFacts(user, row as LiveShipmentRecord)));
+}
+
+async function callChatProvider(messages: { role: "system" | "user" | "assistant"; content: string }[], fetchImpl: typeof fetch) {
+  const provider = detectAiProvider();
+  if (!provider) return null;
+  if (provider.name === "anthropic") {
+    const system = messages.find((item) => item.role === "system")?.content || "";
+    const response = await fetchImpl(provider.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model: provider.model,
+        max_tokens: 700,
+        system,
+        messages: messages.filter((item) => item.role !== "system").map((item) => ({ role: item.role, content: item.content })),
+      }),
+    });
+    if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+    const body = await response.json() as { content?: { text?: string }[] };
+    return body.content?.map((part) => part.text || "").join("\n").trim() || "";
+  }
+  const response = await fetchImpl(provider.url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
+    body: JSON.stringify({ model: provider.model, temperature: 0, messages }),
+  });
+  if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+  const body = await response.json() as { choices?: { message?: { content?: string } }[] };
+  return body.choices?.[0]?.message?.content?.trim() || "";
+}
+
+export async function chatStatus(user: Principal, now = new Date()) {
+  const usage = await usageFor(user.id, now);
+  return {
+    greeting: greetingFor(user),
+    starters: starterQuestions(user),
+    remaining: usage.remaining,
+    used: usage.used,
+    limit: usage.limit,
+    resetAt: usage.resetAt,
+    configured: Boolean(detectAiProvider()),
+    notice: detectAiProvider() ? "" : AI_CHAT_NO_KEY_NOTICE,
+  };
+}
+
+export async function answerChat(input: {
+  user: Principal;
+  message: string;
+  history?: ChatTurn[];
+  now?: Date;
+  fetchImpl?: typeof fetch;
+}) {
+  const now = input.now ?? new Date();
+  if (!canUseAiChat(input.user)) {
+    return { status: 403 as const, error: "The AI Assistant is for office staff dashboards." };
+  }
+  const message = input.message.trim().slice(0, 2000);
+  if (!message) return { status: 400 as const, error: "Type a question first." };
+
+  const before = await usageFor(input.user.id, now);
+  if (before.remaining <= 0) {
+    return {
+      status: 200 as const,
+      reply: limitReachedMessage(before.limit),
+      remaining: 0,
+      used: before.used,
+      limit: before.limit,
+      resetAt: before.resetAt,
+      limited: true,
+      source: "limit" as const,
+      calledProvider: false,
+    };
+  }
+
+  const facts = await lookupLiveFacts(input.user, message);
+  const consumed = await consumeDailyMessage(input.user.id, now);
+  if (!consumed.allowed) {
+    return {
+      status: 200 as const,
+      reply: limitReachedMessage(consumed.limit),
+      remaining: 0,
+      used: consumed.used,
+      limit: consumed.limit,
+      resetAt: consumed.resetAt,
+      limited: true,
+      source: "limit" as const,
+      calledProvider: false,
+    };
+  }
+
+  const history = (input.history || []).filter((turn) => turn.role === "user" || turn.role === "assistant").slice(-8);
+  const provider = detectAiProvider();
+  if (!provider) {
+    return {
+      status: 200 as const,
+      reply: fallbackAnswer(input.user, facts, AI_CHAT_NO_KEY_NOTICE),
+      remaining: consumed.remaining,
+      used: consumed.used,
+      limit: consumed.limit,
+      resetAt: consumed.resetAt,
+      limited: false,
+      source: "no-key" as const,
+      calledProvider: false,
+      facts,
+    };
+  }
+
+  try {
+    const reply = await callChatProvider([
+      { role: "system", content: systemPrompt(input.user, facts) },
+      ...history.map((turn) => ({ role: turn.role, content: turn.content })),
+      { role: "user", content: message },
+    ], input.fetchImpl || fetch);
+    return {
+      status: 200 as const,
+      reply: reply || fallbackAnswer(input.user, facts, "The AI reply was empty, so these are the live ERP facts for your role."),
+      remaining: consumed.remaining,
+      used: consumed.used,
+      limit: consumed.limit,
+      resetAt: consumed.resetAt,
+      limited: false,
+      source: "ai" as const,
+      calledProvider: true,
+      facts,
+    };
+  } catch {
+    return {
+      status: 200 as const,
+      reply: fallbackAnswer(input.user, facts, "The AI service could not be reached. These are the live ERP facts for your role."),
+      remaining: consumed.remaining,
+      used: consumed.used,
+      limit: consumed.limit,
+      resetAt: consumed.resetAt,
+      limited: false,
+      source: "fallback" as const,
+      calledProvider: true,
+      facts,
+    };
+  }
+}

@@ -1,0 +1,248 @@
+import { describe, expect, it } from "vitest";
+import { makePrincipal } from "../src/lib/permissions";
+import {
+  AI_CHAT_NO_KEY_NOTICE,
+  chatScope,
+  dailyLimitFrom,
+  extractLookupTokens,
+  factsContainMoney,
+  greetingFor,
+  limitReachedMessage,
+  nairobiDayKey,
+  nextNairobiMidnightIso,
+  projectShipmentFacts,
+  remainingMessages,
+  starterQuestions,
+  stripUnauthorizedFacts,
+  fallbackAnswer,
+  systemPrompt,
+  type LiveShipmentRecord,
+} from "../src/lib/ai-chat";
+import { officeLinks } from "../src/lib/permissions";
+
+const SECRET_AMOUNT = 424242.42;
+
+function secretFile(): LiveShipmentRecord {
+  return {
+    id: "bl_secret",
+    blNumber: "DEMOBL-OPEN",
+    officeClient: "KAISH",
+    cargoType: "CONTAINERISED",
+    vessel: "DEMO VESSEL",
+    voyage: "12",
+    eta: "2026-12-20",
+    arrivalDate: "2026-12-21",
+    vesselArrivedAt: "2026-12-21T08:00:00.000Z",
+    dischargeDate: "2026-12-22",
+    dischargeStatus: "DISCHARGED",
+    dischargedCount: 2,
+    gateInDate: "2026-12-23",
+    entryStatus: "REGISTERED",
+    officeEntryNumber: "ENT-1001",
+    entryStation: "FOCUS",
+    clearanceStation: "FOCUS",
+    customsValue: SECRET_AMOUNT,
+    consignee: { name: "DEMO Coastline Mills" },
+    containers: [
+      { number: "DMOU7000001", size: "40FT", dischargeDate: "2026-12-22", gatedInDate: "2026-12-23", emptyReturn: { dateReturned: null, depot: "", confirmedBy: "", dropConfirmed: false } },
+      { number: "DMOU7000002", size: "20FT", dischargeDate: "2026-12-22", gatedInDate: "2026-12-23", emptyReturn: null },
+    ],
+    doRecord: { paid: true, lodged: true, issued: false, telexConfirmed: true, doExpiry: "2026-12-30", guaranteeExpiry: "2026-12-29" },
+    payments: [{ kind: "DO", chargeType: "SHIPPING", amount: SECRET_AMOUNT, currency: "USD", status: "APPROVED", paidAmount: SECRET_AMOUNT }],
+    accounting: { portCfs: SECRET_AMOUNT, shippingAmount: SECRET_AMOUNT, shippingCurrency: "USD", kraFacilitation: 1500, operations: 800, transportation: 45000, extraTransport: 0, entryNumber: "ENT-1001" },
+    fieldLoadings: [{
+      loadedOn: "2026-12-24",
+      trucks: "KAA123A",
+      gateOutAt: null,
+      gatePass: { reference: "CGP-20261224-001", location: "Mombasa" },
+      lines: [{ containerNumber: "DMOU7000001", plate: "KAA123A", gateOutAt: null }],
+    }],
+    trips: [{ status: "PLANNED", truck: { registration: "KAA123A" } }],
+  };
+}
+
+function emptyReturnFile(): LiveShipmentRecord {
+  return {
+    id: "bl_empty",
+    blNumber: "DEMOBL-BACK",
+    officeClient: "SMART",
+    cargoType: "CONTAINERISED",
+    consignee: { name: "DEMO Northline Commodities" },
+    customsValue: SECRET_AMOUNT,
+    containers: [
+      {
+        number: "PCIU8988001",
+        size: "40FT",
+        emptyReturn: { dateReturned: null, depot: "", confirmedBy: "", dropConfirmed: false },
+      },
+      {
+        number: "DMOU9000001",
+        size: "40FT",
+        emptyReturn: { dateReturned: "2026-12-26", depot: "DEMO Mombasa Depot", confirmedBy: "Grace Mwangi", dropConfirmed: true },
+      },
+    ],
+    payments: [{ kind: "DO", chargeType: "SHIPPING", amount: SECRET_AMOUNT, currency: "USD", status: "APPROVED", paidAmount: SECRET_AMOUNT }],
+    accounting: { portCfs: SECRET_AMOUNT, shippingAmount: SECRET_AMOUNT, shippingCurrency: "USD", kraFacilitation: 1500, operations: 800, transportation: 45000, extraTransport: 0, entryNumber: "ENT-1001" },
+    fieldLoadings: [{
+      loadedOn: "2026-12-16",
+      trucks: "KDT071R",
+      transportCompany: "DEMO Hauliers",
+      gateOutAt: "2026-12-17T08:00:00.000Z",
+      gatePass: { reference: "CGP-20261217-001", location: "Mombasa" },
+      lines: [
+        { containerNumber: "PCIU8988001", plate: "KDT071R", ownerName: "DEMO Hauliers", gateOutAt: "2026-12-17T08:00:00.000Z" },
+        { containerNumber: "DMOU9000001", plate: "KDT071R", ownerName: "DEMO Hauliers", gateOutAt: "2026-12-17T08:00:00.000Z" },
+      ],
+    }],
+    trips: [{
+      status: "DELIVERED",
+      destinationName: "NAIROBI",
+      outsideTransporter: "",
+      container: { number: "PCIU8988001" },
+      driver: { name: "DEMO Driver", phone: "0700000001" },
+      truck: { registration: "KDT071R", transporterName: "DEMO Hauliers", ownerName: "DEMO Owner", driver: { name: "DEMO Driver", phone: "0700000001" } },
+    }],
+  };
+}
+
+describe("AI Assistant role scoping", () => {
+  it("greets the signed-in person by first name and lists allowed modules", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali (DEMO Delivery)" });
+    expect(greetingFor(user)).toContain("Hello Hassan");
+    expect(greetingFor(user)).toContain("Delivery Order");
+    expect(greetingFor(user)).not.toContain("Accounting");
+  });
+
+  it("gives D.O, Updates and Field Loading staff different starter questions", () => {
+    expect(starterQuestions(makePrincipal(["DELIVERY"])).join(" ")).toMatch(/D\.O/);
+    expect(starterQuestions(makePrincipal(["UPDATES"])).join(" ")).toMatch(/discharg/i);
+    expect(starterQuestions(makePrincipal(["TRANSPORT_CLERK"])).join(" ")).toMatch(/Field Loading|truck/i);
+  });
+
+  it("lets Updates see discharge facts and never money", () => {
+    const user = makePrincipal(["UPDATES"], { name: "Peter Otieno" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, secretFile()));
+    expect(facts.vessel).toBe("DEMO VESSEL");
+    expect(facts.eta).toBe("2026-12-20");
+    expect(facts.dischargeStatus).toMatch(/DISCHARGED/);
+    expect(facts.containerCount).toBe(2);
+    expect(facts.entryRegistered).toBe(true);
+    expect(facts.station).toBe("FOCUS");
+    expect(facts.payments).toBeUndefined();
+    expect(facts.statement).toBeUndefined();
+    expect(facts.customsValue).toBeUndefined();
+    expect(facts.doLodged).toBeUndefined();
+    expect(JSON.stringify(facts)).not.toContain(String(SECRET_AMOUNT));
+    expect(factsContainMoney(facts)).toBe(false);
+    expect(chatScope(user).deliveryMoney).toBe(false);
+    expect(chatScope(user).accountsMoney).toBe(false);
+  });
+
+  it("lets D.O staff see lodging, issue, entry and station, including shipping amounts", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, secretFile()));
+    expect(facts.doLodged).toBe(true);
+    expect(facts.doIssued).toBe(false);
+    expect(facts.doStatus).toMatch(/Lodged/);
+    expect(facts.entryRegistered).toBe(true);
+    expect(facts.station).toBe("FOCUS");
+    expect(facts.payments).toBeTruthy();
+    expect(facts.statement).toBeUndefined();
+    expect(facts.customsValue).toBeUndefined();
+    expect(JSON.stringify(facts)).toContain("424,242.42");
+  });
+
+  it("lets Field Loading staff see trucks and loading status without money or accounts figures", () => {
+    const user = makePrincipal(["TRANSPORT_CLERK"], { name: "Field Clerk" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, secretFile()));
+    expect(facts.loadingStatus).toBeTruthy();
+    expect(facts.assignedTrucks).toEqual(["KAA123A"]);
+    expect(facts.gatePass).toEqual(["CGP-20261224-001"]);
+    expect(facts.payments).toBeUndefined();
+    expect(facts.statement).toBeUndefined();
+    expect(JSON.stringify(facts)).not.toContain(String(SECRET_AMOUNT));
+  });
+
+  it("lets Accounts see payment and statement figures", () => {
+    const user = makePrincipal(["ACCOUNTANT"], { name: "Wanjiku Otieno" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, secretFile()));
+    expect(facts.payments).toBeTruthy();
+    expect(facts.statement).toBeTruthy();
+    expect(facts.customsValue).toBeTruthy();
+    expect(JSON.stringify(facts)).toContain("424,242.42");
+  });
+
+  it("lets Empty Return staff see transport and field-loading facts without money, and without changing navigation", () => {
+    const user = makePrincipal(["EMPTY"], { name: "Grace Mwangi" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, emptyReturnFile(), new Date("2026-12-28T09:00:00.000Z")));
+    const returns = facts.emptyReturns as {
+      container: string;
+      returned: boolean;
+      carriedByTruck: string;
+      driver: string;
+      transporter: string;
+      destination: string;
+      gateOutDate: string | null;
+      daysUnreturned: number | null;
+    }[];
+    expect(chatScope(user).empty).toBe(true);
+    expect(chatScope(user).transport).toBe(false);
+    expect(facts.assignedTrucks).toEqual(["KDT071R"]);
+    expect(facts.gatePass).toEqual(["CGP-20261217-001"]);
+    expect(facts.trips).toEqual([expect.objectContaining({ status: "DELIVERED", truck: "KDT071R", driver: "DEMO Driver", destination: "NAIROBI" })]);
+    expect(returns[0]).toMatchObject({
+      container: "PCIU8988001",
+      returned: false,
+      carriedByTruck: "KDT071R",
+      driver: "DEMO Driver",
+      transporter: "DEMO Hauliers",
+      destination: "NAIROBI",
+      gateOutDate: "2026-12-17",
+      daysUnreturned: 11,
+    });
+    expect(returns[1]).toMatchObject({
+      container: "DMOU9000001",
+      returned: true,
+      carriedByTruck: "KDT071R",
+      daysUnreturned: null,
+    });
+    expect(facts.payments).toBeUndefined();
+    expect(facts.statement).toBeUndefined();
+    expect(facts.customsValue).toBeUndefined();
+    expect(JSON.stringify(facts)).not.toContain(String(SECRET_AMOUNT));
+    expect(JSON.stringify(facts)).not.toContain("424,242.42");
+    expect(factsContainMoney(facts)).toBe(false);
+    expect(fallbackAnswer(user, [facts], "")).toMatch(/PCIU8988001 carried by KDT071R/);
+    expect(fallbackAnswer(user, [facts], "")).toMatch(/empty has not been returned for 11 days/);
+    expect(systemPrompt(user, [facts])).toMatch(/truck plate/);
+    expect(systemPrompt(user, [facts])).toMatch(/daysUnreturned/);
+    expect(officeLinks(user).map((link) => link.href)).not.toContain("/transport");
+  });
+
+  it("extracts BL, container and truck tokens from a question", () => {
+    const tokens = extractLookupTokens("Has DEMOBL-OPEN D.O been lodged for container DMOU7000001 on truck KAA 123A?");
+    expect(tokens.codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DMOU7000001", "KAA123A"]));
+  });
+});
+
+describe("AI Assistant daily limit and Nairobi midnight", () => {
+  it("defaults to 30 and reads AI_CHAT_DAILY_LIMIT", () => {
+    expect(dailyLimitFrom(undefined, {})).toBe(30);
+    expect(dailyLimitFrom(undefined, { AI_CHAT_DAILY_LIMIT: "12" })).toBe(12);
+    expect(dailyLimitFrom(8, { AI_CHAT_DAILY_LIMIT: "12" })).toBe(8);
+    expect(remainingMessages(1, 30)).toBe(29);
+  });
+
+  it("keeps the Nairobi day until 21:00 UTC and then rolls at midnight EAT", () => {
+    expect(nairobiDayKey(new Date("2026-12-27T20:59:59.000Z"))).toBe("2026-12-27");
+    expect(nairobiDayKey(new Date("2026-12-27T21:00:00.000Z"))).toBe("2026-12-28");
+    expect(nextNairobiMidnightIso(new Date("2026-12-27T20:59:59.000Z"))).toBe("2026-12-27T21:00:00.000Z");
+    expect(nextNairobiMidnightIso(new Date("2026-12-27T21:00:00.000Z"))).toBe("2026-12-28T21:00:00.000Z");
+  });
+
+  it("explains the limit and the midnight EAT reset", () => {
+    expect(limitReachedMessage(30)).toMatch(/30 messages/);
+    expect(limitReachedMessage(30)).toMatch(/midnight East Africa Time/);
+    expect(AI_CHAT_NO_KEY_NOTICE).toMatch(/XAI_API_KEY/);
+  });
+});
