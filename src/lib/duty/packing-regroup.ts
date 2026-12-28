@@ -136,8 +136,9 @@ type Block = {
 const CJK = /[\u4e00-\u9fff]/;
 const HEADER_HINT = /chinese|description|desc|品名|货物|材料名称|商品名称|货物名称|规格|型号|箱数|件数|包数|总重量|毛重|总毛重|件重量|单重|总体积|体积|方数|金额|总价|货值|数量|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs/i;
 const FOB_HINT = /fob|amount|total\s*price|总价|金额|货值|usd|value/i;
-export const PACKING_AI_FETCH_TIMEOUT_MS = 45_000;
-export const PACKING_AI_ROUTE_BUDGET_MS = 50_000;
+export const PACKING_AI_FETCH_TIMEOUT_MS = 25_000;
+export const PACKING_AI_ROUTE_BUDGET_MS = 55_000;
+export const PACKING_AI_MAX_TOKENS = 3000;
 const REF_ERR = /^#(?:REF|VALUE|N\/A|DIV\/0|NAME|NULL|NUM)!?$/i;
 const TOTAL_WORD = /\b(total|grand|合计|总计|小计|sub-?total)\b/i;
 
@@ -746,7 +747,7 @@ function asLines(value: unknown, fallback: RegroupLine[]): RegroupLine[] | null 
       id: typeof item.id === "string" ? item.id : prior?.id || `g${index + 1}`,
       desc: String(item.desc || item.description || prior?.desc || `Line ${index + 1}`).slice(0, 240),
       descCn: String(item.descCn || item.desc_cn || prior?.descCn || "").slice(0, 240),
-      hs: String(item.hs || item.hsHint || prior?.hs || "").replace(/[^\d.]/g, "").slice(0, 12),
+      hs: String(item.hs || item.hsCode || item.hsHint || prior?.hs || "").replace(/[^\d.]/g, "").slice(0, 12),
       ctns: Number(item.ctns ?? item.packages ?? prior?.ctns ?? 0) || 0,
       qty: Number(item.qty ?? item.ctns ?? prior?.qty ?? 0) || 0,
       cbm: Number(item.cbm ?? prior?.cbm ?? 0) || 0,
@@ -768,10 +769,66 @@ function totalsDecreased(before: RegroupTotals, after: RegroupTotals) {
   return after.ctns < before.ctns - 0.01 || after.cbm < before.cbm - 0.05 || after.kg < before.kg - 1;
 }
 
-const XAI_DISCUSS_MODELS = ["grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-4-1-fast-reasoning", "grok-4-fast-reasoning", "grok-4", "grok-3"];
+const XAI_PACKING_MODELS = [
+  "grok-4-1-fast-reasoning",
+  "grok-4-fast-reasoning",
+  "grok-4-1-fast-non-reasoning",
+  "grok-3-fast",
+  "grok-4.7",
+];
 
 export function xaiPackingModels(env: NodeJS.ProcessEnv) {
-  return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_DISCUSS_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
+  return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_PACKING_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
+}
+
+export function xaiModelSupportsReasoningEffort(model: string) {
+  const name = String(model || "").trim().toLowerCase();
+  if (!name || /non-reasoning/.test(name)) return false;
+  if (/reasoning/.test(name)) return true;
+  return /^grok-4(?:\.\d+)?$/.test(name);
+}
+
+function packingXaiAttemptLog(discuss: boolean, kind: "ok" | "fail", model: string, status: string | number, durationMs: number) {
+  const prefix = discuss ? "packing-regroup discuss xai" : "packing-regroup xai";
+  const line = kind === "ok"
+    ? `${prefix} ok model=${model} ${durationMs}ms`
+    : `${prefix} fail model=${model} status=${status} ${durationMs}ms`;
+  if (kind === "ok") console.info(line);
+  else console.error(line);
+}
+
+function shortPackingNote(text: string, max = 80) {
+  const value = String(text || "").trim();
+  return value && value.length <= max ? value : "";
+}
+
+export function compactPackingLines(lines: RegroupLine[]) {
+  return lines.map((line, index) => {
+    const item: Record<string, unknown> = {
+      index: index + 1,
+      id: line.id,
+      desc: line.desc,
+      ctns: line.ctns,
+      cbm: line.cbm,
+      kg: line.kg,
+      fob: line.fob,
+      hsCode: line.hs,
+    };
+    const descCn = shortPackingNote(line.descCn);
+    if (descCn) item.descCn = descCn;
+    if (line.scannerSensitive) item.scannerSensitive = true;
+    return item;
+  });
+}
+
+function compactPreviousHints(previous: PreviousValueHint[]) {
+  return previous.slice(0, 12).map((hint) => ({
+    description: hint.description,
+    hsCode: hint.hsCode,
+    fobUsd: hint.fobUsd,
+    fobPerKgUsd: hint.fobPerKgUsd,
+    grossKg: hint.grossKg,
+  }));
 }
 
 export function packingAiTimeoutMs(env: NodeJS.ProcessEnv = process.env) {
@@ -824,13 +881,14 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
   if (!provider) return { provider: null, raw: "", model: "" };
   const timeoutMs = options.timeoutMs ?? packingAiTimeoutMs(env);
   const deadline = options.deadline ?? (Date.now() + packingAiBudgetMs(env));
+  const discuss = Boolean(options.discuss);
   const postJson = (url: string, headers: Record<string, string>, body: Record<string, unknown>) => fetchWithBudget(fetchImpl, url, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
   }, timeoutMs, deadline);
   if (provider.name === "anthropic") {
-    const response = await postJson(provider.url, { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" }, { model: provider.model, max_tokens: 2200, system, messages: [{ role: "user", content: user }] });
+    const response = await postJson(provider.url, { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" }, { model: provider.model, max_tokens: PACKING_AI_MAX_TOKENS, system, messages: [{ role: "user", content: user }] });
     if (!response.ok) {
       console.error(`Anthropic packing call failed model=${provider.model} status=${response.status}`);
       throw new Error(`AI provider returned ${response.status}`);
@@ -842,35 +900,55 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
   const post = (body: Record<string, unknown>) => postJson(provider.url, { "content-type": "application/json", authorization: `Bearer ${provider.key}` }, body);
   let lastStatus = 0;
   let lastModel = models[0] || provider.model;
+  let timedOut = false;
   for (const model of models) {
+    if (deadline - Date.now() <= 0) break;
     const variants: Record<string, unknown>[] = [];
     const base: Record<string, unknown> = {
       model,
-      temperature: options.discuss ? 0.4 : 0.1,
-      max_tokens: options.discuss ? 2400 : 1800,
+      temperature: discuss ? 0.4 : 0.1,
+      max_tokens: PACKING_AI_MAX_TOKENS,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     };
     const withJson = { ...base, response_format: { type: "json_object" } };
-    if (provider.name === "xai" && options.discuss) {
-      variants.push({ ...withJson, reasoning_effort: "high" });
-      variants.push(withJson);
-    } else {
-      variants.push(withJson);
+    if (provider.name === "xai" && xaiModelSupportsReasoningEffort(model)) {
+      variants.push({ ...withJson, reasoning_effort: "low" });
     }
+    variants.push(withJson);
     variants.push(base);
     for (const payload of variants) {
+      if (payload.reasoning_effort === "high") delete payload.reasoning_effort;
       lastModel = model;
-      const response = await post(payload);
-      lastStatus = response.status;
-      if (response.ok) {
-        const body = await response.json() as { choices?: { message?: { content?: string } }[] };
-        return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "", model };
-      }
-      console.error(`xAI/OpenAI packing call failed model=${model} status=${response.status} discuss=${Boolean(options.discuss)} reasoning=${"reasoning_effort" in payload} json=${"response_format" in payload}`);
-      if (response.status !== 400 && response.status !== 404) {
-        throw new Error(`AI provider returned ${response.status} for model ${model}`);
+      const attemptStarted = Date.now();
+      try {
+        const response = await post(payload);
+        const durationMs = Date.now() - attemptStarted;
+        lastStatus = response.status;
+        if (response.ok) {
+          const body = await response.json() as { choices?: { message?: { content?: string } }[] };
+          if (provider.name === "xai") packingXaiAttemptLog(discuss, "ok", model, response.status, durationMs);
+          return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "", model };
+        }
+        if (provider.name === "xai") packingXaiAttemptLog(discuss, "fail", model, response.status, durationMs);
+        else console.error(`xAI/OpenAI packing call failed model=${model} status=${response.status} discuss=${discuss} reasoning=${"reasoning_effort" in payload} json=${"response_format" in payload}`);
+        if (response.status !== 400 && response.status !== 404) {
+          throw new Error(`AI provider returned ${response.status} for model ${model}`);
+        }
+      } catch (error) {
+        const durationMs = Date.now() - attemptStarted;
+        if (isTimeoutError(error)) {
+          timedOut = true;
+          if (provider.name === "xai") packingXaiAttemptLog(discuss, "fail", model, "timeout", durationMs);
+          break;
+        }
+        throw error;
       }
     }
+  }
+  if (timedOut) {
+    const error = new Error("AI packing call timed out");
+    error.name = "TimeoutError";
+    throw error;
   }
   throw new Error(`AI provider returned ${lastStatus} for model ${lastModel}`);
 }
@@ -921,7 +999,13 @@ export async function regroupPackingList(input: {
   try {
     const { raw, provider: name } = await callProvider(
       "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"id\":\"\",\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[],\"sourceRows\":[]}],\"summary\":\"short\"}.",
-      JSON.stringify({ sheets: base.sheets.map((sheet) => ({ name: sheet.name, previewRows: sheet.previewRows })), deterministic: base.lines, totals: base.totals }),
+      JSON.stringify({
+        file: base.file,
+        totals: base.totals,
+        printedTotals: base.printedTotals,
+        lines: compactPackingLines(base.lines),
+        sheets: base.sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.rowCount, previewRows: sheet.previewRows.slice(0, 12) })),
+      }),
       input.fetchImpl || fetch,
       env,
       { timeoutMs: packingAiTimeoutMs(env), deadline: started + packingAiBudgetMs(env) },
@@ -1108,12 +1192,17 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
   const pending = pendingScannerRemoval(current.history, current.pendingRemoval);
   const confirmRemove = userConfirmedRemoval(text, pending);
   if (confirmRemove && pending) {
-    const index = lines.findIndex((line) => line.desc === pending || line.desc.includes(pending) || pending.includes(line.desc) || line.members.some((member) => pending.toLowerCase().includes(member.toLowerCase())));
+    const needle = pending.toLowerCase();
+    const index = lines.findIndex((line) => {
+      const blob = `${line.desc} ${line.descCn} ${line.members.join(" ")}`.toLowerCase();
+      return line.desc === pending || blob.includes(needle) || needle.includes(line.desc.toLowerCase()) || line.members.some((member) => needle.includes(member.toLowerCase()));
+    });
     if (index >= 0) {
       const removed = lines[index];
       lines = lines.filter((_, i) => i !== index).map((line, i) => decorate(line, i));
       return { reply: `Taken ${removed.desc} off the pattern list after you confirmed. Totals are now ${totalsOf(lines).ctns} CTNS, ${totalsOf(lines).cbm} CBM, ${totalsOf(lines).kg} kg.`, lines: annotateAcdLines(lines), changed: true, allowTotalChange: true, pendingRemoval: "" };
     }
+    return { reply: `I still have ${pending} waiting for a confirmed removal, but I could not match that line on the current list.`, lines, changed: false, pendingRemoval: pending };
   }
   const target = scannerRemovalTarget(text, lines);
   if (target && !confirmRemove) {
@@ -1280,25 +1369,6 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
   };
 }
 
-function compactLines(lines: RegroupLine[]) {
-  return lines.map((line) => ({
-    id: line.id,
-    desc: line.desc,
-    descCn: line.descCn,
-    hs: line.hs,
-    hsHint: line.hsHint,
-    ctns: line.ctns,
-    cbm: line.cbm,
-    kg: line.kg,
-    fob: line.fob,
-    members: line.members,
-    unnamedCartons: line.unnamedCartons,
-    sourceRows: line.sourceRows,
-    scannerSensitive: Boolean(line.scannerSensitive),
-    valueNote: line.valueNote || "",
-  }));
-}
-
 const DISCUSS_SYSTEM = `You are Grok, sitting with a senior Kenya Mombasa clearing and forwarding colleague while you agree an ACD pattern list.
 Talk like Grok: sharp, direct, varied, and useful. Answer the actual question or comment. Do not use canned templates, stock openings, or copy-paste warning scripts.
 You have the original regrouped lines, the current lines, CTNS/CBM/KG/FOB totals, HS hints, Previous Values, market-value benchmarks, and the chat history.
@@ -1387,7 +1457,7 @@ export async function discussRegroup(input: {
   }
 
   try {
-    const history = (input.history || []).slice(-16).map((turn) => ({ role: turn.role, text: turn.text }));
+    const history = (input.history || []).slice(-10).map((turn) => ({ role: turn.role, text: turn.text }));
     const started = Date.now();
     const { raw, provider: name } = await callProvider(
       DISCUSS_SYSTEM,
@@ -1395,11 +1465,11 @@ export async function discussRegroup(input: {
         message: input.message,
         history,
         pendingRemoval: pendingNow,
-        lines: compactLines(currentLines),
-        originalLines: compactLines(originalLines),
+        lines: compactPackingLines(currentLines),
+        originalLines: compactPackingLines(originalLines),
         totals: lockedTotals,
         originalTotals,
-        previousValues: previous,
+        previousValues: compactPreviousHints(previous),
         maxAcdLines: ACD_LINE_CAP,
       }),
       input.fetchImpl || fetch,

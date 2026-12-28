@@ -14,6 +14,7 @@
   let undoStack = [];
   let history = [];
   let chatOpen = false;
+  let regroupBusy = false;
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const uniqueNote = (note) => [...new Set(String(note || "").split(/\s*·\s*/).map((part) => part.trim()).filter(Boolean))].join(" · ");
 
@@ -149,32 +150,48 @@
     if (check) { check.classList.add("hidden"); check.innerHTML = ""; }
   }
 
+  function setRegroupButtons(disabled) {
+    ["regroupBtn", "lRegroupBtn"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = disabled;
+    });
+  }
+
   async function runRegroup(file, forcePreview) {
     if (!file) throw new Error("Upload a packing list first");
+    if (regroupBusy) {
+      if (statusEl()) statusEl().textContent = "Regrouping packing list…";
+      return Boolean(result && (forcePreview || result.shouldPreview || result.messy));
+    }
+    regroupBusy = true;
+    setRegroupButtons(true);
     lastFile = file;
     if (statusEl()) statusEl().textContent = "Regrouping packing list…";
     try {
       result = await postForm("/api/customs/packing-regroup", file);
+      hideImportCheck();
+      originalLines = clone(result.originalLines || result.lines || []);
+      originalSnapshot = clone(result);
+      previousValues = clone(result.previousValues || []);
+      pendingRemoval = "";
+      undoStack = [];
+      history = [];
+      chatOpen = false;
+      paint();
+      const preview = forcePreview || result.shouldPreview || result.messy;
+      if (statusEl()) {
+        statusEl().textContent = preview
+          ? `${file.name}: AI regrouped ${result.lines.length} lines · ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg. Choose Proceed or Discuss First.`
+          : `${file.name}: standard import is usable. You can still AI-regroup if the sheet looks messy.`;
+      }
+      return preview;
     } catch (error) {
       if (statusEl()) statusEl().textContent = error.message || "Could not regroup this packing list";
       throw error;
+    } finally {
+      regroupBusy = false;
+      setRegroupButtons(false);
     }
-    hideImportCheck();
-    originalLines = clone(result.originalLines || result.lines || []);
-    originalSnapshot = clone(result);
-    previousValues = clone(result.previousValues || []);
-    pendingRemoval = "";
-    undoStack = [];
-    history = [];
-    chatOpen = false;
-    paint();
-    const preview = forcePreview || result.shouldPreview || result.messy;
-    if (statusEl()) {
-      statusEl().textContent = preview
-        ? `${file.name}: AI regrouped ${result.lines.length} lines · ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg. Choose Proceed or Discuss First.`
-        : `${file.name}: standard import is usable. You can still AI-regroup if the sheet looks messy.`;
-    }
-    return preview;
   }
 
   window.PackingRegroup = {
@@ -195,6 +212,10 @@
       }
     },
     async regroupNow() {
+      if (regroupBusy) {
+        if (statusEl()) statusEl().textContent = "Regrouping packing list…";
+        return;
+      }
       const input = loose ? $("#lFile") : $("#plFile");
       const file = lastFile || (input && input.files && input.files[0]);
       if (!file) { if (typeof toast === "function") toast("Upload a packing list first"); return; }
