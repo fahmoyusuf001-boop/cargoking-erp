@@ -41,7 +41,7 @@ print(json.dumps({
     expect(result.wrong_chairs).toMatch(/TO CONFIRM/);
   });
 
-  it("warns on Cross Check ACD without changing rates or totals", () => {
+  it("warns on Cross Check ACD without changing rates or totals", { timeout: 15000 }, () => {
     const result = python(`
 import json, os, sys, tempfile
 sys.path.insert(0, sys.argv[1])

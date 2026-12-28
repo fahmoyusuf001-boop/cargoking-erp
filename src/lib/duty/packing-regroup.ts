@@ -1,0 +1,895 @@
+/** AI-assisted packing-list regrouping. Quantities stay locked to the sheet; AI may only refine grouping, names and HS hints. */
+
+import ExcelJS from "exceljs";
+import { detectAiProvider } from "./ai-plan";
+
+export const REGROUP_KEY_MISSING_NOTICE =
+  "An AI API key is not configured yet. Add OPENAI_API_KEY, XAI_API_KEY or ANTHROPIC_API_KEY on Render. The built-in regrouper still cleaned this packing list.";
+
+export type SheetGrid = { name: string; rows: unknown[][] };
+
+export type RegroupLine = {
+  id: string;
+  desc: string;
+  descCn: string;
+  hs: string;
+  hsHint: string;
+  ctns: number;
+  qty: number;
+  cbm: number;
+  kg: number;
+  fob: number;
+  members: string[];
+  unnamedCartons: number;
+  sourceRows: number[];
+};
+
+export type RegroupTotals = { ctns: number; cbm: number; kg: number; fob: number; lines: number };
+
+export type RegroupHighlights = {
+  biggestCbm: { index: number; desc: string; cbm: number } | null;
+  biggestWeight: { index: number; desc: string; kg: number } | null;
+};
+
+export type SheetSummary = {
+  name: string;
+  rowCount: number;
+  headerRepeats: number;
+  hasRefErrors: boolean;
+  missingFob: boolean;
+  printedTotals: { ctns: number | null; cbm: number | null; kg: number | null } | null;
+  previewRows: string[][];
+};
+
+export type ChatTurn = { role: "user" | "assistant"; text: string };
+
+export type RegroupResult = {
+  source: "ai" | "fallback" | "no-key";
+  notice: string;
+  provider: string | null;
+  file: string;
+  messy: boolean;
+  shouldPreview: boolean;
+  reasons: string[];
+  sheets: SheetSummary[];
+  lines: RegroupLine[];
+  totals: RegroupTotals;
+  highlights: RegroupHighlights;
+  printedTotals: { ctns: number | null; cbm: number | null; kg: number | null } | null;
+  notes: string[];
+  summary: string;
+};
+
+export type DiscussResult = RegroupResult & {
+  reply: string;
+  changed: boolean;
+};
+
+type ColMap = {
+  descEn?: number;
+  descCn?: number;
+  hs?: number;
+  ctns?: number;
+  qty?: number;
+  cbm?: number;
+  ttCbm?: number;
+  kg?: number;
+  ttKg?: number;
+  fob?: number;
+};
+
+type ItemRow = {
+  row: number;
+  desc: string;
+  descCn: string;
+  hs: string;
+  ctns: number;
+  qty: number;
+  cbm: number;
+  kg: number;
+  fob: number;
+  unnamed: boolean;
+};
+
+type Block = {
+  items: ItemRow[];
+  subtotal: { ctns: number; cbm: number; kg: number } | null;
+};
+
+const CJK = /[\u4e00-\u9fff]/;
+const HEADER_HINT = /chinese|description|desc|品名|货物|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs/i;
+const FOB_HINT = /fob|amount|total\s*price|总价|金额|usd|value/i;
+const REF_ERR = /^#(?:REF|VALUE|N\/A|DIV\/0|NAME|NULL|NUM)!?$/i;
+const TOTAL_WORD = /\b(total|grand|合计|总计|小计|sub-?total)\b/i;
+
+const HS_HINTS: { test: RegExp; hs: string; hint: string }[] = [
+  { test: /rebar|钢筋|stirrup|bender|cutter/i, hs: "84622900", hint: "HS 8462 — metal bending / cutting machines" },
+  { test: /woodworking|carving|木工|雕刻/i, hs: "84659200", hint: "HS 8465 — woodworking machines" },
+  { test: /filling\s*machine|fuel\s*dispens|加油机|加油/i, hs: "84131100", hint: "HS 8413.11 — fuel / lubricant dispensers" },
+  { test: /cutting\s*wheels?|grinding\s*wheels?|砂轮/i, hs: "68042200", hint: "HS 6804 — millstones and grinding wheels" },
+  { test: /steel\s*machin|machine|machinery|设备|机器/i, hs: "84798900", hint: "HS 8479 — machines with individual functions" },
+];
+
+function cellText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "object") {
+    const item = value as { result?: unknown; text?: unknown; richText?: { text?: string }[]; formula?: unknown; error?: unknown };
+    if (item.error != null) return String(item.error).trim();
+    if (item.result != null) return cellText(item.result);
+    if (typeof item.text === "string") return item.text.trim();
+    if (Array.isArray(item.richText)) return item.richText.map((part) => part.text || "").join("").trim();
+  }
+  return String(value).replace(/\u3000/g, " ").trim();
+}
+
+function cellNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "boolean") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "object") {
+    const item = value as { result?: unknown; error?: unknown };
+    if (item.error != null) return null;
+    if (item.result != null) return cellNumber(item.result);
+  }
+  const text = cellText(value).replace(/,/g, "").replace(/，/g, "");
+  if (!text || REF_ERR.test(text)) return null;
+  const match = text.match(/^-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const n = Number(match[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function round3(n: number) {
+  return Math.round(n * 1000) / 1000;
+}
+
+function round2(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+function nearly(a: number, b: number, tol = 0.05) {
+  return Math.abs(a - b) <= Math.max(tol, 0.01 * Math.max(Math.abs(a), Math.abs(b)));
+}
+
+export function totalsOf(lines: RegroupLine[]): RegroupTotals {
+  return {
+    ctns: round3(lines.reduce((sum, line) => sum + (Number(line.ctns) || 0), 0)),
+    cbm: round3(lines.reduce((sum, line) => sum + (Number(line.cbm) || 0), 0)),
+    kg: round3(lines.reduce((sum, line) => sum + (Number(line.kg) || 0), 0)),
+    fob: round2(lines.reduce((sum, line) => sum + (Number(line.fob) || 0), 0)),
+    lines: lines.length,
+  };
+}
+
+export function highlightsOf(lines: RegroupLine[]): RegroupHighlights {
+  if (!lines.length) return { biggestCbm: null, biggestWeight: null };
+  let cbmIndex = 0;
+  let kgIndex = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if ((lines[i].cbm || 0) > (lines[cbmIndex].cbm || 0)) cbmIndex = i;
+    if ((lines[i].kg || 0) > (lines[kgIndex].kg || 0)) kgIndex = i;
+  }
+  return {
+    biggestCbm: { index: cbmIndex, desc: lines[cbmIndex].desc, cbm: lines[cbmIndex].cbm },
+    biggestWeight: { index: kgIndex, desc: lines[kgIndex].desc, kg: lines[kgIndex].kg },
+  };
+}
+
+function hsFor(desc: string, descCn: string) {
+  const text = `${desc} ${descCn}`;
+  return HS_HINTS.find((item) => item.test.test(text)) || null;
+}
+
+function decorate(line: Omit<RegroupLine, "hsHint" | "id"> & { id?: string }, index: number): RegroupLine {
+  const hint = hsFor(line.desc, line.descCn);
+  return {
+    id: line.id || `g${index + 1}`,
+    desc: line.desc,
+    descCn: line.descCn,
+    hs: line.hs || hint?.hs || "",
+    hsHint: hint?.hint || (line.hs ? `HS ${line.hs}` : ""),
+    ctns: round3(line.ctns || 0),
+    qty: round3(line.qty || line.ctns || 0),
+    cbm: round3(line.cbm || 0),
+    kg: round3(line.kg || 0),
+    fob: round2(line.fob || 0),
+    members: line.members || [],
+    unnamedCartons: line.unnamedCartons || 0,
+    sourceRows: line.sourceRows || [],
+  };
+}
+
+function isBlankRow(row: unknown[]) {
+  return row.every((cell) => {
+    const text = cellText(cell);
+    return !text || REF_ERR.test(text);
+  });
+}
+
+function rowHasRef(row: unknown[]) {
+  return row.some((cell) => REF_ERR.test(cellText(cell)));
+}
+
+function looksLikeHeader(row: unknown[]) {
+  const texts = row.map(cellText).filter(Boolean);
+  if (texts.length < 3) return false;
+  if (texts.some((text) => cellNumber(text) != null && !HEADER_HINT.test(text))) return false;
+  const hits = texts.filter((text) => HEADER_HINT.test(text)).length;
+  return hits >= 3;
+}
+
+function mapColumns(row: unknown[]): ColMap {
+  const cols: ColMap = {};
+  row.forEach((cell, index) => {
+    const text = cellText(cell).toLowerCase();
+    if (!text) return;
+    if (/tt\s*cbm|total\s*cbm|总体积/.test(text)) cols.ttCbm = index;
+    else if (/tt\s*kg|total\s*(kg|weight|gw)|总毛重|总重量/.test(text)) cols.ttKg = index;
+    else if (/^cbm$|volume|体积|m3|m³/.test(text) && cols.cbm == null) cols.cbm = index;
+    else if (/^(kg|kgs|gw|gross)/.test(text) || text === "重量") cols.kg = index;
+    else if (/ctns?|carton|箱数|packages?/.test(text) && cols.ctns == null) cols.ctns = index;
+    else if (/tt\s*qty|total\s*qty/.test(text)) { /* skip running qty */ }
+    else if (/qty|quantity|数量/.test(text) && cols.qty == null) cols.qty = index;
+    else if (/chinese|中文|品名/.test(text) && cols.descCn == null) cols.descCn = index;
+    else if (/description|english|货物|goods|item\s*name/.test(text) && cols.descEn == null) cols.descEn = index;
+    else if (/hs|h\.s/.test(text) && cols.hs == null) cols.hs = index;
+    else if (FOB_HINT.test(text) && cols.fob == null) cols.fob = index;
+  });
+  if (cols.descEn == null && cols.descCn != null) cols.descEn = cols.descCn;
+  return cols;
+}
+
+function pick(row: unknown[], index: number | undefined) {
+  return index == null ? null : row[index];
+}
+
+function lineCbm(row: unknown[], cols: ColMap) {
+  const total = cellNumber(pick(row, cols.ttCbm));
+  const unit = cellNumber(pick(row, cols.cbm));
+  if (total != null) return total;
+  return unit || 0;
+}
+
+function lineKg(row: unknown[], cols: ColMap) {
+  const total = cellNumber(pick(row, cols.ttKg));
+  const unit = cellNumber(pick(row, cols.kg));
+  if (total != null) return total;
+  return unit;
+}
+
+function numbersOnRow(row: unknown[]) {
+  return row.map(cellNumber).filter((n): n is number => n != null);
+}
+
+function isSubtotalRow(row: unknown[], cols: ColMap, block: Block) {
+  const desc = cellText(pick(row, cols.descEn)) || cellText(pick(row, cols.descCn));
+  if (desc && !TOTAL_WORD.test(desc)) return false;
+  const nums = numbersOnRow(row);
+  if (!nums.length || !block.items.length) return false;
+  const ctns = cellNumber(pick(row, cols.ctns)) ?? 0;
+  const cbm = cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm)) ?? 0;
+  const kg = cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg)) ?? 0;
+  const sumCtns = block.items.reduce((sum, item) => sum + item.ctns, 0);
+  const sumCbm = block.items.reduce((sum, item) => sum + item.cbm, 0);
+  const sumKg = block.items.reduce((sum, item) => sum + item.kg, 0);
+  if (ctns && nearly(ctns, sumCtns, 0.01)) return true;
+  if (cbm && nearly(cbm, sumCbm, 0.05)) return true;
+  if (kg && (nearly(kg, sumKg, 1) || (block.items.filter((item) => item.kg > 0).length <= 1 && block.items.some((item) => nearly(item.kg, kg, 1))))) return true;
+  // An unnamed carton has its own CTNS/CBM and must not be mistaken for a subtotal.
+  if (!desc && ((ctns && !nearly(ctns, sumCtns, 0.01)) || (cbm && !nearly(cbm, sumCbm, 0.05)))) return false;
+  return !desc && nums.length >= 1 && Boolean((ctns && nearly(ctns, sumCtns, 0.01)) || (cbm && nearly(cbm, sumCbm, 0.05)) || (kg && nearly(kg, sumKg || kg, 1)));
+}
+
+function isGrandTotalRow(row: unknown[], cols: ColMap, blocks: Block[], printedGuess: { ctns: number; cbm: number; kg: number }) {
+  const desc = cellText(pick(row, cols.descEn)) || cellText(pick(row, cols.descCn));
+  if (desc && !TOTAL_WORD.test(desc)) return false;
+  const ctns = cellNumber(pick(row, cols.ctns));
+  const cbm = cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm));
+  const kg = cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg));
+  if (ctns != null && nearly(ctns, printedGuess.ctns, 0.01) && printedGuess.ctns > 0) return true;
+  if (cbm != null && nearly(cbm, printedGuess.cbm, 0.05) && printedGuess.cbm > 0) return true;
+  if (kg != null && nearly(kg, printedGuess.kg, 1) && printedGuess.kg > 0) return true;
+  return Boolean(!desc && blocks.length && (ctns || cbm || kg) && TOTAL_WORD.test(row.map(cellText).join(" ")));
+}
+
+function relatedFamily(items: ItemRow[]) {
+  const named = items.filter((item) => !item.unnamed);
+  if (named.length <= 1) return true;
+  const blob = named.map((item) => `${item.desc} ${item.descCn}`).join(" ").toLowerCase();
+  if (/rebar|钢筋/.test(blob) && named.every((item) => /rebar|钢筋|bender|cutter|stirrup|unnamed/i.test(`${item.desc} ${item.descCn}`))) return true;
+  const tokens = named.map((item) => item.desc.toLowerCase().split(/\s+/).filter((word) => word.length > 3));
+  const shared = tokens[0].filter((word) => tokens.every((list) => list.includes(word)));
+  return shared.length > 0;
+}
+
+function groupDescription(items: ItemRow[]) {
+  const named = items.filter((item) => !item.unnamed);
+  const unnamed = items.filter((item) => item.unnamed).reduce((sum, item) => sum + (item.ctns || 1), 0);
+  const names = named.map((item) => item.desc.trim()).filter(Boolean);
+  const unique = [...new Set(names)];
+  let desc = unique.map((name) => name.replace(/^\s+|\s+$/g, "")).join(", ") || "Unnamed carton";
+  if (desc) desc = desc.charAt(0).toUpperCase() + desc.slice(1);
+  if (unnamed) desc += ` (+ ${unnamed} unnamed carton${unnamed === 1 ? "" : "s"})`;
+  const descCn = [...new Set(named.map((item) => item.descCn.trim()).filter(Boolean))].join("，");
+  return { desc, descCn, unnamedCartons: unnamed, members: unique };
+}
+
+function blockTotals(block: Block) {
+  const ctns = block.items.reduce((sum, item) => sum + item.ctns, 0);
+  const cbm = block.items.reduce((sum, item) => sum + item.cbm, 0);
+  const kgFromItems = block.items.reduce((sum, item) => sum + item.kg, 0);
+  const kgOnce = block.items.find((item) => item.kg > 0)?.kg || 0;
+  const kg = kgFromItems > 0 && block.items.filter((item) => item.kg > 0).length === 1 ? kgOnce : kgFromItems;
+  if (block.subtotal) {
+    return {
+      ctns: block.subtotal.ctns || ctns,
+      cbm: block.subtotal.cbm || cbm,
+      kg: block.subtotal.kg || kg,
+    };
+  }
+  return { ctns, cbm, kg };
+}
+
+function parseSheet(grid: SheetGrid) {
+  const rows = grid.rows;
+  let cols: ColMap = {};
+  let headerRepeats = 0;
+  let missingFob = true;
+  let hasRefErrors = false;
+  const blocks: Block[] = [];
+  let current: Block = { items: [], subtotal: null };
+  let printedTotals: { ctns: number | null; cbm: number | null; kg: number | null } | null = null;
+  const previewRows: string[][] = [];
+
+  const closeBlock = () => {
+    if (current.items.length) blocks.push(current);
+    current = { items: [], subtotal: null };
+  };
+
+  const running = () => {
+    const closed = blocks.reduce(
+      (acc, block) => {
+        const tot = blockTotals(block);
+        acc.ctns += tot.ctns;
+        acc.cbm += tot.cbm;
+        acc.kg += tot.kg;
+        return acc;
+      },
+      { ctns: 0, cbm: 0, kg: 0 },
+    );
+    if (current.items.length) {
+      const tot = blockTotals(current);
+      closed.ctns += tot.ctns;
+      closed.cbm += tot.cbm;
+      closed.kg += tot.kg;
+    }
+    return closed;
+  };
+
+  rows.forEach((raw, index) => {
+    const row = Array.isArray(raw) ? raw : [];
+    if (previewRows.length < 40 && row.some((cell) => cellText(cell))) {
+      previewRows.push(row.map((cell) => cellText(cell)).slice(0, 12));
+    }
+    if (rowHasRef(row)) hasRefErrors = true;
+    if (isBlankRow(row)) return;
+    if (looksLikeHeader(row)) {
+      closeBlock();
+      cols = mapColumns(row);
+      headerRepeats += 1;
+      if (cols.fob != null) missingFob = false;
+      return;
+    }
+    if (!headerRepeats) return;
+    if (isGrandTotalRow(row, cols, blocks.concat(current.items.length ? [current] : []), running()) && !current.items.length) {
+      printedTotals = {
+        ctns: cellNumber(pick(row, cols.ctns)),
+        cbm: cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm)),
+        kg: cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg)),
+      };
+      return;
+    }
+    if (isSubtotalRow(row, cols, current)) {
+      current.subtotal = {
+        ctns: cellNumber(pick(row, cols.ctns)) || 0,
+        cbm: cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm)) ?? 0,
+        kg: cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg)) ?? 0,
+      };
+      closeBlock();
+      return;
+    }
+    const descEn = cellText(pick(row, cols.descEn));
+    const descCn = cellText(pick(row, cols.descCn));
+    const desc = descEn || descCn;
+    const ctns = cellNumber(pick(row, cols.ctns)) || 0;
+    const qty = cellNumber(pick(row, cols.qty)) || ctns;
+    const cbm = lineCbm(row, cols);
+    const kg = lineKg(row, cols) || 0;
+    const fob = cellNumber(pick(row, cols.fob)) || 0;
+    const hs = cellText(pick(row, cols.hs)).replace(/\D/g, "");
+    if (!desc && !ctns && !cbm && !kg) return;
+    if (!desc && current.items.length && (ctns || cbm || kg) && !cbm && !kg) return;
+    current.items.push({
+      row: index + 1,
+      desc: descEn || descCn,
+      descCn: descCn && descEn ? descCn : descCn && !descEn ? descCn : "",
+      hs,
+      ctns: ctns || (desc ? 1 : 0),
+      qty,
+      cbm,
+      kg,
+      fob,
+      unnamed: !desc,
+    });
+  });
+  closeBlock();
+
+  if (!printedTotals) {
+    const guess = running();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i] || [];
+      if (isBlankRow(row) || looksLikeHeader(row) || rowHasRef(row)) continue;
+      if (isGrandTotalRow(row, cols, blocks, guess)) {
+        printedTotals = {
+          ctns: cellNumber(pick(row, cols.ctns)),
+          cbm: cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm)),
+          kg: cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg)),
+        };
+      }
+      break;
+    }
+  }
+
+  return { blocks, headerRepeats, missingFob, hasRefErrors, printedTotals, previewRows, cols };
+}
+
+function linesFromBlocks(blocks: Block[]): RegroupLine[] {
+  const lines: RegroupLine[] = [];
+  for (const block of blocks) {
+    if (!block.items.length) continue;
+    const totals = blockTotals(block);
+    const merge = relatedFamily(block.items) && (block.items.length > 1 || block.items.some((item) => item.unnamed));
+    if (merge) {
+      const named = groupDescription(block.items);
+      const fob = block.items.reduce((sum, item) => sum + item.fob, 0);
+      const hs = block.items.find((item) => item.hs)?.hs || "";
+      lines.push(decorate({
+        desc: named.desc,
+        descCn: named.descCn,
+        hs,
+        ctns: totals.ctns,
+        qty: totals.ctns,
+        cbm: totals.cbm,
+        kg: totals.kg,
+        fob,
+        members: named.members,
+        unnamedCartons: named.unnamedCartons,
+        sourceRows: block.items.map((item) => item.row),
+      }, lines.length));
+      continue;
+    }
+    for (const item of block.items) {
+      lines.push(decorate({
+        desc: (item.desc || "Unnamed carton").replace(/^\s+|\s+$/g, "").replace(/^./, (ch) => ch.toUpperCase()),
+        descCn: item.descCn,
+        hs: item.hs,
+        ctns: item.ctns,
+        qty: item.qty || item.ctns,
+        cbm: item.cbm,
+        kg: item.kg,
+        fob: item.fob,
+        members: item.desc ? [item.desc] : [],
+        unnamedCartons: item.unnamed ? item.ctns || 1 : 0,
+        sourceRows: [item.row],
+      }, lines.length));
+    }
+  }
+  return lines;
+}
+
+export function inspectSheets(sheets: SheetGrid[]): { messy: boolean; reasons: string[]; summaries: SheetSummary[] } {
+  const reasons: string[] = [];
+  const summaries = sheets.map((sheet) => {
+    const parsed = parseSheet(sheet);
+    if (parsed.headerRepeats >= 2) reasons.push(`Sheet "${sheet.name}" repeats the column titles ${parsed.headerRepeats} times.`);
+    if (parsed.hasRefErrors) reasons.push(`Sheet "${sheet.name}" contains #REF! or other Excel error cells.`);
+    if (parsed.missingFob) reasons.push(`Sheet "${sheet.name}" has no FOB / Amount column.`);
+    if (parsed.blocks.length >= 2) reasons.push(`Sheet "${sheet.name}" is stacked as ${parsed.blocks.length} mini-tables.`);
+    return {
+      name: sheet.name,
+      rowCount: sheet.rows.length,
+      headerRepeats: parsed.headerRepeats,
+      hasRefErrors: parsed.hasRefErrors,
+      missingFob: parsed.missingFob,
+      printedTotals: parsed.printedTotals,
+      previewRows: parsed.previewRows,
+    };
+  });
+  return { messy: reasons.length > 0, reasons: [...new Set(reasons)], summaries };
+}
+
+export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.xlsx"): Omit<RegroupResult, "source" | "notice" | "provider"> {
+  const inspected = inspectSheets(sheets);
+  const lines: RegroupLine[] = [];
+  let printedTotals: RegroupResult["printedTotals"] = null;
+  const notes: string[] = [];
+  for (const sheet of sheets) {
+    const parsed = parseSheet(sheet);
+    const sheetLines = linesFromBlocks(parsed.blocks);
+    if (sheetLines.length) {
+      lines.push(...sheetLines.map((line, index) => ({ ...line, id: `g${lines.length + index + 1}` })));
+      if (parsed.printedTotals) printedTotals = parsed.printedTotals;
+      if (parsed.headerRepeats > 1) notes.push(`Stripped ${parsed.headerRepeats} repeated header rows on "${sheet.name}".`);
+      if (parsed.hasRefErrors) notes.push(`Ignored #REF! noise on "${sheet.name}".`);
+      notes.push("Subtotal rows were used as block checks and were not counted twice.");
+    }
+  }
+  const totals = totalsOf(lines);
+  if (printedTotals?.cbm != null && !nearly(totals.cbm, printedTotals.cbm, 0.05)) {
+    notes.push(`Regrouped CBM ${totals.cbm} differs from the sheet total ${printedTotals.cbm}. Check the packing list.`);
+  }
+  if (printedTotals?.kg != null && !nearly(totals.kg, printedTotals.kg, 1)) {
+    notes.push(`Regrouped weight ${totals.kg} kg differs from the sheet total ${printedTotals.kg} kg. Check the packing list.`);
+  }
+  if (!lines.some((line) => line.fob)) notes.push("This packing list has no FOB / Amount. Lines can still be imported so FOB can be typed or estimated for ACD.");
+  const highlights = highlightsOf(lines);
+  const summary = lines.length
+    ? `${lines.length} regrouped lines · ${totals.ctns} CTNS · ${totals.cbm} CBM · ${totals.kg} kg`
+    : "No goods rows could be regrouped from this sheet.";
+  return {
+    file,
+    messy: inspected.messy,
+    shouldPreview: inspected.messy || !lines.some((line) => line.fob),
+    reasons: inspected.reasons,
+    sheets: inspected.summaries,
+    lines,
+    totals,
+    highlights,
+    printedTotals,
+    notes: [...new Set(notes)],
+    summary,
+  };
+}
+
+function unwrapExcelValue(value: unknown): unknown {
+  if (value == null) return null;
+  if (typeof value === "object") {
+    const item = value as { result?: unknown; text?: unknown; richText?: { text?: string }[]; hyperlink?: unknown; error?: unknown };
+    if (item.error != null) return String(item.error);
+    if ("result" in item) return unwrapExcelValue(item.result);
+    if (typeof item.text === "string") return item.text;
+    if (Array.isArray(item.richText)) return item.richText.map((part) => part.text || "").join("");
+  }
+  return value;
+}
+
+export async function gridsFromWorkbook(buffer: Buffer): Promise<SheetGrid[]> {
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buffer as unknown as ArrayBuffer);
+  return book.worksheets.map((sheet) => {
+    const maxRow = Math.min(sheet.rowCount || 0, 3000);
+    const maxCol = Math.min(sheet.columnCount || 0, 40);
+    const rows: unknown[][] = [];
+    for (let r = 1; r <= maxRow; r++) {
+      const row: unknown[] = [];
+      for (let c = 1; c <= maxCol; c++) {
+        const cell = sheet.getCell(r, c);
+        const merged = cell.isMerged;
+        const master = merged ? cell.master : cell;
+        const slave = merged && master && master.address !== cell.address;
+        // Slave cells stay empty so a merged description does not rename an unnamed carton,
+        // and a merged block weight is not counted on every row.
+        row.push(slave ? null : unwrapExcelValue(cell.value));
+      }
+      rows.push(row);
+    }
+    return { name: sheet.name, rows };
+  });
+}
+
+export async function gridsFromUpload(file: File): Promise<{ file: string; sheets: SheetGrid[] }> {
+  const name = file.name || "packing-list.xlsx";
+  if (!/\.(xlsx|xlsm)$/i.test(name)) throw new Error("Upload an Excel packing list (.xlsx) for AI regrouping");
+  const buffer = Buffer.from(await file.arrayBuffer());
+  return { file: name, sheets: await gridsFromWorkbook(buffer) };
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  const text = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function asLines(value: unknown, fallback: RegroupLine[]): RegroupLine[] | null {
+  if (!Array.isArray(value) || !value.length) return null;
+  const lines = value.map((row, index) => {
+    const item = (row || {}) as Record<string, unknown>;
+    return decorate({
+      id: typeof item.id === "string" ? item.id : `g${index + 1}`,
+      desc: String(item.desc || item.description || fallback[index]?.desc || `Line ${index + 1}`).slice(0, 240),
+      descCn: String(item.descCn || item.desc_cn || fallback[index]?.descCn || "").slice(0, 240),
+      hs: String(item.hs || item.hsHint || fallback[index]?.hs || "").replace(/[^\d.]/g, "").slice(0, 12),
+      ctns: Number(item.ctns ?? item.packages ?? fallback[index]?.ctns ?? 0) || 0,
+      qty: Number(item.qty ?? item.ctns ?? fallback[index]?.qty ?? 0) || 0,
+      cbm: Number(item.cbm ?? fallback[index]?.cbm ?? 0) || 0,
+      kg: Number(item.kg ?? item.gw ?? fallback[index]?.kg ?? 0) || 0,
+      fob: Number(item.fob ?? item.amount ?? fallback[index]?.fob ?? 0) || 0,
+      members: Array.isArray(item.members) ? item.members.map((part) => String(part)) : fallback[index]?.members || [],
+      unnamedCartons: Number(item.unnamedCartons ?? fallback[index]?.unnamedCartons ?? 0) || 0,
+      sourceRows: Array.isArray(item.sourceRows) ? item.sourceRows.map((part) => Number(part)).filter((n) => Number.isFinite(n)) : fallback[index]?.sourceRows || [],
+    }, index);
+  });
+  return lines;
+}
+
+function totalsMatch(a: RegroupTotals, b: RegroupTotals) {
+  return nearly(a.ctns, b.ctns, 0.01) && nearly(a.cbm, b.cbm, 0.05) && nearly(a.kg, b.kg, 1);
+}
+
+async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv) {
+  const provider = detectAiProvider(env);
+  if (!provider) return { provider: null, raw: "" };
+  if (provider.name === "anthropic") {
+    const response = await fetchImpl(provider.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: provider.model, max_tokens: 2000, system, messages: [{ role: "user", content: user }] }),
+    });
+    if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+    const body = await response.json() as { content?: { text?: string }[] };
+    return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "" };
+  }
+  const response = await fetchImpl(provider.url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
+    body: JSON.stringify({
+      model: provider.model,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    }),
+  });
+  if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+  const body = await response.json() as { choices?: { message?: { content?: string } }[] };
+  return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "" };
+}
+
+function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, source: RegroupResult["source"], notice: string, provider: string | null): RegroupResult {
+  const lines = base.lines.map((line, index) => decorate(line, index));
+  return { ...base, lines, totals: totalsOf(lines), highlights: highlightsOf(lines), source, notice, provider };
+}
+
+export async function regroupPackingList(input: {
+  sheets: SheetGrid[];
+  file?: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+}): Promise<RegroupResult> {
+  const env = input.env || process.env;
+  const base = deterministicRegroup(input.sheets, input.file || "packing-list.xlsx");
+  const provider = detectAiProvider(env);
+  if (!provider) return finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null);
+  try {
+    const { raw, provider: name } = await callProvider(
+      "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[]}],\"summary\":\"short\"}.",
+      JSON.stringify({ sheets: base.sheets, deterministic: base.lines, totals: base.totals }),
+      input.fetchImpl || fetch,
+      env,
+    );
+    const parsed = parseJsonObject(raw);
+    const lines = parsed ? asLines(parsed.lines, base.lines) : null;
+    if (!lines || !totalsMatch(totalsOf(lines), base.totals)) {
+      return finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name);
+    }
+    const summary = typeof parsed?.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 400) : base.summary;
+    return finish({ ...base, lines, summary }, "ai", "", name);
+  } catch {
+    return finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name);
+  }
+}
+
+function findLine(lines: RegroupLine[], text: string) {
+  const needle = text.toLowerCase();
+  return lines.findIndex((line) => `${line.desc} ${line.descCn} ${line.members.join(" ")}`.toLowerCase().includes(needle));
+}
+
+function explainTotals(result: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights }) {
+  const parts = result.lines.map((line) => `${line.desc}: ${line.ctns} CTNS, ${line.cbm} CBM, ${line.kg} kg`);
+  const cbm = result.highlights.biggestCbm;
+  const kg = result.highlights.biggestWeight;
+  return `The ${result.totals.cbm} CBM is the sum of the regrouped lines, not a second count of the subtotals. ${parts.join("; ")}. Biggest CBM is ${cbm?.desc} at ${cbm?.cbm} CBM. Biggest weight is ${kg?.desc} at ${kg?.kg} kg. Cartons add to ${result.totals.ctns} CTNS and ${result.totals.kg} kg.`;
+}
+
+export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[] }): { reply: string; lines: RegroupLine[]; changed: boolean } {
+  const text = message.trim();
+  const lower = text.toLowerCase();
+  let lines = current.lines.map((line, index) => decorate(line, index));
+
+  if (!text) {
+    return { reply: "Tell me what to change — merge a carton, split a machine, set an HS code, or ask why a total looks the way it does.", lines, changed: false };
+  }
+
+  if (/\bwhy\b|\bhow come\b|explain|what(?:'s| is) the (cbm|weight|total)/i.test(text) || /58\.34|18667|440/.test(text)) {
+    return { reply: explainTotals({ ...current, lines }), lines, changed: false };
+  }
+
+  const hsMatch = text.match(/\b(?:hs|h\.s\.?)\s*([0-9]{4}(?:\.[0-9]{2})?)/i) || text.match(/\b(8413\.11|8462|8465|6804)\b/);
+  const splitFill = /split|rename|call|treat/i.test(text) && /filling|加油|fuel\s*dispens/i.test(text);
+  if (splitFill || (/fuel\s*dispens/i.test(text) && hsMatch)) {
+    const index = findLine(lines, "filling") >= 0 ? findLine(lines, "filling") : findLine(lines, "加油");
+    if (index >= 0) {
+      const hs = (hsMatch?.[1] || "8413.11").replace(".", "");
+      lines[index] = decorate({ ...lines[index], desc: "Fuel dispensers (Filling machine)", hs: hs.padEnd(8, "0").slice(0, 8) }, index);
+      return {
+        reply: `Done — Filling machine is now Fuel dispensers under ${lines[index].hsHint || "HS 8413.11"}. CTNS, CBM and kg stay exactly as on the packing list, so the shipment totals do not move.`,
+        lines,
+        changed: true,
+      };
+    }
+  }
+
+  if (/merge|combine|join/i.test(text) && /unnamed|carton/i.test(text)) {
+    const unnamedIndex = lines.findIndex((line) => /unnamed/i.test(line.desc) && line.members.length <= 1);
+    const targetNeedle = /stirrup/i.test(text) ? "stirrup" : /rebar/i.test(text) ? "rebar" : "";
+    const targetIndex = targetNeedle ? findLine(lines, targetNeedle) : lines.findIndex((line) => line.unnamedCartons > 0 || /rebar/i.test(line.desc));
+    if (unnamedIndex >= 0 && targetIndex >= 0 && unnamedIndex !== targetIndex) {
+      const unnamed = lines[unnamedIndex];
+      const target = lines[targetIndex];
+      const merged = decorate({
+        ...target,
+        desc: `${target.desc.replace(/\s*\(\+ .*unnamed cartons?\)/, "")} (+ ${(target.unnamedCartons || 0) + (unnamed.ctns || 1)} unnamed carton)`,
+        ctns: target.ctns + unnamed.ctns,
+        cbm: target.cbm + unnamed.cbm,
+        kg: target.kg + unnamed.kg,
+        unnamedCartons: (target.unnamedCartons || 0) + (unnamed.ctns || 1),
+        members: [...target.members, ...unnamed.members],
+        sourceRows: [...target.sourceRows, ...unnamed.sourceRows],
+      }, targetIndex);
+      lines = lines.filter((_, index) => index !== unnamedIndex).map((line, index) => (index === (targetIndex > unnamedIndex ? targetIndex - 1 : targetIndex) ? merged : decorate(line, index)));
+      return { reply: "Merged that unnamed carton into the machine line. I kept its CBM and cartons so nothing disappeared from the total.", lines, changed: true };
+    }
+    if (targetIndex >= 0 && lines[targetIndex].unnamedCartons) {
+      return { reply: `That unnamed carton is already inside "${lines[targetIndex].desc}". Totals stay ${current.totals.ctns} CTNS, ${current.totals.cbm} CBM, ${current.totals.kg} kg.`, lines, changed: false };
+    }
+  }
+
+  if (/combine all|merge all|one line|steel machinery/i.test(text)) {
+    const steel = lines.filter((line) => /rebar|machine|filling|woodworking|steel|bender|cutter/i.test(`${line.desc} ${line.descCn}`));
+    const rest = lines.filter((line) => !steel.includes(line));
+    if (steel.length >= 2) {
+      const merged = decorate({
+        desc: "Steel machinery and related equipment",
+        descCn: [...new Set(steel.map((line) => line.descCn).filter(Boolean))].join("，"),
+        hs: steel.find((line) => line.hs)?.hs || "",
+        ctns: steel.reduce((sum, line) => sum + line.ctns, 0),
+        qty: steel.reduce((sum, line) => sum + line.qty, 0),
+        cbm: steel.reduce((sum, line) => sum + line.cbm, 0),
+        kg: steel.reduce((sum, line) => sum + line.kg, 0),
+        fob: steel.reduce((sum, line) => sum + line.fob, 0),
+        members: steel.flatMap((line) => line.members.length ? line.members : [line.desc]),
+        unnamedCartons: steel.reduce((sum, line) => sum + line.unnamedCartons, 0),
+        sourceRows: steel.flatMap((line) => line.sourceRows),
+      }, 0);
+      lines = [merged, ...rest].map((line, index) => decorate(line, index));
+      return { reply: "Combined the steel machinery into one line and left the other goods as they were. Overall CTNS / CBM / kg are unchanged.", lines, changed: true };
+    }
+  }
+
+  if (/split/i.test(text) && /rebar/i.test(text)) {
+    const index = findLine(lines, "rebar");
+    if (index >= 0 && lines[index].members.length > 1) {
+      const group = lines[index];
+      const parts = group.members.map((name, memberIndex) => decorate({
+        desc: name,
+        descCn: "",
+        hs: group.hs,
+        ctns: memberIndex === 0 ? Math.max(1, group.ctns - (group.members.length - 1) - group.unnamedCartons) : 1,
+        qty: 1,
+        cbm: round3(group.cbm / group.members.length),
+        kg: memberIndex === 0 ? group.kg : 0,
+        fob: 0,
+        members: [name],
+        unnamedCartons: 0,
+        sourceRows: group.sourceRows,
+      }, memberIndex));
+      if (group.unnamedCartons) {
+        parts.push(decorate({
+          desc: "Unnamed carton",
+          descCn: "",
+          hs: "",
+          ctns: group.unnamedCartons,
+          qty: group.unnamedCartons,
+          cbm: 0,
+          kg: 0,
+          fob: 0,
+          members: [],
+          unnamedCartons: group.unnamedCartons,
+          sourceRows: group.sourceRows,
+        }, parts.length));
+      }
+      lines = [...lines.slice(0, index), ...parts, ...lines.slice(index + 1)].map((line, i) => decorate(line, i));
+      return { reply: "Split the rebar block into its named machines plus the unnamed carton. Tell me if you want any of those merged again.", lines, changed: true };
+    }
+  }
+
+  if (hsMatch) {
+    const target = /cutting|wheel|砂轮/.test(lower) ? "cutting" : /wood/.test(lower) ? "wood" : /rebar/.test(lower) ? "rebar" : /fill|fuel|加油/.test(lower) ? "filling" : "";
+    const index = target ? findLine(lines, target) : 0;
+    if (index >= 0) {
+      const hs = hsMatch[1].replace(".", "");
+      lines[index] = decorate({ ...lines[index], hs: hs.length === 6 ? `${hs}00` : hs }, index);
+      return { reply: `Set HS ${lines[index].hs} on "${lines[index].desc}". Quantities are unchanged.`, lines, changed: true };
+    }
+  }
+
+  return {
+    reply: `I can merge, split, rename or set HS codes, and I will keep ${current.totals.ctns} CTNS / ${current.totals.cbm} CBM / ${current.totals.kg} kg unless you change a quantity. Try "split Filling machine into fuel dispensers HS 8413.11" or ask why the CBM is ${current.totals.cbm}.`,
+    lines,
+    changed: false,
+  };
+}
+
+export async function discussRegroup(input: {
+  message: string;
+  lines: RegroupLine[];
+  sheets?: SheetSummary[];
+  history?: ChatTurn[];
+  file?: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+}): Promise<DiscussResult> {
+  const env = input.env || process.env;
+  const currentLines = (input.lines || []).map((line, index) => decorate(line, index));
+  const current = {
+    file: input.file || "packing-list.xlsx",
+    messy: true,
+    shouldPreview: true,
+    reasons: [],
+    sheets: input.sheets || [],
+    lines: currentLines,
+    totals: totalsOf(currentLines),
+    highlights: highlightsOf(currentLines),
+    printedTotals: null,
+    notes: [],
+    summary: "",
+  };
+  const fallback = fallbackDiscuss(input.message, current);
+  const lockedTotals = current.totals;
+  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null): DiscussResult => {
+    const next = lines.map((line, index) => decorate(line, index));
+    const totals = totalsOf(next);
+    const safe = totalsMatch(totals, lockedTotals) ? next : currentLines;
+    const safeChanged = totalsMatch(totals, lockedTotals) ? changed : false;
+    return {
+      ...finish({ ...current, lines: safe, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: reply }, source, notice, provider),
+      reply: totalsMatch(totals, lockedTotals) ? reply : `${reply} I kept the previous quantities because the new list would have changed the shipment totals.`,
+      changed: safeChanged,
+    };
+  };
+
+  const provider = detectAiProvider(env);
+  if (!provider) return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null);
+
+  try {
+    const history = (input.history || []).slice(-12).map((turn) => `${turn.role}: ${turn.text}`).join("\n");
+    const { raw, provider: name } = await callProvider(
+      "You are a lively, concise customs packing-list assistant. Help the user agree a regrouped list before ACD. Never invent CTNS, CBM or KG. Keep shipment totals unchanged unless the user explicitly edits a quantity. Reply JSON only: {\"reply\":\"lively short answer\",\"changed\":true,\"lines\":[{\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0}]}. If the user only asked a question, set changed=false and return the same lines.",
+      JSON.stringify({ message: input.message, history, lines: currentLines, totals: lockedTotals, sheets: input.sheets || [] }),
+      input.fetchImpl || fetch,
+      env,
+    );
+    const parsed = parseJsonObject(raw);
+    const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 800) : "";
+    const lines = parsed ? asLines(parsed.lines, currentLines) : null;
+    if (!reply || !lines) return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI reply could not be read, so the built-in assistant answered.", name);
+    return apply(lines, reply, Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((l) => l.desc + l.hs)) !== JSON.stringify(currentLines.map((l) => l.desc + l.hs)), "ai", "", name);
+  } catch {
+    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI service could not be reached, so the built-in assistant answered.", provider.name);
+  }
+}

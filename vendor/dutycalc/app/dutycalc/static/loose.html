@@ -47,7 +47,25 @@
 <section class="box"><h3>1. Loose cargo packing list</h3>
   <div class="imp">
     <input type="file" id="lFile" accept=".xlsx,.xls,.xlsm,.csv,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*">
+    <button type="button" id="lRegroupBtn">AI Regroup Packing List</button>
     <span id="lImpStatus" class="hint">Upload the loose-cargo packing list: Excel (.xlsx, .xls), CSV, PDF, or a picture (JPG/PNG photo or screenshot). The items are listed below with pieces, gross weight, CBM and L/W/H; CBM is worked out from L×W×H when missing. Lines can also be typed in.</span>
+  </div>
+  <div id="regroupPanel" class="hidden">
+    <h3>Proposed regrouped pattern list <small>check CTNS, CBM and kg before costing / ACD</small></h3>
+    <div id="regroupCallout" class="rg-callout"></div>
+    <div class="gridwrap rg-wrap"><table id="regroupTable" class="rg-table"></table></div>
+    <p id="regroupNotes" class="hint"></p>
+    <div class="imp rg-actions">
+      <button type="button" id="regroupProceed" class="primary">Proceed with this list for ACD</button>
+      <button type="button" id="regroupDiscuss">Discuss First before ACD</button>
+    </div>
+    <div id="regroupChat" class="rg-chat hidden">
+      <div id="regroupChatLog" class="rg-chatlog"></div>
+      <div class="imp">
+        <textarea id="regroupChatInput" rows="2" placeholder="e.g. split Filling machine into fuel dispensers HS 8413.11, or ask why CBM is 58.34"></textarea>
+        <button type="button" id="regroupSend" class="primary">Send</button>
+      </div>
+    </div>
   </div>
   <div id="lOcrBanner" class="ocrban hidden">
     <div><b id="lOcrTitle">Imported from a picture – please check</b>
@@ -103,4 +121,5 @@
   <button data-close>Close</button></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/loose.js?v=__V__"></script>
+<script src="/static/regroup.js?v=__V__"></script>
 </body></html>

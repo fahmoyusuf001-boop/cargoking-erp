@@ -506,14 +506,22 @@ function showImportCheck(checks) {
     <button type="button" id="importCheckHide">Dismiss</button>`;
   $("#importCheckHide").onclick = () => { box.classList.add("hidden"); };
 }
-$("#plFile").onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append("file", f); await doImport(fd); };
+$("#plFile").onchange = async e => { const f = e.target.files[0]; if (!f) return; if (window.PackingRegroup) window.PackingRegroup.rememberFile(f); const fd = new FormData(); fd.append("file", f); await doImport(fd); };
 async function doImport(fd) {
   $("#impStatus").textContent = "Reading…";
   try {
     imp = await post("/api/import", fd);
     showImportCheck(imp.import_checks || []);
     if (imp.kind === "idf") { applyIdf(imp); $("#impStatus").textContent = "This PDF is an IDF – loaded in Confirm IDF DUTY above."; $("#idfSection").scrollIntoView({behavior: "smooth"}); return; }
-    if (!imp.lines.length) {
+    let previewed = false;
+    if (window.PackingRegroup) {
+      try { previewed = await window.PackingRegroup.afterUpload(null, imp); } catch (e) { previewed = false; }
+    }
+    if (previewed) {
+      showImportCheck([]);
+      $("#mapPanel").classList.add("hidden");
+    }
+    else if (!imp.lines.length) {
       $("#impStatus").textContent = `No item lines found on sheet "${(imp.chosen || {}).name || "?"}". Try another Sheet, or use Fix columns below (it is now open) to show where the table is.`;
       $("#mapPanel").classList.remove("hidden");
     }
@@ -566,6 +574,7 @@ function clearPanels() {
   $$("[data-p], [data-h]").forEach(el => { delete el.dataset.formula; el.classList.remove("fx", "fx-err"); });
   try { cc = null; } catch (e) {}
   if (window.resetPackingPlan) window.resetPackingPlan();
+  if (window.PackingRegroup) window.PackingRegroup.reset();
   localStorage.removeItem("dutycalc.job");
 }
 $("#newBtn").onclick = async () => { if (confirm("Start a new calculation? Unsaved changes on screen will be cleared.")) { clearPanels(); await newJob(); } };

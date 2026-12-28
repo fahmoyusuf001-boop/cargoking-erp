@@ -1,0 +1,200 @@
+"use strict";
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const f2 = (v) => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const f0 = (v) => Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const loose = document.body.classList.contains("loosepage");
+  let lastFile = null;
+  let result = null;
+  let history = [];
+  let chatOpen = false;
+
+  function panel() { return $("#regroupPanel"); }
+  function statusEl() { return loose ? $("#lImpStatus") : $("#impStatus"); }
+
+  async function postForm(url, file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    const response = await fetch(url, { method: "POST", body: fd, headers: { accept: "application/json" } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not regroup this packing list");
+    return data;
+  }
+  async function postJson(url, body) {
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not discuss this packing list");
+    return data;
+  }
+
+  function paint() {
+    const box = panel();
+    if (!box || !result) return;
+    box.classList.remove("hidden");
+    const hiCbm = result.highlights && result.highlights.biggestCbm;
+    const hiKg = result.highlights && result.highlights.biggestWeight;
+    $("#regroupCallout").innerHTML = `
+      <div class="rg-chip cbm"><b>Biggest CBM</b> ${esc(hiCbm ? hiCbm.desc : "—")} · ${hiCbm ? f2(hiCbm.cbm) : "—"} CBM</div>
+      <div class="rg-chip kg"><b>Biggest Weight</b> ${esc(hiKg ? hiKg.desc : "—")} · ${hiKg ? f0(hiKg.kg) : "—"} kg</div>
+      <div class="rg-chip tot"><b>Totals</b> ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg${result.totals.fob ? " · FOB USD " + f2(result.totals.fob) : " · FOB blank"}</div>`;
+    const rows = (result.lines || []).map((line, index) => {
+      const badges = [];
+      if (hiCbm && hiCbm.index === index) badges.push('<span class="rg-badge cbm">Biggest CBM</span>');
+      if (hiKg && hiKg.index === index) badges.push('<span class="rg-badge kg">Biggest Weight</span>');
+      return `<tr class="${badges.length ? "rg-hot" : ""}">
+        <td>${index + 1}</td>
+        <td>${esc(line.desc)}${line.descCn ? `<div class="hint">${esc(line.descCn)}</div>` : ""} ${badges.join(" ")}</td>
+        <td>${esc(line.hs || "")}<div class="hint">${esc(line.hsHint || "")}</div></td>
+        <td class="n">${f0(line.ctns)}</td>
+        <td class="n">${f2(line.cbm)}</td>
+        <td class="n">${f0(line.kg)}</td>
+        <td class="n">${line.fob ? f2(line.fob) : "—"}</td>
+      </tr>`;
+    }).join("");
+    $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>FOB</th></tr>${rows}
+      <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f0(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
+    $("#regroupNotes").textContent = [result.summary, result.notice, ...(result.notes || [])].filter(Boolean).join(" · ");
+    $("#regroupChat").classList.toggle("hidden", !chatOpen);
+    $("#regroupChatLog").innerHTML = history.map((turn) => `<div class="rg-msg ${turn.role}"><b>${turn.role === "user" ? "You" : "Assistant"}</b> ${esc(turn.text)}</div>`).join("") || '<p class="hint">Ask to merge, split, rename, set an HS code, or explain a total. The preview updates as soon as we agree a change.</p>';
+  }
+
+  function dutyLine(line) {
+    return {
+      desc: line.descCn ? `${line.desc} / ${line.descCn}` : line.desc,
+      desc_cn: line.descCn || "",
+      hs: (line.hs || "").replace(/\D/g, "").slice(0, 8),
+      qty: line.ctns || line.qty || 0,
+      gw: line.kg || 0,
+      cbm: line.cbm || 0,
+      sqm: 0,
+      invoice_fob: line.fob || 0,
+      fob_mode: line.fob ? "invoice" : "perkg",
+      fob: line.fob || 0,
+      fob_rate: 0,
+      duty: 0.25,
+      spec: 0,
+      exc_rate: 0,
+      exc_amt: 0,
+      basis: "kg",
+      eip: 0,
+    };
+  }
+  function looseLine(line) {
+    const desc = `${line.desc} ${line.descCn || ""}`;
+    const type = /machine|cutter|bender|carving|filling|dispenser|加油|机/i.test(desc) ? "Machinery" : "Loose Package";
+    return { desc: line.descCn ? `${line.desc} / ${line.descCn}` : line.desc, type, units: line.ctns || 1, gw: line.kg || 0, cbm: line.cbm || 0, l: null, w: null, h: null, override: null };
+  }
+
+  function proceed() {
+    if (!result || !result.lines.length) return;
+    if (loose) {
+      if (typeof readDom === "function") readDom();
+      job.lines = result.lines.map(looseLine);
+      last = null;
+      job._mfill = true;
+      renderGrid();
+      schedule(0);
+      if ($("#lImpStatus")) $("#lImpStatus").textContent = `${result.file}: ${result.lines.length} regrouped lines imported · ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg. FOB can stay blank until ACD.`;
+    } else {
+      job.lines = result.lines.map(dutyLine);
+      job.pl_total_gw = result.totals.kg;
+      job.confirmations = {};
+      loadForm();
+      renderGrid();
+      scheduleCalc(0);
+      if ($("#impStatus")) $("#impStatus").textContent = `${result.file}: ${result.lines.length} regrouped lines imported · GW ${f2(result.totals.kg)} kg · CBM ${f2(result.totals.cbm)} · FOB ${result.totals.fob ? "USD " + f2(result.totals.fob) : "blank — type or estimate for ACD"}`;
+    }
+    if (typeof toast === "function") toast("Regrouped packing list imported. You can still edit every line.");
+    $("#regroupPanel").classList.add("agreed");
+    const check = $("#importCheck");
+    if (check) { check.classList.add("hidden"); check.innerHTML = ""; }
+  }
+
+  async function runRegroup(file, forcePreview) {
+    if (!file) throw new Error("Upload a packing list first");
+    lastFile = file;
+    if (statusEl()) statusEl().textContent = "Regrouping packing list…";
+    result = await postForm("/api/customs/packing-regroup", file);
+    history = [];
+    chatOpen = false;
+    paint();
+    const preview = forcePreview || result.shouldPreview || result.messy;
+    if (statusEl()) {
+      statusEl().textContent = preview
+        ? `${file.name}: AI regrouped ${result.lines.length} lines · ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg. Choose Proceed or Discuss First.`
+        : `${file.name}: standard import is usable. You can still AI-regroup if the sheet looks messy.`;
+    }
+    return preview;
+  }
+
+  window.PackingRegroup = {
+    rememberFile(file) { lastFile = file; },
+    async afterUpload(file, standard) {
+      lastFile = file || lastFile;
+      if (!lastFile || !/\.(xlsx|xlsm)$/i.test(lastFile.name || "")) return false;
+      const lines = (standard && (standard.lines || (standard.chosen && standard.chosen.items))) || [];
+      const amount = standard && standard.totals ? Number(standard.totals.amount || 0) : 0;
+      const missingFob = !amount;
+      const zero = !lines.length;
+      try {
+        const preview = await runRegroup(lastFile, zero || missingFob);
+        return preview;
+      } catch (error) {
+        if (zero) throw error;
+        return false;
+      }
+    },
+    async regroupNow() {
+      const input = loose ? $("#lFile") : $("#plFile");
+      const file = lastFile || (input && input.files && input.files[0]);
+      if (!file) { if (typeof toast === "function") toast("Upload a packing list first"); return; }
+      await runRegroup(file, true);
+    },
+    reset() {
+      lastFile = null; result = null; history = []; chatOpen = false;
+      const box = panel();
+      if (box) { box.classList.add("hidden"); box.classList.remove("agreed"); }
+    },
+  };
+
+  document.addEventListener("click", async (event) => {
+    const id = event.target && event.target.id;
+    if (id === "regroupBtn" || id === "lRegroupBtn") {
+      try { await window.PackingRegroup.regroupNow(); } catch (error) { if (statusEl()) statusEl().textContent = error.message; }
+    }
+    if (id === "regroupProceed") proceed();
+    if (id === "regroupDiscuss") {
+      chatOpen = true;
+      paint();
+      const input = $("#regroupChatInput");
+      if (input) input.focus();
+    }
+    if (id === "regroupSend") {
+      const input = $("#regroupChatInput");
+      const message = (input && input.value || "").trim();
+      if (!message || !result) return;
+      history.push({ role: "user", text: message });
+      input.value = "";
+      paint();
+      try {
+        const data = await postJson("/api/customs/packing-regroup/discuss", {
+          message, lines: result.lines, sheets: result.sheets, history, file: result.file,
+        });
+        result = Object.assign({}, result, data);
+        history.push({ role: "assistant", text: data.reply || data.summary || "Updated." });
+        paint();
+      } catch (error) {
+        history.push({ role: "assistant", text: error.message });
+        paint();
+      }
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target && event.target.id === "regroupChatInput" && !event.shiftKey) {
+      event.preventDefault();
+      const btn = $("#regroupSend");
+      if (btn) btn.click();
+    }
+  });
+})();
