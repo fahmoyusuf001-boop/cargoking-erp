@@ -24,6 +24,9 @@ describe("packing regroup timeouts and skip-warning cleanup", () => {
     expect(js).toContain("AbortController");
     expect(js).toContain("timed out");
     expect(js).toContain("hideImportCheck()");
+    expect(js).toContain("let regroupBusy = false");
+    expect(js).toContain("if (regroupBusy)");
+    expect(js).toContain("setRegroupButtons(true)");
     expect(js).toMatch(/catch \(error\) \{\s*if \(statusEl\(\)\) statusEl\(\)\.textContent = error\.message/);
   });
 });

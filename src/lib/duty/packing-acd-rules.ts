@@ -227,7 +227,7 @@ export function canProceedAcd(lineCount: number) {
 }
 
 const REMOVE = /\b(remove|delete|drop|exclude|leave\s*out|take\s*off)\b/i;
-const CONFIRM = /\b(confirm(?:\s+remove|\s+removal)?|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+(?:remove|drop|do it|go ahead)|go ahead|do it|still (?:remove|drop)|take it off)\b/i;
+const CONFIRM = /\b(confirm(?:\s+remove|\s+removal)?|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+(?:remove|drop|do it|go ahead)|go ahead|do it|still (?:remove|drop)|take it off|remove\s+(?:them|it|that|those)|yes\s+remove|ok(?:ay)?\s+remove)\b/i;
 
 export function scannerRemovalTarget(message: string, lines: AcdRuleLine[]) {
   if (/\b(call|rename|name|reword|combine|merge|split|restore|put\s+back)\b/i.test(message) && !REMOVE.test(message) && !CONFIRM.test(message)) return null;
@@ -264,5 +264,9 @@ export function pendingScannerRemoval(history: { role: string; text: string }[] 
 
 export function userConfirmedRemoval(message: string, pending: string) {
   if (!pending) return false;
-  return CONFIRM.test(message) || /\b(yes|yeah|yep|ok(?:ay)?|sure|proceed|confirmed)\b/i.test(message);
+  const text = String(message || "").trim();
+  if (!text) return false;
+  if (CONFIRM.test(text)) return true;
+  if (/\b(yes|yeah|yep|ok(?:ay)?|sure|proceed|confirmed)\b/i.test(text)) return true;
+  return /^(?:please\s+)?(?:remove them|yes remove|go ahead|do it|ok remove|okay remove)\.?$/i.test(text);
 }
