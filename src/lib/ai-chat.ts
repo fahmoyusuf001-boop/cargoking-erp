@@ -1,6 +1,6 @@
 /** Role-scoped, read-only AI Assistant helpers. Live ERP facts are projected here before any model call. */
 
-import { nairobiToday } from "@/lib/dates";
+import { daysBetween, nairobiToday } from "@/lib/dates";
 import { clientLabel, clearanceLabel, doCurrentStatus } from "@/lib/office";
 import { isSuperAdmin } from "@/lib/account-guards";
 import {
@@ -102,11 +102,37 @@ export type LiveShipmentRecord = {
   fieldLoadings?: {
     loadedOn?: Date | string | null;
     trucks?: string | null;
+    transportCompany?: string | null;
     gateOutAt?: Date | string | null;
     gatePass?: { reference: string; location: string } | null;
-    lines: { containerNumber: string; plate: string; gateOutAt?: Date | string | null }[];
+    lines: {
+      containerNumber: string;
+      plate: string;
+      ownerName?: string | null;
+      gateOutAt?: Date | string | null;
+      truck?: {
+        registration?: string | null;
+        transporterName?: string | null;
+        ownerName?: string | null;
+        ownerCompany?: string | null;
+        driver?: { name?: string | null; phone?: string | null } | null;
+      } | null;
+    }[];
   }[];
-  trips?: { status: string; truck?: { registration: string } | null }[];
+  trips?: {
+    status: string;
+    destinationName?: string | null;
+    outsideTransporter?: string | null;
+    container?: { number: string } | null;
+    truck?: {
+      registration: string;
+      transporterName?: string | null;
+      ownerName?: string | null;
+      ownerCompany?: string | null;
+      driver?: { name?: string | null; phone?: string | null } | null;
+    } | null;
+    driver?: { name?: string | null; phone?: string | null } | null;
+  }[];
 };
 
 const STOP = new Set([
@@ -199,8 +225,8 @@ export function starterQuestions(user: Principal): string[] {
   }
   if (scope.empty && !scope.updates && !scope.delivery) {
     return [
-      "Has the container on DEMOBL-BACK been returned?",
-      "Which depot was used for DEMOBL-BACK?",
+      "Who carried container DMOU9000001?",
+      "Has DEMOBL-BACK been returned, and which truck carried it?",
       "Is DEMOBL-OPEN still waiting on empty return?",
     ];
   }
@@ -310,7 +336,67 @@ function loadingLabel(row: LiveShipmentRecord): string {
   return "Not ready for loading";
 }
 
-export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord): Record<string, unknown> {
+function containerKey(value: string | null | undefined): string {
+  return (value || "").replace(/\s+/g, "").toUpperCase();
+}
+
+function uniqueText(values: (string | null | undefined)[]): string {
+  const unique = [...new Set(values.map((value) => (value || "").trim()).filter(Boolean))];
+  return unique.length === 1 ? unique[0] : "";
+}
+
+function transporterLabel(input: {
+  transportCompany?: string | null;
+  ownerName?: string | null;
+  outsideTransporter?: string | null;
+  truck?: { transporterName?: string | null; ownerName?: string | null; ownerCompany?: string | null } | null;
+}): string {
+  return (input.transportCompany || "").trim()
+    || (input.ownerName || "").trim()
+    || (input.outsideTransporter || "").trim()
+    || (input.truck?.transporterName || "").trim()
+    || (input.truck?.ownerCompany || "").trim()
+    || (input.truck?.ownerName || "").trim();
+}
+
+function matchContainerTransport(row: LiveShipmentRecord, containerNumber: string) {
+  const key = containerKey(containerNumber);
+  let loading = (row.fieldLoadings || []).find((item) => item.lines.some((line) => containerKey(line.containerNumber) === key));
+  const line = loading?.lines.find((item) => containerKey(item.containerNumber) === key);
+  if (!loading && (row.fieldLoadings || []).length === 1) loading = row.fieldLoadings?.[0];
+  const trip = (row.trips || []).find((item) => containerKey(item.container?.number) === key)
+    || ((row.trips || []).length === 1 && row.containers.length === 1 ? row.trips?.[0] : undefined);
+  const loadingTrucks = (loading?.trucks || "").split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
+  const carriedByTruck = (line?.plate || "").trim()
+    || (line?.truck?.registration || "").trim()
+    || uniqueText(loadingTrucks)
+    || uniqueText((row.fieldLoadings || []).flatMap((item) => [item.trucks || "", ...item.lines.map((entry) => entry.plate)]))
+    || (trip?.truck?.registration || "").trim()
+    || uniqueText((row.trips || []).map((item) => item.truck?.registration));
+  const driver = (trip?.driver?.name || trip?.truck?.driver?.name || line?.truck?.driver?.name || "").trim();
+  const driverPhone = (trip?.driver?.phone || trip?.truck?.driver?.phone || line?.truck?.driver?.phone || "").trim();
+  const transporter = transporterLabel({
+    transportCompany: loading?.transportCompany,
+    ownerName: line?.ownerName,
+    outsideTransporter: trip?.outsideTransporter,
+    truck: line?.truck || trip?.truck,
+  });
+  return {
+    carriedByTruck,
+    driver,
+    driverPhone,
+    transporter,
+    destination: (trip?.destinationName || "").trim(),
+    gateOutAt: line?.gateOutAt || loading?.gateOutAt || null,
+    tripStatus: trip?.status || "",
+  };
+}
+
+function seesTransportOps(scope: ChatScope): boolean {
+  return scope.fieldLoading || scope.transport || scope.empty || scope.admin;
+}
+
+export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord, now = new Date()): Record<string, unknown> {
   const scope = chatScope(user);
   const facts: Record<string, unknown> = {
     blNumber: row.blNumber,
@@ -365,7 +451,7 @@ export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord): 
     facts.entryRegistered = entryRegistered(row);
   }
 
-  if (scope.fieldLoading || scope.transport || scope.admin) {
+  if (seesTransportOps(scope)) {
     const trucks = [...new Set((row.fieldLoadings || []).flatMap((loading) => [
       ...(loading.trucks || "").split(/[,\s]+/).filter(Boolean),
       ...loading.lines.map((line) => line.plate).filter(Boolean),
@@ -375,20 +461,42 @@ export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord): 
     facts.gatePass = (row.fieldLoadings || []).map((loading) => loading.gatePass?.reference).filter(Boolean);
     facts.gateOut = (row.fieldLoadings || []).some((loading) => Boolean(loading.gateOutAt) || loading.lines.some((line) => Boolean(line.gateOutAt)));
     facts.loadedOn = isoDate(row.fieldLoadings?.[0]?.loadedOn);
+    facts.transportCompany = uniqueText((row.fieldLoadings || []).map((loading) => loading.transportCompany));
   }
 
-  if (scope.transport || scope.admin) {
-    facts.trips = (row.trips || []).map((trip) => ({ status: trip.status, truck: trip.truck?.registration || "" }));
+  if (scope.transport || scope.empty || scope.admin) {
+    facts.trips = (row.trips || []).map((trip) => ({
+      status: trip.status,
+      truck: trip.truck?.registration || "",
+      container: trip.container?.number || "",
+      driver: trip.driver?.name || trip.truck?.driver?.name || "",
+      driverPhone: trip.driver?.phone || trip.truck?.driver?.phone || "",
+      transporter: transporterLabel({ outsideTransporter: trip.outsideTransporter, truck: trip.truck }),
+      destination: trip.destinationName || "",
+    }));
   }
 
   if (scope.empty || scope.accounts || scope.admin) {
-    facts.emptyReturns = row.containers.map((container) => ({
-      container: container.number,
-      returned: Boolean(container.emptyReturn?.dateReturned || container.emptyReturn?.dropConfirmed),
-      dateReturned: isoDate(container.emptyReturn?.dateReturned),
-      depot: container.emptyReturn?.depot || "",
-      confirmedBy: container.emptyReturn?.confirmedBy || "",
-    }));
+    const today = nairobiToday(now);
+    facts.emptyReturns = row.containers.map((container) => {
+      const returned = Boolean(container.emptyReturn?.dateReturned || container.emptyReturn?.dropConfirmed);
+      const matched = matchContainerTransport(row, container.number);
+      const gateOutDate = isoDate(matched.gateOutAt);
+      return {
+        container: container.number,
+        returned,
+        dateReturned: isoDate(container.emptyReturn?.dateReturned),
+        depot: container.emptyReturn?.depot || "",
+        confirmedBy: container.emptyReturn?.confirmedBy || "",
+        carriedByTruck: matched.carriedByTruck,
+        driver: matched.driver,
+        driverPhone: matched.driverPhone,
+        transporter: matched.transporter,
+        destination: matched.destination,
+        gateOutDate,
+        daysUnreturned: !returned && gateOutDate ? daysBetween(gateOutDate, today) : null,
+      };
+    });
   }
 
   if (scope.deliveryMoney || scope.accountsMoney) {
@@ -475,6 +583,14 @@ const FACT_LABELS: Record<string, string> = {
   loadedOn: "Loaded on",
   trips: "Trips",
   emptyReturns: "Empty returns",
+  carriedByTruck: "Carried by",
+  driver: "Driver",
+  driverPhone: "Driver phone",
+  transporter: "Transporter",
+  destination: "Destination",
+  gateOutDate: "Gate out date",
+  daysUnreturned: "Days unreturned",
+  transportCompany: "Transport company",
   payments: "Payments",
   customsValue: "Customs value",
   statement: "Statement",
@@ -517,6 +633,20 @@ function factSummary(fact: Record<string, unknown>): string {
   if (typeof fact.station === "string" && fact.station) bits.push(`station is ${fact.station}`);
   if (typeof fact.loadingStatus === "string") bits.push(`loading status is ${fact.loadingStatus}`);
   if (Array.isArray(fact.assignedTrucks) && fact.assignedTrucks.length) bits.push(`assigned trucks: ${fact.assignedTrucks.join(", ")}`);
+  if (Array.isArray(fact.emptyReturns)) {
+    for (const item of fact.emptyReturns) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as { container?: string; carriedByTruck?: string; returned?: boolean; daysUnreturned?: number | null; gateOutDate?: string | null };
+      const container = row.container || "container";
+      if (row.carriedByTruck) bits.push(`${container} carried by ${row.carriedByTruck}`);
+      if (row.gateOutDate) bits.push(`${container} gated out on ${row.gateOutDate}`);
+      if (row.returned === false && typeof row.daysUnreturned === "number") {
+        bits.push(`empty has not been returned for ${row.daysUnreturned} day${row.daysUnreturned === 1 ? "" : "s"}`);
+      } else if (row.returned === true) {
+        bits.push(`${container} empty has been returned`);
+      }
+    }
+  }
   return bits.length ? `${bl}: ${bits.join("; ")}.` : `${bl} is on the live ERP record for your role.`;
 }
 
@@ -538,9 +668,10 @@ export function systemPrompt(user: Principal, facts: Record<string, unknown>[]):
     "Never reveal financial, accounts, customs-value, profit or admin-only figures unless those fields appear in the live facts.",
     scope.deliveryMoney || scope.accountsMoney ? "This role may see the payment or statement figures included in the facts." : "This role must not be given any money amounts.",
     "If the user asks to change, approve, pay, delete or lodge anything, refuse and tell them to use the ERP screens.",
+    scope.empty ? "When answering empty-return questions, name the truck plate that carried each container and the daysUnreturned count when those facts are present. If the empty is already returned, say so." : "",
     "Keep replies short and specific.",
     `LIVE_FACTS_JSON:\n${JSON.stringify(facts)}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 export function aiChatConfigured(env: NodeJS.ProcessEnv = process.env): boolean {

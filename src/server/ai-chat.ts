@@ -45,12 +45,46 @@ const FILE_INCLUDE = {
     select: {
       loadedOn: true,
       trucks: true,
+      transportCompany: true,
       gateOutAt: true,
       gatePass: { select: { reference: true, location: true } },
-      lines: { select: { containerNumber: true, plate: true, gateOutAt: true } },
+      lines: {
+        select: {
+          containerNumber: true,
+          plate: true,
+          ownerName: true,
+          gateOutAt: true,
+          truck: {
+            select: {
+              registration: true,
+              transporterName: true,
+              ownerName: true,
+              ownerCompany: true,
+              driver: { select: { name: true, phone: true } },
+            },
+          },
+        },
+      },
     },
   },
-  trips: { select: { status: true, truck: { select: { registration: true } } } },
+  trips: {
+    select: {
+      status: true,
+      destinationName: true,
+      outsideTransporter: true,
+      container: { select: { number: true } },
+      driver: { select: { name: true, phone: true } },
+      truck: {
+        select: {
+          registration: true,
+          transporterName: true,
+          ownerName: true,
+          ownerCompany: true,
+          driver: { select: { name: true, phone: true } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.BillOfLadingInclude;
 
 export async function ensureAiChatUsageTable() {

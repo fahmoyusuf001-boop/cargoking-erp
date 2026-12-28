@@ -14,8 +14,11 @@ import {
   remainingMessages,
   starterQuestions,
   stripUnauthorizedFacts,
+  fallbackAnswer,
+  systemPrompt,
   type LiveShipmentRecord,
 } from "../src/lib/ai-chat";
+import { officeLinks } from "../src/lib/permissions";
 
 const SECRET_AMOUNT = 424242.42;
 
@@ -55,6 +58,50 @@ function secretFile(): LiveShipmentRecord {
       lines: [{ containerNumber: "DMOU7000001", plate: "KAA123A", gateOutAt: null }],
     }],
     trips: [{ status: "PLANNED", truck: { registration: "KAA123A" } }],
+  };
+}
+
+function emptyReturnFile(): LiveShipmentRecord {
+  return {
+    id: "bl_empty",
+    blNumber: "DEMOBL-BACK",
+    officeClient: "SMART",
+    cargoType: "CONTAINERISED",
+    consignee: { name: "DEMO Northline Commodities" },
+    customsValue: SECRET_AMOUNT,
+    containers: [
+      {
+        number: "PCIU8988001",
+        size: "40FT",
+        emptyReturn: { dateReturned: null, depot: "", confirmedBy: "", dropConfirmed: false },
+      },
+      {
+        number: "DMOU9000001",
+        size: "40FT",
+        emptyReturn: { dateReturned: "2026-12-26", depot: "DEMO Mombasa Depot", confirmedBy: "Grace Mwangi", dropConfirmed: true },
+      },
+    ],
+    payments: [{ kind: "DO", chargeType: "SHIPPING", amount: SECRET_AMOUNT, currency: "USD", status: "APPROVED", paidAmount: SECRET_AMOUNT }],
+    accounting: { portCfs: SECRET_AMOUNT, shippingAmount: SECRET_AMOUNT, shippingCurrency: "USD", kraFacilitation: 1500, operations: 800, transportation: 45000, extraTransport: 0, entryNumber: "ENT-1001" },
+    fieldLoadings: [{
+      loadedOn: "2026-12-16",
+      trucks: "KDT071R",
+      transportCompany: "DEMO Hauliers",
+      gateOutAt: "2026-12-17T08:00:00.000Z",
+      gatePass: { reference: "CGP-20261217-001", location: "Mombasa" },
+      lines: [
+        { containerNumber: "PCIU8988001", plate: "KDT071R", ownerName: "DEMO Hauliers", gateOutAt: "2026-12-17T08:00:00.000Z" },
+        { containerNumber: "DMOU9000001", plate: "KDT071R", ownerName: "DEMO Hauliers", gateOutAt: "2026-12-17T08:00:00.000Z" },
+      ],
+    }],
+    trips: [{
+      status: "DELIVERED",
+      destinationName: "NAIROBI",
+      outsideTransporter: "",
+      container: { number: "PCIU8988001" },
+      driver: { name: "DEMO Driver", phone: "0700000001" },
+      truck: { registration: "KDT071R", transporterName: "DEMO Hauliers", ownerName: "DEMO Owner", driver: { name: "DEMO Driver", phone: "0700000001" } },
+    }],
   };
 }
 
@@ -123,6 +170,53 @@ describe("AI Assistant role scoping", () => {
     expect(facts.statement).toBeTruthy();
     expect(facts.customsValue).toBeTruthy();
     expect(JSON.stringify(facts)).toContain("424,242.42");
+  });
+
+  it("lets Empty Return staff see transport and field-loading facts without money, and without changing navigation", () => {
+    const user = makePrincipal(["EMPTY"], { name: "Grace Mwangi" });
+    const facts = stripUnauthorizedFacts(user, projectShipmentFacts(user, emptyReturnFile(), new Date("2026-12-28T09:00:00.000Z")));
+    const returns = facts.emptyReturns as {
+      container: string;
+      returned: boolean;
+      carriedByTruck: string;
+      driver: string;
+      transporter: string;
+      destination: string;
+      gateOutDate: string | null;
+      daysUnreturned: number | null;
+    }[];
+    expect(chatScope(user).empty).toBe(true);
+    expect(chatScope(user).transport).toBe(false);
+    expect(facts.assignedTrucks).toEqual(["KDT071R"]);
+    expect(facts.gatePass).toEqual(["CGP-20261217-001"]);
+    expect(facts.trips).toEqual([expect.objectContaining({ status: "DELIVERED", truck: "KDT071R", driver: "DEMO Driver", destination: "NAIROBI" })]);
+    expect(returns[0]).toMatchObject({
+      container: "PCIU8988001",
+      returned: false,
+      carriedByTruck: "KDT071R",
+      driver: "DEMO Driver",
+      transporter: "DEMO Hauliers",
+      destination: "NAIROBI",
+      gateOutDate: "2026-12-17",
+      daysUnreturned: 11,
+    });
+    expect(returns[1]).toMatchObject({
+      container: "DMOU9000001",
+      returned: true,
+      carriedByTruck: "KDT071R",
+      daysUnreturned: null,
+    });
+    expect(facts.payments).toBeUndefined();
+    expect(facts.statement).toBeUndefined();
+    expect(facts.customsValue).toBeUndefined();
+    expect(JSON.stringify(facts)).not.toContain(String(SECRET_AMOUNT));
+    expect(JSON.stringify(facts)).not.toContain("424,242.42");
+    expect(factsContainMoney(facts)).toBe(false);
+    expect(fallbackAnswer(user, [facts], "")).toMatch(/PCIU8988001 carried by KDT071R/);
+    expect(fallbackAnswer(user, [facts], "")).toMatch(/empty has not been returned for 11 days/);
+    expect(systemPrompt(user, [facts])).toMatch(/truck plate/);
+    expect(systemPrompt(user, [facts])).toMatch(/daysUnreturned/);
+    expect(officeLinks(user).map((link) => link.href)).not.toContain("/transport");
   });
 
   it("extracts BL, container and truck tokens from a question", () => {
