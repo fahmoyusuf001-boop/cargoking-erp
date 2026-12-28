@@ -7,8 +7,14 @@
   const loose = document.body.classList.contains("loosepage");
   let lastFile = null;
   let result = null;
+  let originalLines = [];
+  let originalSnapshot = null;
+  let previousValues = [];
+  let undoStack = [];
   let history = [];
   let chatOpen = false;
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const uniqueNote = (note) => [...new Set(String(note || "").split(/\s*·\s*/).map((part) => part.trim()).filter(Boolean))].join(" · ");
 
   function panel() { return $("#regroupPanel"); }
   function statusEl() { return loose ? $("#lImpStatus") : $("#impStatus"); }
@@ -46,7 +52,7 @@
       if (line.scannerSensitive) badges.push('<span class="rg-badge scan">Scanner-sensitive</span>');
       return `<tr class="${badges.length ? "rg-hot" : ""}">
         <td>${index + 1}</td>
-        <td>${esc(line.desc)}${line.descCn ? `<div class="hint">${esc(line.descCn)}</div>` : ""} ${badges.join(" ")}${line.valueNote ? `<div class="rg-value">${esc(line.valueNote)}</div>` : ""}</td>
+        <td>${esc(line.desc)}${line.descCn ? `<div class="hint">${esc(line.descCn)}</div>` : ""} ${badges.join(" ")}${uniqueNote(line.valueNote) ? `<div class="rg-value">${esc(uniqueNote(line.valueNote))}</div>` : ""}</td>
         <td>${esc(line.hs || "")}<div class="hint">${esc(line.hsHint || "")}</div></td>
         <td class="n">${f0(line.ctns)}</td>
         <td class="n">${f2(line.cbm)}</td>
@@ -56,7 +62,11 @@
     }).join("");
     $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>FOB</th></tr>${rows}
       <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f0(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
-    $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.notice, ...(result.notes || [])].filter(Boolean).join(" · ");
+    $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.notice].filter(Boolean).join(" · ");
+    const undoBtn = $("#regroupUndo");
+    const resetBtn = $("#regroupReset");
+    if (undoBtn) undoBtn.disabled = !undoStack.length;
+    if (resetBtn) resetBtn.disabled = !originalLines.length;
     const proceedBtn = $("#regroupProceed");
     if (proceedBtn) proceedBtn.disabled = result.canProceed === false;
     $("#regroupChat").classList.toggle("hidden", !chatOpen);
@@ -124,6 +134,10 @@
     lastFile = file;
     if (statusEl()) statusEl().textContent = "Regrouping packing list…";
     result = await postForm("/api/customs/packing-regroup", file);
+    originalLines = clone(result.originalLines || result.lines || []);
+    originalSnapshot = clone(result);
+    previousValues = clone(result.previousValues || []);
+    undoStack = [];
     history = [];
     chatOpen = false;
     paint();
@@ -160,7 +174,7 @@
       await runRegroup(file, true);
     },
     reset() {
-      lastFile = null; result = null; history = []; chatOpen = false;
+      lastFile = null; result = null; originalLines = []; originalSnapshot = null; previousValues = []; undoStack = []; history = []; chatOpen = false;
       const box = panel();
       if (box) { box.classList.add("hidden"); box.classList.remove("agreed"); }
     },
@@ -178,6 +192,20 @@
       const input = $("#regroupChatInput");
       if (input) input.focus();
     }
+    if (id === "regroupUndo") {
+      if (!undoStack.length || !result) return;
+      const previous = undoStack.pop();
+      result = Object.assign({}, result, previous, { originalLines, previousValues });
+      history.push({ role: "assistant", text: "Undid the last list change." });
+      paint();
+    }
+    if (id === "regroupReset") {
+      if (!result || !originalSnapshot) return;
+      undoStack.push({ lines: clone(result.lines), totals: clone(result.totals), highlights: clone(result.highlights), summary: result.summary, consolidationNote: result.consolidationNote, canProceed: result.canProceed });
+      result = Object.assign({}, clone(originalSnapshot), { originalLines, previousValues });
+      history.push({ role: "assistant", text: "Reset the preview to the original regrouped packing list." });
+      paint();
+    }
     if (id === "regroupSend") {
       const input = $("#regroupChatInput");
       const message = (input && input.value || "").trim();
@@ -186,11 +214,21 @@
       input.value = "";
       paint();
       try {
+        const snapshot = { lines: clone(result.lines), totals: clone(result.totals), highlights: clone(result.highlights), summary: result.summary, consolidationNote: result.consolidationNote, canProceed: result.canProceed };
         const data = await postJson("/api/customs/packing-regroup/discuss", {
-          message, lines: result.lines, sheets: result.sheets, history, file: result.file,
+          message,
+          lines: result.lines,
+          originalLines,
+          previousValues,
+          sheets: result.sheets,
+          history,
+          file: result.file,
         });
-        result = Object.assign({}, result, data);
-        history.push({ role: "assistant", text: data.reply || data.summary || "Updated." });
+        if (data.changed) undoStack.push(snapshot);
+        result = Object.assign({}, result, data, { originalLines: data.originalLines || originalLines, previousValues: data.previousValues || previousValues });
+        if (data.originalLines) originalLines = clone(data.originalLines);
+        if (data.previousValues) previousValues = clone(data.previousValues);
+        history.push({ role: "assistant", text: data.reply || "Updated." });
         paint();
       } catch (error) {
         history.push({ role: "assistant", text: error.message });

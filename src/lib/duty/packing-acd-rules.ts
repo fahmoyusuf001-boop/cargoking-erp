@@ -85,7 +85,15 @@ export function marketNoteFor(line: Pick<AcdRuleLine, "desc" | "descCn" | "membe
   const past = hit && (hit.fobUsd || hit.fobPerKgUsd)
     ? `Past ACD: similar goods were declared around ${hit.fobPerKgUsd ? `$${hit.fobPerKgUsd}/kg` : `USD ${hit.fobUsd}`} — please take note`
     : "";
-  return [builtIn, past].filter(Boolean).join(" · ");
+  return dedupeAdvisoryNotes([builtIn, past].filter(Boolean).join(" · "));
+}
+
+export function dedupeAdvisoryNotes(note: string) {
+  const parts = String(note || "")
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return [...new Set(parts)].join(" · ");
 }
 
 export function annotateAcdLines<T extends AcdRuleLine>(lines: T[], previous: PreviousValueHint[] = []): T[] {
@@ -208,6 +216,7 @@ const REMOVE = /\b(remove|delete|drop|exclude|leave\s*out|take\s*off)\b/i;
 const CONFIRM = /\b(confirm\s+remove|confirm\s+removal|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+remove)\b/i;
 
 export function scannerRemovalTarget(message: string, lines: AcdRuleLine[]) {
+  if (/\b(call|rename|name|reword|combine|merge|split|restore|put\s+back)\b/i.test(message) && !REMOVE.test(message) && !CONFIRM.test(message)) return null;
   if (!REMOVE.test(message) && !CONFIRM.test(message)) return null;
   const lower = message.toLowerCase();
   const sensitive = lines.filter((line) => line.scannerSensitive || lineIsScannerSensitive(line));

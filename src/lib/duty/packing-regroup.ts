@@ -13,6 +13,7 @@ import {
   scannerPushback,
   scannerRemovalTarget,
   lineIsScannerSensitive,
+  dedupeAdvisoryNotes,
   type PreviousValueHint,
 } from "./packing-acd-rules";
 
@@ -86,6 +87,8 @@ export type RegroupResult = {
   consolidationNote: string;
   canProceed: boolean;
   maxAcdLines: number;
+  originalLines: RegroupLine[];
+  previousValues: PreviousValueHint[];
 };
 
 export type DiscussResult = RegroupResult & {
@@ -225,7 +228,7 @@ function decorate(line: Omit<RegroupLine, "hsHint" | "id"> & { id?: string }, in
     unnamedCartons: line.unnamedCartons || 0,
     sourceRows: line.sourceRows || [],
     scannerSensitive: line.scannerSensitive,
-    valueNote: line.valueNote,
+    valueNote: line.valueNote ? dedupeAdvisoryNotes(line.valueNote) : line.valueNote,
     dutyRate: line.dutyRate,
     excRate: line.excRate,
   };
@@ -596,6 +599,8 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
     consolidationNote: note,
     canProceed: canProceedAcd(ready.length),
     maxAcdLines: ACD_LINE_CAP,
+    originalLines: ready,
+    previousValues: [],
   };
 }
 
@@ -654,23 +659,37 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+function matchFallbackLine(item: Record<string, unknown>, index: number, fallback: RegroupLine[]) {
+  if (typeof item.id === "string") {
+    const byId = fallback.find((line) => line.id === item.id);
+    if (byId) return byId;
+  }
+  const rows = Array.isArray(item.sourceRows) ? item.sourceRows.map((part) => Number(part)).filter((n) => Number.isFinite(n)) : [];
+  if (rows.length) {
+    const byRows = fallback.find((line) => rows.some((row) => line.sourceRows.includes(row)));
+    if (byRows) return byRows;
+  }
+  return fallback[index];
+}
+
 function asLines(value: unknown, fallback: RegroupLine[]): RegroupLine[] | null {
   if (!Array.isArray(value) || !value.length) return null;
   const lines = value.map((row, index) => {
     const item = (row || {}) as Record<string, unknown>;
+    const prior = matchFallbackLine(item, index, fallback);
     return decorate({
-      id: typeof item.id === "string" ? item.id : `g${index + 1}`,
-      desc: String(item.desc || item.description || fallback[index]?.desc || `Line ${index + 1}`).slice(0, 240),
-      descCn: String(item.descCn || item.desc_cn || fallback[index]?.descCn || "").slice(0, 240),
-      hs: String(item.hs || item.hsHint || fallback[index]?.hs || "").replace(/[^\d.]/g, "").slice(0, 12),
-      ctns: Number(item.ctns ?? item.packages ?? fallback[index]?.ctns ?? 0) || 0,
-      qty: Number(item.qty ?? item.ctns ?? fallback[index]?.qty ?? 0) || 0,
-      cbm: Number(item.cbm ?? fallback[index]?.cbm ?? 0) || 0,
-      kg: Number(item.kg ?? item.gw ?? fallback[index]?.kg ?? 0) || 0,
-      fob: Number(item.fob ?? item.amount ?? fallback[index]?.fob ?? 0) || 0,
-      members: Array.isArray(item.members) ? item.members.map((part) => String(part)) : fallback[index]?.members || [],
-      unnamedCartons: Number(item.unnamedCartons ?? fallback[index]?.unnamedCartons ?? 0) || 0,
-      sourceRows: Array.isArray(item.sourceRows) ? item.sourceRows.map((part) => Number(part)).filter((n) => Number.isFinite(n)) : fallback[index]?.sourceRows || [],
+      id: typeof item.id === "string" ? item.id : prior?.id || `g${index + 1}`,
+      desc: String(item.desc || item.description || prior?.desc || `Line ${index + 1}`).slice(0, 240),
+      descCn: String(item.descCn || item.desc_cn || prior?.descCn || "").slice(0, 240),
+      hs: String(item.hs || item.hsHint || prior?.hs || "").replace(/[^\d.]/g, "").slice(0, 12),
+      ctns: Number(item.ctns ?? item.packages ?? prior?.ctns ?? 0) || 0,
+      qty: Number(item.qty ?? item.ctns ?? prior?.qty ?? 0) || 0,
+      cbm: Number(item.cbm ?? prior?.cbm ?? 0) || 0,
+      kg: Number(item.kg ?? item.gw ?? prior?.kg ?? 0) || 0,
+      fob: Number(item.fob ?? item.amount ?? prior?.fob ?? 0) || 0,
+      members: Array.isArray(item.members) ? item.members.map((part) => String(part)) : prior?.members || [],
+      unnamedCartons: Number(item.unnamedCartons ?? prior?.unnamedCartons ?? 0) || 0,
+      sourceRows: Array.isArray(item.sourceRows) ? item.sourceRows.map((part) => Number(part)).filter((n) => Number.isFinite(n)) : prior?.sourceRows || [],
     }, index);
   });
   return lines.filter((line) => !isSummaryFooterRow(line.desc, line.hs) && !isSummaryFooterRow(line.descCn, line.hs));
@@ -680,6 +699,14 @@ function totalsMatch(a: RegroupTotals, b: RegroupTotals) {
   return nearly(a.ctns, b.ctns, 0.01) && nearly(a.cbm, b.cbm, 0.05) && nearly(a.kg, b.kg, 1);
 }
 
+function totalsDecreased(before: RegroupTotals, after: RegroupTotals) {
+  return after.ctns < before.ctns - 0.01 || after.cbm < before.cbm - 0.05 || after.kg < before.kg - 1;
+}
+
+function packingXaiModel(env: NodeJS.ProcessEnv) {
+  return env.XAI_PACKING_MODEL || env.XAI_MODEL || "grok-4.7";
+}
+
 async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv) {
   const provider = detectAiProvider(env);
   if (!provider) return { provider: null, raw: "" };
@@ -687,22 +714,30 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
     const response = await fetchImpl(provider.url, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: provider.model, max_tokens: 2000, system, messages: [{ role: "user", content: user }] }),
+      body: JSON.stringify({ model: provider.model, max_tokens: 1800, system, messages: [{ role: "user", content: user }] }),
     });
     if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
     const body = await response.json() as { content?: { text?: string }[] };
     return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "" };
   }
-  const response = await fetchImpl(provider.url, {
+  const model = provider.name === "xai" ? packingXaiModel(env) : provider.model;
+  const payload: Record<string, unknown> = {
+    model,
+    temperature: 0.1,
+    max_tokens: 1800,
+    response_format: { type: "json_object" },
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+  };
+  if (provider.name === "xai") payload.reasoning_effort = "none";
+  const post = (body: Record<string, unknown>) => fetchImpl(provider.url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
-    body: JSON.stringify({
-      model: provider.model,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
-    }),
+    body: JSON.stringify(body),
   });
+  let response = await post(payload);
+  if (!response.ok && provider.name === "xai" && model !== "grok-4.3") {
+    response = await post({ ...payload, model: "grok-4.3" });
+  }
   if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
   const body = await response.json() as { choices?: { message?: { content?: string } }[] };
   return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "" };
@@ -712,10 +747,14 @@ function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, sou
   const decorated = base.lines.map((line, index) => decorate(line, index));
   const capped = decorated.length > ACD_LINE_CAP ? consolidateForAcd(decorated).lines : decorated;
   const lines = annotateAcdLines(capped, previous);
+  const originalSource = base.originalLines?.length ? base.originalLines : lines;
+  const originalLines = annotateAcdLines(originalSource.map((line, index) => decorate(line, index)), previous);
   const note = consolidationNote(base.rawLineCount || lines.length, lines.length);
   return {
     ...base,
     lines,
+    originalLines,
+    previousValues: previous.length ? previous : base.previousValues || [],
     totals: totalsOf(lines),
     highlights: highlightsOf(lines),
     acdLineCount: lines.length,
@@ -726,6 +765,11 @@ function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, sou
     notice,
     provider,
   };
+}
+
+export function applyPreviousHints(result: RegroupResult, previous: PreviousValueHint[]): RegroupResult {
+  if (!previous.length) return { ...result, previousValues: result.previousValues || [] };
+  return finish(result, result.source, result.notice, result.provider, previous);
 }
 
 export async function regroupPackingList(input: {
@@ -739,23 +783,24 @@ export async function regroupPackingList(input: {
   const previous = input.previousValues || [];
   const base = deterministicRegroup(input.sheets, input.file || "packing-list.xlsx");
   const provider = detectAiProvider(env);
-  if (!provider) return finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null, previous);
+  const stampOriginal = (result: RegroupResult): RegroupResult => ({ ...result, originalLines: result.lines.map((line, index) => decorate(line, index)) });
+  if (!provider) return stampOriginal(finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null, previous));
   try {
     const { raw, provider: name } = await callProvider(
-      "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[]}],\"summary\":\"short\"}.",
-      JSON.stringify({ sheets: base.sheets, deterministic: base.lines, totals: base.totals }),
+      "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"id\":\"\",\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[],\"sourceRows\":[]}],\"summary\":\"short\"}.",
+      JSON.stringify({ sheets: base.sheets.map((sheet) => ({ name: sheet.name, previewRows: sheet.previewRows })), deterministic: base.lines, totals: base.totals }),
       input.fetchImpl || fetch,
       env,
     );
     const parsed = parseJsonObject(raw);
     const lines = parsed ? asLines(parsed.lines, base.lines) : null;
     if (!lines || !totalsMatch(totalsOf(lines), base.totals)) {
-      return finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name, previous);
+      return stampOriginal(finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name, previous));
     }
     const summary = typeof parsed?.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 400) : base.summary;
-    return finish({ ...base, lines, summary }, "ai", "", name, previous);
+    return stampOriginal(finish({ ...base, lines, summary, originalLines: lines }, "ai", "", name, previous));
   } catch {
-    return finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name, previous);
+    return stampOriginal(finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name, previous));
   }
 }
 
@@ -771,12 +816,149 @@ function explainTotals(result: { lines: RegroupLine[]; totals: RegroupTotals; hi
   return `The ${result.totals.cbm} CBM is the sum of the regrouped lines, not a second count of the subtotals. ${parts.join("; ")}. Biggest CBM is ${cbm?.desc} at ${cbm?.cbm} CBM. Biggest weight is ${kg?.desc} at ${kg?.kg} kg. Cartons add to ${result.totals.ctns} CTNS and ${result.totals.kg} kg.`;
 }
 
-export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[] }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean } {
+function cleanChatReply(reply: string) {
+  return String(reply || "")
+    .replace(/\s*Past ACD:\s*similar goods were declared around [^.]{0,80}please take note\.?/gi, "")
+    .replace(/\s*Market value note:[^.]{0,220}please take note(?: before declaring FOB)?\.?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function cargoStillPresent(line: RegroupLine, next: RegroupLine[]) {
+  return next.some((candidate) => {
+    if (line.id && candidate.id && line.id === candidate.id) return true;
+    if (line.sourceRows.length && candidate.sourceRows.length && line.sourceRows.some((row) => candidate.sourceRows.includes(row))) return true;
+    if (line.members.length && candidate.members.some((member) => line.members.includes(member))) return true;
+    return nearly(candidate.ctns, line.ctns, 0.01) && nearly(candidate.cbm, line.cbm, 0.05) && nearly(candidate.kg, line.kg, 1) && candidate.ctns > 0;
+  });
+}
+
+export function scannerCargoDropped(current: RegroupLine[], next: RegroupLine[]) {
+  if (!totalsDecreased(totalsOf(current), totalsOf(next))) return [];
+  return current.filter((line) => (line.scannerSensitive || lineIsNeeded(line) || lineIsScannerSensitive(line)) && !cargoStillPresent(line, next));
+}
+
+function parseLineIndex(text: string, lines: RegroupLine[]) {
+  if (/\b(first|1st)\b/i.test(text) || /\b(?:line|item|row)\s*1\b/i.test(text)) return 0;
+  const numbered = text.match(/\b(?:line|item|row)\s*(\d+)\b/i);
+  if (numbered) {
+    const index = Number(numbered[1]) - 1;
+    if (index >= 0 && index < lines.length) return index;
+  }
+  return -1;
+}
+
+function parseRename(text: string, lines: RegroupLine[]) {
+  const named = text.match(/\b(?:call|rename|name|reword)\s+(?:the\s+)?(?:first|1st|line\s*1|item\s*1)\s+(?:item|line|row)?\s*(?:to|as)?\s*["']?(.+?)["']?\s*$/i)
+    || text.match(/\b(?:call|rename|name)\s+(?:the\s+)?(?:line|item|row)\s*(\d+)\s+(?:to|as)?\s*["']?(.+?)["']?\s*$/i)
+    || text.match(/\brename\s+["']?(.+?)["']?\s+(?:to|as)\s+["']?(.+?)["']?\s*$/i);
+  if (!named) return null;
+  if (named.length === 3 && /^\d+$/.test(named[1] || "")) {
+    const index = Number(named[1]) - 1;
+    const desc = String(named[2] || "").trim();
+    return index >= 0 && index < lines.length && desc ? { index, desc } : null;
+  }
+  if (named.length === 3 && named[2] && !/^\d+$/.test(named[1] || "")) {
+    const index = findLine(lines, named[1]);
+    const desc = String(named[2] || "").trim();
+    return index >= 0 && desc ? { index, desc } : null;
+  }
+  const desc = String(named[1] || "").trim();
+  const index = parseLineIndex(text, lines);
+  return desc && index >= 0 ? { index, desc } : (desc ? { index: 0, desc } : null);
+}
+
+function wantsRestore(text: string) {
+  return /\b(restore|put (?:it|them|that) back|re-?add|bring (?:it|them) back|undo(?: the)? remov(?:e|al)|did not say remove|didn't say remove|i did not say remove)\b/i.test(text);
+}
+
+function lastRequestedName(history: ChatTurn[] | undefined, message: string) {
+  const turns = [...(history || []).map((turn) => turn.text), message];
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const parsed = parseRename(turns[i], [{ desc: "x" } as RegroupLine]);
+    if (parsed?.desc) return parsed.desc;
+    const loose = turns[i].match(/\b(?:call|rename|name)\s+(?:the\s+)?(?:first\s+)?(?:item|line)?\s*(.+)$/i);
+    if (loose?.[1] && /machine|accessor|rebar|filling|dispenser/i.test(loose[1])) return loose[1].trim();
+  }
+  return "";
+}
+
+function restoreMissingLines(current: RegroupLine[], original: RegroupLine[]) {
+  if (!original.length) return current;
+  const covered = new Set(current.flatMap((line) => line.sourceRows || []));
+  const missing = original.filter((line) => {
+    if (line.sourceRows.length) return line.sourceRows.some((row) => !covered.has(row));
+    return !cargoStillPresent(line, current);
+  });
+  if (!missing.length) return current;
+  const next = current.map((line, index) => decorate(line, index));
+  for (const line of missing) {
+    const origIndex = original.findIndex((item) => item.id === line.id || (item.sourceRows[0] != null && item.sourceRows[0] === line.sourceRows[0]));
+    next.splice(Math.max(0, Math.min(origIndex < 0 ? next.length : origIndex, next.length)), 0, decorate(line, origIndex < 0 ? next.length : origIndex));
+  }
+  return next.map((line, index) => decorate(line, index));
+}
+
+function combineNamedLines(text: string, lines: RegroupLine[]) {
+  if (!/\b(combine|merge|join)\b/i.test(text) || /combine all|merge all|one line|steel machinery/i.test(text)) return null;
+  const indexes = new Set<number>();
+  const numbered = [...text.matchAll(/\b(?:line|item|row)s?\s*(\d+)\b/gi)].map((match) => Number(match[1]) - 1);
+  numbered.forEach((index) => { if (index >= 0 && index < lines.length) indexes.add(index); });
+  for (const needle of ["rebar", "woodworking", "filling", "cutting", "fuel"]) {
+    if (new RegExp(needle, "i").test(text)) {
+      const index = findLine(lines, needle);
+      if (index >= 0) indexes.add(index);
+    }
+  }
+  if (indexes.size < 2 && /\b(combine|merge)\b.+\band\b/i.test(text) && lines.length >= 2) {
+    indexes.add(0);
+    indexes.add(1);
+  }
+  if (indexes.size < 2) return null;
+  const picked = [...indexes].sort((a, b) => a - b);
+  const group = picked.map((index) => lines[index]);
+  const merged = decorate({
+    desc: group.map((line) => line.desc.replace(/\s*\(\+ .*unnamed cartons?\)/, "")).join(" & "),
+    descCn: [...new Set(group.map((line) => line.descCn).filter(Boolean))].join("，"),
+    hs: group.find((line) => line.hs)?.hs || "",
+    ctns: group.reduce((sum, line) => sum + line.ctns, 0),
+    qty: group.reduce((sum, line) => sum + line.qty, 0),
+    cbm: group.reduce((sum, line) => sum + line.cbm, 0),
+    kg: group.reduce((sum, line) => sum + line.kg, 0),
+    fob: group.reduce((sum, line) => sum + line.fob, 0),
+    members: group.flatMap((line) => line.members.length ? line.members : [line.desc]),
+    unnamedCartons: group.reduce((sum, line) => sum + line.unnamedCartons, 0),
+    sourceRows: group.flatMap((line) => line.sourceRows),
+  }, picked[0]);
+  const next = lines.filter((_, index) => !indexes.has(index));
+  next.splice(picked[0], 0, merged);
+  return next.map((line, index) => decorate(line, index));
+}
+
+function listSummary(lines: RegroupLine[]) {
+  const totals = totalsOf(lines);
+  return lines.length
+    ? `${lines.length} regrouped lines · ${totals.ctns} CTNS · ${totals.cbm} CBM · ${totals.kg} kg`
+    : "No goods rows could be regrouped from this sheet.";
+}
+
+function honestReply(reply: string, before: RegroupLine[], after: RegroupLine[], changed: boolean) {
+  const cleaned = cleanChatReply(reply);
+  if (/customs scanner/i.test(cleaned)) return cleaned;
+  const claimed = /\b(list updated|got it|i(?:'ve| have) (?:updated|combined|renamed|removed|restored)|combined rebar|renamed line)\b/i.test(cleaned);
+  const actuallyChanged = changed || JSON.stringify(before.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`)) !== JSON.stringify(after.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`));
+  if (claimed && !actuallyChanged) {
+    const totals = totalsOf(after);
+    return `The list is unchanged: ${after.length} lines, ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg. Tell me the exact rename, combine, restore or removal you want.`;
+  }
+  return cleaned || reply;
+}
+
+export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[] }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean } {
   const text = message.trim();
   const lower = text.toLowerCase();
   let lines = annotateAcdLines(current.lines.map((line, index) => decorate(line, index)));
-  const valueNotes = lines.map((line) => line.valueNote).filter(Boolean);
-  const withNotes = (reply: string) => valueNotes.length ? `${reply} ${valueNotes.slice(0, 3).join(" ")}` : reply;
+  const original = (current.originalLines?.length ? current.originalLines : current.lines).map((line, index) => decorate(line, index));
 
   if (!text) {
     return { reply: "Tell me what to change — merge a carton, split a machine, set an HS code, or ask why a total looks the way it does.", lines, changed: false };
@@ -785,7 +967,7 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
   const pending = pendingScannerRemoval(current.history);
   const confirmRemove = /\b(confirm\s+remove|confirm\s+removal|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+remove)\b/i.test(text);
   if (confirmRemove && pending) {
-    const index = lines.findIndex((line) => line.desc === pending || line.desc.includes(pending) || pending.includes(line.desc));
+    const index = lines.findIndex((line) => line.desc === pending || line.desc.includes(pending) || pending.includes(line.desc) || line.members.some((member) => pending.toLowerCase().includes(member.toLowerCase())));
     if (index >= 0) {
       const removed = lines[index];
       lines = lines.filter((_, i) => i !== index).map((line, i) => decorate(line, i));
@@ -797,8 +979,48 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
     return { reply: scannerPushback(target.desc), lines, changed: false };
   }
 
+  if (wantsRestore(text) || /gave you a name|combine it/i.test(text)) {
+    const restored = restoreMissingLines(lines, original);
+    const missingIndex = restored.findIndex((line) => !lines.some((currentLine) => currentLine.id === line.id || (line.sourceRows[0] != null && currentLine.sourceRows.includes(line.sourceRows[0]))));
+    const requested = parseRename(text, restored)?.desc || lastRequestedName(current.history, text);
+    const renameIndex = missingIndex >= 0 ? missingIndex : (parseRename(text, restored)?.index ?? 0);
+    if (requested && restored[renameIndex]) {
+      restored[renameIndex] = decorate({ ...restored[renameIndex], desc: requested.replace(/^it\s+/i, "") }, renameIndex);
+    }
+    const changed = JSON.stringify(restored.map((line) => line.desc + line.ctns)) !== JSON.stringify(lines.map((line) => line.desc + line.ctns));
+    const totals = totalsOf(restored);
+    return {
+      reply: changed
+        ? `Restored the missing cargo${requested ? ` and named line ${renameIndex + 1} "${requested.replace(/^it\s+/i, "")}"` : ""}. Totals are back to ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`
+        : `Nothing was missing from the original regrouped list. Totals stay ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`,
+      lines: annotateAcdLines(restored),
+      changed,
+      allowTotalChange: true,
+    };
+  }
+
+  const rename = parseRename(text, lines);
+  if (rename && lines[rename.index] && !/\b(remove|delete|drop|exclude)\b/i.test(text)) {
+    const before = lines[rename.index];
+    lines[rename.index] = decorate({ ...before, desc: rename.desc }, rename.index);
+    return {
+      reply: `Renamed line ${rename.index + 1} to "${rename.desc}". It still carries ${before.ctns} CTNS, ${before.cbm} CBM and ${before.kg} kg, so the shipment totals stay ${current.totals.ctns} CTNS, ${current.totals.cbm} CBM, ${current.totals.kg} kg.`,
+      lines: annotateAcdLines(lines),
+      changed: true,
+    };
+  }
+
+  const combined = combineNamedLines(text, lines);
+  if (combined) {
+    return {
+      reply: `Combined those lines and kept every carton. Totals stay ${totalsOf(combined).ctns} CTNS, ${totalsOf(combined).cbm} CBM, ${totalsOf(combined).kg} kg.`,
+      lines: annotateAcdLines(combined),
+      changed: true,
+    };
+  }
+
   if (/\bwhy\b|\bhow come\b|explain|what(?:'s| is) the (cbm|weight|total)/i.test(text) || /58\.34|18667|440/.test(text)) {
-    return { reply: withNotes(explainTotals({ ...current, lines })), lines, changed: false };
+    return { reply: explainTotals({ ...current, lines }), lines, changed: false };
   }
 
   const hsMatch = text.match(/\b(?:hs|h\.s\.?)\s*([0-9]{4}(?:\.[0-9]{2})?)/i) || text.match(/\b(8413\.11|8462|8465|6804)\b/);
@@ -917,9 +1139,48 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
   };
 }
 
+function compactLines(lines: RegroupLine[]) {
+  return lines.map((line) => ({
+    id: line.id,
+    desc: line.desc,
+    descCn: line.descCn,
+    hs: line.hs,
+    ctns: line.ctns,
+    cbm: line.cbm,
+    kg: line.kg,
+    fob: line.fob,
+    members: line.members,
+    unnamedCartons: line.unnamedCartons,
+    sourceRows: line.sourceRows,
+    scannerSensitive: Boolean(line.scannerSensitive),
+  }));
+}
+
+function fallbackHandled(message: string, fallback: { reply: string; changed: boolean; allowTotalChange?: boolean }) {
+  if (fallback.changed || fallback.allowTotalChange) return true;
+  if (/customs scanner/i.test(fallback.reply)) return true;
+  if (/sum of the regrouped lines/i.test(fallback.reply)) return true;
+  if (/already inside/i.test(fallback.reply)) return true;
+  if (/Nothing was missing from the original/i.test(fallback.reply)) return true;
+  if (wantsRestore(message) || parseRename(message, [{ id: "g1", desc: "x", descCn: "", hs: "", hsHint: "", ctns: 1, qty: 1, cbm: 1, kg: 1, fob: 0, members: [], unnamedCartons: 0, sourceRows: [] }])) return true;
+  return false;
+}
+
+const DISCUSS_SYSTEM = `You are a sharp Mombasa / Kenya Customs clearing agent helping agree an ACD pattern list before filing.
+Read the user's intent carefully: rename, reword, combine, split, restore, HS/FOB advice, scanner risk, or a genuine removal.
+Renaming, rewording, combining or splitting is NEVER a removal. Keep every carton's CTNS, CBM and KG.
+Only treat cargo as removed when the user explicitly asks to remove, drop or exclude it. If those goods are scanner-sensitive, do not drop them until the user says confirm remove.
+If the user says they did not ask to remove something, restore it from originalLines with the exact CTNS, CBM and KG.
+Never claim the list changed unless the returned lines actually changed.
+Answer in crisp human prose. Do not paste Past ACD or Market value note boilerplate; mention a value or scanner risk only when it matters to this question.
+Never invent CTNS, CBM or KG. Keep shipment totals unchanged unless the user explicitly edits a quantity or confirms a removal.
+Reply JSON only: {"reply":"short answer","changed":true,"lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}.
+If the user only asked a question, set changed=false and return the same lines.`;
+
 export async function discussRegroup(input: {
   message: string;
   lines: RegroupLine[];
+  originalLines?: RegroupLine[];
   sheets?: SheetSummary[];
   history?: ChatTurn[];
   file?: string;
@@ -930,6 +1191,7 @@ export async function discussRegroup(input: {
   const env = input.env || process.env;
   const previous = input.previousValues || [];
   const currentLines = annotateAcdLines((input.lines || []).map((line, index) => decorate(line, index)), previous);
+  const originalLines = annotateAcdLines(((input.originalLines?.length ? input.originalLines : currentLines) || []).map((line, index) => decorate(line, index)), previous);
   const current = {
     file: input.file || "packing-list.xlsx",
     messy: true,
@@ -937,55 +1199,77 @@ export async function discussRegroup(input: {
     reasons: [],
     sheets: input.sheets || [],
     lines: currentLines,
+    originalLines,
+    previousValues: previous,
     totals: totalsOf(currentLines),
     highlights: highlightsOf(currentLines),
     printedTotals: null,
     notes: [],
-    summary: "",
-    rawLineCount: currentLines.length,
+    summary: listSummary(currentLines),
+    rawLineCount: originalLines.length || currentLines.length,
     acdLineCount: currentLines.length,
-    consolidationNote: consolidationNote(currentLines.length, currentLines.length),
+    consolidationNote: consolidationNote(originalLines.length || currentLines.length, currentLines.length),
     canProceed: canProceedAcd(currentLines.length),
     maxAcdLines: ACD_LINE_CAP,
     history: input.history || [],
   };
   const fallback = fallbackDiscuss(input.message, current);
   const lockedTotals = current.totals;
+  const originalTotals = totalsOf(originalLines);
   const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false): DiscussResult => {
-    const next = annotateAcdLines(lines.map((line, index) => decorate(line, index)), previous);
+    let next = annotateAcdLines(lines.map((line, index) => decorate(line, index)), previous);
+    if (wantsRestore(input.message) || /gave you a name|combine it/i.test(input.message)) {
+      next = annotateAcdLines(restoreMissingLines(next, originalLines), previous);
+    }
     const totals = totalsOf(next);
-    const totalsOk = allowTotalChange || totalsMatch(totals, lockedTotals);
+    const restoredToOriginal = totalsMatch(totals, originalTotals);
+    const totalsOk = allowTotalChange || restoredToOriginal || totalsMatch(totals, lockedTotals);
     const safe = totalsOk ? next : currentLines;
-    const safeChanged = totalsOk ? changed : false;
-    const notes = safe.map((line) => line.valueNote).filter(Boolean);
-    const spoken = notes.length && !notes.some((note) => reply.includes(note || "")) ? `${reply} ${notes.slice(0, 2).join(" ")}` : reply;
+    const safeChanged = totalsOk ? (changed || JSON.stringify(safe.map((line) => `${line.desc}|${line.ctns}|${line.hs}`)) !== JSON.stringify(currentLines.map((line) => `${line.desc}|${line.ctns}|${line.hs}`))) : false;
+    const spoken = honestReply(reply, currentLines, safe, safeChanged);
     return {
-      ...finish({ ...current, lines: safe, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: spoken }, source, notice, provider, previous),
+      ...finish({ ...current, lines: safe, originalLines, previousValues: previous, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: listSummary(safe) }, source, notice, provider, previous),
       reply: totalsOk ? spoken : `${spoken} I kept the previous quantities because the new list would have changed the shipment totals.`,
       changed: safeChanged,
     };
   };
 
   const provider = detectAiProvider(env);
-  if (!provider) return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null, Boolean(fallback.allowTotalChange));
+  if (!provider || fallbackHandled(input.message, fallback)) {
+    return apply(fallback.lines, fallback.reply, fallback.changed, provider ? "ai" : "no-key", provider ? "" : REGROUP_KEY_MISSING_NOTICE, provider?.name || null, Boolean(fallback.allowTotalChange));
+  }
 
   try {
-    const history = (input.history || []).slice(-12).map((turn) => `${turn.role}: ${turn.text}`).join("\n");
+    const history = (input.history || []).slice(-8).map((turn) => ({ role: turn.role, text: turn.text }));
     const { raw, provider: name } = await callProvider(
-      "You are a lively, concise customs packing-list assistant. Help the user agree a regrouped list before ACD. Never invent CTNS, CBM or KG. Keep shipment totals unchanged unless the user explicitly edits a quantity. Reply JSON only: {\"reply\":\"lively short answer\",\"changed\":true,\"lines\":[{\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0}]}. If the user only asked a question, set changed=false and return the same lines.",
-      JSON.stringify({ message: input.message, history, lines: currentLines, totals: lockedTotals, sheets: input.sheets || [] }),
+      DISCUSS_SYSTEM,
+      JSON.stringify({
+        message: input.message,
+        history,
+        lines: compactLines(currentLines),
+        originalLines: compactLines(originalLines),
+        totals: lockedTotals,
+        originalTotals,
+      }),
       input.fetchImpl || fetch,
       env,
     );
     const parsed = parseJsonObject(raw);
     const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 800) : "";
-    const lines = parsed ? asLines(parsed.lines, currentLines) : null;
+    let lines = parsed ? asLines(parsed.lines, currentLines) : null;
     if (!reply || !lines) return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI reply could not be read, so the built-in assistant answered.", name, Boolean(fallback.allowTotalChange));
-    const dropped = currentLines.filter((line) => (line.scannerSensitive || lineIsNeeded(line)) && !lines.some((next) => next.desc === line.desc || next.members.includes(line.desc)));
+    if (wantsRestore(input.message)) lines = restoreMissingLines(lines, originalLines);
+    const dropped = scannerCargoDropped(currentLines, lines);
+    const explicitRemove = /\b(remove|delete|drop|exclude|leave\s*out|take\s*off|confirm\s+remove)\b/i.test(input.message);
     if (dropped.length && !/\bconfirm\s+remove\b/i.test(input.message)) {
       return apply(currentLines, scannerPushback(dropped[0].desc), false, "ai", "", name);
     }
-    return apply(lines, reply, Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((l) => l.desc + l.hs)) !== JSON.stringify(currentLines.map((l) => l.desc + l.hs)), "ai", "", name, Boolean(fallback.allowTotalChange));
+    if (explicitRemove && dropped.length === 0 && scannerRemovalTarget(input.message, currentLines) && !/\bconfirm\s+remove\b/i.test(input.message)) {
+      const target = scannerRemovalTarget(input.message, currentLines);
+      if (target) return apply(currentLines, scannerPushback(target.desc), false, "ai", "", name);
+    }
+    const changed = Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((line) => line.desc + line.hs)) !== JSON.stringify(currentLines.map((line) => line.desc + line.hs));
+    return apply(lines, reply, changed, "ai", "", name, Boolean(fallback.allowTotalChange) || wantsRestore(input.message) || /\bconfirm\s+remove\b/i.test(input.message));
   } catch {
     return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI service could not be reached, so the built-in assistant answered.", provider.name, Boolean(fallback.allowTotalChange));
   }
