@@ -12,7 +12,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
   const [trucks, drivers, trips] = await Promise.all([
     prisma.truck.findMany({ orderBy: { registration: "asc" } }),
     prisma.driver.findMany({ orderBy: { name: "asc" } }),
-    prisma.trip.findMany({ include: { bl: true, truck: true, driver: true }, take: 40 }),
+    prisma.trip.findMany({ where: { deletedAt: null }, include: { bl: true, truck: true, driver: true }, take: 40 }),
   ]);
   return (
     <>

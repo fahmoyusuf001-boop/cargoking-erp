@@ -55,6 +55,7 @@ import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
 import { fuelCargoType, looseBlKey } from "@/lib/fuel-records";
 import { saveUpload } from "@/server/stored-files";
 import { getSettings } from "@/server/queries";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 
 function day(value: string | null | undefined): Date | null {
   const text = (value || "").slice(0, 10);
@@ -84,7 +85,7 @@ export async function tripStatementLines(blIds: string[]) {
   const grouped = new Map<string, { label: string; amount: number; currency: "KSH"; ksh: number; invoiceRef?: string; sideBySide?: string }[]>();
   if (!blIds.length) return grouped;
   const trips = await prisma.trip.findMany({
-    where: { blId: { in: blIds }, extraTransport: { gt: 0 } },
+    where: { blId: { in: blIds }, extraTransport: { gt: 0 }, ...ACTIVE_TRIP },
     include: { container: true },
   });
   for (const trip of trips) {
@@ -105,7 +106,7 @@ export async function tripStatementLines(blIds: string[]) {
 export async function listTrucks(type?: string) {
   const trucks = await prisma.truck.findMany({
     where: type && type !== "ALL" ? { truckType: { equals: type, mode: "insensitive" } } : {},
-    include: { driver: true, trips: { where: { open: true }, select: { id: true } } },
+    include: { driver: true, trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } },
     orderBy: { registration: "asc" },
   });
   return trucks;
@@ -229,7 +230,7 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
 async function containerCatalog() {
   const rows = await prisma.container.findMany({
     include: {
-      bl: { include: { consignee: true, containers: true, trips: { select: { containerId: true } } } },
+      bl: { include: { consignee: true, containers: true, trips: { where: ACTIVE_TRIP, select: { containerId: true } } } },
     },
   });
   return rows.map((container) => {
@@ -265,7 +266,7 @@ export async function listUnrecordedTrips() {
       consignee: true,
       accounting: { select: { containerCount: true } },
       containers: { orderBy: { number: "asc" } },
-      trips: { include: { truck: true, container: true } },
+      trips: { where: ACTIVE_TRIP, include: { truck: true, container: true } },
     },
     orderBy: { blNumber: "asc" },
   });
@@ -300,7 +301,7 @@ export async function unrecordedTripCount() {
 
 export async function tripFormData() {
   const [trucks, catalog] = await Promise.all([
-    prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true }, select: { id: true } } }, orderBy: { registration: "asc" } }),
+    prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } }, orderBy: { registration: "asc" } }),
     containerCatalog(),
   ]);
   return {
@@ -340,12 +341,12 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   if (!containerShapeOk(number)) throw new OfficeError(CONTAINER_MISSING);
   const matches = (await containerCatalog()).filter((row) => row.number === number);
   if (!matches.length) throw new OfficeError(CONTAINER_MISSING);
-  const taken = await prisma.trip.findMany({ where: { containerId: { in: matches.map((row) => row.id) } }, select: { containerId: true } });
+  const taken = await prisma.trip.findMany({ where: { containerId: { in: matches.map((row) => row.id) }, ...ACTIVE_TRIP }, select: { containerId: true } });
   const takenIds = new Set(taken.map((row) => row.containerId));
   const container = matches.find((row) => !takenIds.has(row.id));
   if (!container) throw new OfficeError(CONTAINER_DUPLICATE);
   const plate = (input.truck || "").replace(/\s+/g, "").toUpperCase();
-  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true }, select: { id: true } } } });
+  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } } });
   if (!truck) throw new OfficeError(TRUCK_MISSING);
   if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
   const destination = displayCity(text(input, "destination"));
@@ -429,7 +430,7 @@ async function recordLooseTrip(actor: Principal, input: Record<string, string>, 
   const bl = looseBls.find((row) => looseBlKey(row.blNumber) === looseBlKey(blNumber));
   if (!bl) throw new OfficeError("Record this Loose Cargo BL in Updates before recording the trip.");
   const plate = (input.truck || "").replace(/\s+/g, "").toUpperCase();
-  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true }, select: { id: true } } } });
+  const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } } });
   if (!truck) throw new OfficeError(TRUCK_MISSING);
   if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
   const destination = displayCity(text(input, "destination"));
@@ -559,7 +560,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
   const from = new Date(`${key}-01T00:00:00.000Z`);
   const to = new Date(`${key}-${String(last).padStart(2, "0")}T23:59:59.999Z`);
   const trips = await prisma.trip.findMany({
-    where: { loadingDate: { gte: from, lte: to } },
+    where: { loadingDate: { gte: from, lte: to }, ...ACTIVE_TRIP },
     include: { bl: { include: { consignee: true, containers: { select: { size: true, containerType: true } } } }, container: true, truck: { include: { driver: true } }, driver: true, payments: { include: { paidBy: { select: { name: true } }, batch: true } } },
     orderBy: { loadingDate: "asc" },
   });
@@ -669,7 +670,7 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
   if (proofIssues.length) throw new OfficeError(proofIssues[0]);
   const mode = (input.mode || "").toUpperCase();
   const trips = await prisma.trip.findMany({
-    where: { id: { in: unique } },
+    where: { id: { in: unique }, ...ACTIVE_TRIP },
     include: { payments: true, container: true, truck: true, bl: { select: { blNumber: true } } },
   });
   if (trips.length !== unique.length) throw new OfficeError("A selected trip was not found", 404);
@@ -761,7 +762,7 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, truck: true, container: true } });
-  if (!trip) throw new OfficeError("Trip not found", 404);
+  if (!trip || trip.deletedAt) throw new OfficeError("Trip not found", 404);
   const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
   if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
   const nairobi = isNairobiDestination(trip.destinationName);
@@ -823,7 +824,7 @@ export async function applyPumpFuel(actor: Principal, tripId: string) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, container: true, truck: true, bl: { select: { blNumber: true } } } });
-  if (!trip) throw new OfficeError("Trip not found", 404);
+  if (!trip || trip.deletedAt) throw new OfficeError("Trip not found", 404);
   const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
   if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
   const pump = await pumpForTrip(trip);
@@ -847,15 +848,15 @@ async function assertTripEirs(trips: { containerId: string | null; cargoType?: s
 export async function closeTrip(actor: Principal, tripId: string) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
-  const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true } });
-  if (!trip) throw new OfficeError("Trip not found", 404);
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, select: { id: true, deletedAt: true } });
+  if (!trip || trip.deletedAt) throw new OfficeError("Trip not found", 404);
   await prisma.trip.update({ where: { id: tripId }, data: { open: false, status: "DELIVERED", closedAt: new Date() } });
 }
 
 export async function requestFuelChange(actor: Principal, tripId: string, input: Record<string, string>) {
   assertTransport(actor);
   const trip = await prisma.trip.findUnique({ where: { id: tripId } });
-  if (!trip) throw new OfficeError("Trip not found", 404);
+  if (!trip || trip.deletedAt) throw new OfficeError("Trip not found", 404);
   const litres = num(input.fuelLitres);
   const price = num(input.fuelPrice);
   const receipt = text(input, "fuelReceipt");
@@ -890,7 +891,8 @@ async function applyFuel(tripId: string, pending: { litres: number; price: numbe
 export async function decideFuel(actor: Principal, tripId: string, approve: boolean) {
   if (!isAdmin(actor)) throw new OfficeError("A manager has to approve a fuel change", 403);
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { truck: true } });
-  if (!trip?.fuelPending) throw new OfficeError("There is no fuel change waiting");
+  if (!trip || trip.deletedAt) throw new OfficeError("Trip not found", 404);
+  if (!trip.fuelPending) throw new OfficeError("There is no fuel change waiting");
   if (!approve) {
     await prisma.trip.update({ where: { id: tripId }, data: { fuelPending: Prisma.DbNull } });
     return;
@@ -902,8 +904,8 @@ export async function decideFuel(actor: Principal, tripId: string, approve: bool
 
 export async function syncTransportAlerts() {
   const bls = await prisma.billOfLading.findMany({
-    where: { trips: { some: { containerId: { not: null } } }, cargoType: "CONTAINERISED" },
-    include: { consignee: true, containers: true, trips: true },
+    where: { trips: { some: { containerId: { not: null }, ...ACTIVE_TRIP } }, cargoType: "CONTAINERISED" },
+    include: { consignee: true, containers: true, trips: { where: ACTIVE_TRIP } },
   });
   const today = nairobiToday();
   for (const bl of bls) {
@@ -979,7 +981,7 @@ export async function emptyBoard(actor: Principal) {
     where: {
       cargoType: "CONTAINERISED",
       OR: [
-        { trips: { some: {} } },
+        { trips: { some: ACTIVE_TRIP } },
         { containers: { some: { emptyReturn: { isNot: null } } } },
         { payments: { some: { kind: "DO", status: "APPROVED" } } },
       ],
@@ -988,9 +990,9 @@ export async function emptyBoard(actor: Principal) {
       consignee: true,
       shippingLine: true,
       doRecord: true,
-      containers: { include: { emptyReturn: true, trips: { include: { truck: true, driver: true } } } },
+      containers: { include: { emptyReturn: true, trips: { where: ACTIVE_TRIP, include: { truck: true, driver: true } } } },
       attachments: true,
-      trips: true,
+      trips: { where: ACTIVE_TRIP },
     },
     orderBy: { blNumber: "asc" },
   });
@@ -1164,7 +1166,7 @@ export async function saveEmptyDrop(actor: Principal, input: Record<string, stri
       dropConfirmed: Boolean(dropped),
     },
   });
-  if (dropped) await prisma.trip.updateMany({ where: { containerId: container.id, open: true }, data: { open: false, status: "DELIVERED", closedAt: new Date() } });
+  if (dropped) await prisma.trip.updateMany({ where: { containerId: container.id, open: true, ...ACTIVE_TRIP }, data: { open: false, status: "DELIVERED", closedAt: new Date() } });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Container", entityId: container.id, blId: container.blId, module: "EMPTY", summary: dropped ? `Empty dropped for ${container.number}` : `Empty details saved for ${container.number}` });
 }
 
@@ -1275,9 +1277,9 @@ export async function globalFind(query: string) {
     },
     include: {
       consignee: true,
-      containers: { include: { emptyReturn: true, trips: { include: { truck: true, driver: true } } } },
+      containers: { include: { emptyReturn: true, trips: { where: ACTIVE_TRIP, include: { truck: true, driver: true } } } },
       attachments: true,
-      trips: { include: { truck: true, container: true } },
+      trips: { where: ACTIVE_TRIP, include: { truck: true, container: true } },
       doRecord: true,
     },
     take: 30,

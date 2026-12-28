@@ -14,7 +14,7 @@ export const blInclude = {
   vesselArrivedBy: { select: { name: true } },
   containers: { include: { guarantee: true }, orderBy: { number: "asc" as const } },
   looseLines: true,
-  trips: { include: { truck: true, driver: true } },
+  trips: { where: { deletedAt: null }, include: { truck: true, driver: true } },
   charges: true,
   attachments: true,
   guarantees: true,

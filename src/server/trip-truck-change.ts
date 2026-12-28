@@ -2,6 +2,7 @@ import { writeAudit } from "@/lib/audit";
 import { fuelContainerKey } from "@/lib/fuel-records";
 import { canChangeTripTruck, canDecideTripTruckChange, canRequestTripTruckChange, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 import { truckOwnerName } from "@/lib/transport";
 import {
   DUPLICATE_PENDING,
@@ -49,7 +50,9 @@ const tripInclude = {
 type LoadedTrip = NonNullable<Awaited<ReturnType<typeof loadTrip>>>;
 
 async function loadTrip(tripId: string) {
-  return prisma.trip.findUnique({ where: { id: tripId }, include: tripInclude });
+  const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: tripInclude });
+  if (trip?.deletedAt) return null;
+  return trip;
 }
 
 async function fieldLoadingForTrip(trip: { blId: string; container?: { number: string } | null; cargoType?: string | null }): Promise<FieldLoadingSide> {
@@ -98,7 +101,7 @@ async function fuelLinkForTrip(trip: LoadedTrip): Promise<FuelLink> {
 
 async function openTripOnTruck(truckId: string, exceptTripId: string) {
   return prisma.trip.findFirst({
-    where: { truckId, open: true, id: { not: exceptTripId } },
+    where: { truckId, open: true, id: { not: exceptTripId }, ...ACTIVE_TRIP },
     include: { container: { select: { number: true } }, bl: { select: { blNumber: true } } },
   });
 }
@@ -209,7 +212,7 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
     prisma.tripTruckChange.findFirst({ where: { tripId: trip.id, status: "PENDING" }, select: { id: true } }),
     prisma.truck.findMany({
       where: { status: { not: "INACTIVE" } },
-      include: { driver: true, trips: { where: { open: true }, select: { id: true } } },
+      include: { driver: true, trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } },
       orderBy: { registration: "asc" },
     }),
     prisma.driver.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),

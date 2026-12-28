@@ -7,6 +7,7 @@ import { DEFAULT_DROP_DAYS, detentionBill, emptyReturnLabel, netOwed, truckOwner
 import { creditsForBls, listStatements } from "@/server/flow-store";
 import { getSettings } from "@/server/queries";
 import { monthlyTrips } from "@/server/transport-store";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 
 export type ReportSheet = {
   name: string;
@@ -35,7 +36,7 @@ async function tripRows(month: string, status: "unpaid" | "paid") {
 async function carriedUnpaid(monthKey: string) {
   const from = new Date(`${monthKey}-01T00:00:00.000Z`);
   const trips = await prisma.trip.findMany({
-    where: { loadingDate: { lt: from } },
+    where: { loadingDate: { lt: from }, ...ACTIVE_TRIP },
     include: { bl: { include: { containers: { select: { size: true, containerType: true } } } }, container: true, truck: true, payments: true },
     orderBy: { loadingDate: "asc" },
   });
@@ -209,7 +210,7 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
     const containers = await prisma.container.findMany({
       include: {
         emptyReturn: true,
-        trips: { orderBy: { loadingDate: "asc" }, take: 1 },
+        trips: { where: ACTIVE_TRIP, orderBy: { loadingDate: "asc" }, take: 1 },
         bl: { select: { blNumber: true, officeClient: true, officeClientOther: true, dangerousCargo: true, gateInDate: true, accounting: { select: { portCfs: true } }, containers: { select: { containerType: true } }, attachments: { select: { slotKey: true, superseded: true, missingNote: true } } } },
       },
       orderBy: { number: "asc" },

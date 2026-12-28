@@ -50,7 +50,7 @@ export async function loadProfit(actor: Principal, query: { client?: string; mon
     },
     orderBy: { blNumber: "asc" },
   });
-  const tripExtras = await prisma.trip.findMany({ where: { blId: { in: rows.map((bl) => bl.id) }, extraTransport: { gt: 0 } }, include: { container: true } });
+  const tripExtras = await prisma.trip.findMany({ where: { blId: { in: rows.map((bl) => bl.id) }, extraTransport: { gt: 0 }, deletedAt: null }, include: { container: true } });
   const clients = [...new Set(rows.map((bl) => clientLabel(bl.officeClient, bl.officeClientOther) || "—"))].sort();
   const bills: ProfitBill[] = [];
   for (const bl of rows) {

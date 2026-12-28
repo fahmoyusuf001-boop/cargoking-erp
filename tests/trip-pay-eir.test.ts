@@ -99,7 +99,7 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.fuelRecord.findMany).mockResolvedValueOnce([{ litres: 300, pricePerLitre: 185.5, totalCost: 55650, truckNumber: "KAA1", fuelingDate: "2026-12-20" }] as never);
     await expect(recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000", fuelPaid: "no" })).rejects.toMatchObject({ status: 400 });
     expect(prisma.truck.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      include: { trips: { where: { open: true }, select: { id: true } } },
+      include: { trips: { where: { open: true, deletedAt: null }, select: { id: true } } },
     }));
     expect(prisma.trip.create).toHaveBeenCalled();
   });

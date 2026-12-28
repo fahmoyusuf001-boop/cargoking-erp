@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 import { nairobiToday } from "@/lib/dates";
 import {
   DISCOUNT_REVIEW_LOCK,
@@ -145,6 +146,7 @@ export async function approvedDiscount(companyName: string, cycleStart = epraCyc
 
 async function withTripStatus(records: FuelRecordView[]): Promise<FuelRecordView[]> {
   const trips = await prisma.trip.findMany({
+    where: ACTIVE_TRIP,
     select: {
       cargoType: true,
       container: { select: { number: true } },
@@ -335,7 +337,7 @@ async function repriceCurrentCycle(companyName: string, basePrice: number, disco
 async function syncTripPumpFuel(containerKeys: string[]) {
   if (!containerKeys.length) return;
   const trips = await prisma.trip.findMany({
-    where: { fuelPaid: true, container: { number: { not: "" } } },
+    where: { fuelPaid: true, container: { number: { not: "" } }, ...ACTIVE_TRIP },
     include: { container: true, payments: true },
   });
   for (const trip of trips) {

@@ -367,6 +367,22 @@ export function canDecideTripTruckChange(user: { email?: string | null; roleKeys
   return canChangeTripTruck(user);
 }
 
+/** Admin, Super Admin and Owner can delete an unpaid trip immediately. */
+export function canDeleteTrip(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  return canChangeTripTruck(user);
+}
+
+/** Transport staff who can record trips may request a trip delete. Admins delete directly. */
+export function canRequestTripDelete(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user || canDeleteTrip(user)) return false;
+  return can(user as Principal, "TRANSPORT", "edit");
+}
+
+/** Only Admin, Super Admin and Owner can approve or reject a trip delete request. */
+export function canDecideTripDelete(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  return canDeleteTrip(user);
+}
+
 /** Only Admin and Super Admin can edit a saved Field Loading record, including truck owner details and driver numbers. */
 export function canEditFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
   return canUndoFieldLoading(user);

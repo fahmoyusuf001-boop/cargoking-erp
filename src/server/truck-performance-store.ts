@@ -18,6 +18,7 @@ import {
   type FleetCompany,
 } from "@/lib/truck-performance";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 import { OfficeError } from "@/server/office-store";
 import { writeAudit } from "@/lib/audit";
 
@@ -29,7 +30,7 @@ export async function openTripsForPlate(query: string) {
   const needle = query.trim();
   if (!needle) return [];
   const trips = await prisma.trip.findMany({
-    where: { open: true, truckId: { not: null } },
+    where: { open: true, truckId: { not: null }, ...ACTIVE_TRIP },
     include: { truck: true, container: true, bl: { include: { containers: { select: { size: true, containerType: true } } } } },
     orderBy: { loadingDate: "desc" },
   });
@@ -74,7 +75,7 @@ export async function truckPerformance(input: { tab?: string; week?: string; mon
   const truckIds = fleet.map((row) => row.truck.id);
   const trips = truckIds.length
     ? await prisma.trip.findMany({
-      where: { truckId: { in: truckIds } },
+      where: { truckId: { in: truckIds }, ...ACTIVE_TRIP },
       include: { container: true, bl: true },
       orderBy: { loadingDate: "desc" },
     })

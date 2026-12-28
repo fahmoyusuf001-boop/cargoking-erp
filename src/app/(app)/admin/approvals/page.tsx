@@ -9,6 +9,7 @@ import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
 import { listPendingTripTruckChanges } from "@/server/trip-truck-change";
+import { listPendingTripDeletes } from "@/server/trip-delete";
 import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -18,6 +19,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const query = await searchParams;
   const waiting = (await listPeople()).filter((person) => isWaitingSignup(person) && person.requestedRoleKey !== "CLIENT");
   const truckChanges = await listPendingTripTruckChanges();
+  const tripDeletes = await listPendingTripDeletes();
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
@@ -89,6 +91,41 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           </article>
         ))}
         {truckChanges.length === 0 ? <p className="muted">No truck change requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Trip delete requests</h2>
+        <p className="muted">Transport staff can ask to delete a wrongly recorded unpaid trip. Approving removes it from live lists so the same container can be recorded again. Fuel records stay on the container. Paid trips stay blocked.</p>
+        {tripDeletes.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.container}</b> · {row.blNumber}</p>
+            <p>Truck <b>{row.truckPlate || "—"}</b> · {row.truckOwner || "No owner recorded"}</p>
+            <p className="muted">Loaded {row.loadedOn}{row.baseRate != null ? ` · Base KSh ${row.baseRate.toLocaleString("en-KE")}` : ""}</p>
+            {row.fuel.linked ? <p className="warn">Fuel is linked to this trip{row.fuel.fuelTotal > 0 ? ` (KSh ${row.fuel.fuelTotal.toLocaleString("en-KE")})` : ""}{row.fuel.records.length ? ` · ${row.fuel.records.length} fuel record${row.fuel.records.length === 1 ? "" : "s"}` : ""}{row.fuel.fuelPending ? " · waiting for a manager" : ""}. Approving keeps the fuel record on the container so Record trip can fetch it again.</p> : null}
+            {row.paid ? <p className="flash bad">This trip now has a payment. Approval is blocked.</p> : null}
+            {row.deleted ? <p className="flash bad">This trip is already deleted.</p> : null}
+            <p>Requested by {row.requester} · {formatNairobiDateTime(row.requestedAt)}</p>
+            <p>Reason: {row.reason}</p>
+            {row.paid || row.deleted ? null : (
+              <div className="row">
+                <form action="/api/admin/trip-delete" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="APPROVE" />
+                  {row.fuel.linked ? (
+                    <label><input type="checkbox" name="confirmFuel" value="yes" required /> Confirm linked fuel stays on the container</label>
+                  ) : null}
+                  <button className="btn" type="submit">Approve</button>
+                </form>
+                <form action="/api/admin/trip-delete" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="REJECT" />
+                  <label className="field">Rejection note<input name="decisionNote" placeholder="Optional" /></label>
+                  <button className="btn secondary" type="submit">Reject</button>
+                </form>
+              </div>
+            )}
+          </article>
+        ))}
+        {tripDeletes.length === 0 ? <p className="muted">No trip delete requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Waiting accounts</h2>

@@ -5,6 +5,7 @@ import { DocLink } from "@/components/file-link";
 import { EMPTY_NOT_RETURNED, emptyReturnLabel, paymentProofIssues, tripAmountIssue, tripEirReady } from "@/lib/transport";
 import { tripPrintHref, tripPrintLabel } from "@/lib/transport-print";
 import { TripTruckChangeButton } from "@/components/trip-truck-change";
+import { TripDeleteButton } from "@/components/trip-delete";
 
 export type PayableTrip = {
   id: string;
@@ -33,13 +34,14 @@ export type PayableTrip = {
   cargoType?: string | null;
   hasPayment?: boolean;
   pendingTruckChange?: boolean;
+  pendingTripDelete?: boolean;
 };
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, canRequestTruckChange, back, today, printHref }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; canChangeTruck?: boolean; canRequestTruckChange?: boolean; back: string; today: string; printHref?: string }) {
+export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, canRequestTruckChange, canDeleteTrip, canRequestTripDelete, back, today, printHref }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; canChangeTruck?: boolean; canRequestTruckChange?: boolean; canDeleteTrip?: boolean; canRequestTripDelete?: boolean; back: string; today: string; printHref?: string }) {
   const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row) && !row.pumpFuelBlock);
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState("");
@@ -103,6 +105,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
                 <td>
                   {row.truckLabel}
                   {row.pendingTruckChange ? <span className="pill amber" style={{ display: "block", marginTop: 4 }}>Truck change pending</span> : null}
+                  {row.pendingTripDelete ? <span className="pill amber" style={{ display: "block", marginTop: 4 }}>Delete pending</span> : null}
                 </td>
                 <td>
                   {row.container}{row.fuelBadge ? <span className="pill green"> {row.fuelBadge}</span> : null}
@@ -177,6 +180,17 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
                         back={back}
                         mode={canChangeTruck ? "change" : "request"}
                         pending={row.pendingTruckChange}
+                        paid={row.paid || row.hasPayment}
+                      />
+                    </div>
+                  ) : null}
+                  {!row.paid && !row.hasPayment && editing !== row.id && (canDeleteTrip || canRequestTripDelete) ? (
+                    <div style={{ marginTop: 4 }}>
+                      <TripDeleteButton
+                        tripId={row.id}
+                        back={back}
+                        mode={canDeleteTrip ? "delete" : "request"}
+                        pending={row.pendingTripDelete}
                         paid={row.paid || row.hasPayment}
                       />
                     </div>

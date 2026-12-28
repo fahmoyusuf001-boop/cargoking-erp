@@ -5,6 +5,7 @@ import { writeAudit } from "@/lib/audit";
 import { fieldTripMismatch, isOtherTruck, plateKey, undoLoadingIssue, type FieldTripSide } from "@/lib/field-loading";
 import { normaliseContainer } from "@/lib/transport";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_TRIP } from "@/lib/active-trip";
 import { OfficeError } from "@/server/office-store";
 
 export type FieldCheckLine = {
@@ -47,7 +48,7 @@ export async function listFieldChecks(): Promise<FieldCheckLine[]> {
     orderBy: { confirmedAt: "desc" },
   });
   const trips = await prisma.trip.findMany({
-    where: { blId: { in: loads.map((load) => load.blId) } },
+    where: { blId: { in: loads.map((load) => load.blId) }, ...ACTIVE_TRIP },
     include: { container: { select: { number: true } }, truck: { select: { registration: true } } },
   });
   const tripsByBl = new Map<string, FieldTripSide[]>();
