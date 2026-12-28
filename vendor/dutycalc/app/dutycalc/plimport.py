@@ -15,14 +15,14 @@ SYN = {
     "desc_en": [(r"english\s*(description|name)|en\s*name|英文名称|英文品名", 9),
                 (r"descrip|decription|product\s*name|name\s*of\s*goods|description\s*of\s*goods|commodity|com\s*modity|goods|item\s*name|specification", 6),
                 (r"^name$|\bname\b", 4)],
-    "desc_cn": [(r"中文名称|品名|名称|货物名称|产品名称|物品名|报关品名|货\s*名|产品归类总货名|明细商品名称", 7)],
+    "desc_cn": [(r"中文名称|品名|名称|货物名称|商品名称|材料名称|产品名称|物品名|报关品名|货\s*名|产品归类总货名|明细商品名称", 7)],
     "hs": [(r"h\.?\s?s\.?\s*code|hs编码|商品编码|海关编码|\bhs\b|^hs$", 9), (r"^编码$|^code$|tariff", 5)],
     "qty": [(r"q'?\.?ty|quantity|数量|单品件数|ge\.?quantity|订单数量", 8), (r"来货|^pcs$|\bpcs\b|求和项:数量", 5)],
     "unit": [(r"^unit$|单位|^unit\s+unit$|measurement\s*unit", 6)],
-    "pkgs": [(r"ctns?|carton|箱数|总件数|件数|packages?|pkgs?|包装后|roll|coils?\)?$", 6)],
+    "pkgs": [(r"ctns?|carton|箱数|总件数|件数|包数|packages?|pkgs?|包装后|roll|coils?\)?$", 6)],
     "nw": [(r"t\s*n\s*w|n\.?\s?w|net\s*weight|净重|总净重", 7)],
-    "gw": [(r"g\.?\s?w|gross|毛重|总毛重", 9), (r"总重量|^kgs?$|\bkgs\b|重量|weight|^wt$|t'?w|求和项:重量", 6)],
-    "cbm": [(r"cbm|volume|volumn|meas|体积|立方|m3|m³", 8)],
+    "gw": [(r"g\.?\s?w|gross|毛重|总毛重|总重量", 9), (r"^kgs?$|\bkgs\b|重量|件重量|单重|weight|^wt$|t'?w|求和项:重量", 6)],
+    "cbm": [(r"cbm|volume|volumn|meas|总体积|体积|方数|立方|m3|m³", 8)],
     "unit_price": [(r"unit\s*price|u'?\.?\s*price|单价|price", 7)],
     "amount": [(r"amount|total\s*price|总价|金额|total\s*value|货值|total\s*\(usd\)|总计|总值", 8),
                (r"^usd$|美金|^rmb$|人民币|fob.*usd", 6)],
@@ -361,6 +361,16 @@ def extract_items(grid, hdr, cols):
                 block_w += w * wmult
                 it["_cont"] = it.get("_cont", 0) + 1
             continue
+        packed = any((vals[field] or 0) > 0 for field in ("pkgs", "gw", "nw", "cbm"))
+        prev_packed = bool(items) and any((items[-1].get(field) or 0) > 0 for field in ("pkgs", "gw", "nw", "cbm"))
+        if desc and prev_packed and not packed:
+            prev = items[-1]
+            extra = desc_en or desc_cn
+            if extra and extra not in (prev.get("desc") or ""):
+                prev["desc"] = ((prev.get("desc") or "") + ", " + extra).strip(", ")
+            if desc_cn:
+                prev["desc_cn"] = ((prev.get("desc_cn") or "") + "，" + desc_cn).strip("，")
+            continue
         if not any(v is not None for v in vals.values()):
             if desc and re.search(r"[A-Za-z\u4e00-\u9fff]", desc):
                 unparsed.append(desc[:70])
@@ -370,9 +380,9 @@ def extract_items(grid, hdr, cols):
         for f in NUM_FIELDS:
             it[f] = vals[f] * (wmult if f in ("gw", "nw") and vals[f] is not None else 1) if vals[f] is not None else None
         it["_last_cbm"] = vals["cbm"]
-        if it["amount"] is None and it["unit_price"] is not None and it["qty"]:
+        if it["amount"] is None and it["unit_price"] is not None and it["qty"] and it["unit_price"] > 0:
             it["amount"] = it["unit_price"] * it["qty"]
-        if it["amount"] is None or it["amount"] <= 0:
+        if (it["amount"] is None or it["amount"] <= 0) and not (it.get("gw") or it.get("nw") or it.get("cbm") or it.get("pkgs")):
             unparsed.append((desc or rowtxt)[:70])
             continue
         items.append(it)

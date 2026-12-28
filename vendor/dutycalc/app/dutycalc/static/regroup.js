@@ -20,16 +20,35 @@
   function panel() { return $("#regroupPanel"); }
   function statusEl() { return loose ? $("#lImpStatus") : $("#impStatus"); }
 
+  const CLIENT_TIMEOUT_MS = 65000;
+  function hideImportCheck() {
+    const check = $("#importCheck");
+    if (check) { check.classList.add("hidden"); check.innerHTML = ""; }
+  }
+  async function fetchWithTimeout(url, options) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } catch (error) {
+      if (error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+        throw new Error("This packing-list request timed out. The list was not left spinning. Try again in a moment.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function postForm(url, file) {
     const fd = new FormData();
     fd.append("file", file);
-    const response = await fetch(url, { method: "POST", body: fd, headers: { accept: "application/json" } });
+    const response = await fetchWithTimeout(url, { method: "POST", body: fd, headers: { accept: "application/json" } });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not regroup this packing list");
     return data;
   }
   async function postJson(url, body) {
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+    const response = await fetchWithTimeout(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not discuss this packing list");
     return data;
@@ -134,7 +153,13 @@
     if (!file) throw new Error("Upload a packing list first");
     lastFile = file;
     if (statusEl()) statusEl().textContent = "Regrouping packing list…";
-    result = await postForm("/api/customs/packing-regroup", file);
+    try {
+      result = await postForm("/api/customs/packing-regroup", file);
+    } catch (error) {
+      if (statusEl()) statusEl().textContent = error.message || "Could not regroup this packing list";
+      throw error;
+    }
+    hideImportCheck();
     originalLines = clone(result.originalLines || result.lines || []);
     originalSnapshot = clone(result);
     previousValues = clone(result.previousValues || []);

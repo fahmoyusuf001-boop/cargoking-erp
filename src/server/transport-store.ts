@@ -974,6 +974,116 @@ type EmptyContainer = {
 
 export async function emptyBoard(actor: Principal) {
   assertEmpty(actor);
+  const { rows, freeDays, depots } = await loadEmptyRows();
+  const alerts = await prisma.officeAlert.findMany({ where: { module: "EMPTY" }, include: { bl: { include: { consignee: true } } }, orderBy: { createdAt: "desc" } });
+  return {
+    fresh: rows.filter((row) => !row.allDropped),
+    confirmed: rows.filter((row) => row.allDropped),
+    release: rows.filter((row) => row.allDropped && !row.released),
+    alerts,
+    depots,
+    freeDays,
+    openAlerts: new Set(alerts.filter((alert) => alert.status === "OPEN").map((alert) => alert.blId)),
+  };
+}
+
+type EmptyAlertRow = {
+  id: string;
+  consignee: string;
+  blNumber: string;
+  client: string;
+  guaranteeExpiry: string | null;
+  daysLeft: number | null;
+  containers: EmptyContainer[];
+};
+
+function emptyAlertKey(kind: string, blId: string | null | undefined, containerId: string | null | undefined) {
+  return `${kind}:${blId || ""}:${containerId || ""}`;
+}
+
+export async function syncEmptyAlerts(rows: EmptyAlertRow[], today: string, freeDays: number) {
+  const existing = await prisma.officeAlert.findMany({
+    where: { module: "EMPTY", kind: { in: ["GUARANTEE", "NO_DROP", "DETENTION"] } },
+    orderBy: { createdAt: "desc" },
+  });
+  const latest = new Map<string, (typeof existing)[number]>();
+  for (const alert of existing) {
+    const key = emptyAlertKey(alert.kind, alert.blId, alert.containerId);
+    if (!latest.has(key)) latest.set(key, alert);
+  }
+  const creates: { module: string; kind: string; blId: string; containerId: string; message: string; status: string }[] = [];
+  const updates: { id: string; message: string }[] = [];
+  for (const row of rows) {
+    for (const container of row.containers) {
+      if (row.guaranteeExpiry && !container.hasEir) {
+        const days = row.daysLeft ?? 99;
+        if (days <= 3) {
+          const message = days < 0
+            ? `${row.consignee}, BL ${row.blNumber}: guarantee expired. Upload the EIR for ${container.number}.`
+            : days === 0
+              ? `${row.consignee}, BL ${row.blNumber}: guarantee expires today. Upload the EIR for ${container.number}.`
+              : `${row.consignee}, BL ${row.blNumber}: guarantee expires in ${days} days. Upload the EIR for ${container.number}.`;
+          const found = latest.get(emptyAlertKey("GUARANTEE", row.id, container.id));
+          if (!found) creates.push({ module: "EMPTY", kind: "GUARANTEE", blId: row.id, containerId: container.id, message, status: "OPEN" });
+          else if (found.status === "OPEN" && found.message !== message) updates.push({ id: found.id, message });
+        }
+      }
+      if (container.loadingDate && !container.returned) {
+        const since = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${container.loadingDate}T00:00:00Z`)) / 86400000);
+        if (since >= freeDays) {
+          const message = `${row.consignee}, BL ${row.blNumber}: ${container.number} was loaded and has not been dropped for ${since} days.`;
+          const found = latest.get(emptyAlertKey("NO_DROP", row.id, container.id));
+          if (!found) creates.push({ module: "EMPTY", kind: "NO_DROP", blId: row.id, containerId: container.id, message, status: "OPEN" });
+        }
+      }
+      if (container.detention) {
+        const message = detentionBanner({ container: container.number, client: row.client, size: container.size, days: container.detention.days, rate: container.detention.rate, total: container.detention.total });
+        const found = latest.get(emptyAlertKey("DETENTION", row.id, container.id));
+        if (!found) creates.push({ module: "EMPTY", kind: "DETENTION", blId: row.id, containerId: container.id, message, status: "OPEN" });
+        else if (found.status === "OPEN" && found.message !== message) updates.push({ id: found.id, message });
+      }
+    }
+  }
+  if (creates.length) await prisma.officeAlert.createMany({ data: creates });
+  for (const update of updates) {
+    await prisma.officeAlert.update({ where: { id: update.id }, data: { message: update.message } });
+  }
+  return { created: creates.length, updated: updates.length, lookedUp: existing.length };
+}
+
+async function sendDetentionSms(rows: { containers: EmptyContainer[]; client: string }[], today: string) {
+  const due = rows.flatMap((row) => row.containers.filter((container) => container.detention).map((container) => ({ container, client: row.client })));
+  if (!due.length) return;
+  const recipients = await prisma.smsRecipient.findMany({ where: { active: true } });
+  const keys = due.map((item) => `detention:${item.container.id}`);
+  const previous = await prisma.smsOutbox.findMany({
+    where: { subjectKey: { in: keys }, status: { in: ["SENT", "LOGGED"] } },
+    orderBy: { createdAt: "desc" },
+  });
+  const lastByKey = new Map<string, (typeof previous)[number]>();
+  for (const row of previous) {
+    if (row.subjectKey && !lastByKey.has(row.subjectKey)) lastByKey.set(row.subjectKey, row);
+  }
+  for (const item of due) {
+    const subjectKey = `detention:${item.container.id}`;
+    const last = lastByKey.get(subjectKey);
+    if (!smsDue(last ? isoDate(last.createdAt) : null, today)) continue;
+    const body = smsText(detentionBanner({
+      container: item.container.number,
+      client: item.client,
+      size: item.container.size,
+      days: item.container.detention!.days,
+      rate: item.container.detention!.rate,
+      total: item.container.detention!.total,
+    }));
+    for (const recipient of recipients) {
+      const result = await sendSms({ to: recipient.phone, body });
+      await prisma.smsOutbox.create({ data: { phone: recipient.phone, body, status: result.status, kind: "DETENTION", subjectKey, detail: result.detail } });
+    }
+  }
+}
+
+async function loadEmptyRows() {
   const settings = await getSettings();
   const freeDays = settings.emptyDropDays > 0 ? settings.emptyDropDays : DEFAULT_DROP_DAYS;
   const today = nairobiToday();
@@ -1050,84 +1160,16 @@ export async function emptyBoard(actor: Principal) {
       hasGuarantee: bl.attachments.some((file) => file.slotKey === GUARANTEE_SLOT && !file.superseded && !file.missingNote),
     };
   });
-  await syncEmptyAlerts(rows, today, freeDays);
+  return { rows, today, freeDays, depots };
+}
+
+export async function runEmptyReturnJobs() {
+  const started = Date.now();
+  const { rows, today, freeDays } = await loadEmptyRows();
+  const alerts = await syncEmptyAlerts(rows, today, freeDays);
   await sendDetentionSms(rows, today);
-  const alerts = await prisma.officeAlert.findMany({ where: { module: "EMPTY" }, include: { bl: { include: { consignee: true } } }, orderBy: { createdAt: "desc" } });
-  return {
-    fresh: rows.filter((row) => !row.allDropped),
-    confirmed: rows.filter((row) => row.allDropped),
-    release: rows.filter((row) => row.allDropped && !row.released),
-    alerts,
-    depots,
-    freeDays,
-    openAlerts: new Set(alerts.filter((alert) => alert.status === "OPEN").map((alert) => alert.blId)),
-  };
-}
-
-async function syncEmptyAlerts(rows: {
-  id: string;
-  consignee: string;
-  blNumber: string;
-  client: string;
-  guaranteeExpiry: string | null;
-  daysLeft: number | null;
-  containers: EmptyContainer[];
-}[], today: string, freeDays: number) {
-  void freeDays;
-  for (const row of rows) {
-    for (const container of row.containers) {
-      if (row.guaranteeExpiry && !container.hasEir) {
-        const days = row.daysLeft ?? 99;
-        if (days <= 3) {
-          const message = days < 0
-            ? `${row.consignee}, BL ${row.blNumber}: guarantee expired. Upload the EIR for ${container.number}.`
-            : days === 0
-              ? `${row.consignee}, BL ${row.blNumber}: guarantee expires today. Upload the EIR for ${container.number}.`
-              : `${row.consignee}, BL ${row.blNumber}: guarantee expires in ${days} days. Upload the EIR for ${container.number}.`;
-          const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "GUARANTEE", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
-          if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "GUARANTEE", blId: row.id, containerId: container.id, message, status: "OPEN" } });
-          else if (existing.status === "OPEN" && existing.message !== message) await prisma.officeAlert.update({ where: { id: existing.id }, data: { message } });
-        }
-      }
-      if (container.loadingDate && !container.returned) {
-        const since = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${container.loadingDate}T00:00:00Z`)) / 86400000);
-        if (since >= (row.daysLeft == null ? freeDays : freeDays) && since >= freeDays) {
-          const message = `${row.consignee}, BL ${row.blNumber}: ${container.number} was loaded and has not been dropped for ${since} days.`;
-          const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "NO_DROP", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
-          if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "NO_DROP", blId: row.id, containerId: container.id, message, status: "OPEN" } });
-        }
-      }
-      if (container.detention) {
-        const message = detentionBanner({ container: container.number, client: row.client, size: container.size, days: container.detention.days, rate: container.detention.rate, total: container.detention.total });
-        const existing = await prisma.officeAlert.findFirst({ where: { module: "EMPTY", kind: "DETENTION", blId: row.id, containerId: container.id }, orderBy: { createdAt: "desc" } });
-        if (!existing) await prisma.officeAlert.create({ data: { module: "EMPTY", kind: "DETENTION", blId: row.id, containerId: container.id, message, status: "OPEN" } });
-        else if (existing.status === "OPEN" && existing.message !== message) await prisma.officeAlert.update({ where: { id: existing.id }, data: { message } });
-      }
-    }
-  }
-}
-
-async function sendDetentionSms(rows: { containers: EmptyContainer[]; client: string }[], today: string) {
-  const due = rows.flatMap((row) => row.containers.filter((container) => container.detention).map((container) => ({ container, client: row.client })));
-  if (!due.length) return;
-  const recipients = await prisma.smsRecipient.findMany({ where: { active: true } });
-  for (const item of due) {
-    const subjectKey = `detention:${item.container.id}`;
-    const last = await prisma.smsOutbox.findFirst({ where: { subjectKey, status: { in: ["SENT", "LOGGED"] } }, orderBy: { createdAt: "desc" } });
-    if (!smsDue(last ? isoDate(last.createdAt) : null, today)) continue;
-    const body = smsText(detentionBanner({
-      container: item.container.number,
-      client: item.client,
-      size: item.container.size,
-      days: item.container.detention!.days,
-      rate: item.container.detention!.rate,
-      total: item.container.detention!.total,
-    }));
-    for (const recipient of recipients) {
-      const result = await sendSms({ to: recipient.phone, body });
-      await prisma.smsOutbox.create({ data: { phone: recipient.phone, body, status: result.status, kind: "DETENTION", subjectKey, detail: result.detail } });
-    }
-  }
+  console.info(`empty-return jobs ${Date.now() - started}ms alerts+${alerts.created}/~${alerts.updated}`);
+  return alerts;
 }
 
 export async function saveEmptyDrop(actor: Principal, input: Record<string, string>) {

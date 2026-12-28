@@ -70,7 +70,8 @@ def excel_import_checks(chosen, lines):
     if unparsed:
         checks.append(f"{len(unparsed)} goods row(s) were skipped because the description or amount could not be read: "
                       + "; ".join(unparsed[:3]) + ". Check those rows on the file.")
-    bad = [line.get("desc") or "(no description)" for line in lines if not (line.get("desc") or "").strip() or num(line.get("fob")) <= 0]
+    packing_weights = any(num(line.get("gw")) > 0 or num(line.get("cbm")) > 0 for line in lines)
+    bad = [line.get("desc") or "(no description)" for line in lines if not (line.get("desc") or "").strip() or (num(line.get("fob")) <= 0 and not packing_weights)]
     if bad:
         checks.append("Some imported lines have a missing description or a zero FOB: " + "; ".join(bad[:3]) + ".")
     printed = chosen.get("printed_fob")

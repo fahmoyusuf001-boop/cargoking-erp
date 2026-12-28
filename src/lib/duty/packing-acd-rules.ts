@@ -162,7 +162,10 @@ export function consolidateForAcd<T extends AcdRuleLine>(lines: T[]): { lines: T
   const remaining = working.filter((line) => !absorbed.has(line));
   const groups = new Map<string, AcdRuleLine[]>();
   for (const line of remaining) {
-    const key = dutyBracket(line).key;
+    const bracket = dutyBracket(line).key;
+    // Keep the shipment's weight and CBM drivers on their own ACD lines so Kenya filing still names them.
+    const driver = (line.cbm || 0) >= 5 || (line.kg || 0) >= 5000;
+    const key = driver ? `${bracket}|driver:${line.id || line.desc}` : bracket;
     const list = groups.get(key) || [];
     list.push(line);
     groups.set(key, list);
@@ -172,13 +175,24 @@ export function consolidateForAcd<T extends AcdRuleLine>(lines: T[]): { lines: T
   merged.sort((a, b) => (b.cbm + b.kg / 1000) - (a.cbm + a.kg / 1000));
 
   // If still over the cap, merge the smallest compatible groups only. Never cross duty/excise brackets.
+  const isDriver = (line: AcdRuleLine) => (line.cbm || 0) >= 5 || (line.kg || 0) >= 5000;
   while (merged.length > ACD_LINE_CAP) {
     let best: { i: number; j: number; size: number } | null = null;
     for (let i = 0; i < merged.length; i++) {
       for (let j = i + 1; j < merged.length; j++) {
+        if (isDriver(merged[i]) || isDriver(merged[j])) continue;
         if (dutyBracket(merged[i]).key !== dutyBracket(merged[j]).key) continue;
         const size = merged[i].cbm + merged[j].cbm;
         if (!best || size < best.size) best = { i, j, size };
+      }
+    }
+    if (!best) {
+      for (let i = 0; i < merged.length; i++) {
+        for (let j = i + 1; j < merged.length; j++) {
+          if (isDriver(merged[i]) || isDriver(merged[j])) continue;
+          const size = merged[i].cbm + merged[j].cbm;
+          if (!best || size < best.size) best = { i, j, size };
+        }
       }
     }
     if (!best) break;
