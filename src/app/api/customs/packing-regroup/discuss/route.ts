@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { discussRegroup, type ChatTurn, type RegroupLine, type SheetSummary } from "@/lib/duty/packing-regroup";
+import { previousHintsForLines } from "@/server/packing-previous";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
     sheets: body.sheets,
     history: Array.isArray(body.history) ? body.history : [],
     file: body.file,
+    previousValues: await previousHintsForLines(body.lines),
   });
   return NextResponse.json({ saved: false, ...result });
 }

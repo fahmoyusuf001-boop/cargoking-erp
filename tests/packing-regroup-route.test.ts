@@ -43,7 +43,7 @@ describe("packing regroup API", () => {
     const form = new FormData();
     form.set("file", await packingFile());
     const response = await POST(new Request("http://local/api/customs/packing-regroup", { method: "POST", body: form }));
-    const body = await response.json() as { saved?: boolean; source?: string; notice?: string; totals?: { ctns: number; cbm: number; kg: number }; lines?: { desc: string }[]; highlights?: { biggestCbm?: { desc: string } }; shouldPreview?: boolean };
+    const body = await response.json() as { saved?: boolean; source?: string; notice?: string; totals?: { ctns: number; cbm: number; kg: number }; lines?: { desc: string; scannerSensitive?: boolean; valueNote?: string }[]; highlights?: { biggestCbm?: { desc: string } }; shouldPreview?: boolean; canProceed?: boolean; consolidationNote?: string };
     expect(response.status).toBe(200);
     expect(body.saved).toBe(false);
     expect(body.source).toBe("no-key");
@@ -54,6 +54,10 @@ describe("packing regroup API", () => {
     expect(body.totals?.kg).toBe(18667);
     expect(body.totals?.cbm).toBeCloseTo(58.337, 3);
     expect(body.highlights?.biggestCbm?.desc).toMatch(/Filling machine/);
+    expect(body.canProceed).toBe(true);
+    expect(body.consolidationNote).toMatch(/max 20/);
+    expect(body.lines?.some((line: { scannerSensitive?: boolean; desc: string }) => line.scannerSensitive && /Filling machine/i.test(line.desc))).toBe(true);
+    expect(body.lines?.some((line: { valueNote?: string }) => /please take note/i.test(line.valueNote || ""))).toBe(true);
   });
 
   it("runs the discuss-first loop and returns an updated list", async () => {
@@ -91,6 +95,29 @@ describe("packing regroup API", () => {
     expect(refined.lines?.[2].desc).toMatch(/Fuel dispensers/i);
     expect(refined.totals?.ctns).toBe(440);
     expect(refined.totals?.kg).toBe(18667);
+  });
+
+  it("pushes back on the discuss API before a scanner-sensitive removal", async () => {
+    const { getCurrentUser } = await import("../src/lib/session");
+    vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["CUSTOMS"]));
+    const { POST } = await import("../src/app/api/customs/packing-regroup/discuss/route");
+    const response = await POST(new Request("http://local/api/customs/packing-regroup/discuss", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "remove the filling machine",
+        lines: [
+          { desc: "Filling machine", hs: "84131100", ctns: 35, cbm: 35.36, kg: 8617, fob: 0, members: ["Filling machine"] },
+          { desc: "Cutting wheels", hs: "68042200", ctns: 400, cbm: 8.112, kg: 8000, fob: 0, members: ["Cutting wheels"] },
+        ],
+      }),
+    }));
+    const body = await response.json() as { reply?: string; changed?: boolean; lines?: { desc: string }[] };
+    expect(response.status).toBe(200);
+    expect(body.changed).toBe(false);
+    expect(body.lines).toHaveLength(2);
+    expect(body.reply).toMatch(/customs scanner/);
+    expect(body.reply).toMatch(/please take note/i);
   });
 
   it("keeps discuss behind Customs Desk permission", async () => {

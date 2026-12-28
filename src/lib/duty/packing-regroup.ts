@@ -2,6 +2,24 @@
 
 import ExcelJS from "exceljs";
 import { detectAiProvider } from "./ai-plan";
+import {
+  ACD_LINE_CAP,
+  annotateAcdLines,
+  canProceedAcd,
+  consolidateForAcd,
+  consolidationNote,
+  pendingScannerRemoval,
+  scannerPushback,
+  scannerRemovalTarget,
+  lineIsScannerSensitive,
+  type PreviousValueHint,
+} from "./packing-acd-rules";
+
+function lineIsNeeded(line: RegroupLine) {
+  return lineIsScannerSensitive(line);
+}
+
+export { ACD_LINE_CAP };
 
 export const REGROUP_KEY_MISSING_NOTICE =
   "An AI API key is not configured yet. Add OPENAI_API_KEY, XAI_API_KEY or ANTHROPIC_API_KEY on Render. The built-in regrouper still cleaned this packing list.";
@@ -22,6 +40,10 @@ export type RegroupLine = {
   members: string[];
   unnamedCartons: number;
   sourceRows: number[];
+  scannerSensitive?: boolean;
+  valueNote?: string;
+  dutyRate?: number;
+  excRate?: number;
 };
 
 export type RegroupTotals = { ctns: number; cbm: number; kg: number; fob: number; lines: number };
@@ -58,6 +80,11 @@ export type RegroupResult = {
   printedTotals: { ctns: number | null; cbm: number | null; kg: number | null } | null;
   notes: string[];
   summary: string;
+  rawLineCount: number;
+  acdLineCount: number;
+  consolidationNote: string;
+  canProceed: boolean;
+  maxAcdLines: number;
 };
 
 export type DiscussResult = RegroupResult & {
@@ -196,6 +223,10 @@ function decorate(line: Omit<RegroupLine, "hsHint" | "id"> & { id?: string }, in
     members: line.members || [],
     unnamedCartons: line.unnamedCartons || 0,
     sourceRows: line.sourceRows || [],
+    scannerSensitive: line.scannerSensitive,
+    valueNote: line.valueNote,
+    dutyRate: line.dutyRate,
+    excRate: line.excRate,
   };
 }
 
@@ -511,10 +542,12 @@ export function inspectSheets(sheets: SheetGrid[]): { messy: boolean; reasons: s
 export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.xlsx"): Omit<RegroupResult, "source" | "notice" | "provider"> {
   const inspected = inspectSheets(sheets);
   const lines: RegroupLine[] = [];
+  let rawLineCount = 0;
   let printedTotals: RegroupResult["printedTotals"] = null;
   const notes: string[] = [];
   for (const sheet of sheets) {
     const parsed = parseSheet(sheet);
+    rawLineCount += parsed.blocks.reduce((sum, block) => sum + block.items.length, 0);
     const sheetLines = linesFromBlocks(parsed.blocks);
     if (sheetLines.length) {
       lines.push(...sheetLines.map((line, index) => ({ ...line, id: `g${lines.length + index + 1}` })));
@@ -532,22 +565,33 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
     notes.push(`Regrouped weight ${totals.kg} kg differs from the sheet total ${printedTotals.kg} kg. Check the packing list.`);
   }
   if (!lines.some((line) => line.fob)) notes.push("This packing list has no FOB / Amount. Lines can still be imported so FOB can be typed or estimated for ACD.");
-  const highlights = highlightsOf(lines);
-  const summary = lines.length
-    ? `${lines.length} regrouped lines · ${totals.ctns} CTNS · ${totals.cbm} CBM · ${totals.kg} kg`
+  const capped = consolidateForAcd(lines);
+  const ready = annotateAcdLines(capped.lines);
+  const readyTotals = totalsOf(ready);
+  const highlights = highlightsOf(ready);
+  const note = consolidationNote(rawLineCount || ready.length, ready.length);
+  notes.push(note);
+  if (!canProceedAcd(ready.length)) notes.push(`This ACD pattern list has ${ready.length} lines. Merge or regroup down to ${ACD_LINE_CAP} lines before proceeding.`);
+  const summary = ready.length
+    ? `${ready.length} regrouped lines · ${readyTotals.ctns} CTNS · ${readyTotals.cbm} CBM · ${readyTotals.kg} kg`
     : "No goods rows could be regrouped from this sheet.";
   return {
     file,
-    messy: inspected.messy,
-    shouldPreview: inspected.messy || !lines.some((line) => line.fob),
+    messy: inspected.messy || rawLineCount > ACD_LINE_CAP,
+    shouldPreview: inspected.messy || rawLineCount > ACD_LINE_CAP || !ready.some((line) => line.fob),
     reasons: inspected.reasons,
     sheets: inspected.summaries,
-    lines,
-    totals,
+    lines: ready,
+    totals: readyTotals,
     highlights,
     printedTotals,
     notes: [...new Set(notes)],
     summary,
+    rawLineCount: rawLineCount || ready.length,
+    acdLineCount: ready.length,
+    consolidationNote: note,
+    canProceed: canProceedAcd(ready.length),
+    maxAcdLines: ACD_LINE_CAP,
   };
 }
 
@@ -660,9 +704,24 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
   return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "" };
 }
 
-function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, source: RegroupResult["source"], notice: string, provider: string | null): RegroupResult {
-  const lines = base.lines.map((line, index) => decorate(line, index));
-  return { ...base, lines, totals: totalsOf(lines), highlights: highlightsOf(lines), source, notice, provider };
+function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, source: RegroupResult["source"], notice: string, provider: string | null, previous: PreviousValueHint[] = []): RegroupResult {
+  const decorated = base.lines.map((line, index) => decorate(line, index));
+  const capped = decorated.length > ACD_LINE_CAP ? consolidateForAcd(decorated).lines : decorated;
+  const lines = annotateAcdLines(capped, previous);
+  const note = consolidationNote(base.rawLineCount || lines.length, lines.length);
+  return {
+    ...base,
+    lines,
+    totals: totalsOf(lines),
+    highlights: highlightsOf(lines),
+    acdLineCount: lines.length,
+    consolidationNote: note,
+    canProceed: canProceedAcd(lines.length),
+    maxAcdLines: ACD_LINE_CAP,
+    source,
+    notice,
+    provider,
+  };
 }
 
 export async function regroupPackingList(input: {
@@ -670,11 +729,13 @@ export async function regroupPackingList(input: {
   file?: string;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
+  previousValues?: PreviousValueHint[];
 }): Promise<RegroupResult> {
   const env = input.env || process.env;
+  const previous = input.previousValues || [];
   const base = deterministicRegroup(input.sheets, input.file || "packing-list.xlsx");
   const provider = detectAiProvider(env);
-  if (!provider) return finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null);
+  if (!provider) return finish(base, "no-key", REGROUP_KEY_MISSING_NOTICE, null, previous);
   try {
     const { raw, provider: name } = await callProvider(
       "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[]}],\"summary\":\"short\"}.",
@@ -685,12 +746,12 @@ export async function regroupPackingList(input: {
     const parsed = parseJsonObject(raw);
     const lines = parsed ? asLines(parsed.lines, base.lines) : null;
     if (!lines || !totalsMatch(totalsOf(lines), base.totals)) {
-      return finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name);
+      return finish(base, "fallback", "The AI regrouping could not be trusted, so the built-in regrouper kept the sheet quantities.", name, previous);
     }
     const summary = typeof parsed?.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 400) : base.summary;
-    return finish({ ...base, lines, summary }, "ai", "", name);
+    return finish({ ...base, lines, summary }, "ai", "", name, previous);
   } catch {
-    return finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name);
+    return finish(base, "fallback", "The AI service could not be reached, so the built-in regrouper cleaned the packing list.", provider.name, previous);
   }
 }
 
@@ -706,17 +767,34 @@ function explainTotals(result: { lines: RegroupLine[]; totals: RegroupTotals; hi
   return `The ${result.totals.cbm} CBM is the sum of the regrouped lines, not a second count of the subtotals. ${parts.join("; ")}. Biggest CBM is ${cbm?.desc} at ${cbm?.cbm} CBM. Biggest weight is ${kg?.desc} at ${kg?.kg} kg. Cartons add to ${result.totals.ctns} CTNS and ${result.totals.kg} kg.`;
 }
 
-export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[] }): { reply: string; lines: RegroupLine[]; changed: boolean } {
+export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[] }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean } {
   const text = message.trim();
   const lower = text.toLowerCase();
-  let lines = current.lines.map((line, index) => decorate(line, index));
+  let lines = annotateAcdLines(current.lines.map((line, index) => decorate(line, index)));
+  const valueNotes = lines.map((line) => line.valueNote).filter(Boolean);
+  const withNotes = (reply: string) => valueNotes.length ? `${reply} ${valueNotes.slice(0, 3).join(" ")}` : reply;
 
   if (!text) {
     return { reply: "Tell me what to change — merge a carton, split a machine, set an HS code, or ask why a total looks the way it does.", lines, changed: false };
   }
 
+  const pending = pendingScannerRemoval(current.history);
+  const confirmRemove = /\b(confirm\s+remove|confirm\s+removal|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+remove)\b/i.test(text);
+  if (confirmRemove && pending) {
+    const index = lines.findIndex((line) => line.desc === pending || line.desc.includes(pending) || pending.includes(line.desc));
+    if (index >= 0) {
+      const removed = lines[index];
+      lines = lines.filter((_, i) => i !== index).map((line, i) => decorate(line, i));
+      return { reply: `Removed ${removed.desc} after your confirmation. Check the scanner risk again before ACD. Totals are now ${totalsOf(lines).ctns} CTNS, ${totalsOf(lines).cbm} CBM, ${totalsOf(lines).kg} kg.`, lines: annotateAcdLines(lines), changed: true, allowTotalChange: true };
+    }
+  }
+  const target = scannerRemovalTarget(text, lines);
+  if (target && !confirmRemove) {
+    return { reply: scannerPushback(target.desc), lines, changed: false };
+  }
+
   if (/\bwhy\b|\bhow come\b|explain|what(?:'s| is) the (cbm|weight|total)/i.test(text) || /58\.34|18667|440/.test(text)) {
-    return { reply: explainTotals({ ...current, lines }), lines, changed: false };
+    return { reply: withNotes(explainTotals({ ...current, lines })), lines, changed: false };
   }
 
   const hsMatch = text.match(/\b(?:hs|h\.s\.?)\s*([0-9]{4}(?:\.[0-9]{2})?)/i) || text.match(/\b(8413\.11|8462|8465|6804)\b/);
@@ -843,9 +921,11 @@ export async function discussRegroup(input: {
   file?: string;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
+  previousValues?: PreviousValueHint[];
 }): Promise<DiscussResult> {
   const env = input.env || process.env;
-  const currentLines = (input.lines || []).map((line, index) => decorate(line, index));
+  const previous = input.previousValues || [];
+  const currentLines = annotateAcdLines((input.lines || []).map((line, index) => decorate(line, index)), previous);
   const current = {
     file: input.file || "packing-list.xlsx",
     messy: true,
@@ -858,23 +938,32 @@ export async function discussRegroup(input: {
     printedTotals: null,
     notes: [],
     summary: "",
+    rawLineCount: currentLines.length,
+    acdLineCount: currentLines.length,
+    consolidationNote: consolidationNote(currentLines.length, currentLines.length),
+    canProceed: canProceedAcd(currentLines.length),
+    maxAcdLines: ACD_LINE_CAP,
+    history: input.history || [],
   };
   const fallback = fallbackDiscuss(input.message, current);
   const lockedTotals = current.totals;
-  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null): DiscussResult => {
-    const next = lines.map((line, index) => decorate(line, index));
+  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false): DiscussResult => {
+    const next = annotateAcdLines(lines.map((line, index) => decorate(line, index)), previous);
     const totals = totalsOf(next);
-    const safe = totalsMatch(totals, lockedTotals) ? next : currentLines;
-    const safeChanged = totalsMatch(totals, lockedTotals) ? changed : false;
+    const totalsOk = allowTotalChange || totalsMatch(totals, lockedTotals);
+    const safe = totalsOk ? next : currentLines;
+    const safeChanged = totalsOk ? changed : false;
+    const notes = safe.map((line) => line.valueNote).filter(Boolean);
+    const spoken = notes.length && !notes.some((note) => reply.includes(note || "")) ? `${reply} ${notes.slice(0, 2).join(" ")}` : reply;
     return {
-      ...finish({ ...current, lines: safe, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: reply }, source, notice, provider),
-      reply: totalsMatch(totals, lockedTotals) ? reply : `${reply} I kept the previous quantities because the new list would have changed the shipment totals.`,
+      ...finish({ ...current, lines: safe, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: spoken }, source, notice, provider, previous),
+      reply: totalsOk ? spoken : `${spoken} I kept the previous quantities because the new list would have changed the shipment totals.`,
       changed: safeChanged,
     };
   };
 
   const provider = detectAiProvider(env);
-  if (!provider) return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null);
+  if (!provider) return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null, Boolean(fallback.allowTotalChange));
 
   try {
     const history = (input.history || []).slice(-12).map((turn) => `${turn.role}: ${turn.text}`).join("\n");
@@ -887,9 +976,13 @@ export async function discussRegroup(input: {
     const parsed = parseJsonObject(raw);
     const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 800) : "";
     const lines = parsed ? asLines(parsed.lines, currentLines) : null;
-    if (!reply || !lines) return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI reply could not be read, so the built-in assistant answered.", name);
-    return apply(lines, reply, Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((l) => l.desc + l.hs)) !== JSON.stringify(currentLines.map((l) => l.desc + l.hs)), "ai", "", name);
+    if (!reply || !lines) return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI reply could not be read, so the built-in assistant answered.", name, Boolean(fallback.allowTotalChange));
+    const dropped = currentLines.filter((line) => (line.scannerSensitive || lineIsNeeded(line)) && !lines.some((next) => next.desc === line.desc || next.members.includes(line.desc)));
+    if (dropped.length && !/\bconfirm\s+remove\b/i.test(input.message)) {
+      return apply(currentLines, scannerPushback(dropped[0].desc), false, "ai", "", name);
+    }
+    return apply(lines, reply, Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((l) => l.desc + l.hs)) !== JSON.stringify(currentLines.map((l) => l.desc + l.hs)), "ai", "", name, Boolean(fallback.allowTotalChange));
   } catch {
-    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI service could not be reached, so the built-in assistant answered.", provider.name);
+    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI service could not be reached, so the built-in assistant answered.", provider.name, Boolean(fallback.allowTotalChange));
   }
 }

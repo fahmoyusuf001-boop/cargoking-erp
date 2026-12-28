@@ -37,14 +37,16 @@
     $("#regroupCallout").innerHTML = `
       <div class="rg-chip cbm"><b>Biggest CBM</b> ${esc(hiCbm ? hiCbm.desc : "—")} · ${hiCbm ? f2(hiCbm.cbm) : "—"} CBM</div>
       <div class="rg-chip kg"><b>Biggest Weight</b> ${esc(hiKg ? hiKg.desc : "—")} · ${hiKg ? f0(hiKg.kg) : "—"} kg</div>
-      <div class="rg-chip tot"><b>Totals</b> ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg${result.totals.fob ? " · FOB USD " + f2(result.totals.fob) : " · FOB blank"}</div>`;
+      <div class="rg-chip tot"><b>Totals</b> ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg${result.totals.fob ? " · FOB USD " + f2(result.totals.fob) : " · FOB blank"}</div>
+      <div class="rg-chip cap"><b>ACD list</b> ${esc(result.consolidationNote || ((result.lines || []).length + " ACD lines (max 20)"))}</div>`;
     const rows = (result.lines || []).map((line, index) => {
       const badges = [];
       if (hiCbm && hiCbm.index === index) badges.push('<span class="rg-badge cbm">Biggest CBM</span>');
       if (hiKg && hiKg.index === index) badges.push('<span class="rg-badge kg">Biggest Weight</span>');
+      if (line.scannerSensitive) badges.push('<span class="rg-badge scan">Scanner-sensitive</span>');
       return `<tr class="${badges.length ? "rg-hot" : ""}">
         <td>${index + 1}</td>
-        <td>${esc(line.desc)}${line.descCn ? `<div class="hint">${esc(line.descCn)}</div>` : ""} ${badges.join(" ")}</td>
+        <td>${esc(line.desc)}${line.descCn ? `<div class="hint">${esc(line.descCn)}</div>` : ""} ${badges.join(" ")}${line.valueNote ? `<div class="rg-value">${esc(line.valueNote)}</div>` : ""}</td>
         <td>${esc(line.hs || "")}<div class="hint">${esc(line.hsHint || "")}</div></td>
         <td class="n">${f0(line.ctns)}</td>
         <td class="n">${f2(line.cbm)}</td>
@@ -54,7 +56,9 @@
     }).join("");
     $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>FOB</th></tr>${rows}
       <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f0(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
-    $("#regroupNotes").textContent = [result.summary, result.notice, ...(result.notes || [])].filter(Boolean).join(" · ");
+    $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.notice, ...(result.notes || [])].filter(Boolean).join(" · ");
+    const proceedBtn = $("#regroupProceed");
+    if (proceedBtn) proceedBtn.disabled = result.canProceed === false;
     $("#regroupChat").classList.toggle("hidden", !chatOpen);
     $("#regroupChatLog").innerHTML = history.map((turn) => `<div class="rg-msg ${turn.role}"><b>${turn.role === "user" ? "You" : "Assistant"}</b> ${esc(turn.text)}</div>`).join("") || '<p class="hint">Ask to merge, split, rename, set an HS code, or explain a total. The preview updates as soon as we agree a change.</p>';
   }
@@ -88,6 +92,10 @@
 
   function proceed() {
     if (!result || !result.lines.length) return;
+    if (result.canProceed === false || result.lines.length > 20) {
+      if (typeof toast === "function") toast("This ACD list has more than 20 lines. Regroup or merge down to 20 or fewer first.");
+      return;
+    }
     if (loose) {
       if (typeof readDom === "function") readDom();
       job.lines = result.lines.map(looseLine);
