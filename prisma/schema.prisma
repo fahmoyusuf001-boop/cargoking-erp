@@ -1690,3 +1690,15 @@ model FuelCompanyDiscount {
 
   @@index([cycleStart, companyName])
 }
+
+/// Per-user AI Assistant usage for the Nairobi calendar day. Additive only.
+model AiChatUsage {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, day])
+  @@index([day])
+}

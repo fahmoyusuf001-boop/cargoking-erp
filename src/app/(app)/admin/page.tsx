@@ -9,17 +9,19 @@ import { getCurrentUser } from "@/lib/session";
 import { listDepositGrantRoles } from "@/server/deposits";
 import { listTransportPayRoles } from "@/server/transport-store";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
+import { readDailyLimit } from "@/server/ai-chat";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
   if (!isAdmin(user)) redirect("/");
   const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
-  const [people, depositRoles, payRoles] = await Promise.all([
+  if (superAdmin) await ensureOfficeRoles();
+  const [people, depositRoles, payRoles, dailyLimit] = await Promise.all([
     listPeople(),
     superAdmin ? listDepositGrantRoles() : Promise.resolve([]),
     superAdmin ? listTransportPayRoles() : Promise.resolve([]),
-    superAdmin ? ensureOfficeRoles() : Promise.resolve(),
+    readDailyLimit(),
   ]);
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
@@ -33,6 +35,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
         </div>
       </div>
+      <section className="section">
+        <h2>AI Assistant daily limit</h2>
+        <p>Each staff member can send this many assistant messages per Nairobi day. The count resets at midnight East Africa Time. The default is 30, or `AI_CHAT_DAILY_LIMIT` when this setting is empty.</p>
+        <form className="row" action="/api/admin/ai-chat" method="post">
+          <label className="field">Messages per user per day<input name="dailyLimit" type="number" min={1} max={500} defaultValue={dailyLimit} required /></label>
+          <button className="btn" type="submit">Save limit</button>
+        </form>
+      </section>
       {superAdmin ? (
         <section className="section">
           <h2>Deposit refunds</h2>

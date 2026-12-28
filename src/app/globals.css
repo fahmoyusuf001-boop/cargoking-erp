@@ -424,3 +424,25 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   label.field input, label.field select, label.field textarea { width: 100%; max-width: 100%; }
 }
+
+.ai-chat { position: fixed; right: 16px; bottom: 16px; z-index: 20; }
+.ai-chat-toggle { box-shadow: var(--shadow); }
+.ai-chat-toggle span { font-weight: 600; font-size: 12px; opacity: 0.9; }
+.ai-chat-panel { width: min(380px, calc(100vw - 24px)); height: min(560px, calc(100dvh - 96px)); background: white; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.ai-chat-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.ai-chat-head b { display: block; color: var(--navy); }
+.ai-chat-head small { color: var(--muted); }
+.ai-chat-log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ai-chat-greet, .ai-chat-bubble { white-space: pre-wrap; line-height: 1.4; font-size: 14px; }
+.ai-chat-bubble { padding: 8px 10px; border-radius: 12px; max-width: 95%; }
+.ai-chat-bubble.user { align-self: flex-end; background: var(--navy); color: white; }
+.ai-chat-bubble.assistant { align-self: flex-start; background: var(--accent-soft); color: var(--ink); }
+.ai-chat-starters { display: flex; flex-direction: column; gap: 6px; }
+.ai-chat-starters .btn { justify-content: flex-start; text-align: left; white-space: normal; }
+.ai-chat-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.ai-chat-form input { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+@media (max-width: 860px) {
+  .ai-chat { right: 10px; bottom: 10px; left: 10px; }
+  .ai-chat-toggle { width: 100%; justify-content: space-between; }
+  .ai-chat-panel { width: 100%; height: min(70dvh, 560px); }
+}
