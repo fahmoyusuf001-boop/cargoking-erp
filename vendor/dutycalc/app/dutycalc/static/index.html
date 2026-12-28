@@ -19,7 +19,7 @@
   <div class="actions">
     <button id="newBtn">New</button><button id="refreshBtn">Refresh</button><button id="openBtn">Open saved</button><button id="saveBtn">Save</button>
     <button id="exportBtn" class="primary">Export Excel + PDF</button><button id="estBtn" class="primary" title="One-page duty estimate on the letterhead – duty and taxes only">Duty estimate (PDF)</button>
-    <button id="idfBtn">Confirm IDF DUTY</button><button id="ccBtn">Cross Check ACD</button><button id="curBtn" title="Today's Kenya rates that win over the 2022 tariff book and past sheets">Current rates</button><button id="instrBtn">Instructions</button><span id="who"></span><button id="logoutBtn">Log out</button>
+    <button id="idfBtn">Confirm IDF DUTY</button><button id="plPlanBtn">Packing List Plan</button><button id="ccBtn">Cross Check ACD</button><button id="curBtn" title="Today's Kenya rates that win over the 2022 tariff book and past sheets">Current rates</button><button id="instrBtn">Instructions</button><span id="who"></span><button id="logoutBtn">Log out</button>
   </div>
 </header>
 <main>
@@ -106,6 +106,28 @@
     <label class="note">Staff note (printed on the Excel/PDF)<textarea id="note" rows="3"></textarea></label>
   </div>
 </section>
+<section class="box" id="plPlanSection"><h3>ACD Packing List Calculator <small>choose what to load before shipping – nothing here is saved unless you press Save on the duty calculation</small></h3>
+  <p class="hint">Upload a packing list to see exact KRA taxes per line, Tax / CBM and Tax / kg. Tick Include / Load to keep a line. Instructions can be plain English or Swahili. The AI only chooses which lines to keep; the ERP duty engine always calculates the taxes. Freight and FX come from the boxes above.</p>
+  <div class="imp">
+    <input type="file" id="plPlanFile" accept=".xlsx,.xls,.xlsm,.et,.pdf">
+    <span id="plPlanStatus" class="hint">Upload .xlsx, .xls or a text PDF packing list. This does not load the workings grid and does not save.</span>
+  </div>
+  <div id="plPlanOut" class="hidden">
+    <div class="pl-compare" id="plPlanCompare"></div>
+    <p class="hint">Line taxes in the table are for the full packing list, so Tax / CBM and Tax / kg stay comparable. Selected to Load recalculates freight across the ticked lines only.</p>
+    <label class="note">Instructions / Comment
+      <textarea id="plPlanInstr" rows="3" placeholder="e.g. Leave out high-tax items like furniture and boards, prioritize 0%-10% machines and equipment, keep total taxes under KES 1.5M"></textarea>
+    </label>
+    <div class="imp">
+      <button type="button" id="plPlanApply" class="primary">Apply Instructions</button>
+      <button type="button" id="plPlanReset">Reset All</button>
+      <span id="plPlanNotice" class="hint"></span>
+    </div>
+    <p id="plPlanSummary" class="hint"></p>
+    <div class="gridwrap"><table id="plPlanTable" class="cc"></table></div>
+  </div>
+</section>
+
 <section class="box" id="ccSection"><h3>Cross Check ACD <small>finished duty sheet – (read-only – nothing on the uploaded sheet is changed)</small></h3>
   <div class="imp">
     <label>ACD duty sheet <input type="file" id="ccFile" accept=".xlsx,.xls,.xlsm,.pdf"></label>
@@ -147,4 +169,5 @@
 <div id="exportDlg" class="overlay hidden"><div class="card"><h3>Export</h3><div id="exportBody"></div><button data-close>Close</button></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/app.js?v=__V__"></script>
+<script src="/static/packing-plan.js?v=__V__"></script>
 </body></html>
