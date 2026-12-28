@@ -1,6 +1,7 @@
 import { clockTime, daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel } from "@/lib/office";
 import { shippingLineLabel } from "@/lib/shipping-due";
+import { normalizeTruckPlate, twoNameIssue } from "@/lib/truck-registry";
 
 /** Updates stores a registered customs entry as this status plus an entry number. */
 export function entryRegistered(row: { entryStatus?: string | null; officeEntryNumber?: string | null }): boolean {
@@ -256,7 +257,7 @@ export function alreadyLoadedIssue(picked: string[], loaded: string[]): string |
 export function unregisteredTruckIssue(plate: string, truckId: string | null, owner: string, _phone?: string): string | null {
   if (!plate.trim() || truckId) return null;
   if (!owner.trim()) return "Truck owner is required";
-  return null;
+  return twoNameIssue(owner, { required: true });
 }
 
 /** A registered choice is accepted only when the plate is an actual fleet truck. Free text is rejected. */
@@ -275,7 +276,7 @@ export const OTHER_TRUCK_PLATE_MESSAGE = "Enter a Kenya plate of 7 characters: 4
 
 /** Seven characters after spaces are removed: exactly 4 letters and 3 digits, in any order. */
 export function otherTruckPlateIssue(value: string): string | null {
-  const compact = value.replace(/\s+/g, "").toUpperCase();
+  const compact = normalizeTruckPlate(value);
   if (!compact) return null;
   const letters = compact.replace(/[^A-Z]/g, "").length;
   if (!/^[A-Z0-9]{7}$/.test(compact) || letters !== 4) return OTHER_TRUCK_PLATE_MESSAGE;
@@ -284,7 +285,7 @@ export function otherTruckPlateIssue(value: string): string | null {
 
 /** Standard plates are stored as `KDT 071R`. Any other valid arrangement is stored in uppercase with no added space. */
 export function normalizeOtherTruckPlate(value: string): string {
-  const compact = value.replace(/\s+/g, "").toUpperCase();
+  const compact = normalizeTruckPlate(value);
   if (/^[A-Z]{3}[0-9]{3}[A-Z]$/.test(compact)) return `${compact.slice(0, 3)} ${compact.slice(3)}`;
   return compact;
 }
@@ -296,6 +297,8 @@ export function truckChoiceIssue(input: { mode: string; plate: string; truckId: 
     if (format) return format;
     if (!input.owner.trim()) return "Truck owner is required";
     if (matchListedTruck(input.plate, fleet)) return "This plate is already a registered truck. Choose Registered truck.";
+    const names = twoNameIssue(input.owner, { required: true });
+    if (names) return names;
     return null;
   }
   if (!registeredTruckId(input, fleet)) return "Choose a registered truck. A plate that is not on the fleet list is not accepted here.";
@@ -326,7 +329,7 @@ export function loadCovered(recorded: string[], loadings: { legacy: boolean; con
 }
 
 export function plateKey(value: string | null | undefined): string {
-  return (value || "").replace(/\s+/g, "").toUpperCase();
+  return normalizeTruckPlate(value);
 }
 
 /** A typed plate keeps the fleet truck id only when it matches a saved truck. */

@@ -361,6 +361,9 @@ export async function addFuelCompany(user: Principal, name: string) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can manage truck companies."), { status: 403 });
   const clean = name.trim();
   if (!clean) throw Object.assign(new Error("Enter the truck company name."), { status: 400 });
+  const { twoNameIssue } = await import("@/lib/truck-registry");
+  const namesIssue = twoNameIssue(clean, { allowBuiltIn: true, required: true });
+  if (namesIssue) throw Object.assign(new Error(namesIssue), { status: 400 });
   await prisma.fuelCompany.upsert({ where: { name: clean }, update: {}, create: { name: clean } });
   return clean;
 }

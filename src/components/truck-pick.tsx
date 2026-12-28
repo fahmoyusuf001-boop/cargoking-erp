@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
+import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 
 export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
   const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
@@ -57,9 +58,12 @@ function plateMessage(value: string): string {
 
 function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const ownerRef = useRef<HTMLInputElement>(null);
   const [plate, setPlate] = useState(initialPlate);
+  const [owner, setOwner] = useState(initialOwner);
   const [tried, setTried] = useState(false);
   const issue = plateMessage(plate);
+  const ownerIssue = hideOwner ? "" : (owner.trim() ? twoNameIssue(owner, { required: true }) || "" : "");
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
@@ -68,16 +72,25 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
     if (!form) return;
     const block = (event: Event) => {
       const message = plateMessage(input.value);
-      if (!message) return;
+      const ownerMessage = hideOwner ? "" : (twoNameIssue(ownerRef.current?.value || owner, { required: true }) || "");
+      if (!message && !ownerMessage) return;
       event.preventDefault();
       setTried(true);
-      input.setCustomValidity(message);
-      input.reportValidity();
+      if (message) {
+        input.setCustomValidity(message);
+        input.reportValidity();
+        return;
+      }
+      if (ownerRef.current) {
+        ownerRef.current.setCustomValidity(ownerMessage);
+        ownerRef.current.reportValidity();
+      }
     };
     form.addEventListener("submit", block);
     return () => form.removeEventListener("submit", block);
-  }, [issue]);
+  }, [issue, hideOwner, owner]);
   const shown = issue && (tried || plate.trim()) ? issue : "";
+  const shownOwner = ownerIssue && (tried || owner.trim()) ? ownerIssue : "";
   return (
     <>
       <label className="field">Truck plate / reg
@@ -99,9 +112,21 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
       {shown ? <p className="flash bad" id={`truck-plate-${index}`} role="alert">{shown === "Truck plate is required" ? `${shown}. ${OTHER_TRUCK_PLATE_MESSAGE}` : shown}</p> : null}
       {hideOwner ? null : (
         <label className="field">Truck owner
-          <input name={`owner_${index}`} defaultValue={initialOwner} placeholder="Owner name / company" />
+          <input
+            ref={ownerRef}
+            name={`owner_${index}`}
+            value={owner}
+            placeholder="Owner name / company"
+            aria-invalid={shownOwner ? true : undefined}
+            onChange={(event) => {
+              setOwner(event.target.value);
+              event.target.setCustomValidity(twoNameIssue(event.target.value, { required: true }) || "");
+            }}
+            onInvalid={() => setTried(true)}
+          />
         </label>
       )}
+      {shownOwner ? <p className="flash bad" role="alert">{shownOwner || TWO_NAMES_MESSAGE}</p> : null}
     </>
   );
 }

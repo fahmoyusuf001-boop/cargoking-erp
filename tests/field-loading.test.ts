@@ -4,7 +4,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     billOfLading: { findUnique: vi.fn(), findMany: vi.fn() },
     fieldLoading: { create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
-    fieldLoadingTruck: { update: vi.fn() },
+    fieldLoadingTruck: { update: vi.fn(), findMany: vi.fn(async () => []) },
     fieldGatePass: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), update: vi.fn() },
     driver: { create: vi.fn(), update: vi.fn() },
     fieldGateTruckChange: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
@@ -160,7 +160,8 @@ describe("field loading eligibility", () => {
     expect(loadCovered(["TEMU1", "TEMU2"], [{ legacy: false, containers: ["TEMU1"] }, { legacy: false, containers: ["TEMU2"] }])).toBe(true);
     expect(loadCovered(["TEMU1"], [{ legacy: true, containers: [] }])).toBe(true);
     expect(unregisteredTruckIssue("KBA9", null, "", "0700")).toMatch(/owner/);
-    expect(unregisteredTruckIssue("KBA9", null, "Ali", "")).toBeNull();
+    expect(unregisteredTruckIssue("KBA9", null, "Ali", "")).toMatch(/at least 2 names/);
+    expect(unregisteredTruckIssue("KBA9", null, "Ali Hauliers", "")).toBeNull();
     expect(unregisteredTruckIssue("KBA9", "truck-1", "", "")).toBeNull();
     const fleet = [{ id: "t1", plate: "KBA 123A" }];
     expect(truckChoiceIssue({ mode: "registered", plate: "KZZ999Z", truckId: "", owner: "" }, fleet)).toMatch(/not on the fleet/);
@@ -300,6 +301,8 @@ describe("confirm and undo", () => {
     vi.mocked(prisma.user.findMany).mockReset();
     vi.mocked(prisma.truck.findMany).mockReset();
     vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t1", registration: "KBA1" }] as never);
+    vi.mocked(prisma.fieldLoadingTruck.findMany).mockReset();
+    vi.mocked(prisma.fieldLoadingTruck.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.fieldLoading.create).mockReset();
     vi.mocked(prisma.fieldLoading.deleteMany).mockReset();
     vi.mocked(prisma.fieldLoading.deleteMany).mockResolvedValue({ count: 0 } as never);

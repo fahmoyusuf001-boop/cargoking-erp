@@ -42,6 +42,13 @@ import {
   smsDue,
   transportGapMessage,
 } from "@/lib/transport";
+import {
+  duplicateTruckMessage,
+  findTruckByPlate,
+  normalizeTruckPlate,
+  registeredTruckOwner,
+  truckOwnerFieldsIssue,
+} from "@/lib/truck-registry";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
@@ -104,10 +111,17 @@ export async function listTrucks(type?: string) {
   return trucks;
 }
 
+async function existingTruckForPlate(plate: string, excludeId?: string | null) {
+  const trucks = await prisma.truck.findMany({
+    select: { id: true, registration: true, ownerName: true, ownerCompany: true, ownerOther: true, transporterName: true, truckCompany: true },
+  });
+  return findTruckByPlate(trucks, plate, excludeId);
+}
+
 export async function registerTruck(actor: Principal, input: Record<string, string>) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
-  const plate = (text(input, "truckNumber") || text(input, "plate")).replace(/\s+/g, "").toUpperCase();
+  const plate = normalizeTruckPlate(text(input, "truckNumber") || text(input, "plate"));
   if (!plate) throw new OfficeError("Truck Number is required");
   const ownerName = text(input, "ownerName");
   if (!ownerName) throw new OfficeError("Truck Owner is required");
@@ -118,6 +132,10 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
   const mapped = fleetOwnerFromCompany(truckCompany);
   const company = mapped.ownerCompany;
   const ownerOther = mapped.ownerOther;
+  const namesIssue = truckOwnerFieldsIssue({ ownerName, ownerCompany: company, ownerOther, truckCompany, transporterName: ownerLabel(company, ownerOther, ownerName) });
+  if (namesIssue) throw new OfficeError(namesIssue);
+  const existing = await existingTruckForPlate(plate);
+  if (existing) throw new OfficeError(duplicateTruckMessage(existing.registration, registeredTruckOwner(existing)));
   await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
   const type = text(input, "truckType") === "Skeleton" ? "Skeleton" : "Flatbed";
   const driver = text(input, "driverName")
@@ -130,13 +148,12 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
         },
       })
     : null;
-  const truck = await prisma.truck.upsert({
-    where: { registration: plate },
-    create: {
+  const truck = await prisma.truck.create({
+    data: {
       registration: plate,
       truckType: type,
       ownFleet: company === "CARGOKING",
-      trailerPlate: text(input, "trailerPlate") || null,
+      trailerPlate: text(input, "trailerPlate") ? normalizeTruckPlate(text(input, "trailerPlate")) : null,
       makeModel: text(input, "makeModel") || null,
       year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
       chassisNumber: text(input, "chassisNumber") || null,
@@ -151,25 +168,8 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
       driverId: driver?.id,
       status: "AVAILABLE",
     },
-    update: {
-      truckType: type,
-      ownFleet: company === "CARGOKING",
-      trailerPlate: text(input, "trailerPlate") || null,
-      makeModel: text(input, "makeModel") || null,
-      year: text(input, "year") && Number.isFinite(Number(input.year)) ? Number(input.year) : null,
-      chassisNumber: text(input, "chassisNumber") || null,
-      ownerCompany: company,
-      ownerOther,
-      ownerName,
-      truckCompany,
-      ownerIdNo: text(input, "ownerIdNo") || null,
-      kraPin: text(input, "kraPin") || null,
-      ownerPhone: phone,
-      transporterName: ownerLabel(company, ownerOther, ownerName),
-      driverId: driver?.id,
-    },
   });
-  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Registered truck ${plate}` });
+  await writeAudit({ userId: actor.id, action: "CREATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Registered truck ${plate}` });
   const { clearRegisteredTruckAlerts } = await import("@/server/field-check");
   await clearRegisteredTruckAlerts();
   return truck;
@@ -191,10 +191,29 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
   const truckCompany = text(input, "truckCompany") || ownerName;
   if (!ownerName && !truckCompany) throw new OfficeError("Truck Owner and Truck Company are required");
   const mapped = fleetOwnerFromCompany(truckCompany);
+  const namesIssue = truckOwnerFieldsIssue({
+    ownerName,
+    ownerCompany: mapped.ownerCompany,
+    ownerOther: mapped.ownerOther,
+    truckCompany,
+    transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
+  });
+  if (namesIssue) throw new OfficeError(namesIssue);
+  const nextPlate = text(input, "truckNumber") || text(input, "registration") || text(input, "plate");
+  const plate = nextPlate ? normalizeTruckPlate(nextPlate) : truck.registration;
+  if (nextPlate && !plate) throw new OfficeError("Truck Number is required");
+  if (plate !== truck.registration) {
+    const clash = await existingTruckForPlate(plate, truck.id);
+    if (clash) throw new OfficeError(duplicateTruckMessage(clash.registration, registeredTruckOwner(clash)));
+  } else {
+    const clash = await existingTruckForPlate(truck.registration, truck.id);
+    if (clash) throw new OfficeError(duplicateTruckMessage(clash.registration, registeredTruckOwner(clash)));
+  }
   await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
   const saved = await prisma.truck.update({
     where: { id: truck.id },
     data: {
+      registration: plate,
       ownerName,
       truckCompany,
       ownerCompany: mapped.ownerCompany,
@@ -203,7 +222,7 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
       transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
     },
   });
-  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Updated truck ${truck.registration}` });
+  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Updated truck ${saved.registration}` });
   return saved;
 }
 

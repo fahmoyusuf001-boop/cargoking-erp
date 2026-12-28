@@ -8,6 +8,7 @@ import { truckFuelDetails } from "@/lib/fuel-records";
 import { getCurrentUser } from "@/lib/session";
 import { SearchBanner } from "@/components/search-banner";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
+import { TruckCompanyAddForm, TruckRegisterForm, TruckRegistryEdit } from "@/components/truck-owner-fields";
 import { listTrucks } from "@/server/transport-store";
 import { ensureFuelCompanies } from "@/server/fuel-store";
 import { prisma } from "@/lib/prisma";
@@ -126,17 +127,13 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
                   <td>{inactive ? "Inactive" : ready ? "Active" : "Complete owner and company before fuel"}</td>
                   {admin ? (
                     <td>
-                      <form className="row" action="/api/transport/truck" method="post">
-                        <input type="hidden" name="action" value="edit" />
-                        <input type="hidden" name="id" value={truck.id} />
-                        <input name="ownerName" required defaultValue={truck.ownerName || ""} aria-label={`Truck Owner for ${truck.registration}`} />
-                        <select name="truckCompany" required defaultValue={truck.truckCompany || ""} aria-label={`Truck Company for ${truck.registration}`}>
-                          <option value="">Choose company</option>
-                          {truck.truckCompany && !companies.some((company) => company.name === truck.truckCompany) ? <option>{truck.truckCompany}</option> : null}
-                          {companies.map((company) => <option key={company.id}>{company.name}</option>)}
-                        </select>
-                        <button className="btn secondary tiny" type="submit">Save</button>
-                      </form>
+                      <TruckRegistryEdit
+                        truckId={truck.id}
+                        registration={truck.registration}
+                        ownerDefault={truck.ownerName || ""}
+                        companyDefault={truck.truckCompany || ""}
+                        companies={companies}
+                      />
                       <form action="/api/transport/truck" method="post">
                         <input type="hidden" name="id" value={truck.id} />
                         <input type="hidden" name="action" value={inactive ? "activate" : "deactivate"} />
@@ -152,39 +149,18 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         {trucks.length === 0 ? <p className="muted">No trucks registered yet.</p> : null}
       </section>
       {admin ? (
-        <form className="row" action="/api/fuel/company" method="post">
-          <label className="field">Add truck company<input name="name" required /></label>
-          <button className="btn secondary" type="submit">Add company</button>
-        </form>
+        <TruckCompanyAddForm />
       ) : null}
       {can(user, "TRANSPORT", "edit") ? (
         <section className="section">
           <h2>New truck</h2>
-          <form className="form-grid" action="/api/transport/truck" method="post">
-            <label className="field">Truck Number<input name="truckNumber" required defaultValue={query.plate || ""} /></label>
-            <label className="field">Truck Owner<input name="ownerName" required defaultValue={query.ownerName || ""} /></label>
-            <label className="field">Truck Company
-              <select name="truckCompany" required defaultValue={query.company || ""}>
-                <option value="">Choose company</option>
-                {companies.map((company) => <option key={company.id}>{company.name}</option>)}
-              </select>
-            </label>
-            <label className="field">Trailer plate<input name="trailerPlate" /></label>
-            <label className="field">Make / model<input name="makeModel" /></label>
-            <label className="field">Year<input name="year" inputMode="numeric" /></label>
-            <label className="field">Chassis number<input name="chassisNumber" /></label>
-            <label className="field">Type
-              <select name="truckType"><option>Flatbed</option><option>Skeleton</option></select>
-            </label>
-            <label className="field">ID or company reg no.<input name="ownerIdNo" /></label>
-            <label className="field">KRA PIN<input name="kraPin" /></label>
-            <label className="field">Owner phone<input name="ownerPhone" required defaultValue={query.phone || ""} /></label>
-            <label className="field">Driver name<input name="driverName" /></label>
-            <label className="field">Driver ID<input name="driverIdNo" /></label>
-            <label className="field">Licence no.<input name="driverLicence" /></label>
-            <label className="field">Driver phone<input name="driverPhone" /></label>
-            <button className="btn" type="submit">Register truck</button>
-          </form>
+          <TruckRegisterForm
+            companies={companies}
+            plateDefault={query.plate || ""}
+            ownerDefault={query.ownerName || ""}
+            phoneDefault={query.phone || ""}
+            companyDefault={query.company || ""}
+          />
         </section>
       ) : null}
       <p className="muted"><Link href="/fleet">Older fleet list</Link></p>

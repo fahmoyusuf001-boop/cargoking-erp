@@ -30,7 +30,7 @@ export function normaliseTruckNumber(value: string): string {
 }
 
 export function truckPlateKey(value: string): string {
-  return value.replace(/\s+/g, "").toUpperCase();
+  return value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
 
 export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; status?: string | null }): { owner: string; company: string } | null {
