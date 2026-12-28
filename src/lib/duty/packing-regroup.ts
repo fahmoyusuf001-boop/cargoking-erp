@@ -19,16 +19,22 @@ import {
   type PreviousValueHint,
 } from "./packing-acd-rules";
 import {
+  applyCompactFoldPlan,
   claimedListChange,
+  explainKeepSelection,
   extractDiscussLines,
   formatFoldPreview,
+  parseFoldPlan,
   parsePendingPlan,
   parseTargetLineCount,
+  pickKeepIndexes,
   proposeFoldPlan,
   userConfirmedPlan,
   wantsApplyTrim,
   wantsDropTotals,
   wantsTrimOrFold,
+  type ItemToRemove,
+  type PendingAction,
   type PendingFoldPlan,
 } from "./packing-fold";
 
@@ -111,10 +117,12 @@ export type DiscussResult = RegroupResult & {
   changed: boolean;
   pendingRemoval: string;
   pendingPlan: PendingFoldPlan<RegroupLine> | null;
+  itemsToRemove: ItemToRemove[];
+  pendingAction: PendingAction | null;
   fallbackReason: string;
 };
 
-export type { PendingFoldPlan };
+export type { PendingFoldPlan, ItemToRemove, PendingAction };
 
 type ColMap = {
   descEn?: number;
@@ -798,8 +806,39 @@ const XAI_PACKING_MODELS = [
   "grok-4.7",
 ];
 
+const XAI_DISCUSS_MODELS = [
+  "grok-4-1-fast-non-reasoning",
+  "grok-4-fast-non-reasoning",
+  "grok-3-fast",
+  "grok-4-1-fast-reasoning",
+];
+
+const DISCUSS_MODEL_TIMEOUT_MS: Record<string, number> = {
+  "grok-4-1-fast-non-reasoning": 18_000,
+  "grok-4-fast-non-reasoning": 15_000,
+  "grok-3-fast": 12_000,
+};
+
 export function xaiPackingModels(env: NodeJS.ProcessEnv) {
   return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_PACKING_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
+}
+
+export function xaiDiscussModels(env: NodeJS.ProcessEnv) {
+  return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_DISCUSS_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
+}
+
+export function discussAttemptTimeoutMs(model: string, env: NodeJS.ProcessEnv, remainingMs: number, laterModels: number) {
+  const parsed = Number(env.PACKING_AI_TIMEOUT_MS);
+  const envTimeoutSet = Number.isFinite(parsed) && parsed > 0;
+  const envCap = envTimeoutSet ? parsed : packingAiTimeoutMs(env);
+  const namedCap = DISCUSS_MODEL_TIMEOUT_MS[String(model || "").trim()] ?? remainingMs;
+  const cap = envTimeoutSet ? envCap : Math.min(envCap, namedCap);
+  if (laterModels <= 0) return Math.max(1, Math.min(cap, remainingMs));
+  const slice = envTimeoutSet ? 1 : 1_000;
+  const reserve = laterModels * slice;
+  if (remainingMs > cap + reserve) return Math.max(1, Math.min(cap, remainingMs));
+  const fair = Math.max(1, Math.floor(remainingMs / (laterModels + 1)));
+  return Math.max(1, Math.min(cap, remainingMs, Math.max(fair, remainingMs - reserve)));
 }
 
 export function xaiModelSupportsReasoningEffort(model: string) {
@@ -903,11 +942,11 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
   const timeoutMs = options.timeoutMs ?? packingAiTimeoutMs(env);
   const deadline = options.deadline ?? (Date.now() + packingAiBudgetMs(env));
   const discuss = Boolean(options.discuss);
-  const postJson = (url: string, headers: Record<string, string>, body: Record<string, unknown>) => fetchWithBudget(fetchImpl, url, {
+  const postJson = (url: string, headers: Record<string, string>, body: Record<string, unknown>, attemptTimeoutMs = timeoutMs) => fetchWithBudget(fetchImpl, url, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
-  }, timeoutMs, deadline);
+  }, attemptTimeoutMs, deadline);
   if (provider.name === "anthropic") {
     const response = await postJson(provider.url, { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" }, { model: provider.model, max_tokens: PACKING_AI_MAX_TOKENS, system, messages: [{ role: "user", content: user }] });
     if (!response.ok) {
@@ -917,13 +956,19 @@ async function callProvider(system: string, user: string, fetchImpl: typeof fetc
     const body = await response.json() as { content?: { text?: string }[] };
     return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "", model: provider.model };
   }
-  const models = provider.name === "xai" ? xaiPackingModels(env) : [provider.model];
-  const post = (body: Record<string, unknown>) => postJson(provider.url, { "content-type": "application/json", authorization: `Bearer ${provider.key}` }, body);
+  const models = provider.name === "xai" ? (discuss ? xaiDiscussModels(env) : xaiPackingModels(env)) : [provider.model];
   let lastStatus = 0;
   let lastModel = models[0] || provider.model;
   let timedOut = false;
-  for (const model of models) {
-    if (deadline - Date.now() <= 0) break;
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    const model = models[modelIndex];
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const laterModels = models.length - modelIndex - 1;
+    const attemptTimeoutMs = discuss
+      ? discussAttemptTimeoutMs(model, env, remaining, laterModels)
+      : timeoutMs;
+    const post = (body: Record<string, unknown>) => postJson(provider.url, { "content-type": "application/json", authorization: `Bearer ${provider.key}` }, body, attemptTimeoutMs);
     const variants: Record<string, unknown>[] = [];
     const base: Record<string, unknown> = {
       model,
@@ -1194,7 +1239,10 @@ function honestReply(reply: string, before: RegroupLine[], after: RegroupLine[],
   const claimed = claimedListChange(cleaned);
   const actuallyChanged = changed || JSON.stringify(before.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`)) !== JSON.stringify(after.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`));
   if (claimed && !actuallyChanged) {
-    if (pendingPlan?.items.length) return formatFoldPreview(pendingPlan);
+    if (pendingPlan?.items.length) {
+      if (/\b(updated the table|list updated|table now|already (?:trimmed|updated|folded))\b/i.test(cleaned)) return formatFoldPreview(pendingPlan);
+      return cleaned;
+    }
     const totals = totalsOf(after);
     return `The list is unchanged: ${after.length} lines, ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg. Tell me the exact rename, combine, restore, fold or removal you want.`;
   }
@@ -1207,6 +1255,14 @@ function previewReply(plan: PendingFoldPlan<RegroupLine>, extra = "") {
     ? `If you confirm, those quantities leave the container totals.`
     : `Folding keeps the container at ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`;
   return `${extra ? `${extra} ` : ""}${formatFoldPreview(plan)} ${keep}`.trim();
+}
+
+function pendingBits(plan: PendingFoldPlan<RegroupLine> | null | undefined) {
+  return {
+    pendingPlan: plan || null,
+    itemsToRemove: plan?.itemsToRemove || [],
+    pendingAction: plan?.pendingAction || null,
+  };
 }
 
 export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[]; pendingRemoval?: string; pendingPlan?: PendingFoldPlan<RegroupLine> | null }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean; pendingRemoval?: string; pendingPlan?: PendingFoldPlan<RegroupLine> | null } {
@@ -1425,7 +1481,8 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
         pendingPlan: null,
       };
     }
-    return { reply: previewReply(plan), lines, changed: false, pendingPlan: plan };
+    const keepIndexes = pickKeepIndexes(lines, targetCount, text);
+    return { reply: previewReply(plan, explainKeepSelection(lines, keepIndexes, totalsOf(plan.proposedLines))), lines, changed: false, pendingPlan: plan };
   }
 
   return {
@@ -1447,15 +1504,17 @@ Principles, not scripts:
 - If the user wants a removed line back, restore it from originalLines with the exact CTNS, CBM and KG.
 - Never invent quantities. Keep shipment totals unchanged unless the user edits a quantity or clearly confirms a removal.
 - When the user wants fewer ACD lines, FOLD the extra items' CTNS, CBM and KG into the kept lines with the closest HS chapter, material or category. Only drop quantities if the user says those goods will not be loaded.
-- If you are proposing a fold or removal, do not claim the list already changed. Return the current lines, set changed=false, and fill pendingPlan with the items about to go.
+- For any trim, fold, reduce, select, keep-N, or remove-the-rest request, do not hand-calculate or re-emit every line. Return a compact foldPlan and let the server compute exact CTNS, CBM and KG.
+- foldPlan.keep is the 1-based line numbers to keep. foldPlan.folds maps each removed 1-based line to the kept 1-based line it should fold into. Optional foldPlan.edits can rename or set HS codes on kept lines.
+- If you are proposing a fold or removal, do not claim the list already changed. Set changed=false. The server will attach the items-to-remove table and the Remove and Update table action.
 - Never claim the list changed unless the returned lines actually changed.
 - Keep the ACD list at 20 lines or fewer.
+- For rename, split, merge, HS code changes, or other direct edits, you may still return the full lines array.
 
 Reply JSON only:
-{"reply":"your own natural prose","changed":true,"pendingRemoval":"","pendingPlan":null,"lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}
-pendingPlan, when proposing a fold or removal, is {"keepCount":8,"dropTotals":false,"proposedLines":[...],"items":[{"description":"Courier parcels","ctns":3,"cbm":0.1,"kg":21,"action":"fold","target":"Fold into Line 8"}]}.
+{"reply":"your own natural prose","changed":false,"pendingRemoval":"","foldPlan":{"keep":[1,2,3,4,5,6,7,8],"folds":[{"remove":9,"into":1,"reason":"same category"}],"edits":[]},"lines":[]}
 If you are holding a scanner-sensitive removal until the user confirms, set pendingRemoval to that line description and keep the current lines.
-If the user only asked a question, set changed=false and return the same lines.`;
+If the user only asked a question, set changed=false and omit foldPlan.`;
 
 export async function discussRegroup(input: {
   message: string;
@@ -1520,13 +1579,14 @@ export async function discussRegroup(input: {
     }
     const safe = totalsOk ? next : currentLines;
     const safeChanged = totalsOk ? (changed || JSON.stringify(safe.map((line) => `${line.desc}|${line.ctns}|${line.hs}`)) !== JSON.stringify(currentLines.map((line) => `${line.desc}|${line.ctns}|${line.hs}`))) : false;
-    const spoken = honestReply(reply, currentLines, safe, safeChanged, pendingPlan);
+    const heldPlan = safeChanged ? null : pendingPlan;
+    const spoken = honestReply(reply, currentLines, safe, safeChanged, heldPlan);
     return {
       ...finish({ ...current, lines: safe, originalLines, previousValues: previous, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: listSummary(safe) }, source, notice, provider, previous),
       reply: totalsOk ? spoken : `${spoken} I kept the previous quantities because the new list would have changed the shipment totals.`,
       changed: safeChanged,
       pendingRemoval: safeChanged ? "" : pendingRemoval,
-      pendingPlan: safeChanged ? null : pendingPlan,
+      ...pendingBits(heldPlan),
       fallbackReason,
     };
   };
@@ -1568,7 +1628,8 @@ export async function discussRegroup(input: {
     );
     console.info(`packing-regroup discuss AI ok ${Date.now() - started}ms provider=${name || provider.name}`);
     const parsed = parseJsonObject(raw);
-    const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 2000) : "";
+    const foldReply = parsed?.foldPlan && typeof parsed.foldPlan === "object" ? String((parsed.foldPlan as { reply?: unknown }).reply || "").trim() : "";
+    const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 2000) : foldReply.slice(0, 2000);
     const rawLines = parsed ? extractDiscussLines(parsed) : null;
     if (parsed && !parsed.lines && rawLines) console.info("discuss parser recovered lines: reason=alternate-key");
     let lines = parsed ? asLines(rawLines ?? parsed.lines, currentLines) : null;
@@ -1589,18 +1650,32 @@ export async function discussRegroup(input: {
       return apply(currentLines, reply || scannerPushback(namedScanner.desc), false, "ai", "", name, false, namedScanner.desc, "", null);
     }
 
-    const aiPlan = parsePendingPlan<RegroupLine>(parsed?.pendingPlan);
-    const previewWanted = Boolean(targetCount && currentLines.length > targetCount && !wantsApplyTrim(input.message, input.history, incomingPlan) && !confirmedPlan && !confirmedRemoval);
+    const compactPlan = parseFoldPlan(parsed?.foldPlan);
+    const aiPlan = compactPlan
+      ? applyCompactFoldPlan(currentLines, compactPlan, { message: input.message, dropTotals, fallbackCount: targetCount || compactPlan.keep.length })
+      : parsePendingPlan<RegroupLine>(parsed?.pendingPlan);
+    const previewWanted = Boolean(
+      ((targetCount && currentLines.length > targetCount) || (aiPlan && aiPlan.keepCount < currentLines.length))
+      && !wantsApplyTrim(input.message, input.history, incomingPlan)
+      && !confirmedPlan
+      && !confirmedRemoval,
+    );
+    if (previewWanted && aiPlan && aiPlan.proposedLines.length < currentLines.length) {
+      console.info(`discuss guard kept previous lines: reason=pending-preview keep=${aiPlan.keepCount} items=${aiPlan.items.length}`);
+      return apply(currentLines, claimedListChange(reply) && /\b(updated the table|list updated)\b/i.test(reply) ? previewReply(aiPlan, "") : (reply || previewReply(aiPlan)), false, "ai", "", name, false, "", "", aiPlan);
+    }
     if (previewWanted && targetCount) {
-      const plan = aiPlan && aiPlan.proposedLines.length === targetCount ? aiPlan : proposeFoldPlan(currentLines, targetCount, { message: input.message, dropTotals });
+      const plan = proposeFoldPlan(currentLines, targetCount, { message: input.message, dropTotals });
       console.info(`discuss guard kept previous lines: reason=pending-preview keep=${plan.keepCount} items=${plan.items.length}`);
       return apply(currentLines, previewReply(plan, claimedListChange(reply) ? "" : reply), false, "ai", "", name, false, "", "", plan);
     }
 
-    if (targetCount && currentLines.length > targetCount && wantsApplyTrim(input.message, input.history, incomingPlan)) {
-      const folded = totalsMatch(totalsOf(lines), lockedTotals) && lines.length === targetCount
-        ? lines
-        : (dropTotals && lines.length === targetCount ? lines : proposeFoldPlan(currentLines, targetCount, { message: input.message, dropTotals }).proposedLines);
+    if (((targetCount && currentLines.length > targetCount) || (aiPlan && aiPlan.keepCount < currentLines.length)) && wantsApplyTrim(input.message, input.history, incomingPlan)) {
+      const folded = aiPlan && totalsMatch(totalsOf(aiPlan.proposedLines), lockedTotals)
+        ? aiPlan.proposedLines
+        : (totalsMatch(totalsOf(lines), lockedTotals) && targetCount && lines.length === targetCount
+          ? lines
+          : (dropTotals && targetCount && lines.length === targetCount ? lines : proposeFoldPlan(currentLines, targetCount || aiPlan?.keepCount || lines.length, { message: input.message, dropTotals }).proposedLines));
       console.info(`discuss applied fold: reason=direct-trim keep=${folded.length} dropTotals=${dropTotals}`);
       return apply(folded, claimedListChange(reply) ? reply : `Folded the extra lines into ${folded.length} kept lines and updated the table.`, true, "ai", "", name, dropTotals, "", "");
     }
