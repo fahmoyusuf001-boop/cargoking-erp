@@ -6,13 +6,18 @@ import {
   canAskBroaderCustomsWork,
   chatScope,
   classifyAssistantQuestion,
+  courtesyKind,
+  courtesyReply,
   dailyLimitFrom,
   extractLookupTokens,
   factsContainMoney,
   greetingFor,
   helpReply,
+  isBroadShipmentQuery,
   isGreetingMessage,
   isHelpMessage,
+  parseShipmentShorthand,
+  shipmentAspectOptions,
   limitReachedMessage,
   nairobiDayKey,
   nextNairobiMidnightIso,
@@ -231,6 +236,57 @@ describe("AI Assistant role scoping", () => {
     expect(tokens.codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DMOU7000001", "KAA123A"]));
   });
 
+  it("extracts BLs even when punctuation, hyphens or spaces touch the number", () => {
+    const samples = [
+      "HUA607352500-what about this one",
+      "BL:HUA607352500,",
+      "(HUA607352500)",
+      "HUA607352500?",
+      "HUA 607352500",
+      "HUA-607352500",
+    ];
+    for (const sample of samples) {
+      expect(extractLookupTokens(sample).codes.map((code) => code.replace(/[^A-Z0-9]/gi, "")), sample).toContain("HUA607352500");
+    }
+    expect(extractLookupTokens("DEMOBL-OPEN").codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DEMOBLOPEN"]));
+    expect(extractLookupTokens("DEMOBLOPEN").codes).toContain("DEMOBLOPEN");
+    expect(extractLookupTokens("Who carried CSNU6749995?").codes).toContain("CSNU6749995");
+    expect(extractLookupTokens("status of truck KDV 353D").codes).toContain("KDV353D");
+  });
+
+  it("treats consignee plus last BL digits as ERP shorthand, not off-topic", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    expect(parseShipmentShorthand("Rongtai 133")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("Rongtai 133 DO status")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("status of Rongtai 133")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("what about Rongtai 351")).toEqual({ name: "Rongtai", digits: "351" });
+    expect(classifyAssistantQuestion(user, "Rongtai 133")).toBe("erp");
+    expect(classifyAssistantQuestion(user, "what about Rongtai 351")).toBe("erp");
+    expect(isBroadShipmentQuery("Rongtai 133")).toBe(true);
+    expect(isBroadShipmentQuery("COSU6475039730 What about this")).toBe(true);
+    expect(isBroadShipmentQuery("status of BL COSU6475039730")).toBe(true);
+    expect(isBroadShipmentQuery("Is BL COSU6475039730 D.O lodged?")).toBe(false);
+    expect(isBroadShipmentQuery("Has COSU6475039730 started discharging?")).toBe(false);
+  });
+
+  it("builds role-scoped A/B/C/D answers without money fields", () => {
+    const updates = makePrincipal(["UPDATES"], { name: "Peter Otieno" });
+    const delivery = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    const facts = stripUnauthorizedFacts(updates, projectShipmentFacts(updates, secretFile()));
+    const options = shipmentAspectOptions(updates, facts, "DEMOBL-OPEN");
+    expect(options.map((item) => item.key)).toEqual(["A", "B", "C", "D"]);
+    expect(options[0]?.label).toMatch(/Vessel/);
+    expect(options[1]?.label).toMatch(/Entry/);
+    expect(options.some((item) => /Vessel/.test(item.label))).toBe(true);
+    expect(JSON.stringify(options)).not.toContain(String(SECRET_AMOUNT));
+    const deliveryFacts = stripUnauthorizedFacts(delivery, projectShipmentFacts(delivery, secretFile()));
+    const deliveryOptions = shipmentAspectOptions(delivery, deliveryFacts, "DEMOBL-OPEN");
+    expect(deliveryOptions.some((item) => /D\.O/.test(item.label))).toBe(true);
+    expect(deliveryOptions.some((item) => /Vessel/.test(item.label))).toBe(false);
+    expect(deliveryOptions.every((item) => item.answer.length > 0)).toBe(true);
+    expect(JSON.stringify(deliveryOptions)).not.toContain("424,242.42");
+  });
+
   it("treats Customs Desk as the CUSTOMS role and lets Admin ask broader customs work", () => {
     expect(canAskBroaderCustomsWork(makePrincipal(["CUSTOMS"]))).toBe(true);
     expect(canAskBroaderCustomsWork(makePrincipal(["OWNER"]))).toBe(true);
@@ -249,11 +305,70 @@ describe("AI Assistant topic gate", () => {
     const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
     expect(isGreetingMessage("Hello")).toBe(true);
     expect(isGreetingMessage("Good morning")).toBe(true);
+    expect(isGreetingMessage("Hi what's up")).toBe(true);
     expect(isHelpMessage("What can I ask with my role?")).toBe(true);
     expect(classifyAssistantQuestion(user, "Hello")).toBe("greeting");
+    expect(classifyAssistantQuestion(user, "Hi what's up")).toBe("greeting");
     expect(classifyAssistantQuestion(user, "What can I ask?")).toBe("help");
     expect(helpReply(user)).toMatch(/CargoKing ERP/);
     expect(helpReply(user)).toMatch(/D\.O|DEMOBL/);
+    expect(courtesyReply(user, "Hi what's up")).toBe("Hey Hassan! All good — which BL, container, or truck can I check for you?");
+  });
+
+  it("treats English, Swahili and Arabic greetings, thanks and farewells as pure courtesies", () => {
+    const greetings = [
+      "hi", "hello", "hey", "yo", "sup", "what's up", "whats up", "wassup",
+      "good morning", "good afternoon", "good evening", "gm", "morning", "afternoon", "evening",
+      "how are you", "how are u", "how's it going", "hows it going", "how you doing",
+      "hey there", "hi there", "hello there", "hi what's up", "hey what's up", "good morning how are you",
+      "HI WHAT'S UP!!!", "  hello   there  👋", "hey bro", "hi boss", "hello assistant",
+      "habari", "mambo", "sasa", "niaje", "jambo", "shikamoo", "hujambo", "vipi", "poa",
+      "asalamu alaykum", "assalamu alaikum", "salam", "salaam",
+    ];
+    const thanks = ["thanks", "thank you", "thx", "ty", "asante", "shukran", "appreciate it", "ok", "okay", "got it", "cool", "great", "awesome", "alright", "noted", "thanks bro", "asante sana"];
+    const farewells = ["see you", "bye", "goodbye", "kwaheri", "bye mate"];
+    for (const message of greetings) {
+      expect(isGreetingMessage(message), message).toBe(true);
+      expect(courtesyKind(message), message).toMatch(/greeting|islamic/);
+    }
+    for (const message of thanks) {
+      expect(courtesyKind(message), message).toBe("thanks");
+    }
+    for (const message of farewells) {
+      expect(courtesyKind(message), message).toBe("farewell");
+    }
+    expect(courtesyKind("asalamu alaykum")).toBe("islamic");
+    expect(courtesyKind("Assalamu Alaikum!")).toBe("islamic");
+    expect(courtesyKind("salam bro")).toBe("islamic");
+  });
+
+  it("returns friendly personalized courtesy replies by role", () => {
+    const delivery = makePrincipal(["DELIVERY"], { name: "Yusuf Ali" });
+    const customs = makePrincipal(["CUSTOMS"], { name: "Amina Customs" });
+    const admin = makePrincipal(["OWNER"], { name: "Office Admin" });
+    expect(courtesyReply(delivery, "Hi what's up")).toBe("Hey Yusuf! All good — which BL, container, or truck can I check for you?");
+    expect(courtesyReply(delivery, "habari")).toBe("Hey Yusuf! All good — which BL, container, or truck can I check for you?");
+    expect(courtesyReply(customs, "good morning")).toBe("Hey Amina! All good — which BL, container, truck, or customs question can I help with?");
+    expect(courtesyReply(admin, "hello")).toBe("Hey Office! All good — which BL, container, truck, or customs question can I help with?");
+    expect(courtesyReply(delivery, "asalamu alaykum")).toBe("Wa alaykum salaam Yusuf! Which BL, container, or truck can I check for you?");
+    expect(courtesyReply(delivery, "thanks")).toBe("You're welcome, Yusuf! Let me know whenever you need a BL, container, or truck checked.");
+    expect(courtesyReply(delivery, "asante")).toBe("You're welcome, Yusuf! Let me know whenever you need a BL, container, or truck checked.");
+    expect(courtesyReply(delivery, "bye")).toBe("Take care, Yusuf! I'm here whenever you need a shipment check.");
+    expect(courtesyReply(delivery, "kwaheri")).toBe("Take care, Yusuf! I'm here whenever you need a shipment check.");
+  });
+
+  it("does not treat a greeting plus a real question as a pure courtesy", () => {
+    const delivery = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    expect(isGreetingMessage("Hi, is BL 123456 D.O lodged?")).toBe(false);
+    expect(isGreetingMessage("Good morning, who carried MSCU1234567?")).toBe(false);
+    expect(isGreetingMessage("Mambo, status of truck KDV 353D")).toBe(false);
+    expect(classifyAssistantQuestion(delivery, "Hi, is BL 123456 D.O lodged?")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Good morning, who carried MSCU1234567?")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Mambo, status of truck KDV 353D")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Hi, who won the Arsenal match?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Hello tell me a joke")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Hey what's the weather in Nairobi?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Who won the football world cup?")).toBe("off-topic");
   });
 
   it("marks trivia, sport, recipes and coding as off-topic for D.O, Updates, Empty Return, Field Loading and Accounts", () => {

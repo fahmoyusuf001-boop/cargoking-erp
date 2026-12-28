@@ -437,8 +437,12 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .ai-chat-bubble { padding: 8px 10px; border-radius: 12px; max-width: 95%; }
 .ai-chat-bubble.user { align-self: flex-end; background: var(--navy); color: white; }
 .ai-chat-bubble.assistant { align-self: flex-start; background: var(--accent-soft); color: var(--ink); }
-.ai-chat-starters { display: flex; flex-direction: column; gap: 6px; }
-.ai-chat-starters .btn { justify-content: flex-start; text-align: left; white-space: normal; }
+.ai-chat-starters, .ai-chat-options { display: flex; flex-direction: column; gap: 6px; }
+.ai-chat-starters .btn, .ai-chat-options .btn { justify-content: flex-start; text-align: left; white-space: normal; }
+.ai-chat-turn { display: flex; flex-direction: column; gap: 6px; max-width: 95%; }
+.ai-chat-turn.user { align-self: flex-end; }
+.ai-chat-turn.assistant { align-self: flex-start; }
+.ai-chat-turn .ai-chat-bubble { max-width: 100%; }
 .ai-chat-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .ai-chat-form input { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 @media (max-width: 860px) {

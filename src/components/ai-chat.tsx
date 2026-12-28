@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-type Turn = { role: "user" | "assistant"; content: string };
+type ChatOption = { key: string; label: string; answer: string };
+type ChatChoice = { key: string; label: string; value: string };
+type Turn = {
+  role: "user" | "assistant";
+  content: string;
+  options?: ChatOption[];
+  choices?: ChatChoice[];
+};
 
 type ChatStatus = {
   greeting: string;
@@ -26,6 +33,18 @@ function readHistory(): Turn[] {
   } catch {
     return [];
   }
+}
+
+function latestAssistant(turns: Turn[]): Turn | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index]?.role === "assistant") return turns[index];
+  }
+  return null;
+}
+
+function optionKey(text: string): string | null {
+  const match = text.trim().match(/^([A-Da-d])(?:[).:\s].*)?$/);
+  return match ? match[1].toUpperCase() : null;
 }
 
 export function AiChat({ userName }: { userName: string }) {
@@ -59,9 +78,25 @@ export function AiChat({ userName }: { userName: string }) {
     return `${status.remaining} / ${status.limit} left today`;
   }, [status]);
 
+  function answerCachedOption(key: string) {
+    const latest = latestAssistant(turns);
+    const option = latest?.options?.find((item) => item.key === key);
+    if (!option) return false;
+    setTurns([
+      ...turns,
+      { role: "user", content: key },
+      { role: "assistant", content: option.answer },
+    ]);
+    setDraft("");
+    setError("");
+    return true;
+  }
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || busy) return;
+    const key = optionKey(message);
+    if (key && answerCachedOption(key)) return;
     setBusy(true);
     setError("");
     setDraft("");
@@ -71,11 +106,28 @@ export function AiChat({ userName }: { userName: string }) {
       const response = await fetch("/api/ai-chat", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ message, history: turns.slice(-8) }),
+        body: JSON.stringify({
+          message,
+          history: turns.slice(-8).map((turn) => ({ role: turn.role, content: turn.content })),
+        }),
       });
-      const body = await response.json() as { reply?: string; error?: string; remaining?: number; limit?: number; used?: number; resetAt?: string };
+      const body = await response.json() as {
+        reply?: string;
+        error?: string;
+        remaining?: number;
+        limit?: number;
+        used?: number;
+        resetAt?: string;
+        options?: ChatOption[];
+        choices?: ChatChoice[];
+      };
       if (!response.ok) throw new Error(body.error || "The assistant could not answer");
-      setTurns([...nextTurns, { role: "assistant", content: body.reply || "No reply." }]);
+      setTurns([...nextTurns, {
+        role: "assistant",
+        content: body.reply || "No reply.",
+        options: Array.isArray(body.options) ? body.options : undefined,
+        choices: Array.isArray(body.choices) ? body.choices : undefined,
+      }]);
       setStatus((current) => current ? {
         ...current,
         remaining: body.remaining ?? current.remaining,
@@ -94,6 +146,9 @@ export function AiChat({ userName }: { userName: string }) {
     setTurns([]);
     sessionStorage.removeItem(STORAGE_KEY);
   }
+
+  const active = latestAssistant(turns);
+  const canSend = Boolean(draft.trim()) && !busy && ((status?.remaining ?? 1) > 0 || Boolean(optionKey(draft) && active?.options?.length));
 
   return (
     <div className={`ai-chat ${open ? "open" : ""}`}>
@@ -123,13 +178,50 @@ export function AiChat({ userName }: { userName: string }) {
               </div>
             ) : null}
             {turns.map((turn, index) => (
-              <p
-                key={`${turn.role}-${index}`}
-                ref={turn.role === "user" && index >= turns.length - 2 ? latestRef : undefined}
-                className={`ai-chat-bubble ${turn.role}`}
-              >
-                {turn.content}
-              </p>
+              <div key={`${turn.role}-${index}`} className={`ai-chat-turn ${turn.role}`}>
+                <p
+                  ref={turn.role === "user" && index >= turns.length - 2 ? latestRef : undefined}
+                  className={`ai-chat-bubble ${turn.role}`}
+                >
+                  {turn.content}
+                </p>
+                {turn.role === "assistant" && index === turns.length - 1 && turn.options?.length ? (
+                  <div className="ai-chat-options">
+                    {turn.options.map((option) => (
+                      <button
+                        key={option.key}
+                        className="btn secondary tiny"
+                        type="button"
+                        onClick={() => answerCachedOption(option.key)}
+                        disabled={busy}
+                      >
+                        {option.key}. {option.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {turn.role === "assistant" && index === turns.length - 1 && turn.choices?.length ? (
+                  <div className="ai-chat-options">
+                    {turn.choices.map((choice) => (
+                      <button
+                        key={`${choice.key}-${choice.value}`}
+                        className="btn secondary tiny"
+                        type="button"
+                        onClick={() => {
+                          const previous = turns[index - 1];
+                          const followUp = previous?.role === "user" && previous.content
+                            ? `${choice.value} ${previous.content}`
+                            : choice.value;
+                          void send(followUp);
+                        }}
+                        disabled={busy || (status?.remaining ?? 1) <= 0}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             ))}
             {error ? <p className="flash bad">{error}</p> : null}
           </div>
@@ -145,9 +237,9 @@ export function AiChat({ userName }: { userName: string }) {
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Ask about a BL, container or truck"
               aria-label="Ask the AI Assistant"
-              disabled={busy || (status?.remaining ?? 1) <= 0}
+              disabled={busy || ((status?.remaining ?? 1) <= 0 && !(active?.options?.length))}
             />
-            <button className="btn" type="submit" disabled={busy || !draft.trim() || (status?.remaining ?? 1) <= 0}>Send</button>
+            <button className="btn" type="submit" disabled={!canSend}>Send</button>
           </form>
         </section>
       ) : (
