@@ -565,6 +565,7 @@ function clearPanels() {
   ["idfFile", "ccFile", "idfFr", "idfCnt"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
   $$("[data-p], [data-h]").forEach(el => { delete el.dataset.formula; el.classList.remove("fx", "fx-err"); });
   try { cc = null; } catch (e) {}
+  if (window.resetPackingPlan) window.resetPackingPlan();
   localStorage.removeItem("dutycalc.job");
 }
 $("#newBtn").onclick = async () => { if (confirm("Start a new calculation? Unsaved changes on screen will be cleared.")) { clearPanels(); await newJob(); } };

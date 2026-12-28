@@ -81,6 +81,7 @@ Required environment:
 | `APP_URL` | Optional. Used in reset links. Defaults to `https://erp.cargokingexp.co.ke`. |
 | `CRON_SECRET` | Optional. The web service already runs the reminder sweep every hour. Set this only if you also want a manual `GET` or `POST /api/cron/reminders` with header `Authorization: Bearer <CRON_SECRET>`. If it is unset, that endpoint is disabled. Do not commit the secret. |
 | `OWNER_ALERT_EMAILS` | Optional. Comma-separated copies on every reminder. Defaults to `fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke`. |
+| `OPENAI_API_KEY` / `XAI_API_KEY` / `ANTHROPIC_API_KEY` | Optional. Enables the Customs Desk packing-list instruction planner. The ERP duty engine still calculates every tax. If none is set, staff can still tick lines and use the built-in planner. |
 
 Uploaded files are stored in Postgres. A restart does not remove them.
 
