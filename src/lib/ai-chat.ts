@@ -22,6 +22,16 @@ export const AI_CHAT_LIMIT_SETTING_KEY = "aiChatDailyLimit";
 export const AI_CHAT_NO_KEY_NOTICE =
   "An AI API key is not configured yet. Add XAI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY on Render. I can still read live ERP records your role is allowed to see.";
 export const AI_CHAT_READ_ONLY_NOTICE = "This assistant is read-only. It cannot edit, approve, or delete any ERP record.";
+export const AI_CHAT_OFF_TOPIC_NOTICE =
+  "This assistant only answers CargoKing ERP shipment and operational status questions for your role. Ask about a BL, container, vessel, truck, D.O, loading, gate pass, empty return, or payments if your role can see them.";
+export const AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE =
+  "This assistant only answers CargoKing ERP shipment questions and Customs Desk work questions such as KRA, HS codes, duty and clearance. Ask a work question, or name a BL, container, vessel or truck.";
+export const AI_CHAT_NOT_FOUND_NOTICE =
+  "No matching BL, container or truck was found on the live ERP for your role. Check the number and try again.";
+export const AI_CHAT_CUSTOMS_NO_KEY_NOTICE =
+  "An AI API key is not configured yet. Add XAI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY on Render. Customs Desk questions need a configured AI key. I can still look up a live BL, container or truck if you name one.";
+
+export type AssistantIntent = "greeting" | "help" | "off-topic" | "erp" | "customs-work";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
@@ -186,11 +196,18 @@ export function allowedModuleLabels(user: Principal): string[] {
   return labels;
 }
 
+export function canAskBroaderCustomsWork(user: Principal): boolean {
+  return chatScope(user).customs;
+}
+
 export function greetingFor(user: Principal): string {
   const first = user.name.trim().split(/\s+/)[0] || user.name;
   const modules = allowedModuleLabels(user);
   const moduleText = modules.length ? modules.join(", ") : "no office module yet";
-  return `Hello ${first}. I can look up live CargoKing ERP status for the modules on your account: ${moduleText}. Ask about a BL, container, consignee, vessel or truck. ${AI_CHAT_READ_ONLY_NOTICE}`;
+  const customsHint = canAskBroaderCustomsWork(user)
+    ? " You can also ask Kenya Customs, KRA, HS code, duty and clearance questions."
+    : "";
+  return `Hello ${first}. I can look up live CargoKing ERP status for the modules on your account: ${moduleText}. Ask about a BL, container, consignee, vessel or truck.${customsHint} ${AI_CHAT_READ_ONLY_NOTICE}`;
 }
 
 export function starterQuestions(user: Principal): string[] {
@@ -228,6 +245,13 @@ export function starterQuestions(user: Principal): string[] {
       "Who carried container DMOU9000001?",
       "Has DEMOBL-BACK been returned, and which truck carried it?",
       "Is DEMOBL-OPEN still waiting on empty return?",
+    ];
+  }
+  if (scope.customs && !scope.updates && !scope.delivery && !scope.accounts && !scope.empty && !scope.transport) {
+    return [
+      "What is the EAC CET duty rate for HS 8703.23?",
+      "How is ACD calculated for a Kenya Customs entry?",
+      "Look up DEMOBL-WAIT",
     ];
   }
   if (scope.transport || scope.fieldLoading) {
@@ -299,6 +323,81 @@ export function extractLookupTokens(message: string): LookupTokens {
     names.add(word);
   }
   return { codes: [...codes].slice(0, 8), names: [...names].slice(0, 6) };
+}
+
+function tidyQuestion(message: string): string {
+  return message.trim().replace(/[!?.]+$/g, "").replace(/\s+/g, " ");
+}
+
+const GREETING_ONLY = /^(hi|hello|hey|good morning|good afternoon|good evening|habari|mambo|sasa|niaje|shikamoo|how are you|how's it going)( there| team| assistant)?$/i;
+const HELP_ONLY = /^(help|what can i ask( with my role)?|what can you do|what do you do|what are you( for)?|who are you|how do i use (this|you|the assistant))$/i;
+const ERP_CONTEXT = /\b(b\/?l|bill of lading|container|containers|vessel|voyage|eta|discharge|discharg\w*|d\.?\s*o\.?|delivery order|telex|entry|registered|registration|station|gate[\s-]?in|gate[\s-]?pass|gate[\s-]?out|empty return|returned|depot|consignee|shipment|shipments|shipping|lodged|issued|field loading|loading|loaded|truck|trucks|plate|transporter|driver|trip|trips|payment|payments|statement|paid|awaiting|delivered|cargo|file|files)\b/i;
+const CUSTOMS_WORK = /\b(customs|kra|icms|i-cms|hs\s*codes?|harmonized|tariff|cet|eac|duty|duties|excise|vat|idf|rdl|acd|packing[\s-]?lists?|valuation|clearance|import duty|cif|fob|previous values|declaration|idf fee|railway development|import declaration|used vehicle|crsp)\b/i;
+const HS_CODE = /\b\d{4}(?:\.\d{2}){1,3}\b/;
+const OFF_TOPIC = [
+  /\b(football|soccer|premier league|world cup|nba|cricket|manchester united|arsenal|chelsea|liverpool|messi|ronaldo)\b/i,
+  /\b(recipe|recipes|how (do i|to) cook|ingredients for)\b/i,
+  /\b(tell me a joke|jokes?|funny story|make me laugh)\b/i,
+  /\b(homework|write (me )?(an? )?(essay|poem|song)|solve this math)\b/i,
+  /\b(javascript|typescript|python code|write (me )?(some )?code|debug this (function|code)|leetcode)\b/i,
+  /\b(personal advice|relationship advice|dating advice|girlfriend|boyfriend)\b/i,
+  /\b(politics|election|who should i vote)\b/i,
+  /\b(movie|netflix|celebrity|entertainment news)\b/i,
+  /\b(capital of|who invented|trivia|general knowledge)\b/i,
+  /\b(weather (today|tomorrow|in)|horoscope)\b/i,
+  /\b(write (me )?(an? )?(email|letter|cv|resume))\b/i,
+  /\b(chat with me|i(?:'m| am) bored|tell me about yourself)\b/i,
+];
+
+export function isGreetingMessage(message: string): boolean {
+  const text = tidyQuestion(message);
+  return text.length > 0 && text.length <= 40 && GREETING_ONLY.test(text);
+}
+
+export function isHelpMessage(message: string): boolean {
+  const text = tidyQuestion(message);
+  if (!text) return false;
+  if (HELP_ONLY.test(text)) return true;
+  return text.length <= 60 && /\bwhat can i ask\b/i.test(text);
+}
+
+export function hasErpShipmentContext(message: string): boolean {
+  const tokens = extractLookupTokens(message);
+  return tokens.codes.length > 0 || ERP_CONTEXT.test(message);
+}
+
+export function hasCustomsWorkContext(message: string): boolean {
+  return CUSTOMS_WORK.test(message) || HS_CODE.test(message);
+}
+
+export function isObviousOffTopic(message: string): boolean {
+  return OFF_TOPIC.some((pattern) => pattern.test(message));
+}
+
+export function classifyAssistantQuestion(user: Principal, message: string): AssistantIntent {
+  if (isGreetingMessage(message)) return "greeting";
+  if (isHelpMessage(message)) return "help";
+  const broader = canAskBroaderCustomsWork(user);
+  const erp = hasErpShipmentContext(message);
+  const customsWork = broader && hasCustomsWorkContext(message);
+  if (isObviousOffTopic(message) && !erp && !customsWork) return "off-topic";
+  if (customsWork) return "customs-work";
+  if (erp) return "erp";
+  if (broader && !isObviousOffTopic(message)) return "customs-work";
+  return "off-topic";
+}
+
+export function offTopicReply(user: Principal): string {
+  return canAskBroaderCustomsWork(user) ? AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE : AI_CHAT_OFF_TOPIC_NOTICE;
+}
+
+export function notFoundReply(): string {
+  return AI_CHAT_NOT_FOUND_NOTICE;
+}
+
+export function helpReply(user: Principal): string {
+  const examples = starterQuestions(user).slice(0, 3).join(" · ");
+  return `${greetingFor(user)} For example: ${examples}`;
 }
 
 function moneyText(value: { toString(): string } | number | null | undefined): string | null {
@@ -654,17 +753,28 @@ export function fallbackAnswer(user: Principal, facts: Record<string, unknown>[]
   const first = user.name.trim().split(/\s+/)[0] || user.name;
   const body = facts.length
     ? `${facts.map(factSummary).join(" ")}\n\n${formatFactsForReply(facts)}`
-    : `${first}, ask about a BL number, container, consignee, vessel or truck and I will look up the live record your role can see.`;
+    : canAskBroaderCustomsWork(user)
+      ? `${first}, name a BL, container or truck for a live ERP lookup, or ask a Kenya Customs, KRA, HS code or duty question.`
+      : `${first}, ask about a BL number, container, consignee, vessel or truck and I will look up the live record your role can see.`;
   return notice ? `${body}\n\n${notice}` : body;
 }
 
 export function systemPrompt(user: Principal, facts: Record<string, unknown>[]): string {
   const scope = chatScope(user);
+  const broaderCustoms = canAskBroaderCustomsWork(user);
   return [
     `You are the CargoKing ERP assistant. Address the staff member as ${user.name}.`,
     `Their roles: ${user.roleKeys.join(", ") || "none"}. Allowed modules: ${allowedModuleLabels(user).join(", ") || "none"}.`,
     AI_CHAT_READ_ONLY_NOTICE,
-    "Answer only from the live ERP facts below. If a fact is missing, say it is not on the live record. Never invent a BL, container, vessel, truck, amount or status.",
+    broaderCustoms
+      ? "You may answer Kenya Customs, KRA iCMS, HS code, EAC CET duty, excise, VAT, IDF, RDL, ACD, packing-list valuation and customs clearance procedure questions even when LIVE_FACTS_JSON is empty."
+      : "Answer only from the live ERP facts below. If a fact is missing, say it is not on the live record. Never invent a BL, container, vessel, truck, amount or status.",
+    broaderCustoms
+      ? "When live ERP facts are present, use them for shipment questions. Never invent a BL, container, vessel, truck, amount or status."
+      : "Stay inside this role's allowed CargoKing ERP modules: BLs, containers, vessels, ETA, discharge, D.O, entry registration, trucks, loading, gate pass, gate out, empty return, and payments or statements only if those figures appear in the live facts.",
+    broaderCustoms
+      ? "Refuse completely non-work, personal, entertainment, trivia, sport, recipe, politics, homework, coding or general-chat questions."
+      : "Refuse any unrelated, personal, or general-knowledge question outside CargoKing ERP shipment records. This includes trivia, sport, recipes, politics, homework, coding, jokes, personal advice, and writing unrelated emails.",
     "Never reveal financial, accounts, customs-value, profit or admin-only figures unless those fields appear in the live facts.",
     scope.deliveryMoney || scope.accountsMoney ? "This role may see the payment or statement figures included in the facts." : "This role must not be given any money amounts.",
     "If the user asks to change, approve, pay, delete or lodge anything, refuse and tell them to use the ERP screens.",

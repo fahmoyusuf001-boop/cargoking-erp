@@ -1,15 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
 import {
+  AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
   AI_CHAT_NO_KEY_NOTICE,
+  AI_CHAT_NOT_FOUND_NOTICE,
+  AI_CHAT_OFF_TOPIC_NOTICE,
+  canAskBroaderCustomsWork,
   chatScope,
+  classifyAssistantQuestion,
   dailyLimitFrom,
   extractLookupTokens,
   factsContainMoney,
   greetingFor,
+  helpReply,
+  isGreetingMessage,
+  isHelpMessage,
   limitReachedMessage,
   nairobiDayKey,
   nextNairobiMidnightIso,
+  offTopicReply,
   projectShipmentFacts,
   remainingMessages,
   starterQuestions,
@@ -222,6 +231,84 @@ describe("AI Assistant role scoping", () => {
   it("extracts BL, container and truck tokens from a question", () => {
     const tokens = extractLookupTokens("Has DEMOBL-OPEN D.O been lodged for container DMOU7000001 on truck KAA 123A?");
     expect(tokens.codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DMOU7000001", "KAA123A"]));
+  });
+
+  it("treats Customs Desk as the CUSTOMS role and lets Admin ask broader customs work", () => {
+    expect(canAskBroaderCustomsWork(makePrincipal(["CUSTOMS"]))).toBe(true);
+    expect(canAskBroaderCustomsWork(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canAskBroaderCustomsWork(makePrincipal(["SUPER_ADMIN"]))).toBe(true);
+    expect(canAskBroaderCustomsWork(makePrincipal(["DELIVERY"]))).toBe(false);
+    expect(canAskBroaderCustomsWork(makePrincipal(["UPDATES"]))).toBe(false);
+    expect(canAskBroaderCustomsWork(makePrincipal(["ACCOUNTANT"]))).toBe(false);
+    expect(chatScope(makePrincipal(["CUSTOMS"])).customs).toBe(true);
+    expect(starterQuestions(makePrincipal(["CUSTOMS"])).join(" ")).toMatch(/HS|duty|ACD/i);
+    expect(greetingFor(makePrincipal(["CUSTOMS"], { name: "Amina Customs" }))).toMatch(/HS code|duty/i);
+  });
+});
+
+describe("AI Assistant topic gate", () => {
+  it("handles greetings and help questions without treating them as ERP lookups", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    expect(isGreetingMessage("Hello")).toBe(true);
+    expect(isGreetingMessage("Good morning")).toBe(true);
+    expect(isHelpMessage("What can I ask with my role?")).toBe(true);
+    expect(classifyAssistantQuestion(user, "Hello")).toBe("greeting");
+    expect(classifyAssistantQuestion(user, "What can I ask?")).toBe("help");
+    expect(helpReply(user)).toMatch(/CargoKing ERP/);
+    expect(helpReply(user)).toMatch(/D\.O|DEMOBL/);
+  });
+
+  it("marks trivia, sport, recipes and coding as off-topic for D.O, Updates, Empty Return, Field Loading and Accounts", () => {
+    const roles = ["DELIVERY", "UPDATES", "EMPTY", "TRANSPORT_CLERK", "ACCOUNTANT"] as const;
+    const questions = [
+      "Who won the football world cup?",
+      "Give me a recipe for chicken stew",
+      "Tell me a joke",
+      "Write a python script to sort a list",
+      "What is the capital of France?",
+    ];
+    for (const role of roles) {
+      const user = makePrincipal([role]);
+      for (const question of questions) {
+        expect(classifyAssistantQuestion(user, question)).toBe("off-topic");
+      }
+      expect(offTopicReply(user)).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+      expect(systemPrompt(user, [])).toMatch(/Refuse any unrelated, personal, or general-knowledge question/);
+    }
+  });
+
+  it("keeps role shipment questions on the ERP path", () => {
+    expect(classifyAssistantQuestion(makePrincipal(["DELIVERY"]), "Has the D.O for DEMOBL-OPEN been lodged?")).toBe("erp");
+    expect(classifyAssistantQuestion(makePrincipal(["UPDATES"]), "Has DEMOBL-OPEN started discharging?")).toBe("erp");
+    expect(classifyAssistantQuestion(makePrincipal(["EMPTY"]), "Who carried container DMOU9000001?")).toBe("erp");
+    expect(classifyAssistantQuestion(makePrincipal(["TRANSPORT_CLERK"]), "Which trucks are assigned to DEMOBL-OPEN?")).toBe("erp");
+    expect(classifyAssistantQuestion(makePrincipal(["ACCOUNTANT"]), "What payments are waiting on DEMOBL-REVIEW?")).toBe("erp");
+    expect(classifyAssistantQuestion(makePrincipal(["DELIVERY"]), "Has MISSINGBL-999 been lodged?")).toBe("erp");
+  });
+
+  it("lets Customs Desk and Admin ask HS, duty and KRA questions with no BL", () => {
+    const customs = makePrincipal(["CUSTOMS"]);
+    const admin = makePrincipal(["OWNER"]);
+    expect(classifyAssistantQuestion(customs, "What is the EAC CET duty rate for HS 8703.23?")).toBe("customs-work");
+    expect(classifyAssistantQuestion(customs, "How does KRA iCMS treat IDF and RDL on an ACD?")).toBe("customs-work");
+    expect(classifyAssistantQuestion(admin, "Explain Kenya Customs packing-list valuation for duty.")).toBe("customs-work");
+    expect(systemPrompt(customs, [])).toMatch(/HS code, EAC CET duty/);
+    expect(systemPrompt(admin, [])).toMatch(/even when LIVE_FACTS_JSON is empty/);
+    expect(systemPrompt(customs, [])).toMatch(/Refuse completely non-work/);
+  });
+
+  it("still refuses blatant personal or trivia questions from Customs Desk", () => {
+    const customs = makePrincipal(["CUSTOMS"]);
+    expect(classifyAssistantQuestion(customs, "Who won the football world cup?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(customs, "Give me a recipe for pilau")).toBe("off-topic");
+    expect(classifyAssistantQuestion(customs, "Tell me a joke")).toBe("off-topic");
+    expect(offTopicReply(customs)).toBe(AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE);
+    expect(AI_CHAT_NOT_FOUND_NOTICE).toMatch(/No matching BL, container or truck/);
+  });
+
+  it("treats HS and duty questions from non-Customs roles as off-topic", () => {
+    expect(classifyAssistantQuestion(makePrincipal(["DELIVERY"]), "What is the EAC CET duty rate for HS 8703.23?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(makePrincipal(["ACCOUNTANT"]), "How is Kenya Customs VAT calculated?")).toBe("off-topic");
   });
 });
 

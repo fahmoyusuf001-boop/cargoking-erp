@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makePrincipal } from "../src/lib/permissions";
-import { AI_CHAT_NO_KEY_NOTICE, limitReachedMessage } from "../src/lib/ai-chat";
+import {
+  AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
+  AI_CHAT_NO_KEY_NOTICE,
+  AI_CHAT_NOT_FOUND_NOTICE,
+  AI_CHAT_OFF_TOPIC_NOTICE,
+  limitReachedMessage,
+} from "../src/lib/ai-chat";
 
 const findMany = vi.fn();
 const settingFind = vi.fn();
@@ -198,5 +204,130 @@ describe("AI Assistant API", () => {
     expect(body.reply).toBe("DEMOBL-OPEN is discharged.");
     expect(fetchImpl).toHaveBeenCalled();
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain("api.x.ai");
+  });
+
+  it("refuses off-topic questions from D.O, Updates, Empty Return, Field Loading and Accounts before calling the AI provider", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const { getCurrentUser } = await import("../src/lib/session");
+    const { POST } = await import("../src/app/api/ai-chat/route");
+    const { answerChat } = await import("../src/server/ai-chat");
+    const roles = [
+      ["DELIVERY", "do-offtopic"],
+      ["UPDATES", "updates-offtopic"],
+      ["EMPTY", "empty-offtopic"],
+      ["TRANSPORT_CLERK", "field-offtopic"],
+      ["ACCOUNTANT", "accounts-offtopic"],
+    ] as const;
+
+    for (const [role, id] of roles) {
+      const user = makePrincipal([role], { id, name: `${role} Staff` });
+      vi.mocked(getCurrentUser).mockResolvedValue(user);
+      const response = await POST(new Request("http://local/api/ai-chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: "Who won the football world cup?" }),
+      }));
+      const body = await response.json() as { reply?: string; source?: string };
+      expect(response.status).toBe(200);
+      expect(body.source).toBe("off-topic");
+      expect(body.reply).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+
+      const direct = await answerChat({ user, message: "Give me a recipe for chicken stew", fetchImpl });
+      expect(direct).toMatchObject({ status: 200, calledProvider: false, source: "off-topic" });
+      expect("reply" in direct && direct.reply).toBe(AI_CHAT_OFF_TOPIC_NOTICE);
+    }
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+    expect(usageUpsert).toHaveBeenCalled();
+  });
+
+  it("returns a clean live-ERP not-found reply for an unmatched BL without calling the AI provider", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    findMany.mockResolvedValue([]);
+    const { getCurrentUser } = await import("../src/lib/session");
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-missing", name: "Hassan Ali" });
+    vi.mocked(getCurrentUser).mockResolvedValue(user);
+    const result = await answerChat({
+      user,
+      message: "Has MISSINGBL-999 been lodged?",
+      fetchImpl,
+    });
+    expect(result).toMatchObject({
+      status: 200,
+      calledProvider: false,
+      source: "not-found",
+      reply: AI_CHAT_NOT_FOUND_NOTICE,
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(findMany).toHaveBeenCalled();
+  });
+
+  it("answers greetings and help questions locally without calling the AI provider", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["UPDATES"], { id: "updates-hello", name: "Peter Otieno" });
+    const hello = await answerChat({ user, message: "Hello", fetchImpl });
+    const help = await answerChat({ user, message: "What can I ask with my role?", fetchImpl });
+    expect(hello).toMatchObject({ status: 200, calledProvider: false, source: "local" });
+    expect("reply" in hello && hello.reply).toMatch(/Hello Peter/);
+    expect(help).toMatchObject({ status: 200, calledProvider: false, source: "local" });
+    expect("reply" in help && help.reply).toMatch(/CargoKing ERP/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("lets Customs Desk and Admin ask a customs HS duty question with no BL and reach the AI provider", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    findMany.mockResolvedValue([]);
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: "HS 8703.23 CET duty depends on the EAC schedule." } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchImpl);
+    const { answerChat } = await import("../src/server/ai-chat");
+
+    const customs = await answerChat({
+      user: makePrincipal(["CUSTOMS"], { id: "customs-1", name: "Amina Customs" }),
+      message: "What is the EAC CET duty rate for HS 8703.23?",
+      fetchImpl,
+    });
+    expect(customs).toMatchObject({ status: 200, calledProvider: true, source: "ai" });
+    expect("reply" in customs && customs.reply).toMatch(/HS 8703.23/);
+
+    const admin = await answerChat({
+      user: makePrincipal(["OWNER"], { id: "admin-1", name: "Office Admin" }),
+      message: "How is ACD calculated for Kenya Customs, including IDF, RDL and VAT?",
+      fetchImpl,
+    });
+    expect(admin).toMatchObject({ status: 200, calledProvider: true, source: "ai" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const customsPayload = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body || "{}")) as { messages?: { content: string }[] };
+    expect(JSON.stringify(customsPayload)).toMatch(/HS code, EAC CET duty/);
+  });
+
+  it("still refuses blatant non-work trivia from Customs Desk before calling the AI provider", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const { answerChat } = await import("../src/server/ai-chat");
+    const result = await answerChat({
+      user: makePrincipal(["CUSTOMS"], { id: "customs-2", name: "Amina Customs" }),
+      message: "Who won the football world cup?",
+      fetchImpl,
+    });
+    expect(result).toMatchObject({
+      status: 200,
+      calledProvider: false,
+      source: "off-topic",
+      reply: AI_CHAT_CUSTOMS_OFF_TOPIC_NOTICE,
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
