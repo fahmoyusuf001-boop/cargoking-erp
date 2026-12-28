@@ -3,17 +3,24 @@ import { prisma } from "@/lib/prisma";
 import type { Principal } from "@/lib/permissions";
 import { officeAccessWhere } from "@/server/client-access";
 import {
+  AI_CHAT_CUSTOMS_NO_KEY_NOTICE,
   AI_CHAT_LIMIT_SETTING_KEY,
   AI_CHAT_NO_KEY_NOTICE,
+  canAskBroaderCustomsWork,
   canUseAiChat,
+  classifyAssistantQuestion,
   dailyLimitFrom,
   detectAiProvider,
   extractLookupTokens,
   fallbackAnswer,
   greetingFor,
+  hasCustomsWorkContext,
+  helpReply,
   limitReachedMessage,
   nairobiDayKey,
   nextNairobiMidnightIso,
+  notFoundReply,
+  offTopicReply,
   projectShipmentFacts,
   remainingMessages,
   starterQuestions,
@@ -259,7 +266,10 @@ export async function answerChat(input: {
     };
   }
 
-  const facts = await lookupLiveFacts(input.user, message);
+  const intent = classifyAssistantQuestion(input.user, message);
+  const broaderCustoms = canAskBroaderCustomsWork(input.user);
+  const needsLookup = intent === "erp" || intent === "customs-work";
+  const facts = needsLookup ? await lookupLiveFacts(input.user, message) : [];
   const consumed = await consumeDailyMessage(input.user.id, now);
   if (!consumed.allowed) {
     return {
@@ -275,20 +285,66 @@ export async function answerChat(input: {
     };
   }
 
+  const usageReply = {
+    remaining: consumed.remaining,
+    used: consumed.used,
+    limit: consumed.limit,
+    resetAt: consumed.resetAt,
+    limited: false as const,
+    facts,
+  };
+
+  if (intent === "greeting" || intent === "help") {
+    return {
+      status: 200 as const,
+      reply: intent === "help" ? helpReply(input.user) : greetingFor(input.user),
+      ...usageReply,
+      source: "local" as const,
+      calledProvider: false,
+    };
+  }
+
+  if (intent === "off-topic") {
+    return {
+      status: 200 as const,
+      reply: offTopicReply(input.user),
+      ...usageReply,
+      source: "off-topic" as const,
+      calledProvider: false,
+    };
+  }
+
+  if (!broaderCustoms && facts.length === 0) {
+    const unmatchedLookup = intent === "erp";
+    return {
+      status: 200 as const,
+      reply: unmatchedLookup ? notFoundReply() : offTopicReply(input.user),
+      ...usageReply,
+      source: unmatchedLookup ? "not-found" as const : "off-topic" as const,
+      calledProvider: false,
+    };
+  }
+
+  if (broaderCustoms && facts.length === 0 && intent === "erp" && !hasCustomsWorkContext(message)) {
+    return {
+      status: 200 as const,
+      reply: notFoundReply(),
+      ...usageReply,
+      source: "not-found" as const,
+      calledProvider: false,
+    };
+  }
+
   const history = (input.history || []).filter((turn) => turn.role === "user" || turn.role === "assistant").slice(-8);
   const provider = detectAiProvider();
   if (!provider) {
+    const notice = facts.length || !broaderCustoms ? AI_CHAT_NO_KEY_NOTICE : AI_CHAT_CUSTOMS_NO_KEY_NOTICE;
     return {
       status: 200 as const,
-      reply: fallbackAnswer(input.user, facts, AI_CHAT_NO_KEY_NOTICE),
-      remaining: consumed.remaining,
-      used: consumed.used,
-      limit: consumed.limit,
-      resetAt: consumed.resetAt,
-      limited: false,
+      reply: fallbackAnswer(input.user, facts, notice),
+      ...usageReply,
       source: "no-key" as const,
       calledProvider: false,
-      facts,
     };
   }
 
@@ -301,27 +357,17 @@ export async function answerChat(input: {
     return {
       status: 200 as const,
       reply: reply || fallbackAnswer(input.user, facts, "The AI reply was empty, so these are the live ERP facts for your role."),
-      remaining: consumed.remaining,
-      used: consumed.used,
-      limit: consumed.limit,
-      resetAt: consumed.resetAt,
-      limited: false,
+      ...usageReply,
       source: "ai" as const,
       calledProvider: true,
-      facts,
     };
   } catch {
     return {
       status: 200 as const,
       reply: fallbackAnswer(input.user, facts, "The AI service could not be reached. These are the live ERP facts for your role."),
-      remaining: consumed.remaining,
-      used: consumed.used,
-      limit: consumed.limit,
-      resetAt: consumed.resetAt,
-      limited: false,
+      ...usageReply,
       source: "fallback" as const,
       calledProvider: true,
-      facts,
     };
   }
 }
