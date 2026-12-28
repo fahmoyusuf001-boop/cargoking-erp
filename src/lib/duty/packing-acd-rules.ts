@@ -85,7 +85,15 @@ export function marketNoteFor(line: Pick<AcdRuleLine, "desc" | "descCn" | "membe
   const past = hit && (hit.fobUsd || hit.fobPerKgUsd)
     ? `Past ACD: similar goods were declared around ${hit.fobPerKgUsd ? `$${hit.fobPerKgUsd}/kg` : `USD ${hit.fobUsd}`} — please take note`
     : "";
-  return [builtIn, past].filter(Boolean).join(" · ");
+  return dedupeAdvisoryNotes([builtIn, past].filter(Boolean).join(" · "));
+}
+
+export function dedupeAdvisoryNotes(note: string) {
+  const parts = String(note || "")
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return [...new Set(parts)].join(" · ");
 }
 
 export function annotateAcdLines<T extends AcdRuleLine>(lines: T[], previous: PreviousValueHint[] = []): T[] {
@@ -205,9 +213,10 @@ export function canProceedAcd(lineCount: number) {
 }
 
 const REMOVE = /\b(remove|delete|drop|exclude|leave\s*out|take\s*off)\b/i;
-const CONFIRM = /\b(confirm\s+remove|confirm\s+removal|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+remove)\b/i;
+const CONFIRM = /\b(confirm(?:\s+remove|\s+removal)?|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+(?:remove|drop|do it|go ahead)|go ahead|do it|still (?:remove|drop)|take it off)\b/i;
 
 export function scannerRemovalTarget(message: string, lines: AcdRuleLine[]) {
+  if (/\b(call|rename|name|reword|combine|merge|split|restore|put\s+back)\b/i.test(message) && !REMOVE.test(message) && !CONFIRM.test(message)) return null;
   if (!REMOVE.test(message) && !CONFIRM.test(message)) return null;
   const lower = message.toLowerCase();
   const sensitive = lines.filter((line) => line.scannerSensitive || lineIsScannerSensitive(line));
@@ -225,11 +234,21 @@ export function scannerRemovalTarget(message: string, lines: AcdRuleLine[]) {
 }
 
 export function scannerPushback(item: string) {
-  return `Are you sure ${item} won't be detected by the customs scanner if we load it and leave it off our list? I recommend we include it. Reply 'confirm remove' (or confirm it won't be loaded) if you still want it removed.`;
+  return `${item} is the kind of dense or named machinery that still shows on a Mombasa customs scanner even if we leave it off the ACD pattern list. I would keep it declared. If you still want it off the list, say so clearly and I will take it off.`;
 }
 
-export function pendingScannerRemoval(history: { role: string; text: string }[] | undefined) {
+export function pendingScannerRemoval(history: { role: string; text: string }[] | undefined, pendingRemoval = "") {
+  if (pendingRemoval.trim()) return pendingRemoval.trim();
   const last = [...(history || [])].reverse().find((turn) => turn.role === "assistant");
-  const match = last?.text.match(/Are you sure (.+?) won't be detected by the customs scanner/i);
-  return match?.[1] || "";
+  if (!last?.text) return "";
+  const canned = last.text.match(/Are you sure (.+?) won't be detected by the customs scanner/i);
+  if (canned?.[1]) return canned[1];
+  if (!/scanner|declar/i.test(last.text)) return "";
+  const named = last.text.match(/^(.+?) is the kind of dense/i) || last.text.match(/\b(?:keep|declare|include)\s+(.+?)(?:\.|,|$)/i);
+  return named?.[1]?.trim() || last.text.slice(0, 80);
+}
+
+export function userConfirmedRemoval(message: string, pending: string) {
+  if (!pending) return false;
+  return CONFIRM.test(message) || /\b(yes|yeah|yep|ok(?:ay)?|sure|proceed|confirmed)\b/i.test(message);
 }

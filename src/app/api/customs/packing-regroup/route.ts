@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { gridsFromUpload, regroupPackingList, type SheetGrid } from "@/lib/duty/packing-regroup";
+import { applyPreviousHints, gridsFromUpload, regroupPackingList, type SheetGrid } from "@/lib/duty/packing-regroup";
 import { previousHintsForLines } from "@/server/packing-previous";
+
+async function regroupOnce(sheets: SheetGrid[], file: string) {
+  const draft = await regroupPackingList({ sheets, file });
+  const previousValues = await previousHintsForLines(draft.lines);
+  return previousValues.length ? applyPreviousHints(draft, previousValues) : draft;
+}
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -16,17 +22,13 @@ export async function POST(req: Request) {
       const file = form.get("file");
       if (!(file instanceof File)) return NextResponse.json({ error: "Choose a packing list Excel file" }, { status: 400 });
       const uploaded = await gridsFromUpload(file);
-      const draft = await regroupPackingList({ sheets: uploaded.sheets, file: uploaded.file });
-      const previousValues = await previousHintsForLines(draft.lines);
-      const result = previousValues.length ? await regroupPackingList({ sheets: uploaded.sheets, file: uploaded.file, previousValues }) : draft;
+      const result = await regroupOnce(uploaded.sheets, uploaded.file);
       return NextResponse.json({ saved: false, ...result });
     }
 
     const body = await req.json() as { file?: string; sheets?: SheetGrid[] };
     if (!Array.isArray(body.sheets) || !body.sheets.length) return NextResponse.json({ error: "No packing-list sheet was sent" }, { status: 400 });
-    const draft = await regroupPackingList({ sheets: body.sheets, file: body.file || "packing-list.xlsx" });
-    const previousValues = await previousHintsForLines(draft.lines);
-    const result = previousValues.length ? await regroupPackingList({ sheets: body.sheets, file: body.file || "packing-list.xlsx", previousValues }) : draft;
+    const result = await regroupOnce(body.sheets, body.file || "packing-list.xlsx");
     return NextResponse.json({ saved: false, ...result });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not regroup this packing list" }, { status: 400 });

@@ -72,7 +72,7 @@ describe("packing regroup API", () => {
     const asked = await discuss(new Request("http://local/api/customs/packing-regroup/discuss", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message: "why is CBM 58.34?", lines: preview.lines, sheets: preview.sheets, file: preview.file, history: [] }),
+      body: JSON.stringify({ message: "why is CBM 58.34?", lines: preview.lines, originalLines: preview.lines, sheets: preview.sheets, file: preview.file, history: [] }),
     }));
     const explained = await asked.json() as { reply?: string; changed?: boolean; totals?: { cbm: number } };
     expect(asked.status).toBe(200);
@@ -97,6 +97,41 @@ describe("packing regroup API", () => {
     expect(refined.totals?.kg).toBe(18667);
   });
 
+  it("renames the first AYG line through the discuss API without dropping cargo", async () => {
+    const { getCurrentUser } = await import("../src/lib/session");
+    vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["OWNER"]));
+    const { POST: regroup } = await import("../src/app/api/customs/packing-regroup/route");
+    const form = new FormData();
+    form.set("file", await packingFile());
+    const preview = await (await regroup(new Request("http://local/api/customs/packing-regroup", { method: "POST", body: form }))).json() as { lines: { desc: string; ctns: number; cbm: number; kg: number }[]; originalLines?: unknown[]; sheets: unknown[]; file: string; previousValues?: unknown[] };
+
+    const { POST: discuss } = await import("../src/app/api/customs/packing-regroup/discuss/route");
+    const response = await discuss(new Request("http://local/api/customs/packing-regroup/discuss", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "how about we call the first item REBAR CUTTING AND BENDING MACHINE & ACCESSORIES",
+        lines: preview.lines,
+        originalLines: preview.originalLines || preview.lines,
+        previousValues: preview.previousValues || [],
+        sheets: preview.sheets,
+        file: preview.file,
+        history: [],
+      }),
+    }));
+    const body = await response.json() as { reply?: string; changed?: boolean; lines?: { desc: string; ctns: number; cbm: number; kg: number }[]; totals?: { ctns: number; cbm: number; kg: number } };
+    expect(response.status).toBe(200);
+    expect(body.changed).toBe(true);
+    expect(body.reply).not.toMatch(/customs scanner/i);
+    expect(body.reply).not.toMatch(/Past ACD|Market value note/i);
+    expect(body.lines).toHaveLength(4);
+    expect(body.lines?.[0].desc).toBe("REBAR CUTTING AND BENDING MACHINE & ACCESSORIES");
+    expect(body.lines?.[0].ctns).toBe(4);
+    expect(body.lines?.[0].kg).toBe(1050);
+    expect(body.totals?.ctns).toBe(440);
+    expect(body.totals?.kg).toBe(18667);
+  });
+
   it("pushes back on the discuss API before a scanner-sensitive removal", async () => {
     const { getCurrentUser } = await import("../src/lib/session");
     vi.mocked(getCurrentUser).mockResolvedValue(makePrincipal(["CUSTOMS"]));
@@ -116,8 +151,9 @@ describe("packing regroup API", () => {
     expect(response.status).toBe(200);
     expect(body.changed).toBe(false);
     expect(body.lines).toHaveLength(2);
-    expect(body.reply).toMatch(/customs scanner/);
-    expect(body.reply).toMatch(/please take note/i);
+    expect(body.reply).toMatch(/scanner/i);
+    expect(body.reply).not.toMatch(/Past ACD/i);
+    expect(body.reply).not.toMatch(/Market value note/i);
   });
 
   it("keeps discuss behind Customs Desk permission", async () => {

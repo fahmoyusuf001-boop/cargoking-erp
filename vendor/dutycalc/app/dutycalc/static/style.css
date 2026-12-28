@@ -123,8 +123,9 @@ table.cur tr.ayg td{background:#fff8e1}table.cur td.q{width:120px}table.cur td.q
 #regroupProceed:disabled{opacity:.55;cursor:not-allowed}
 .rg-actions button{font-weight:700;padding:8px 12px}
 #regroupDiscuss{background:#1F4E78;color:#fff;border-color:#1F4E78}
+#regroupUndo,#regroupReset{background:#fff;border-color:#1F4E78;color:#1F4E78}
 .rg-chat{margin-top:10px;border:1px solid #d6dce3;border-radius:8px;padding:8px;background:#fbfdff}
-.rg-chatlog{max-height:220px;overflow:auto;margin-bottom:8px}
+.rg-chatlog{max-height:280px;overflow:auto;margin-bottom:8px}
 .rg-msg{margin:0 0 6px;padding:6px 8px;border-radius:6px}
 .rg-msg.user{background:#eef4fb}.rg-msg.assistant{background:#f2faf4}
 #regroupChatInput{flex:1;min-width:260px}

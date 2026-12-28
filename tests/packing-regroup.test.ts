@@ -9,6 +9,7 @@ import {
   highlightsOf,
   regroupPackingList,
   totalsOf,
+  xaiPackingModels,
   type SheetGrid,
 } from "../src/lib/duty/packing-regroup";
 
@@ -159,5 +160,213 @@ describe("discuss first before ACD", () => {
     expect(chat.lines.length).toBeLessThan(base.lines.length);
     expect(totalsOf(chat.lines).ctns).toBe(440);
     expect(totalsOf(chat.lines).kg).toBe(18667);
+  });
+
+  it("renames the first AYG line without treating it as a scanner removal", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const chat = await discussRegroup({
+      message: "how about we call the first item REBAR CUTTING AND BENDING MACHINE & ACCESSORIES",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      sheets: base.sheets,
+      env: {},
+    });
+    expect(chat.changed).toBe(true);
+    expect(chat.reply).not.toMatch(/customs scanner/i);
+    expect(chat.reply).not.toMatch(/Past ACD/i);
+    expect(chat.reply).not.toMatch(/Market value note/i);
+    expect(chat.lines).toHaveLength(4);
+    expect(chat.lines[0].desc).toBe("REBAR CUTTING AND BENDING MACHINE & ACCESSORIES");
+    expect(chat.lines[0].ctns).toBe(4);
+    expect(chat.lines[0].cbm).toBeCloseTo(2.978, 3);
+    expect(chat.lines[0].kg).toBe(1050);
+    expect(chat.totals.ctns).toBe(440);
+    expect(chat.totals.cbm).toBeCloseTo(58.337, 3);
+    expect(chat.totals.kg).toBe(18667);
+  });
+
+  it("does not treat a Grok rename as a dropped scanner-sensitive line", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const renamed = base.lines.map((line, index) => index === 0
+      ? { desc: "REBAR CUTTING AND BENDING MACHINE & ACCESSORIES", ctns: line.ctns, cbm: line.cbm, kg: line.kg, fob: line.fob }
+      : { desc: line.desc, ctns: line.ctns, cbm: line.cbm, kg: line.kg, fob: line.fob, members: line.members, sourceRows: line.sourceRows });
+    const fetchImpl = (async () => new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ reply: "Renamed line 1.", changed: true, lines: renamed }) } }],
+    }), { status: 200 })) as typeof fetch;
+    const chat = await discussRegroup({
+      message: "please tidy the first description for ACD",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(chat.reply).not.toMatch(/customs scanner/i);
+    expect(chat.lines[0].desc).toMatch(/REBAR CUTTING AND BENDING MACHINE/);
+    expect(chat.lines[0].kg).toBe(1050);
+    expect(chat.totals.ctns).toBe(440);
+    expect(chat.totals.kg).toBe(18667);
+    expect(chat.lines).toHaveLength(4);
+  });
+
+  it("combines two lines without scanner push-back when cargo totals stay the same", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const chat = await discussRegroup({
+      message: "combine line 1 and line 2",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: {},
+    });
+    expect(chat.changed).toBe(true);
+    expect(chat.reply).not.toMatch(/customs scanner/i);
+    expect(chat.lines.length).toBe(3);
+    expect(chat.totals.ctns).toBe(440);
+    expect(chat.totals.cbm).toBeCloseTo(58.337, 3);
+    expect(chat.totals.kg).toBe(18667);
+  });
+
+  it("still push-backs a real scanner removal, then restores the cargo after confirm", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const first = await discussRegroup({
+      message: "remove the filling machine",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: {},
+    });
+    expect(first.changed).toBe(false);
+    expect(first.reply).toMatch(/scanner/i);
+    expect(first.lines).toHaveLength(4);
+
+    const second = await discussRegroup({
+      message: "confirm remove",
+      lines: first.lines,
+      originalLines: base.originalLines,
+      history: [{ role: "user", text: "remove the filling machine" }, { role: "assistant", text: first.reply }],
+      env: {},
+    });
+    expect(second.changed).toBe(true);
+    expect(second.lines.some((line) => /Filling machine/i.test(line.desc))).toBe(false);
+    expect(second.totals.kg).toBe(10050);
+
+    const restored = await discussRegroup({
+      message: "put it back and call it FUEL DISPENSERS AND FILLING MACHINES",
+      lines: second.lines,
+      originalLines: base.originalLines,
+      history: [
+        { role: "user", text: "remove the filling machine" },
+        { role: "assistant", text: first.reply },
+        { role: "user", text: "confirm remove" },
+        { role: "assistant", text: second.reply },
+      ],
+      env: {},
+    });
+    expect(restored.changed).toBe(true);
+    expect(restored.lines).toHaveLength(4);
+    expect(restored.totals.ctns).toBe(440);
+    expect(restored.totals.cbm).toBeCloseTo(58.337, 3);
+    expect(restored.totals.kg).toBe(18667);
+    const filling = restored.lines.find((line) => line.kg === 8617);
+    expect(filling?.ctns).toBe(35);
+    expect(filling?.cbm).toBeCloseTo(35.36, 2);
+  });
+
+  it("does not append duplicated Past ACD or Market value notes onto chat replies", async () => {
+    const base = deterministicRegroup(await aygSheets(), "ayg.xlsx");
+    const previous = [{ description: "FILLING MACHINE", hsCode: "84131100", fobUsd: 3700, fobPerKgUsd: 0.4333, grossKg: 8617 }];
+    const annotated = await discussRegroup({
+      message: "why is CBM 58.34?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      previousValues: previous,
+      env: {},
+    });
+    expect(annotated.changed).toBe(false);
+    expect(annotated.reply).not.toMatch(/Past ACD/i);
+    expect(annotated.reply).not.toMatch(/Market value note/i);
+    expect(annotated.summary).not.toMatch(/Past ACD/i);
+    const filling = annotated.lines.find((line) => /Filling machine/i.test(line.desc));
+    expect(filling?.valueNote).toMatch(/Market value note/);
+    expect((filling?.valueNote || "").split("Past ACD").length).toBeLessThanOrEqual(2);
+  });
+
+  it("always calls live Grok for questions and edit instructions when an API key is set", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const calls: { model?: string; reasoning_effort?: string; messages?: { content?: string }[] }[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { model?: string; reasoning_effort?: string; messages?: { content?: string }[] };
+      calls.push(body);
+      const user = JSON.parse(body.messages?.[1]?.content || "{}") as { message?: string; lines?: { desc: string; ctns: number; cbm: number; kg: number; fob: number; members?: string[]; sourceRows?: number[] }[] };
+      const lines = (user.lines || base.lines).map((line, index) => index === 0 && /call the first item/i.test(user.message || "")
+        ? { ...line, desc: "REBAR CUTTING AND BENDING MACHINE & ACCESSORIES" }
+        : line);
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ reply: `Grok answered: ${user.message}`, changed: /call the first item/i.test(user.message || ""), pendingRemoval: "", lines }) } }],
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    const question = await discussRegroup({
+      message: "why is CBM 58.34 and which HS should Filling machine sit under?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    const rename = await discussRegroup({
+      message: "how about we call the first item REBAR CUTTING AND BENDING MACHINE & ACCESSORIES",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(calls.length).toBe(2);
+    expect(calls[0]?.model).toBe("grok-4.7");
+    expect(calls[0]?.reasoning_effort).toBe("high");
+    expect(question.reply).toMatch(/Grok answered/);
+    expect(question.source).toBe("ai");
+    expect(rename.lines[0].desc).toBe("REBAR CUTTING AND BENDING MACHINE & ACCESSORIES");
+    expect(rename.totals.ctns).toBe(440);
+    expect(rename.fallbackReason).toBe("");
+  });
+
+  it("retries xAI models and optional parameters after 400 or 404", async () => {
+    expect(xaiPackingModels({ XAI_MODEL: "grok-4.3" })[0]).toBe("grok-4.3");
+    const base = deterministicRegroup(await aygSheets());
+    const attempts: { model?: string; reasoning_effort?: string; response_format?: unknown }[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { model?: string; reasoning_effort?: string; response_format?: unknown };
+      attempts.push(body);
+      if (body.model === "grok-4.7" && body.reasoning_effort) return new Response("bad param", { status: 400 });
+      if (body.model === "grok-4.7") return new Response("missing model", { status: 404 });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ reply: "CBM is the sum of the four regrouped lines.", changed: false, lines: base.lines }) } }],
+      }), { status: 200 });
+    }) as typeof fetch;
+    const chat = await discussRegroup({
+      message: "why is CBM 58.34?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(attempts[0]).toMatchObject({ model: "grok-4.7", reasoning_effort: "high" });
+    expect(attempts.some((item) => item.model === "grok-4.7" && !item.reasoning_effort)).toBe(true);
+    expect(attempts.some((item) => item.model === "grok-4.6")).toBe(true);
+    expect(chat.source).toBe("ai");
+    expect(chat.reply).toMatch(/four regrouped lines/);
+  });
+
+  it("shows a fallback notice when live Grok cannot be reached", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const fetchImpl = (async () => new Response("nope", { status: 503 })) as typeof fetch;
+    const chat = await discussRegroup({
+      message: "why is CBM 58.34?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(chat.source).toBe("fallback");
+    expect(chat.fallbackReason).toMatch(/Live Grok could not be reached/);
+    expect(chat.notice).toMatch(/Live Grok could not be reached/);
+    expect(chat.reply).toMatch(/58\.337 CBM/);
   });
 });
