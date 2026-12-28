@@ -318,8 +318,8 @@ describe("discuss first before ACD", () => {
       fetchImpl,
     });
     expect(calls.length).toBe(2);
-    expect(calls[0]?.model).toBe("grok-4-1-fast-reasoning");
-    expect(calls[0]?.reasoning_effort).toBe("low");
+    expect(calls[0]?.model).toBe("grok-4-1-fast-non-reasoning");
+    expect(calls[0]?.reasoning_effort).toBeUndefined();
     expect(calls.every((item) => item.reasoning_effort !== "high")).toBe(true);
     expect(question.reply).toMatch(/Grok answered/);
     expect(question.source).toBe("ai");
@@ -335,8 +335,8 @@ describe("discuss first before ACD", () => {
     const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body || "{}")) as { model?: string; reasoning_effort?: string; response_format?: unknown };
       attempts.push(body);
-      if (body.model === "grok-4-1-fast-reasoning" && body.reasoning_effort) return new Response("bad param", { status: 400 });
-      if (body.model === "grok-4-1-fast-reasoning") return new Response("missing model", { status: 404 });
+      if (body.model === "grok-4-1-fast-non-reasoning" && body.reasoning_effort) return new Response("bad param", { status: 400 });
+      if (body.model === "grok-4-1-fast-non-reasoning") return new Response("missing model", { status: 404 });
       return new Response(JSON.stringify({
         choices: [{ message: { content: JSON.stringify({ reply: "CBM is the sum of the four regrouped lines.", changed: false, lines: base.lines }) } }],
       }), { status: 200 });
@@ -348,9 +348,9 @@ describe("discuss first before ACD", () => {
       env: { XAI_API_KEY: "test-xai-key" },
       fetchImpl,
     });
-    expect(attempts[0]).toMatchObject({ model: "grok-4-1-fast-reasoning", reasoning_effort: "low" });
-    expect(attempts.some((item) => item.model === "grok-4-1-fast-reasoning" && !item.reasoning_effort)).toBe(true);
-    expect(attempts.some((item) => item.model === "grok-4-fast-reasoning")).toBe(true);
+    expect(attempts[0]).toMatchObject({ model: "grok-4-1-fast-non-reasoning" });
+    expect(attempts.some((item) => item.model === "grok-4-1-fast-non-reasoning" && !item.reasoning_effort)).toBe(true);
+    expect(attempts.some((item) => item.model === "grok-4-fast-non-reasoning")).toBe(true);
     expect(attempts.every((item) => item.reasoning_effort !== "high")).toBe(true);
     expect(chat.source).toBe("ai");
     expect(chat.reply).toMatch(/four regrouped lines/);

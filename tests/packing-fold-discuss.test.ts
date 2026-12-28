@@ -39,8 +39,8 @@ function twentyLines(): RegroupLine[] {
     ["Plastic household goods", "39249000", 52, 2.2, 280],
     ["Cotton garments", "61091000", 46, 1.7, 210],
     ["Spare machine parts", "84799000", 40, 1.2, 350],
-    ["Courier parcels", "98000000", 3, 0.1, 21],
-    ["Gift samples", "98000000", 8, 0.45, 42],
+    ["Courier parcels", "98000000", 3, 0.1, 20.87],
+    ["Gift samples", "98000000", 8, 0.445, 42],
     ["Packing tape and wrap", "39191000", 56, 0.9, 70],
     ["Unnamed carton", "", 50, 1.4, 200],
   ];
@@ -61,8 +61,8 @@ describe("Discuss First fold preview and apply", () => {
     const lines = twentyLines();
     const totals = totalsOf(lines);
     expect(totals.ctns).toBe(932);
-    expect(totals.cbm).toBeCloseTo(71.15, 3);
-    expect(totals.kg).toBe(26713);
+    expect(totals.cbm).toBe(71.145);
+    expect(totals.kg).toBe(26712.87);
 
     const folded = await discussRegroup({
       message: "fold lines 9-20 into the first 8 now",
@@ -73,8 +73,8 @@ describe("Discuss First fold preview and apply", () => {
     expect(folded.changed).toBe(true);
     expect(folded.lines).toHaveLength(8);
     expect(folded.totals.ctns).toBe(932);
-    expect(folded.totals.cbm).toBeCloseTo(71.15, 3);
-    expect(folded.totals.kg).toBe(26713);
+    expect(folded.totals.cbm).toBe(71.145);
+    expect(folded.totals.kg).toBe(26712.87);
   });
 
   it("previews items about to be folded and applies them after Remove and Update table", async () => {
@@ -113,8 +113,8 @@ describe("Discuss First fold preview and apply", () => {
     expect(applied.changed).toBe(true);
     expect(applied.lines).toHaveLength(8);
     expect(applied.totals.ctns).toBe(932);
-    expect(applied.totals.cbm).toBeCloseTo(71.15, 3);
-    expect(applied.totals.kg).toBe(26713);
+    expect(applied.totals.cbm).toBe(71.145);
+    expect(applied.totals.kg).toBe(26712.87);
     expect(applied.pendingPlan).toBeNull();
 
     const previewAgain = await discussRegroup({
@@ -159,8 +159,8 @@ describe("Discuss First fold preview and apply", () => {
     expect(trimmed.changed).toBe(true);
     expect(trimmed.lines).toHaveLength(8);
     expect(trimmed.totals.ctns).toBe(932);
-    expect(trimmed.totals.cbm).toBeCloseTo(71.15, 3);
-    expect(trimmed.totals.kg).toBe(26713);
+    expect(trimmed.totals.cbm).toBe(71.145);
+    expect(trimmed.totals.kg).toBe(26712.87);
   });
 
   it("does not let Grok claim Trimmed or Selected when the table did not change", async () => {
@@ -173,7 +173,7 @@ describe("Discuss First fold preview and apply", () => {
       }) } }],
     }), { status: 200 })) as typeof fetch;
     const chat = await discussRegroup({
-      message: "why is CBM 71.15?",
+      message: "why is CBM 71.145?",
       lines,
       originalLines: lines,
       env: { XAI_API_KEY: "test-xai-key" },
@@ -207,13 +207,13 @@ describe("Discuss First fold preview and apply", () => {
     expect(chat.changed).toBe(true);
     expect(chat.lines).toHaveLength(8);
     expect(chat.totals.ctns).toBe(932);
-    expect(chat.totals.kg).toBe(26713);
+    expect(chat.totals.kg).toBe(26712.87);
   });
 
   it("builds a fold plan that names the target line for courier parcels", () => {
     const plan = proposeFoldPlan(twentyLines(), 8, { message: "make a list of 8 items max" });
     const courier = plan.items.find((item) => /Courier parcels/i.test(item.description));
-    expect(courier).toMatchObject({ ctns: 3, cbm: 0.1, kg: 21, action: "fold" });
+    expect(courier).toMatchObject({ ctns: 3, cbm: 0.1, kg: 20.87, action: "fold" });
     expect(courier?.target).toMatch(/Fold into Line \d+/);
     expect(totalsOf(plan.proposedLines).ctns).toBe(932);
   });

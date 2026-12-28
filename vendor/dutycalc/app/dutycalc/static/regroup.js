@@ -100,8 +100,16 @@
   }
 
   function renderPreviewTable(plan) {
-    const rows = (plan.items || []).map((item) => `<tr><td>${esc(item.description)}</td><td class="n">${f0(item.ctns)}</td><td class="n">${f2(item.cbm)}</td><td class="n">${f0(item.kg)}</td><td>${esc(item.target || item.action || "")}</td></tr>`).join("");
-    return `<table class="rg-table rg-preview"><tr><th>Item</th><th>CTNS</th><th>CBM</th><th>KG</th><th>Action</th></tr>${rows}</table><button type="button" id="regroupApplyPlan" class="primary">Remove and Update table</button>`;
+    const removed = (plan.itemsToRemove && plan.itemsToRemove.length) ? plan.itemsToRemove : (plan.items || []);
+    const rows = removed.map((item) => {
+      const lineNumber = item.lineNumber || "";
+      const description = item.description || "";
+      const kg = item.weightKg != null ? item.weightKg : item.kg;
+      const foldInto = item.foldIntoDescription || item.target || item.action || "";
+      return `<tr><td>${esc(lineNumber)}</td><td>${esc(description)}</td><td class="n">${f0(item.ctns)}</td><td class="n">${f2(item.cbm)}</td><td class="n">${f0(kg)}</td><td>${esc(foldInto)}</td></tr>`;
+    }).join("");
+    const label = (plan.pendingAction && plan.pendingAction.label) || "Remove and Update table";
+    return `<table class="rg-table rg-preview"><tr><th>#</th><th>Item</th><th>CTNS</th><th>CBM</th><th>KG</th><th>Fold into</th></tr>${rows}</table><button type="button" id="regroupApplyPlan" class="primary">${esc(label)}</button>`;
   }
 
   function renderChatText(text) {
@@ -327,7 +335,7 @@
         if (data.originalLines) originalLines = clone(data.originalLines);
         if (data.previousValues) previousValues = clone(data.previousValues);
         pendingRemoval = data.pendingRemoval || "";
-        pendingPlan = data.pendingPlan || null;
+        pendingPlan = data.pendingPlan || (data.itemsToRemove && data.itemsToRemove.length ? { items: data.itemsToRemove, itemsToRemove: data.itemsToRemove, pendingAction: data.pendingAction } : null);
         const spoken = data.fallbackReason ? `${data.reply || "Updated."} (${data.fallbackReason})` : (data.reply || "Updated.");
         history.push({ role: "assistant", text: spoken });
         paint();
