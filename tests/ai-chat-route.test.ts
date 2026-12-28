@@ -3,6 +3,7 @@ import { makePrincipal } from "../src/lib/permissions";
 import {
   AI_CHAT_NO_KEY_NOTICE,
   AI_CHAT_NOT_FOUND_NOTICE,
+  courtesyReply,
   limitReachedMessage,
   offTopicReply,
 } from "../src/lib/ai-chat";
@@ -276,12 +277,117 @@ describe("AI Assistant API", () => {
     const user = makePrincipal(["UPDATES"], { id: "updates-hello", name: "Peter Otieno" });
     const hello = await answerChat({ user, message: "Hello", fetchImpl });
     const help = await answerChat({ user, message: "What can I ask with my role?", fetchImpl });
-    expect(hello).toMatchObject({ status: 200, calledProvider: false, source: "local" });
-    expect("reply" in hello && hello.reply).toMatch(/Hello Peter/);
+    expect(hello).toMatchObject({ status: 200, calledProvider: false, source: "local", remaining: 30, used: 0 });
+    expect("reply" in hello && hello.reply).toBe("Hey Peter! All good — which BL, container, or truck can I check for you?");
     expect(help).toMatchObject({ status: 200, calledProvider: false, source: "local" });
     expect("reply" in help && help.reply).toMatch(/CargoKing ERP/);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(findMany).not.toHaveBeenCalled();
+    expect(usageUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers pure greetings, thanks and farewells without xAI credits or daily quota use", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const { getCurrentUser } = await import("../src/lib/session");
+    const { POST } = await import("../src/app/api/ai-chat/route");
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-hi", name: "Yusuf Ali" });
+    vi.mocked(getCurrentUser).mockResolvedValue(user);
+
+    const productionHi = await POST(new Request("http://local/api/ai-chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Hi what's up" }),
+    }));
+    const productionBody = await productionHi.json() as { reply?: string; source?: string; remaining?: number; used?: number };
+    expect(productionHi.status).toBe(200);
+    expect(productionBody.source).toBe("local");
+    expect(productionBody.reply).toBe("Hey Yusuf! All good — which BL, container, or truck can I check for you?");
+    expect(productionBody.reply).not.toMatch(/Boss AYG|gossiping/);
+    expect(productionBody.remaining).toBe(30);
+    expect(productionBody.used).toBe(0);
+
+    const samples = [
+      "hi", "hello", "hey what's up", "good morning how are you", "habari", "mambo",
+      "asalamu alaykum", "thanks", "asante", "ok", "bye", "kwaheri", "Hi what's up bro 👋",
+    ];
+    for (const message of samples) {
+      const result = await answerChat({ user, message, fetchImpl });
+      expect(result).toMatchObject({ status: 200, calledProvider: false, source: "local", remaining: 30, used: 0 });
+      expect("reply" in result && result.reply).toBe(courtesyReply(user, message));
+      expect("reply" in result && result.reply).not.toMatch(/Boss AYG|gossiping/);
+    }
+
+    const customs = await answerChat({
+      user: makePrincipal(["CUSTOMS"], { id: "customs-hi", name: "Amina Customs" }),
+      message: "Hi what's up",
+      fetchImpl,
+    });
+    expect("reply" in customs && customs.reply).toBe("Hey Amina! All good — which BL, container, truck, or customs question can I help with?");
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+    expect(usageUpsert).not.toHaveBeenCalled();
+  });
+
+  it("still looks up work questions and still refuses greeting-plus-off-topic questions", async () => {
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-mixed", name: "Hassan Ali" });
+
+    const work = await answerChat({ user, message: "Hi, is BL DEMOBL-OPEN D.O lodged?", fetchImpl });
+    expect(work).toMatchObject({ status: 200, calledProvider: false, source: "no-key" });
+    expect("reply" in work && work.reply).toContain("DEMOBL-OPEN");
+    expect("reply" in work && work.reply).not.toMatch(/All good/);
+    expect(findMany).toHaveBeenCalled();
+
+    findMany.mockClear();
+    const carried = await answerChat({ user, message: "Good morning, who carried MSCU1234567?", fetchImpl });
+    expect("reply" in carried && carried.reply).not.toBe(courtesyReply(user, "Good morning"));
+    expect(findMany).toHaveBeenCalled();
+
+    findMany.mockClear();
+    const truck = await answerChat({ user, message: "Mambo, status of truck KDV 353D", fetchImpl });
+    expect("reply" in truck && truck.reply).not.toMatch(/All good/);
+    expect(findMany).toHaveBeenCalled();
+
+    findMany.mockClear();
+    process.env.XAI_API_KEY = "test-xai-key";
+    for (const message of ["Hi, who won the Arsenal match?", "Hello tell me a joke", "Hey what's the weather in Nairobi?", "Who won the football world cup?"]) {
+      const refused = await answerChat({ user, message, fetchImpl });
+      expect(refused).toMatchObject({
+        status: 200,
+        calledProvider: false,
+        source: "off-topic",
+        reply: "Hey Hassan, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!",
+      });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+    expect(usageUpsert).toHaveBeenCalled();
+  });
+
+  it("still answers a pure greeting after the daily limit is already used up", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    usageFind.mockResolvedValue({ count: 30 });
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-limit-hi", name: "Yusuf Ali" });
+    const hello = await answerChat({ user, message: "Hi what's up", fetchImpl });
+    expect(hello).toMatchObject({
+      status: 200,
+      calledProvider: false,
+      source: "local",
+      remaining: 0,
+      used: 30,
+      reply: "Hey Yusuf! All good — which BL, container, or truck can I check for you?",
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(usageUpsert).not.toHaveBeenCalled();
   });
 
   it("lets Customs Desk and Admin ask a customs HS duty question with no BL and reach the AI provider", async () => {

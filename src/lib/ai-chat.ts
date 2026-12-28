@@ -329,8 +329,120 @@ function tidyQuestion(message: string): string {
   return message.trim().replace(/[!?.]+$/g, "").replace(/\s+/g, " ");
 }
 
-const GREETING_ONLY = /^(hi|hello|hey|good morning|good afternoon|good evening|habari|mambo|sasa|niaje|shikamoo|how are you|how's it going)( there| team| assistant)?$/i;
 const HELP_ONLY = /^(help|what can i ask( with my role)?|what can you do|what do you do|what are you( for)?|who are you|how do i use (this|you|the assistant))$/i;
+
+export type CourtesyKind = "islamic" | "thanks" | "farewell" | "greeting";
+
+const COURTESY_FILLERS = new Set([
+  "bro", "bruh", "boss", "assistant", "there", "mate", "friend", "team", "sana",
+]);
+
+const COURTESY_PHRASES = ([
+  { kind: "islamic", tokens: ["asalamu", "alaykum"] },
+  { kind: "islamic", tokens: ["assalamu", "alaikum"] },
+  { kind: "islamic", tokens: ["assalamu", "alaykum"] },
+  { kind: "islamic", tokens: ["asalamu", "alaikum"] },
+  { kind: "islamic", tokens: ["asalaam", "alaikum"] },
+  { kind: "islamic", tokens: ["as", "salamu", "alaykum"] },
+  { kind: "islamic", tokens: ["salam"] },
+  { kind: "islamic", tokens: ["salaam"] },
+  { kind: "farewell", tokens: ["see", "you"] },
+  { kind: "farewell", tokens: ["good", "bye"] },
+  { kind: "farewell", tokens: ["goodbye"] },
+  { kind: "farewell", tokens: ["kwaheri"] },
+  { kind: "farewell", tokens: ["bye"] },
+  { kind: "thanks", tokens: ["thank", "you"] },
+  { kind: "thanks", tokens: ["appreciate", "it"] },
+  { kind: "thanks", tokens: ["got", "it"] },
+  { kind: "thanks", tokens: ["thanks"] },
+  { kind: "thanks", tokens: ["thankyou"] },
+  { kind: "thanks", tokens: ["asante"] },
+  { kind: "thanks", tokens: ["shukran"] },
+  { kind: "thanks", tokens: ["noted"] },
+  { kind: "thanks", tokens: ["alright"] },
+  { kind: "thanks", tokens: ["awesome"] },
+  { kind: "thanks", tokens: ["great"] },
+  { kind: "thanks", tokens: ["okay"] },
+  { kind: "thanks", tokens: ["cool"] },
+  { kind: "thanks", tokens: ["thx"] },
+  { kind: "thanks", tokens: ["ok"] },
+  { kind: "thanks", tokens: ["ty"] },
+  { kind: "greeting", tokens: ["good", "morning"] },
+  { kind: "greeting", tokens: ["good", "afternoon"] },
+  { kind: "greeting", tokens: ["good", "evening"] },
+  { kind: "greeting", tokens: ["how", "are", "you"] },
+  { kind: "greeting", tokens: ["how", "are", "u"] },
+  { kind: "greeting", tokens: ["hows", "it", "going"] },
+  { kind: "greeting", tokens: ["how", "you", "doing"] },
+  { kind: "greeting", tokens: ["whats", "up"] },
+  { kind: "greeting", tokens: ["what", "up"] },
+  { kind: "greeting", tokens: ["wassup"] },
+  { kind: "greeting", tokens: ["hello"] },
+  { kind: "greeting", tokens: ["morning"] },
+  { kind: "greeting", tokens: ["afternoon"] },
+  { kind: "greeting", tokens: ["evening"] },
+  { kind: "greeting", tokens: ["habari"] },
+  { kind: "greeting", tokens: ["mambo"] },
+  { kind: "greeting", tokens: ["hujambo"] },
+  { kind: "greeting", tokens: ["shikamoo"] },
+  { kind: "greeting", tokens: ["niaje"] },
+  { kind: "greeting", tokens: ["jambo"] },
+  { kind: "greeting", tokens: ["sasa"] },
+  { kind: "greeting", tokens: ["vipi"] },
+  { kind: "greeting", tokens: ["poa"] },
+  { kind: "greeting", tokens: ["hey"] },
+  { kind: "greeting", tokens: ["sup"] },
+  { kind: "greeting", tokens: ["hi"] },
+  { kind: "greeting", tokens: ["yo"] },
+  { kind: "greeting", tokens: ["gm"] },
+] as { kind: CourtesyKind; tokens: string[] }[]).sort((left, right) => right.tokens.length - left.tokens.length);
+
+function normalizeCourtesyText(message: string): string {
+  return message
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[''`´]/g, "")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchCourtesyPhrase(tokens: string[], index: number): { kind: CourtesyKind; length: number } | null {
+  for (const phrase of COURTESY_PHRASES) {
+    if (index + phrase.tokens.length > tokens.length) continue;
+    if (phrase.tokens.every((token, offset) => tokens[index + offset] === token)) {
+      return { kind: phrase.kind, length: phrase.tokens.length };
+    }
+  }
+  return null;
+}
+
+function pickCourtesyKind(kinds: CourtesyKind[]): CourtesyKind {
+  if (kinds.includes("islamic")) return "islamic";
+  if (kinds.includes("farewell")) return "farewell";
+  if (kinds.includes("greeting")) return "greeting";
+  return "thanks";
+}
+
+export function courtesyKind(message: string): CourtesyKind | null {
+  const text = normalizeCourtesyText(message);
+  if (!text || text.length > 80) return null;
+  const tokens = text.split(" ");
+  const kinds: CourtesyKind[] = [];
+  let index = 0;
+  while (index < tokens.length) {
+    if (COURTESY_FILLERS.has(tokens[index])) {
+      index += 1;
+      continue;
+    }
+    const matched = matchCourtesyPhrase(tokens, index);
+    if (!matched) return null;
+    kinds.push(matched.kind);
+    index += matched.length;
+  }
+  return kinds.length ? pickCourtesyKind(kinds) : null;
+}
+
 const ERP_CONTEXT = /\b(b\/?l|bill of lading|container|containers|vessel|voyage|eta|discharge|discharg\w*|d\.?\s*o\.?|delivery order|telex|entry|registered|registration|station|gate[\s-]?in|gate[\s-]?pass|gate[\s-]?out|empty return|returned|depot|consignee|shipment|shipments|shipping|lodged|issued|field loading|loading|loaded|truck|trucks|plate|transporter|driver|trip|trips|payment|payments|statement|paid|awaiting|delivered|cargo|file|files)\b/i;
 const CUSTOMS_WORK = /\b(customs|kra|icms|i-cms|hs\s*codes?|harmonized|tariff|cet|eac|duty|duties|excise|vat|idf|rdl|acd|packing[\s-]?lists?|valuation|clearance|import duty|cif|fob|previous values|declaration|idf fee|railway development|import declaration|used vehicle|crsp)\b/i;
 const HS_CODE = /\b\d{4}(?:\.\d{2}){1,3}\b/;
@@ -350,8 +462,7 @@ const OFF_TOPIC = [
 ];
 
 export function isGreetingMessage(message: string): boolean {
-  const text = tidyQuestion(message);
-  return text.length > 0 && text.length <= 40 && GREETING_ONLY.test(text);
+  return courtesyKind(message) !== null;
 }
 
 export function isHelpMessage(message: string): boolean {
@@ -391,6 +502,30 @@ export function offTopicReply(user: Principal): string {
   const firstName = staffFirstName(user);
   const hey = firstName ? `Hey ${firstName}` : "Hey";
   return `${hey}, what you just asked is not work related. Let Boss AYG not catch us gossiping bruh. Work only!`;
+}
+
+export function courtesyReply(user: Principal, message: string): string {
+  const kind = courtesyKind(message) ?? "greeting";
+  const firstName = staffFirstName(user);
+  if (kind === "islamic") {
+    return firstName
+      ? `Wa alaykum salaam ${firstName}! Which BL, container, or truck can I check for you?`
+      : "Wa alaykum salaam! Which BL, container, or truck can I check for you?";
+  }
+  if (kind === "thanks") {
+    return firstName
+      ? `You're welcome, ${firstName}! Let me know whenever you need a BL, container, or truck checked.`
+      : "You're welcome! Let me know whenever you need a BL, container, or truck checked.";
+  }
+  if (kind === "farewell") {
+    return firstName
+      ? `Take care, ${firstName}! I'm here whenever you need a shipment check.`
+      : "Take care! I'm here whenever you need a shipment check.";
+  }
+  const hey = firstName ? `Hey ${firstName}` : "Hey";
+  return canAskBroaderCustomsWork(user)
+    ? `${hey}! All good — which BL, container, truck, or customs question can I help with?`
+    : `${hey}! All good — which BL, container, or truck can I check for you?`;
 }
 
 export function notFoundReply(): string {

@@ -6,6 +6,8 @@ import {
   canAskBroaderCustomsWork,
   chatScope,
   classifyAssistantQuestion,
+  courtesyKind,
+  courtesyReply,
   dailyLimitFrom,
   extractLookupTokens,
   factsContainMoney,
@@ -249,11 +251,70 @@ describe("AI Assistant topic gate", () => {
     const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
     expect(isGreetingMessage("Hello")).toBe(true);
     expect(isGreetingMessage("Good morning")).toBe(true);
+    expect(isGreetingMessage("Hi what's up")).toBe(true);
     expect(isHelpMessage("What can I ask with my role?")).toBe(true);
     expect(classifyAssistantQuestion(user, "Hello")).toBe("greeting");
+    expect(classifyAssistantQuestion(user, "Hi what's up")).toBe("greeting");
     expect(classifyAssistantQuestion(user, "What can I ask?")).toBe("help");
     expect(helpReply(user)).toMatch(/CargoKing ERP/);
     expect(helpReply(user)).toMatch(/D\.O|DEMOBL/);
+    expect(courtesyReply(user, "Hi what's up")).toBe("Hey Hassan! All good — which BL, container, or truck can I check for you?");
+  });
+
+  it("treats English, Swahili and Arabic greetings, thanks and farewells as pure courtesies", () => {
+    const greetings = [
+      "hi", "hello", "hey", "yo", "sup", "what's up", "whats up", "wassup",
+      "good morning", "good afternoon", "good evening", "gm", "morning", "afternoon", "evening",
+      "how are you", "how are u", "how's it going", "hows it going", "how you doing",
+      "hey there", "hi there", "hello there", "hi what's up", "hey what's up", "good morning how are you",
+      "HI WHAT'S UP!!!", "  hello   there  👋", "hey bro", "hi boss", "hello assistant",
+      "habari", "mambo", "sasa", "niaje", "jambo", "shikamoo", "hujambo", "vipi", "poa",
+      "asalamu alaykum", "assalamu alaikum", "salam", "salaam",
+    ];
+    const thanks = ["thanks", "thank you", "thx", "ty", "asante", "shukran", "appreciate it", "ok", "okay", "got it", "cool", "great", "awesome", "alright", "noted", "thanks bro", "asante sana"];
+    const farewells = ["see you", "bye", "goodbye", "kwaheri", "bye mate"];
+    for (const message of greetings) {
+      expect(isGreetingMessage(message), message).toBe(true);
+      expect(courtesyKind(message), message).toMatch(/greeting|islamic/);
+    }
+    for (const message of thanks) {
+      expect(courtesyKind(message), message).toBe("thanks");
+    }
+    for (const message of farewells) {
+      expect(courtesyKind(message), message).toBe("farewell");
+    }
+    expect(courtesyKind("asalamu alaykum")).toBe("islamic");
+    expect(courtesyKind("Assalamu Alaikum!")).toBe("islamic");
+    expect(courtesyKind("salam bro")).toBe("islamic");
+  });
+
+  it("returns friendly personalized courtesy replies by role", () => {
+    const delivery = makePrincipal(["DELIVERY"], { name: "Yusuf Ali" });
+    const customs = makePrincipal(["CUSTOMS"], { name: "Amina Customs" });
+    const admin = makePrincipal(["OWNER"], { name: "Office Admin" });
+    expect(courtesyReply(delivery, "Hi what's up")).toBe("Hey Yusuf! All good — which BL, container, or truck can I check for you?");
+    expect(courtesyReply(delivery, "habari")).toBe("Hey Yusuf! All good — which BL, container, or truck can I check for you?");
+    expect(courtesyReply(customs, "good morning")).toBe("Hey Amina! All good — which BL, container, truck, or customs question can I help with?");
+    expect(courtesyReply(admin, "hello")).toBe("Hey Office! All good — which BL, container, truck, or customs question can I help with?");
+    expect(courtesyReply(delivery, "asalamu alaykum")).toBe("Wa alaykum salaam Yusuf! Which BL, container, or truck can I check for you?");
+    expect(courtesyReply(delivery, "thanks")).toBe("You're welcome, Yusuf! Let me know whenever you need a BL, container, or truck checked.");
+    expect(courtesyReply(delivery, "asante")).toBe("You're welcome, Yusuf! Let me know whenever you need a BL, container, or truck checked.");
+    expect(courtesyReply(delivery, "bye")).toBe("Take care, Yusuf! I'm here whenever you need a shipment check.");
+    expect(courtesyReply(delivery, "kwaheri")).toBe("Take care, Yusuf! I'm here whenever you need a shipment check.");
+  });
+
+  it("does not treat a greeting plus a real question as a pure courtesy", () => {
+    const delivery = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    expect(isGreetingMessage("Hi, is BL 123456 D.O lodged?")).toBe(false);
+    expect(isGreetingMessage("Good morning, who carried MSCU1234567?")).toBe(false);
+    expect(isGreetingMessage("Mambo, status of truck KDV 353D")).toBe(false);
+    expect(classifyAssistantQuestion(delivery, "Hi, is BL 123456 D.O lodged?")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Good morning, who carried MSCU1234567?")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Mambo, status of truck KDV 353D")).toBe("erp");
+    expect(classifyAssistantQuestion(delivery, "Hi, who won the Arsenal match?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Hello tell me a joke")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Hey what's the weather in Nairobi?")).toBe("off-topic");
+    expect(classifyAssistantQuestion(delivery, "Who won the football world cup?")).toBe("off-topic");
   });
 
   it("marks trivia, sport, recipes and coding as off-topic for D.O, Updates, Empty Return, Field Loading and Accounts", () => {

@@ -9,6 +9,7 @@ import {
   canAskBroaderCustomsWork,
   canUseAiChat,
   classifyAssistantQuestion,
+  courtesyReply,
   dailyLimitFrom,
   detectAiProvider,
   extractLookupTokens,
@@ -251,6 +252,23 @@ export async function answerChat(input: {
   const message = input.message.trim().slice(0, 2000);
   if (!message) return { status: 400 as const, error: "Type a question first." };
 
+  const intent = classifyAssistantQuestion(input.user, message);
+  if (intent === "greeting") {
+    const usage = await usageFor(input.user.id, now);
+    return {
+      status: 200 as const,
+      reply: courtesyReply(input.user, message),
+      remaining: usage.remaining,
+      used: usage.used,
+      limit: usage.limit,
+      resetAt: usage.resetAt,
+      limited: false as const,
+      facts: [] as Record<string, unknown>[],
+      source: "local" as const,
+      calledProvider: false,
+    };
+  }
+
   const before = await usageFor(input.user.id, now);
   if (before.remaining <= 0) {
     return {
@@ -266,7 +284,6 @@ export async function answerChat(input: {
     };
   }
 
-  const intent = classifyAssistantQuestion(input.user, message);
   const broaderCustoms = canAskBroaderCustomsWork(input.user);
   const needsLookup = intent === "erp" || intent === "customs-work";
   const facts = needsLookup ? await lookupLiveFacts(input.user, message) : [];
@@ -294,10 +311,10 @@ export async function answerChat(input: {
     facts,
   };
 
-  if (intent === "greeting" || intent === "help") {
+  if (intent === "help") {
     return {
       status: 200 as const,
-      reply: intent === "help" ? helpReply(input.user) : greetingFor(input.user),
+      reply: helpReply(input.user),
       ...usageReply,
       source: "local" as const,
       calledProvider: false,
