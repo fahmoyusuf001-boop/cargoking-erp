@@ -1,14 +1,26 @@
 import { Tabs } from "@/components/tabs";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { isAdmin } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
 import { transportAlerts } from "@/server/transport-store";
 import { trucksToRegister } from "@/server/field-check";
 import { delayedTruckCount } from "@/server/truck-performance-store";
 import { unrecordedTripCount } from "@/server/transport-store";
+import { truckCleanupCount } from "@/server/truck-cleanup";
 
-export async function TransportTabs({ active, fuelOnly = false }: { active: "register" | "trip" | "unrecorded" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" | "fuel"; fuelOnly?: boolean }) {
+export async function TransportTabs({ active, fuelOnly = false }: { active: "register" | "trip" | "unrecorded" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" | "fuel" | "cleanup"; fuelOnly?: boolean }) {
   if (fuelOnly) {
     return <Tabs tabs={[{ href: "/transport/fuel", label: "FUEL RECORDS", active: true }]} />;
   }
-  const [alerts, trucks, delayed, unrecorded] = await Promise.all([transportAlerts(), trucksToRegister(), delayedTruckCount(), unrecordedTripCount()]);
+  const user = await getCurrentUser();
+  const admin = Boolean(user && (isAdmin(user) || isSuperAdmin(user)));
+  const [alerts, trucks, delayed, unrecorded, cleanup] = await Promise.all([
+    transportAlerts(),
+    trucksToRegister(),
+    delayedTruckCount(),
+    unrecordedTripCount(),
+    admin ? truckCleanupCount() : Promise.resolve(0),
+  ]);
   const open = alerts.filter((alert) => alert.status === "OPEN").length;
   return (
     <Tabs tabs={[
@@ -22,6 +34,7 @@ export async function TransportTabs({ active, fuelOnly = false }: { active: "reg
       { href: "/transport/field-loading", label: "Field Loading Check", count: trucks.length || undefined, active: active === "field" },
       { href: "/transport/alerts", label: "Alerts", count: open, active: active === "alerts" },
       { href: "/transport/fuel", label: "FUEL RECORDS", active: active === "fuel" },
+      ...(admin ? [{ href: "/transport/cleanup", label: `Needs Cleanup (${cleanup})`, count: cleanup, active: active === "cleanup" }] : []),
     ]} />
   );
 }

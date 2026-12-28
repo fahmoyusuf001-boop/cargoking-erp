@@ -927,13 +927,28 @@ export async function saveSettings(user: Principal, value: unknown) {
 
 export async function addTruck(user: Principal, fields: Record<string, string>) {
   if (!can(user, "TRANSPORT", "edit")) throw new AppError("You do not have access to this module", 403);
+  const { duplicateTruckMessage, findTruckByPlate, normalizeTruckPlate, registeredTruckOwner, truckOwnerFieldsIssue } = await import("@/lib/truck-registry");
+  const plate = normalizeTruckPlate(fields.registration || "");
+  if (!plate) throw new AppError("Truck Number is required");
+  const ownFleet = fields.ownFleet !== "no";
+  const transporterName = (fields.transporterName || "").trim();
+  const namesIssue = truckOwnerFieldsIssue({
+    ownerName: transporterName || (ownFleet ? "Cargoking Express Ltd" : ""),
+    ownerCompany: ownFleet ? "CARGOKING" : "OTHER",
+    transporterName,
+    truckCompany: ownFleet ? "Cargoking Express Limited" : transporterName,
+  });
+  if (namesIssue) throw new AppError(namesIssue);
+  const existing = findTruckByPlate(await prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true, ownerCompany: true, ownerOther: true, transporterName: true, truckCompany: true } }), plate);
+  if (existing) throw new AppError(duplicateTruckMessage(existing.registration, registeredTruckOwner(existing)));
   await prisma.truck.create({
     data: {
-      registration: fields.registration.trim(),
+      registration: plate,
       truckType: fields.truckType || "Flatbed",
-      ownFleet: fields.ownFleet !== "no",
+      ownFleet,
       status: fields.status || "AVAILABLE",
-      transporterName: fields.transporterName || null,
+      transporterName: transporterName || (ownFleet ? "Cargoking Express Ltd" : null),
+      ownerCompany: ownFleet ? "CARGOKING" : "OTHER",
       insuranceExpiry: day(fields.insuranceExpiry),
       inspectionExpiry: day(fields.inspectionExpiry),
     },
