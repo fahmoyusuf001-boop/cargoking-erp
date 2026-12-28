@@ -4,14 +4,15 @@ import { DocLink, SheetLink } from "@/components/file-link";
 import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can, canPayTransport } from "@/lib/permissions";
-import { isNairobiDestination } from "@/lib/transport";
+import { can, canChangeTripTruck, canPayTransport, canRequestTripTruckChange } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
 import { fuelPaidMap, pumpFuelMap } from "@/server/fuel-store";
 import { fuelContainerKey, fuelPaidLabel, pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { openTripsForPlate } from "@/server/truck-performance-store";
+import { pendingTripTruckChangeIds } from "@/server/trip-truck-change";
+import { payableTripRows } from "@/lib/trip-pay-rows";
 
 function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -46,6 +47,15 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
     return `/transport/month?${params.toString()}`;
   };
   const back = query.owner ? ownerHref(query.owner) : `/transport/month?${new URLSearchParams(kept).toString()}`;
+  const pending = await pendingTripTruckChangeIds(report.rows.map((row) => row.id));
+  const tableRows = payableTripRows(report.rows, {
+    fuelBadge: (container, cargoType) => cargoType === "LOOSE" ? "" : fuelBadge(container),
+    pumpBlock,
+    alertBl: report.alertBl,
+    pending,
+  });
+  const changeTruck = canChangeTripTruck(user);
+  const requestTruck = canRequestTripTruckChange(user);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -72,35 +82,12 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canPay={canPayTransport(user)}
           canClose={can(user, "TRANSPORT", "edit")}
           canEdit={can(user, "TRANSPORT", "edit")}
+          canChangeTruck={changeTruck}
+          canRequestTruckChange={requestTruck}
           back={back}
           today={nairobiToday()}
           printHref={printHref || undefined}
-          rows={report.rows.map((row) => ({
-            id: row.id,
-            date: row.date || "—",
-            container: row.container,
-            cargoType: row.cargoType,
-            fuelBadge: row.cargoType === "LOOSE" ? "" : fuelBadge(row.container),
-            pumpFuelBlock: pumpBlock(row),
-            blNumber: row.blNumber,
-            containerBadge: row.containerBadge,
-            client: row.client,
-            destination: row.destination,
-            truckLabel: row.truckLabel,
-            base: row.base,
-            overridden: row.overridden,
-            extra: row.extra,
-            fuel: row.fuel,
-            fuelPending: Boolean(row.fuelPending),
-            nairobi: isNairobiDestination(row.destination),
-            containerId: row.containerId,
-            eirAttached: row.eirAttached,
-            net: row.net,
-            due: row.due || "—",
-            paid: row.paid,
-            open: row.open,
-            alert: report.alertBl.has(row.blId),
-          }))}
+          rows={tableRows}
         />
       ) : !query.owner ? (
         <table>
@@ -124,35 +111,12 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canPay={canPayTransport(user)}
           canClose={can(user, "TRANSPORT", "edit")}
           canEdit={can(user, "TRANSPORT", "edit")}
+          canChangeTruck={changeTruck}
+          canRequestTruckChange={requestTruck}
           back={back}
           today={nairobiToday()}
           printHref={printHref || undefined}
-          rows={report.rows.map((row) => ({
-            id: row.id,
-            date: row.date || "—",
-            container: row.container,
-            cargoType: row.cargoType,
-            fuelBadge: row.cargoType === "LOOSE" ? "" : fuelBadge(row.container),
-            pumpFuelBlock: pumpBlock(row),
-            blNumber: row.blNumber,
-            containerBadge: row.containerBadge,
-            client: row.client,
-            destination: row.destination,
-            truckLabel: row.truckLabel,
-            base: row.base,
-            overridden: row.overridden,
-            extra: row.extra,
-            fuel: row.fuel,
-            fuelPending: Boolean(row.fuelPending),
-            nairobi: isNairobiDestination(row.destination),
-            containerId: row.containerId,
-            eirAttached: row.eirAttached,
-            net: row.net,
-            due: row.due || "—",
-            paid: row.paid,
-            open: row.open,
-            alert: report.alertBl.has(row.blId),
-          }))}
+          rows={tableRows}
         />
         </>
       )}

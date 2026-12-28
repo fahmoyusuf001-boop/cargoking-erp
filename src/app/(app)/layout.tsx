@@ -9,6 +9,7 @@ import { can, canConfirmFieldLoading, canDecideGateTruckChange, fuelOnlyPathAllo
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading, countPendingGateTruckChanges } from "@/server/field-loading";
+import { countPendingTripTruckChanges } from "@/server/trip-truck-change";
 import { countPendingChargeCorrections } from "@/server/charge-correction";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
 import { countPendingAccounts, countPendingClientRequests } from "@/lib/users";
@@ -29,7 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = session.user;
   if (isClientUser(user) && path && !path.startsWith("/client")) redirect("/client");
   if (isFuelOnlyUser(user) && path && !fuelOnlyPathAllowed(path)) redirect("/transport/fuel");
-  const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections, truckChanges] = await Promise.all([
+  const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections, truckChanges, tripTruckChanges] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
     isAdmin(user) ? countPendingClientRequests() : Promise.resolve(0),
     isSuperAdmin(user) ? countPendingDeleteRequests() : Promise.resolve(0),
@@ -37,9 +38,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     canConfirmFieldLoading(user) ? countPendingFieldLoading() : Promise.resolve(0),
     can(user, "ACCOUNTS", "view") || isAdmin(user) || isSuperAdmin(user) ? countPendingChargeCorrections() : Promise.resolve(0),
     canDecideGateTruckChange(user) ? countPendingGateTruckChanges() : Promise.resolve(0),
+    isAdmin(user) ? countPendingTripTruckChanges() : Promise.resolve(0),
   ]);
   const links = officeLinks(user).map((link) => {
-    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts };
+    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts + tripTruckChanges };
     if (link.href === "/admin/client-portal") return { ...link, count: pendingClients };
     if (link.href === "/accounting") return { ...link, count: corrections };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };
