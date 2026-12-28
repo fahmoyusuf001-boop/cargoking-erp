@@ -1,4 +1,7 @@
+import { isSummaryFooterRow } from "./summary-row";
+
 /** Read a packing-list sheet. The first row that names a description and a weight is the header. */
+
 
 export type PackedLine = { desc: string; hs: string; qty: number; gw: number; cbm: number; fob: number; duty: number };
 
@@ -40,5 +43,5 @@ export function linesFromSheet(rows: unknown[][]): PackedLine[] {
       fob: fob >= 0 ? num(row[fob]) : 0,
       duty: rawDuty > 1 ? rawDuty / 100 : rawDuty,
     };
-  }).filter((line) => line.desc || line.gw || line.fob);
+  }).filter((line) => (line.desc || line.gw || line.fob) && !isSummaryFooterRow(line.desc, line.hs));
 }

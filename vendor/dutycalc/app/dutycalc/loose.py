@@ -4,6 +4,7 @@ chargeable, machinery per unit; facilitation and fuel are manual amounts; machin
 extra distance rates must be confirmed; other charges added by the user. Nothing here touches the duty calculator."""
 import copy, csv, json, os, re, threading
 from .formula import evaluate, is_formula, norm_name, FormulaError, Cycle
+from .summary_row import is_summary_footer_row
 
 _lock = threading.RLock()
 RATES_FILE = "loose_cargo_rates.json"
@@ -688,6 +689,8 @@ def _parse_grid(name, grid, hr, cols, conf=None, source="sheet"):
         if conf is not None and desc:            # OCR often drops spaces: "WheelLoaderLW500FN", "items1cone"
             desc = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[a-z]\d)(?=[a-z]{3,})|(?<=[a-z]{3}\d)(?=[a-z])", " ", desc)
         txt = " ".join(_cell(x) for x in row)
+        if is_summary_footer_row(desc) or (not desc and is_summary_footer_row(txt)):
+            continue
         if SKIP.search(txt) and not re.search(r"[a-z]{4,}", re.sub(SKIP, "", txt), re.I) or (SKIP.search(desc) if desc else SKIP.search(txt)):
             continue
         units, gw, cbm = _units(g("units")), num(g(gw_col)) if gw_col else None, num(g("cbm"))

@@ -2,6 +2,7 @@
 
 import ExcelJS from "exceljs";
 import { detectAiProvider } from "./ai-plan";
+import { isSummaryFooterRow } from "./summary-row";
 import {
   ACD_LINE_CAP,
   annotateAcdLines,
@@ -412,6 +413,9 @@ function parseSheet(grid: SheetGrid) {
       return;
     }
     if (!headerRepeats) return;
+    const footerDesc = cellText(pick(row, cols.descEn)) || cellText(pick(row, cols.descCn));
+    const footerHs = cellText(pick(row, cols.hs));
+    if (isSummaryFooterRow(footerDesc, footerHs) || (!footerDesc && isSummaryFooterRow(row.map(cellText).join(" "), footerHs))) return;
     if (isGrandTotalRow(row, cols, blocks.concat(current.items.length ? [current] : []), running()) && !current.items.length) {
       printedTotals = {
         ctns: cellNumber(pick(row, cols.ctns)),
@@ -669,7 +673,7 @@ function asLines(value: unknown, fallback: RegroupLine[]): RegroupLine[] | null 
       sourceRows: Array.isArray(item.sourceRows) ? item.sourceRows.map((part) => Number(part)).filter((n) => Number.isFinite(n)) : fallback[index]?.sourceRows || [],
     }, index);
   });
-  return lines;
+  return lines.filter((line) => !isSummaryFooterRow(line.desc, line.hs) && !isSummaryFooterRow(line.descCn, line.hs));
 }
 
 function totalsMatch(a: RegroupTotals, b: RegroupTotals) {
