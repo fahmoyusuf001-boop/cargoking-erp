@@ -9,21 +9,29 @@ import {
   canAskBroaderCustomsWork,
   canUseAiChat,
   classifyAssistantQuestion,
+  codeLookupVariants,
+  compactLookupCode,
   courtesyReply,
   dailyLimitFrom,
   detectAiProvider,
+  disambiguationPrompt,
   extractLookupTokens,
   fallbackAnswer,
+  foundShipmentPrompt,
   greetingFor,
   hasCustomsWorkContext,
   helpReply,
+  isBroadShipmentQuery,
   limitReachedMessage,
   nairobiDayKey,
   nextNairobiMidnightIso,
   notFoundReply,
   offTopicReply,
+  parseShipmentShorthand,
   projectShipmentFacts,
   remainingMessages,
+  shipmentAspectOptions,
+  shipmentChoices,
   starterQuestions,
   stripUnauthorizedFacts,
   systemPrompt,
@@ -39,6 +47,7 @@ function chatSeesMoney(user: Principal): boolean {
 
 const FILE_INCLUDE = {
   consignee: { select: { name: true } },
+  client: { select: { name: true } },
   containers: {
     select: {
       number: true,
@@ -160,13 +169,24 @@ export async function consumeDailyMessage(userId: string, now = new Date()) {
 function searchWhere(tokens: { codes: string[]; names: string[] }): Prisma.BillOfLadingWhereInput | null {
   const ors: Prisma.BillOfLadingWhereInput[] = [];
   for (const code of tokens.codes) {
-    ors.push({ blNumber: { contains: code, mode: "insensitive" } });
-    ors.push({ containers: { some: { number: { contains: code, mode: "insensitive" } } } });
-    ors.push({ fieldLoadings: { some: { OR: [{ trucks: { contains: code, mode: "insensitive" } }, { lines: { some: { plate: { contains: code, mode: "insensitive" } } } }] } } });
-    ors.push({ trips: { some: { truck: { registration: { contains: code, mode: "insensitive" } } } } });
+    for (const variant of codeLookupVariants(code)) {
+      ors.push({ blNumber: { contains: variant, mode: "insensitive" } });
+      ors.push({ containers: { some: { number: { contains: variant, mode: "insensitive" } } } });
+      ors.push({ fieldLoadings: { some: { OR: [{ trucks: { contains: variant, mode: "insensitive" } }, { lines: { some: { plate: { contains: variant, mode: "insensitive" } } } }] } } });
+      ors.push({ trips: { some: { truck: { registration: { contains: variant, mode: "insensitive" } } } } });
+    }
+    const compact = compactLookupCode(code);
+    const tail = compact.match(/(\d{4,})$/)?.[1] || compact.slice(-4);
+    if (tail.length >= 4) {
+      ors.push({ blNumber: { endsWith: tail, mode: "insensitive" } });
+      ors.push({ containers: { some: { number: { endsWith: tail, mode: "insensitive" } } } });
+    }
   }
   for (const name of tokens.names) {
     ors.push({ consignee: { name: { contains: name, mode: "insensitive" } } });
+    ors.push({ client: { name: { contains: name, mode: "insensitive" } } });
+    ors.push({ officeClient: { contains: name, mode: "insensitive" } });
+    ors.push({ officeClientOther: { contains: name, mode: "insensitive" } });
     ors.push({ vessel: { contains: name, mode: "insensitive" } });
     ors.push({ blNumber: { contains: name, mode: "insensitive" } });
   }
@@ -174,13 +194,43 @@ function searchWhere(tokens: { codes: string[]; names: string[] }): Prisma.BillO
   return { OR: ors };
 }
 
-export async function lookupLiveFacts(user: Principal, message: string): Promise<Record<string, unknown>[]> {
-  const tokens = extractLookupTokens(message);
-  const where = searchWhere(tokens);
-  if (!where) return [];
+function shorthandWhere(name: string, digits: string): Prisma.BillOfLadingWhereInput {
+  return {
+    AND: [
+      { blNumber: { endsWith: digits, mode: "insensitive" } },
+      {
+        OR: [
+          { consignee: { name: { contains: name, mode: "insensitive" } } },
+          { client: { name: { contains: name, mode: "insensitive" } } },
+          { officeClient: { contains: name, mode: "insensitive" } },
+          { officeClientOther: { contains: name, mode: "insensitive" } },
+        ],
+      },
+    ],
+  };
+}
+
+function rowMatchesCodes(row: LiveShipmentRecord, codes: string[]): boolean {
+  if (!codes.length) return true;
+  const haystacks = [
+    compactLookupCode(row.blNumber),
+    ...row.containers.map((container) => compactLookupCode(container.number)),
+    ...(row.fieldLoadings || []).flatMap((loading) => [
+      compactLookupCode(loading.trucks || ""),
+      ...loading.lines.map((line) => compactLookupCode(line.plate || line.truck?.registration || "")),
+    ]),
+    ...(row.trips || []).map((trip) => compactLookupCode(trip.truck?.registration || "")),
+  ].filter((item) => item.length >= 4);
+  return codes.some((code) => {
+    const needle = compactLookupCode(code);
+    return needle.length >= 4 && haystacks.some((item) => item.includes(needle) || needle.includes(item) && item.length >= 6);
+  });
+}
+
+async function findShipmentRows(user: Principal, where: Prisma.BillOfLadingWhereInput, take: number) {
   const access = await officeAccessWhere(user, "any");
   const money = chatSeesMoney(user);
-  const rows = await prisma.billOfLading.findMany({
+  return prisma.billOfLading.findMany({
     where: { AND: [where, access] },
     include: {
       ...FILE_INCLUDE,
@@ -189,10 +239,37 @@ export async function lookupLiveFacts(user: Principal, message: string): Promise
         accounting: true,
       } : {}),
     },
-    take: 6,
+    take,
     orderBy: { blNumber: "asc" },
   });
-  return rows.map((row) => stripUnauthorizedFacts(user, projectShipmentFacts(user, row as LiveShipmentRecord)));
+}
+
+export async function lookupLiveFacts(user: Principal, message: string): Promise<Record<string, unknown>[]> {
+  const tokens = extractLookupTokens(message);
+  const shorthand = parseShipmentShorthand(message);
+  const moneySafe = (rows: LiveShipmentRecord[]) => rows.map((row) => stripUnauthorizedFacts(user, projectShipmentFacts(user, row)));
+
+  if (tokens.codes.length) {
+    const where = searchWhere({ codes: tokens.codes, names: [] });
+    if (where) {
+      const rows = (await findShipmentRows(user, where, 8) as LiveShipmentRecord[]).filter((row) => rowMatchesCodes(row, tokens.codes));
+      if (rows.length) return moneySafe(rows);
+    }
+  }
+
+  if (shorthand) {
+    const rows = await findShipmentRows(user, shorthandWhere(shorthand.name, shorthand.digits), 8) as LiveShipmentRecord[];
+    if (rows.length) return moneySafe(rows);
+  }
+
+  const where = searchWhere(tokens);
+  if (!where) return [];
+  const rows = await findShipmentRows(user, where, 8) as LiveShipmentRecord[];
+  const compactNames = tokens.names.map((name) => compactLookupCode(name)).filter((name) => name.length >= 8);
+  const matched = compactNames.length
+    ? rows.filter((row) => compactNames.some((name) => compactLookupCode(row.blNumber).includes(name) || name.includes(compactLookupCode(row.blNumber))))
+    : rows;
+  return moneySafe(matched.length ? matched : rows);
 }
 
 async function callChatProvider(messages: { role: "system" | "user" | "assistant"; content: string }[], fetchImpl: typeof fetch) {
@@ -287,6 +364,7 @@ export async function answerChat(input: {
   const broaderCustoms = canAskBroaderCustomsWork(input.user);
   const needsLookup = intent === "erp" || intent === "customs-work";
   const facts = needsLookup ? await lookupLiveFacts(input.user, message) : [];
+  const shorthand = parseShipmentShorthand(message);
   const consumed = await consumeDailyMessage(input.user.id, now);
   if (!consumed.allowed) {
     return {
@@ -350,6 +428,34 @@ export async function answerChat(input: {
       source: "not-found" as const,
       calledProvider: false,
     };
+  }
+
+  if (facts.length > 1 && (shorthand || isBroadShipmentQuery(message))) {
+    const choices = shipmentChoices(facts);
+    return {
+      status: 200 as const,
+      reply: shorthand
+        ? disambiguationPrompt(shorthand.name, shorthand.digits, facts.length)
+        : `I found ${facts.length} matching BLs. Pick the exact BL.`,
+      ...usageReply,
+      choices,
+      source: "choices" as const,
+      calledProvider: false,
+    };
+  }
+
+  if (facts.length === 1 && isBroadShipmentQuery(message)) {
+    const options = shipmentAspectOptions(input.user, facts[0], message);
+    if (options.length) {
+      return {
+        status: 200 as const,
+        reply: foundShipmentPrompt(message, facts[0]),
+        ...usageReply,
+        options,
+        source: "options" as const,
+        calledProvider: false,
+      };
+    }
   }
 
   const history = (input.history || []).filter((turn) => turn.role === "user" || turn.role === "assistant").slice(-8);

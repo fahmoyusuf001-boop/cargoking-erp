@@ -35,6 +35,8 @@ export async function POST(req: Request) {
     resetAt: result.resetAt,
     limited: result.limited,
     source: result.source,
+    options: "options" in result ? result.options : undefined,
+    choices: "choices" in result ? result.choices : undefined,
     readOnly: true,
   });
 }

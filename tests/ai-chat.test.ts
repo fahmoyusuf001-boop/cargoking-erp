@@ -13,8 +13,11 @@ import {
   factsContainMoney,
   greetingFor,
   helpReply,
+  isBroadShipmentQuery,
   isGreetingMessage,
   isHelpMessage,
+  parseShipmentShorthand,
+  shipmentAspectOptions,
   limitReachedMessage,
   nairobiDayKey,
   nextNairobiMidnightIso,
@@ -231,6 +234,57 @@ describe("AI Assistant role scoping", () => {
   it("extracts BL, container and truck tokens from a question", () => {
     const tokens = extractLookupTokens("Has DEMOBL-OPEN D.O been lodged for container DMOU7000001 on truck KAA 123A?");
     expect(tokens.codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DMOU7000001", "KAA123A"]));
+  });
+
+  it("extracts BLs even when punctuation, hyphens or spaces touch the number", () => {
+    const samples = [
+      "HUA607352500-what about this one",
+      "BL:HUA607352500,",
+      "(HUA607352500)",
+      "HUA607352500?",
+      "HUA 607352500",
+      "HUA-607352500",
+    ];
+    for (const sample of samples) {
+      expect(extractLookupTokens(sample).codes.map((code) => code.replace(/[^A-Z0-9]/gi, "")), sample).toContain("HUA607352500");
+    }
+    expect(extractLookupTokens("DEMOBL-OPEN").codes).toEqual(expect.arrayContaining(["DEMOBL-OPEN", "DEMOBLOPEN"]));
+    expect(extractLookupTokens("DEMOBLOPEN").codes).toContain("DEMOBLOPEN");
+    expect(extractLookupTokens("Who carried CSNU6749995?").codes).toContain("CSNU6749995");
+    expect(extractLookupTokens("status of truck KDV 353D").codes).toContain("KDV353D");
+  });
+
+  it("treats consignee plus last BL digits as ERP shorthand, not off-topic", () => {
+    const user = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    expect(parseShipmentShorthand("Rongtai 133")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("Rongtai 133 DO status")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("status of Rongtai 133")).toEqual({ name: "Rongtai", digits: "133" });
+    expect(parseShipmentShorthand("what about Rongtai 351")).toEqual({ name: "Rongtai", digits: "351" });
+    expect(classifyAssistantQuestion(user, "Rongtai 133")).toBe("erp");
+    expect(classifyAssistantQuestion(user, "what about Rongtai 351")).toBe("erp");
+    expect(isBroadShipmentQuery("Rongtai 133")).toBe(true);
+    expect(isBroadShipmentQuery("COSU6475039730 What about this")).toBe(true);
+    expect(isBroadShipmentQuery("status of BL COSU6475039730")).toBe(true);
+    expect(isBroadShipmentQuery("Is BL COSU6475039730 D.O lodged?")).toBe(false);
+    expect(isBroadShipmentQuery("Has COSU6475039730 started discharging?")).toBe(false);
+  });
+
+  it("builds role-scoped A/B/C/D answers without money fields", () => {
+    const updates = makePrincipal(["UPDATES"], { name: "Peter Otieno" });
+    const delivery = makePrincipal(["DELIVERY"], { name: "Hassan Ali" });
+    const facts = stripUnauthorizedFacts(updates, projectShipmentFacts(updates, secretFile()));
+    const options = shipmentAspectOptions(updates, facts, "DEMOBL-OPEN");
+    expect(options.map((item) => item.key)).toEqual(["A", "B", "C", "D"]);
+    expect(options[0]?.label).toMatch(/Vessel/);
+    expect(options[1]?.label).toMatch(/Entry/);
+    expect(options.some((item) => /Vessel/.test(item.label))).toBe(true);
+    expect(JSON.stringify(options)).not.toContain(String(SECRET_AMOUNT));
+    const deliveryFacts = stripUnauthorizedFacts(delivery, projectShipmentFacts(delivery, secretFile()));
+    const deliveryOptions = shipmentAspectOptions(delivery, deliveryFacts, "DEMOBL-OPEN");
+    expect(deliveryOptions.some((item) => /D\.O/.test(item.label))).toBe(true);
+    expect(deliveryOptions.some((item) => /Vessel/.test(item.label))).toBe(false);
+    expect(deliveryOptions.every((item) => item.answer.length > 0)).toBe(true);
+    expect(JSON.stringify(deliveryOptions)).not.toContain("424,242.42");
   });
 
   it("treats Customs Desk as the CUSTOMS role and lets Admin ask broader customs work", () => {

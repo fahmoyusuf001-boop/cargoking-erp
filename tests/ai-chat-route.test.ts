@@ -437,4 +437,80 @@ describe("AI Assistant API", () => {
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+
+  it("looks up a BL even when a hyphenated word is stuck to the number", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    findMany.mockImplementation(async (args: { where?: unknown }) => {
+      const where = JSON.stringify(args.where || {});
+      if (where.includes("HUA607352500") && !where.includes("HUA607352500-WHAT")) {
+        return [{ ...liveRow(), blNumber: "HUA607352500", consignee: { name: "Rongtai" } }];
+      }
+      return [];
+    });
+    const { answerChat } = await import("../src/server/ai-chat");
+    const result = await answerChat({
+      user: makePrincipal(["UPDATES"], { id: "updates-hua", name: "Peter Otieno" }),
+      message: "HUA607352500-what about this one",
+      fetchImpl,
+    });
+    expect(result).toMatchObject({ status: 200, calledProvider: false, source: "options" });
+    expect("reply" in result && result.reply).toMatch(/Found BL HUA607352500/);
+    expect("options" in result && result.options?.length).toBeGreaterThan(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("resolves Rongtai 133 shorthand and asks the user to pick when several BLs match", async () => {
+    const fetchImpl = vi.fn();
+    vi.stubGlobal("fetch", fetchImpl);
+    const rongtai = (blNumber: string) => ({
+      ...liveRow(),
+      id: blNumber,
+      blNumber,
+      consignee: { name: "Rongtai Metals" },
+      vessel: "DEMO VESSEL",
+    });
+    findMany.mockImplementation(async (args: { where?: unknown }) => {
+      const where = JSON.stringify(args.where || {});
+      if (where.includes("Rongtai") && where.includes("133")) return [rongtai("HUA607351133")];
+      if (where.includes("Rongtai") && where.includes("351")) return [rongtai("COSU647503351"), rongtai("HUA607350351")];
+      return [];
+    });
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-rongtai", name: "Hassan Ali" });
+
+    const single = await answerChat({ user, message: "Rongtai 133", fetchImpl });
+    expect(single).toMatchObject({ status: 200, calledProvider: false, source: "options" });
+    expect("reply" in single && single.reply).toMatch(/Found BL HUA607351133/);
+
+    const many = await answerChat({ user, message: "what about Rongtai 351", fetchImpl });
+    expect(many).toMatchObject({ status: 200, calledProvider: false, source: "choices" });
+    expect("reply" in many && many.reply).toMatch(/Pick the exact BL/);
+    expect("choices" in many && many.choices?.map((choice) => choice.value)).toEqual(["COSU647503351", "HUA607350351"]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("returns cached A/B/C/D answers for a broad BL query and still answers a specific question directly", async () => {
+    process.env.XAI_API_KEY = "test-xai-key";
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: "DEMOBL-OPEN D.O is lodged." } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchImpl);
+    const { answerChat } = await import("../src/server/ai-chat");
+    const user = makePrincipal(["DELIVERY"], { id: "do-broad", name: "Hassan Ali" });
+
+    const broad = await answerChat({ user, message: "DEMOBL-OPEN What about this", fetchImpl });
+    expect(broad).toMatchObject({ status: 200, calledProvider: false, source: "options" });
+    expect("reply" in broad && broad.reply).toBe("Found BL DEMOBL-OPEN — please be specific, what do you need to know?");
+    expect("options" in broad && broad.options?.map((option) => option.key)).toEqual(["A", "B", "C", "D"]);
+    expect("options" in broad && broad.options?.every((option) => option.answer.includes("DEMOBL-OPEN"))).toBe(true);
+    expect(JSON.stringify(broad)).not.toContain(String(SECRET));
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const specific = await answerChat({ user, message: "Is BL DEMOBL-OPEN D.O lodged?", fetchImpl });
+    expect(specific).toMatchObject({ status: 200, calledProvider: true, source: "ai" });
+    expect("reply" in specific && specific.reply).toBe("DEMOBL-OPEN D.O is lodged.");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });

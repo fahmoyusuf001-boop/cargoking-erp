@@ -47,6 +47,9 @@ export type ChatScope = {
 };
 
 export type LookupTokens = { codes: string[]; names: string[] };
+export type ShipmentShorthand = { name: string; digits: string };
+export type ChatChoice = { key: string; label: string; value: string };
+export type ChatOption = { key: string; label: string; answer: string };
 
 export type LiveShipmentRecord = {
   id: string;
@@ -70,6 +73,7 @@ export type LiveShipmentRecord = {
   clearanceStationOther?: string | null;
   customsValue?: { toString(): string } | number | null;
   consignee?: { name: string } | null;
+  client?: { name: string } | null;
   containers: {
     number: string;
     size: string;
@@ -297,32 +301,89 @@ export function limitReachedMessage(limit: number): string {
   return `You have reached today's AI Assistant limit of ${limit} messages. The count resets at midnight East Africa Time (Africa/Nairobi).`;
 }
 
-export function extractLookupTokens(message: string): LookupTokens {
-  const text = message.trim();
+const LOOKUP_WORD = /^(what|about|this|one|status|please|the|and|for|with|from|that|have|has|been|who|carried|tell|show|check|whats|which|where|when|why|how|just|need|know|file|files)$/i;
+
+export function compactLookupCode(value: string): string {
+  return value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+export function codeLookupVariants(code: string): string[] {
+  const compact = compactLookupCode(code);
+  const variants = new Set<string>([code.toUpperCase(), compact]);
+  const split = compact.match(/^([A-Z]{2,})(\d{4,}[A-Z0-9]*)$/);
+  if (split) variants.add(`${split[1]}-${split[2]}`);
+  if (code.includes("-") || code.includes("/")) variants.add(compact);
+  return [...variants].filter(Boolean);
+}
+
+function normalizeLookupText(message: string): string {
+  return message
+    .replace(/[:;,?()[\]{}'"`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isLookupWord(value: string): boolean {
+  const lower = value.toLowerCase();
+  return STOP.has(lower) || LOOKUP_WORD.test(lower);
+}
+
+function keepHyphenatedCode(token: string): boolean {
+  const parts = token.split(/[-\/]/).filter(Boolean);
+  if (parts.length < 2) return false;
+  if (parts.some((part) => isLookupWord(part))) return false;
+  return parts.every((part) => /^[A-Z0-9]+$/.test(part));
+}
+
+export function parseShipmentShorthand(message: string): ShipmentShorthand | null {
+  const text = normalizeLookupText(message);
+  const match = text.match(/\b([A-Za-z][A-Za-z0-9&.'-]{1,40})\s+(?:bl\s+)?(\d{3,6})\b/i);
+  if (!match) return null;
+  const name = match[1].trim();
+  if (name.length < 3 || isLookupWord(name) || /^(bl|do|eta|kra|hs)$/i.test(name)) return null;
+  if (extractLookupTokensWithoutShorthand(text).codes.length) return null;
+  return { name, digits: match[2] };
+}
+
+function extractLookupTokensWithoutShorthand(message: string): LookupTokens {
+  const text = normalizeLookupText(message);
+  const upper = text.toUpperCase();
   const codes = new Set<string>();
   const names = new Set<string>();
-  for (const match of text.toUpperCase().matchAll(/\b[A-Z]{4}\s*\d{7}\b/g)) {
-    codes.add(match[0].replace(/\s+/g, ""));
+  for (const match of upper.matchAll(/\b[A-Z]{4}\s*\d{7}\b/g)) {
+    codes.add(compactLookupCode(match[0]));
   }
-  for (const match of text.toUpperCase().matchAll(/\b[A-Z]{2,}\d{2,}[A-Z0-9\-\/]*\b/g)) {
-    codes.add(match[0].replace(/\s+/g, ""));
+  for (const match of upper.matchAll(/\bK[A-Z]{2}\s*\d{3}\s*[A-Z]\b/g)) {
+    codes.add(compactLookupCode(match[0]));
   }
-  for (const match of text.toUpperCase().matchAll(/\b[A-Z0-9]+(?:[\-\/][A-Z0-9]+)+\b/g)) {
-    codes.add(match[0].replace(/\s+/g, ""));
+  for (const match of upper.matchAll(/\b[A-Z]{2,4}\s+\d{6,12}\b/g)) {
+    codes.add(compactLookupCode(match[0]));
   }
-  for (const match of text.toUpperCase().matchAll(/\bK[A-Z]{2}\s*\d{3}\s*[A-Z]\b/g)) {
-    codes.add(match[0].replace(/\s+/g, ""));
+  for (const match of upper.matchAll(/\b[A-Z]{2,}\d{4,}[A-Z0-9]*\b/g)) {
+    codes.add(match[0]);
+  }
+  for (const match of upper.matchAll(/\b[A-Z0-9]+(?:[\-\/][A-Z0-9]+)+\b/g)) {
+    if (!keepHyphenatedCode(match[0])) continue;
+    codes.add(match[0]);
+    codes.add(compactLookupCode(match[0]));
+  }
+  if (/^[A-Z0-9]{8,}$/.test(upper) && !isLookupWord(upper)) {
+    codes.add(upper);
   }
   const words = text.split(/[^A-Za-z0-9\-\/]+/).map((word) => word.trim()).filter(Boolean);
   for (const word of words) {
-    const upper = word.toUpperCase();
-    if (codes.has(upper.replace(/\s+/g, ""))) continue;
+    const compact = compactLookupCode(word);
+    if ([...codes].some((code) => compactLookupCode(code) === compact)) continue;
     if (word.length < 4) continue;
-    if (STOP.has(word.toLowerCase())) continue;
+    if (isLookupWord(word)) continue;
     if (/^\d+$/.test(word)) continue;
     names.add(word);
   }
   return { codes: [...codes].slice(0, 8), names: [...names].slice(0, 6) };
+}
+
+export function extractLookupTokens(message: string): LookupTokens {
+  return extractLookupTokensWithoutShorthand(message);
 }
 
 function tidyQuestion(message: string): string {
@@ -474,7 +535,13 @@ export function isHelpMessage(message: string): boolean {
 
 export function hasErpShipmentContext(message: string): boolean {
   const tokens = extractLookupTokens(message);
-  return tokens.codes.length > 0 || ERP_CONTEXT.test(message);
+  return tokens.codes.length > 0 || Boolean(parseShipmentShorthand(message)) || ERP_CONTEXT.test(message);
+}
+
+const SPECIFIC_ASPECT = /\b(d\.?\s*o\.?|delivery order|lodged|issued|telex|release|entry|registered|registration|vessel|voyage|eta|arriv\w*|discharge|discharg\w*|gate[\s-]?in|gate[\s-]?out|gate[\s-]?pass|loading|loaded|trucks?|plates?|drivers?|empty return|returned|unreturned|who carried|payments?|paid|statements?)\b/i;
+
+export function isBroadShipmentQuery(message: string): boolean {
+  return !SPECIFIC_ASPECT.test(message);
 }
 
 export function hasCustomsWorkContext(message: string): boolean {
@@ -894,6 +961,110 @@ export function fallbackAnswer(user: Principal, facts: Record<string, unknown>[]
       ? `${first}, name a BL, container or truck for a live ERP lookup, or ask a Kenya Customs, KRA, HS code or duty question.`
       : `${first}, ask about a BL number, container, consignee, vessel or truck and I will look up the live record your role can see.`;
   return notice ? `${body}\n\n${notice}` : body;
+}
+
+function factText(value: unknown, fallback = "not recorded"): string {
+  if (value == null || value === "") return fallback;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.length ? value.map((item) => factText(item, fallback)).join(", ") : fallback;
+  return String(value);
+}
+
+function lookupTargetLabel(message: string, fact: Record<string, unknown>): string {
+  const tokens = extractLookupTokens(message);
+  const containers = Array.isArray(fact.containerNumbers) ? fact.containerNumbers.map((item) => compactLookupCode(String(item))) : [];
+  const container = tokens.codes.find((code) => containers.includes(compactLookupCode(code)));
+  if (container) return `container ${compactLookupCode(container)}`;
+  const trucks = [
+    ...(Array.isArray(fact.assignedTrucks) ? fact.assignedTrucks.map((item) => compactLookupCode(String(item))) : []),
+    ...(Array.isArray(fact.trips) ? fact.trips.flatMap((item) => item && typeof item === "object" && "truck" in item ? [compactLookupCode(String((item as { truck?: string }).truck || ""))] : []) : []),
+  ];
+  const truck = tokens.codes.find((code) => trucks.includes(compactLookupCode(code)));
+  if (truck) return `truck ${compactLookupCode(truck)}`;
+  return `BL ${factText(fact.blNumber, "this file")}`;
+}
+
+export function foundShipmentPrompt(message: string, fact: Record<string, unknown>): string {
+  return `Found ${lookupTargetLabel(message, fact)} — please be specific, what do you need to know?`;
+}
+
+export function disambiguationPrompt(name: string, digits: string, count: number): string {
+  return `I found ${count} BLs for ${name} ending in ${digits}. Pick the exact BL.`;
+}
+
+export function shipmentChoices(facts: Record<string, unknown>[]): ChatChoice[] {
+  return facts.slice(0, 8).map((fact, index) => {
+    const bits = [String(fact.blNumber || "BL")];
+    if (typeof fact.vessel === "string" && fact.vessel) bits.push(fact.vessel);
+    if (typeof fact.eta === "string" && fact.eta) bits.push(`ETA ${fact.eta}`);
+    else if (typeof fact.arrivalDate === "string" && fact.arrivalDate) bits.push(fact.arrivalDate);
+    if (typeof fact.consignee === "string" && fact.consignee) bits.push(fact.consignee);
+    return {
+      key: String(index + 1),
+      label: bits.join(" · "),
+      value: String(fact.blNumber || ""),
+    };
+  }).filter((choice) => choice.value);
+}
+
+export function shipmentAspectOptions(user: Principal, fact: Record<string, unknown>, message: string): ChatOption[] {
+  const scope = chatScope(user);
+  const target = lookupTargetLabel(message, fact);
+  const options: ChatOption[] = [];
+  const push = (label: string, answer: string) => {
+    options.push({ key: String.fromCharCode(65 + options.length), label, answer });
+  };
+
+  if (scope.updates || scope.accounts || scope.admin) {
+    push(
+      "Vessel, ETA & Discharge / Gate-In",
+      `${target}: vessel ${factText(fact.vessel)}; voyage ${factText(fact.voyage)}; ETA ${factText(fact.eta)}; arrived ${factText(fact.vesselArrived)}; discharge ${factText(fact.dischargeStatus)}; discharge date ${factText(fact.dischargeDate)}; gate-in ${factText(fact.gateInDate)}.`,
+    );
+  } else if (scope.delivery || scope.fieldLoading) {
+    push(
+      "Gate-In / Discharge dates",
+      `${target}: discharge date ${factText(fact.dischargeDate)}; gate-in ${factText(fact.gateInDate)}.`,
+    );
+  }
+
+  if (scope.updates || scope.delivery || scope.fieldLoading || scope.accounts || scope.admin) {
+    push(
+      "Customs Entry status",
+      `${target}: entry ${fact.entryRegistered ? "registered" : "not registered"}; entry number ${factText(fact.entryNumber)}; station ${factText(fact.station || fact.entryStation)}.`,
+    );
+  }
+
+  if (scope.delivery || scope.accounts || scope.admin) {
+    push(
+      "D.O / Telex / Release status",
+      `${target}: D.O ${factText(fact.doStatus)}; lodged ${factText(fact.doLodged)}; issued ${factText(fact.doIssued)}; telex confirmed ${factText(fact.telexConfirmed)}.`,
+    );
+  } else if (scope.fieldLoading || scope.empty) {
+    push(
+      "D.O release status",
+      `${target}: D.O issued ${factText(fact.doIssued)}; entry registered ${factText(fact.entryRegistered)}.`,
+    );
+  }
+
+  if (scope.fieldLoading || scope.transport || scope.empty || scope.admin) {
+    const empties = Array.isArray(fact.emptyReturns)
+      ? fact.emptyReturns.map((item) => {
+        if (!item || typeof item !== "object") return "";
+        const row = item as { container?: string; carriedByTruck?: string; returned?: boolean; daysUnreturned?: number | null };
+        const bits = [row.container || "container"];
+        if (row.carriedByTruck) bits.push(`carried by ${row.carriedByTruck}`);
+        if (row.returned) bits.push("empty returned");
+        else if (typeof row.daysUnreturned === "number") bits.push(`empty not returned for ${row.daysUnreturned} day${row.daysUnreturned === 1 ? "" : "s"}`);
+        return bits.join(" ");
+      }).filter(Boolean).join("; ")
+      : "";
+    push(
+      "Loading, Trucks & Empty Return",
+      `${target}: loading ${factText(fact.loadingStatus)}; trucks ${factText(fact.assignedTrucks)}; gate pass ${factText(fact.gatePass)}; gate out ${factText(fact.gateOut)}${empties ? `; ${empties}` : ""}.`,
+    );
+  }
+
+  return options;
 }
 
 export function systemPrompt(user: Principal, facts: Record<string, unknown>[]): string {
