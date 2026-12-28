@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { discussRegroup, type ChatTurn, type RegroupLine, type SheetSummary } from "@/lib/duty/packing-regroup";
+import { discussRegroup, type ChatTurn, type PendingFoldPlan, type RegroupLine, type SheetSummary } from "@/lib/duty/packing-regroup";
 import type { PreviousValueHint } from "@/lib/duty/packing-acd-rules";
 import { previousHintsForLines } from "@/server/packing-previous";
 
@@ -19,6 +19,7 @@ export async function POST(req: Request) {
     file?: string;
     previousValues?: PreviousValueHint[];
     pendingRemoval?: string;
+    pendingPlan?: PendingFoldPlan<RegroupLine> | null;
   };
   const message = String(body.message || "").trim();
   if (!message) return NextResponse.json({ error: "Type a question or instruction for the packing list" }, { status: 400 });
@@ -41,6 +42,7 @@ export async function POST(req: Request) {
       file: body.file,
       previousValues,
       pendingRemoval: typeof body.pendingRemoval === "string" ? body.pendingRemoval : "",
+      pendingPlan: body.pendingPlan || null,
     });
     console.info(`packing-regroup discuss done ${Date.now() - started}ms source=${result.source} changed=${result.changed}`);
     return NextResponse.json({
@@ -49,6 +51,7 @@ export async function POST(req: Request) {
       originalLines: result.originalLines,
       previousValues: result.previousValues,
       pendingRemoval: result.pendingRemoval,
+      pendingPlan: result.pendingPlan,
       fallbackReason: result.fallbackReason,
     });
   } catch (error) {
