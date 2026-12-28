@@ -11,6 +11,7 @@
   let originalSnapshot = null;
   let previousValues = [];
   let pendingRemoval = "";
+  let pendingPlan = null;
   let undoStack = [];
   let history = [];
   let chatOpen = false;
@@ -91,7 +92,42 @@
     const proceedBtn = $("#regroupProceed");
     if (proceedBtn) proceedBtn.disabled = result.canProceed === false;
     $("#regroupChat").classList.toggle("hidden", !chatOpen);
-    $("#regroupChatLog").innerHTML = history.map((turn) => `<div class="rg-msg ${turn.role}"><b>${turn.role === "user" ? "You" : "Assistant"}</b> ${esc(turn.text)}</div>`).join("") || '<p class="hint">Ask to merge, split, rename, set an HS code, or explain a total. The preview updates as soon as we agree a change.</p>';
+    const preview = pendingPlan && pendingPlan.items && pendingPlan.items.length ? renderPreviewTable(pendingPlan) : "";
+    $("#regroupChatLog").innerHTML = history.map((turn, index) => {
+      const extra = turn.role === "assistant" && index === history.length - 1 ? preview : "";
+      return `<div class="rg-msg ${turn.role}"><b>${turn.role === "user" ? "You" : "Assistant"}</b> ${renderChatText(turn.text)}${extra}</div>`;
+    }).join("") || '<p class="hint">Ask to merge, split, rename, set an HS code, fold extra lines, or explain a total. The preview updates as soon as we agree a change.</p>';
+  }
+
+  function renderPreviewTable(plan) {
+    const rows = (plan.items || []).map((item) => `<tr><td>${esc(item.description)}</td><td class="n">${f0(item.ctns)}</td><td class="n">${f2(item.cbm)}</td><td class="n">${f0(item.kg)}</td><td>${esc(item.target || item.action || "")}</td></tr>`).join("");
+    return `<table class="rg-table rg-preview"><tr><th>Item</th><th>CTNS</th><th>CBM</th><th>KG</th><th>Action</th></tr>${rows}</table><button type="button" id="regroupApplyPlan" class="primary">Remove and Update table</button>`;
+  }
+
+  function renderChatText(text) {
+    const raw = String(text || "");
+    const lines = raw.split(/\n/);
+    const html = [];
+    let table = [];
+    const flushTable = () => {
+      if (!table.length) return;
+      const rows = table.filter((line) => !/^\s*\|?\s*:?-{3,}/.test(line.replace(/\|/g, "")));
+      html.push(`<table class="rg-table rg-preview">${rows.map((line, rowIndex) => {
+        const cells = line.replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
+        const tag = rowIndex === 0 ? "th" : "td";
+        return `<tr>${cells.map((cell) => `<${tag}>${esc(cell)}</${tag}>`).join("")}</tr>`;
+      }).join("")}</table>`);
+      table = [];
+    };
+    lines.forEach((line) => {
+      if (/^\s*\|.+\|\s*$/.test(line)) table.push(line);
+      else {
+        flushTable();
+        if (line.trim()) html.push(`<div>${esc(line)}</div>`);
+      }
+    });
+    flushTable();
+    return html.join("") || esc(raw);
   }
 
   function dutyLine(line) {
@@ -174,6 +210,7 @@
       originalSnapshot = clone(result);
       previousValues = clone(result.previousValues || []);
       pendingRemoval = "";
+      pendingPlan = null;
       undoStack = [];
       history = [];
       chatOpen = false;
@@ -222,7 +259,7 @@
       await runRegroup(file, true);
     },
     reset() {
-      lastFile = null; result = null; originalLines = []; originalSnapshot = null; previousValues = []; pendingRemoval = ""; undoStack = []; history = []; chatOpen = false;
+      lastFile = null; result = null; originalLines = []; originalSnapshot = null; previousValues = []; pendingRemoval = ""; pendingPlan = null; undoStack = []; history = []; chatOpen = false;
       const box = panel();
       if (box) { box.classList.add("hidden"); box.classList.remove("agreed"); }
     },
@@ -244,6 +281,8 @@
       if (!undoStack.length || !result) return;
       const previous = undoStack.pop();
       result = Object.assign({}, result, previous, { originalLines, previousValues });
+      pendingPlan = null;
+      pendingRemoval = "";
       history.push({ role: "assistant", text: "Undid the last list change." });
       paint();
     }
@@ -251,8 +290,17 @@
       if (!result || !originalSnapshot) return;
       undoStack.push({ lines: clone(result.lines), totals: clone(result.totals), highlights: clone(result.highlights), summary: result.summary, consolidationNote: result.consolidationNote, canProceed: result.canProceed });
       result = Object.assign({}, clone(originalSnapshot), { originalLines, previousValues });
+      pendingPlan = null;
+      pendingRemoval = "";
       history.push({ role: "assistant", text: "Reset the preview to the original regrouped packing list." });
       paint();
+    }
+    if (id === "regroupApplyPlan") {
+      const input = $("#regroupChatInput");
+      if (input) input.value = "Remove and Update table";
+      const send = $("#regroupSend");
+      if (send) send.click();
+      return;
     }
     if (id === "regroupSend") {
       const input = $("#regroupChatInput");
@@ -269,6 +317,7 @@
           originalLines,
           previousValues,
           pendingRemoval,
+          pendingPlan,
           sheets: result.sheets,
           history,
           file: result.file,
@@ -278,6 +327,7 @@
         if (data.originalLines) originalLines = clone(data.originalLines);
         if (data.previousValues) previousValues = clone(data.previousValues);
         pendingRemoval = data.pendingRemoval || "";
+        pendingPlan = data.pendingPlan || null;
         const spoken = data.fallbackReason ? `${data.reply || "Updated."} (${data.fallbackReason})` : (data.reply || "Updated.");
         history.push({ role: "assistant", text: spoken });
         paint();

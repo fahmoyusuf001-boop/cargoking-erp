@@ -18,6 +18,19 @@ import {
   dedupeAdvisoryNotes,
   type PreviousValueHint,
 } from "./packing-acd-rules";
+import {
+  claimedListChange,
+  extractDiscussLines,
+  formatFoldPreview,
+  parsePendingPlan,
+  parseTargetLineCount,
+  proposeFoldPlan,
+  userConfirmedPlan,
+  wantsApplyTrim,
+  wantsDropTotals,
+  wantsTrimOrFold,
+  type PendingFoldPlan,
+} from "./packing-fold";
 
 function lineIsNeeded(line: RegroupLine) {
   return lineIsScannerSensitive(line);
@@ -97,8 +110,11 @@ export type DiscussResult = RegroupResult & {
   reply: string;
   changed: boolean;
   pendingRemoval: string;
+  pendingPlan: PendingFoldPlan<RegroupLine> | null;
   fallbackReason: string;
 };
+
+export type { PendingFoldPlan };
 
 type ColMap = {
   descEn?: number;
@@ -725,7 +741,7 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-function matchFallbackLine(item: Record<string, unknown>, index: number, fallback: RegroupLine[]) {
+function matchFallbackLine(item: Record<string, unknown>, index: number, fallback: RegroupLine[], returnedCount: number) {
   if (typeof item.id === "string") {
     const byId = fallback.find((line) => line.id === item.id);
     if (byId) return byId;
@@ -735,14 +751,19 @@ function matchFallbackLine(item: Record<string, unknown>, index: number, fallbac
     const byRows = fallback.find((line) => rows.some((row) => line.sourceRows.includes(row)));
     if (byRows) return byRows;
   }
-  return fallback[index];
+  const desc = String(item.desc || item.description || "").trim().toLowerCase();
+  if (desc) {
+    const byDesc = fallback.find((line) => line.desc.toLowerCase() === desc);
+    if (byDesc) return byDesc;
+  }
+  return returnedCount === fallback.length ? fallback[index] : undefined;
 }
 
 function asLines(value: unknown, fallback: RegroupLine[]): RegroupLine[] | null {
   if (!Array.isArray(value) || !value.length) return null;
   const lines = value.map((row, index) => {
     const item = (row || {}) as Record<string, unknown>;
-    const prior = matchFallbackLine(item, index, fallback);
+    const prior = matchFallbackLine(item, index, fallback, value.length);
     return decorate({
       id: typeof item.id === "string" ? item.id : prior?.id || `g${index + 1}`,
       desc: String(item.desc || item.description || prior?.desc || `Line ${index + 1}`).slice(0, 240),
@@ -1167,19 +1188,28 @@ function listSummary(lines: RegroupLine[]) {
     : "No goods rows could be regrouped from this sheet.";
 }
 
-function honestReply(reply: string, before: RegroupLine[], after: RegroupLine[], changed: boolean) {
+function honestReply(reply: string, before: RegroupLine[], after: RegroupLine[], changed: boolean, pendingPlan?: PendingFoldPlan<RegroupLine> | null) {
   const cleaned = cleanChatReply(reply);
-  if (/customs scanner/i.test(cleaned)) return cleaned;
-  const claimed = /\b(list updated|got it|i(?:'ve| have) (?:updated|combined|renamed|removed|restored)|combined rebar|renamed line)\b/i.test(cleaned);
+  if (/customs scanner/i.test(cleaned) && !claimedListChange(cleaned)) return cleaned;
+  const claimed = claimedListChange(cleaned);
   const actuallyChanged = changed || JSON.stringify(before.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`)) !== JSON.stringify(after.map((line) => `${line.desc}|${line.ctns}|${line.cbm}|${line.kg}`));
   if (claimed && !actuallyChanged) {
+    if (pendingPlan?.items.length) return formatFoldPreview(pendingPlan);
     const totals = totalsOf(after);
-    return `The list is unchanged: ${after.length} lines, ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg. Tell me the exact rename, combine, restore or removal you want.`;
+    return `The list is unchanged: ${after.length} lines, ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg. Tell me the exact rename, combine, restore, fold or removal you want.`;
   }
   return cleaned || reply;
 }
 
-export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[]; pendingRemoval?: string }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean; pendingRemoval?: string } {
+function previewReply(plan: PendingFoldPlan<RegroupLine>, extra = "") {
+  const totals = totalsOf(plan.proposedLines);
+  const keep = plan.dropTotals
+    ? `If you confirm, those quantities leave the container totals.`
+    : `Folding keeps the container at ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`;
+  return `${extra ? `${extra} ` : ""}${formatFoldPreview(plan)} ${keep}`.trim();
+}
+
+export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[]; pendingRemoval?: string; pendingPlan?: PendingFoldPlan<RegroupLine> | null }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean; pendingRemoval?: string; pendingPlan?: PendingFoldPlan<RegroupLine> | null } {
   const text = message.trim();
   const lower = text.toLowerCase();
   let lines = annotateAcdLines(current.lines.map((line, index) => decorate(line, index)));
@@ -1187,6 +1217,22 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
 
   if (!text) {
     return { reply: "Tell me what to change — merge a carton, split a machine, set an HS code, or ask why a total looks the way it does.", lines, changed: false };
+  }
+
+  const pendingPlan = parsePendingPlan<RegroupLine>(current.pendingPlan);
+  if (pendingPlan && userConfirmedPlan(text)) {
+    const next = annotateAcdLines(pendingPlan.proposedLines.map((line, index) => decorate(line, index)));
+    const totals = totalsOf(next);
+    return {
+      reply: pendingPlan.dropTotals
+        ? `Removed those items and updated the table to ${next.length} lines. Totals are now ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`
+        : `Folded those items into the kept lines and updated the table to ${next.length} lines. Totals stay ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`,
+      lines: next,
+      changed: true,
+      allowTotalChange: pendingPlan.dropTotals,
+      pendingRemoval: "",
+      pendingPlan: null,
+    };
   }
 
   const pending = pendingScannerRemoval(current.history, current.pendingRemoval);
@@ -1205,7 +1251,7 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
     return { reply: `I still have ${pending} waiting for a confirmed removal, but I could not match that line on the current list.`, lines, changed: false, pendingRemoval: pending };
   }
   const target = scannerRemovalTarget(text, lines);
-  if (target && !confirmRemove) {
+  if (target && !confirmRemove && !wantsTrimOrFold(text) && !parseTargetLineCount(text)) {
     return { reply: scannerPushback(target.desc), lines, changed: false, pendingRemoval: target.desc };
   }
 
@@ -1362,6 +1408,26 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
     }
   }
 
+  const followUpTrim = wantsTrimOrFold(text) || userConfirmedPlan(text) || /\b(remove the rest|lets have|let's have|the \d+)\b/i.test(text);
+  const targetCount = parseTargetLineCount(text, followUpTrim ? current.history : []) || (wantsTrimOrFold(text) ? Math.min(8, Math.max(1, lines.length - 1)) : null);
+  if (targetCount && lines.length > targetCount) {
+    const plan = proposeFoldPlan(lines, targetCount, { message: text, dropTotals: wantsDropTotals(text) });
+    if (wantsApplyTrim(text, current.history, pendingPlan)) {
+      const next = annotateAcdLines(plan.proposedLines.map((line, index) => decorate(line, index)));
+      const totals = totalsOf(next);
+      return {
+        reply: plan.dropTotals
+          ? `Updated the table to ${next.length} lines and dropped the listed quantities. Totals are now ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`
+          : `Folded the extra lines into the kept ${next.length} and updated the table. Totals stay ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`,
+        lines: next,
+        changed: true,
+        allowTotalChange: plan.dropTotals,
+        pendingPlan: null,
+      };
+    }
+    return { reply: previewReply(plan), lines, changed: false, pendingPlan: plan };
+  }
+
   return {
     reply: `I can merge, split, rename or set HS codes, and I will keep ${current.totals.ctns} CTNS / ${current.totals.cbm} CBM / ${current.totals.kg} kg unless you change a quantity. Try "split Filling machine into fuel dispensers HS 8413.11" or ask why the CBM is ${current.totals.cbm}.`,
     lines,
@@ -1380,11 +1446,14 @@ Principles, not scripts:
 - Market value and Past ACD figures are context. Mention them only when they help this question, in your own words, specific to the goods, HS angle or KRA uplift risk. Never paste "please take note" boilerplate.
 - If the user wants a removed line back, restore it from originalLines with the exact CTNS, CBM and KG.
 - Never invent quantities. Keep shipment totals unchanged unless the user edits a quantity or clearly confirms a removal.
+- When the user wants fewer ACD lines, FOLD the extra items' CTNS, CBM and KG into the kept lines with the closest HS chapter, material or category. Only drop quantities if the user says those goods will not be loaded.
+- If you are proposing a fold or removal, do not claim the list already changed. Return the current lines, set changed=false, and fill pendingPlan with the items about to go.
 - Never claim the list changed unless the returned lines actually changed.
 - Keep the ACD list at 20 lines or fewer.
 
 Reply JSON only:
-{"reply":"your own natural prose","changed":true,"pendingRemoval":"","lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}
+{"reply":"your own natural prose","changed":true,"pendingRemoval":"","pendingPlan":null,"lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}
+pendingPlan, when proposing a fold or removal, is {"keepCount":8,"dropTotals":false,"proposedLines":[...],"items":[{"description":"Courier parcels","ctns":3,"cbm":0.1,"kg":21,"action":"fold","target":"Fold into Line 8"}]}.
 If you are holding a scanner-sensitive removal until the user confirms, set pendingRemoval to that line description and keep the current lines.
 If the user only asked a question, set changed=false and return the same lines.`;
 
@@ -1399,11 +1468,13 @@ export async function discussRegroup(input: {
   fetchImpl?: typeof fetch;
   previousValues?: PreviousValueHint[];
   pendingRemoval?: string;
+  pendingPlan?: PendingFoldPlan<RegroupLine> | null;
 }): Promise<DiscussResult> {
   const env = input.env || process.env;
   const previous = input.previousValues || [];
   const currentLines = annotateAcdLines((input.lines || []).map((line, index) => decorate(line, index)), previous);
   const originalLines = annotateAcdLines(((input.originalLines?.length ? input.originalLines : currentLines) || []).map((line, index) => decorate(line, index)), previous);
+  const incomingPlan = parsePendingPlan<RegroupLine>(input.pendingPlan);
   const current = {
     file: input.file || "packing-list.xlsx",
     messy: true,
@@ -1425,13 +1496,18 @@ export async function discussRegroup(input: {
     maxAcdLines: ACD_LINE_CAP,
     history: input.history || [],
     pendingRemoval: input.pendingRemoval || "",
+    pendingPlan: incomingPlan,
   };
   const fallback = fallbackDiscuss(input.message, current);
   const lockedTotals = current.totals;
   const originalTotals = totalsOf(originalLines);
   const pendingNow = pendingScannerRemoval(input.history, input.pendingRemoval);
   const confirmedRemoval = userConfirmedRemoval(input.message, pendingNow);
-  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false, pendingRemoval = "", fallbackReason = ""): DiscussResult => {
+  const confirmedPlan = Boolean(incomingPlan && userConfirmedPlan(input.message));
+  const dropTotals = wantsDropTotals(input.message) || Boolean(incomingPlan?.dropTotals);
+  const followUpTrim = wantsTrimOrFold(input.message) || confirmedPlan || /\b(remove the rest|lets have|let's have)\b/i.test(input.message);
+  const targetCount = parseTargetLineCount(input.message, followUpTrim ? input.history : []);
+  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false, pendingRemoval = "", fallbackReason = "", pendingPlan: PendingFoldPlan<RegroupLine> | null = null): DiscussResult => {
     let next = annotateAcdLines(lines.map((line, index) => decorate(line, index)), previous);
     if (wantsRestore(input.message) || /gave you a name|combine it/i.test(input.message)) {
       next = annotateAcdLines(restoreMissingLines(next, originalLines), previous);
@@ -1439,21 +1515,34 @@ export async function discussRegroup(input: {
     const totals = totalsOf(next);
     const restoredToOriginal = totalsMatch(totals, originalTotals);
     const totalsOk = allowTotalChange || restoredToOriginal || totalsMatch(totals, lockedTotals);
+    if (!totalsOk) {
+      console.info(`discuss guard kept previous lines: reason=totals-mismatch before=${lockedTotals.ctns}/${lockedTotals.cbm}/${lockedTotals.kg} after=${totals.ctns}/${totals.cbm}/${totals.kg} nextLines=${next.length}`);
+    }
     const safe = totalsOk ? next : currentLines;
     const safeChanged = totalsOk ? (changed || JSON.stringify(safe.map((line) => `${line.desc}|${line.ctns}|${line.hs}`)) !== JSON.stringify(currentLines.map((line) => `${line.desc}|${line.ctns}|${line.hs}`))) : false;
-    const spoken = honestReply(reply, currentLines, safe, safeChanged);
+    const spoken = honestReply(reply, currentLines, safe, safeChanged, pendingPlan);
     return {
       ...finish({ ...current, lines: safe, originalLines, previousValues: previous, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: listSummary(safe) }, source, notice, provider, previous),
       reply: totalsOk ? spoken : `${spoken} I kept the previous quantities because the new list would have changed the shipment totals.`,
       changed: safeChanged,
       pendingRemoval: safeChanged ? "" : pendingRemoval,
+      pendingPlan: safeChanged ? null : pendingPlan,
       fallbackReason,
     };
   };
 
+  if (confirmedPlan && incomingPlan) {
+    const next = annotateAcdLines(incomingPlan.proposedLines.map((line, index) => decorate(line, index)), previous);
+    const totals = totalsOf(next);
+    const reply = incomingPlan.dropTotals
+      ? `Removed those items and updated the table to ${next.length} lines. Totals are now ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`
+      : `Folded those items into the kept lines and updated the table to ${next.length} lines. Totals stay ${totals.ctns} CTNS, ${totals.cbm} CBM, ${totals.kg} kg.`;
+    return apply(next, reply, true, detectAiProvider(env) ? "ai" : "no-key", detectAiProvider(env) ? "" : REGROUP_KEY_MISSING_NOTICE, detectAiProvider(env)?.name || null, incomingPlan.dropTotals || wantsRestore(input.message), "", "");
+  }
+
   const provider = detectAiProvider(env);
   if (!provider) {
-    return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", "");
+    return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", "", fallback.pendingPlan || null);
   }
 
   try {
@@ -1465,6 +1554,7 @@ export async function discussRegroup(input: {
         message: input.message,
         history,
         pendingRemoval: pendingNow,
+        pendingPlan: incomingPlan,
         lines: compactPackingLines(currentLines),
         originalLines: compactPackingLines(originalLines),
         totals: lockedTotals,
@@ -1479,25 +1569,64 @@ export async function discussRegroup(input: {
     console.info(`packing-regroup discuss AI ok ${Date.now() - started}ms provider=${name || provider.name}`);
     const parsed = parseJsonObject(raw);
     const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 2000) : "";
-    let lines = parsed ? asLines(parsed.lines, currentLines) : null;
-    if (!reply || !lines) {
+    const rawLines = parsed ? extractDiscussLines(parsed) : null;
+    if (parsed && !parsed.lines && rawLines) console.info("discuss parser recovered lines: reason=alternate-key");
+    let lines = parsed ? asLines(rawLines ?? parsed.lines, currentLines) : null;
+    if (!reply) {
       const reason = "Live Grok reply could not be read, so the built-in assistant answered.";
-      return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason);
+      console.info(`discuss guard kept previous lines: reason=unreadable-reply`);
+      return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason, fallback.pendingPlan || null);
+    }
+    if (!lines) {
+      console.info("discuss parser kept current lines: reason=missing-lines");
+      lines = currentLines;
     }
     if (wantsRestore(input.message)) lines = restoreMissingLines(lines, originalLines);
+
+    const namedScanner = scannerRemovalTarget(input.message, currentLines);
+    if (namedScanner && !confirmedRemoval && !targetCount && !wantsTrimOrFold(input.message)) {
+      console.info(`discuss guard kept previous lines: reason=scanner-pushback item=${namedScanner.desc}`);
+      return apply(currentLines, reply || scannerPushback(namedScanner.desc), false, "ai", "", name, false, namedScanner.desc, "", null);
+    }
+
+    const aiPlan = parsePendingPlan<RegroupLine>(parsed?.pendingPlan);
+    const previewWanted = Boolean(targetCount && currentLines.length > targetCount && !wantsApplyTrim(input.message, input.history, incomingPlan) && !confirmedPlan && !confirmedRemoval);
+    if (previewWanted && targetCount) {
+      const plan = aiPlan && aiPlan.proposedLines.length === targetCount ? aiPlan : proposeFoldPlan(currentLines, targetCount, { message: input.message, dropTotals });
+      console.info(`discuss guard kept previous lines: reason=pending-preview keep=${plan.keepCount} items=${plan.items.length}`);
+      return apply(currentLines, previewReply(plan, claimedListChange(reply) ? "" : reply), false, "ai", "", name, false, "", "", plan);
+    }
+
+    if (targetCount && currentLines.length > targetCount && wantsApplyTrim(input.message, input.history, incomingPlan)) {
+      const folded = totalsMatch(totalsOf(lines), lockedTotals) && lines.length === targetCount
+        ? lines
+        : (dropTotals && lines.length === targetCount ? lines : proposeFoldPlan(currentLines, targetCount, { message: input.message, dropTotals }).proposedLines);
+      console.info(`discuss applied fold: reason=direct-trim keep=${folded.length} dropTotals=${dropTotals}`);
+      return apply(folded, claimedListChange(reply) ? reply : `Folded the extra lines into ${folded.length} kept lines and updated the table.`, true, "ai", "", name, dropTotals, "", "");
+    }
+
+    if (lines.length < currentLines.length && !dropTotals && !totalsMatch(totalsOf(lines), lockedTotals)) {
+      const folded = proposeFoldPlan(currentLines, lines.length, { message: input.message, dropTotals: false }).proposedLines;
+      console.info(`discuss folded dropped quantities: reason=totals-preserve from=${currentLines.length} to=${folded.length}`);
+      lines = folded;
+    }
+
     const dropped = scannerCargoDropped(currentLines, lines);
     const aiPending = typeof parsed?.pendingRemoval === "string" ? parsed.pendingRemoval.trim() : "";
     if (dropped.length && !confirmedRemoval) {
-      return apply(currentLines, reply, false, "ai", "", name, false, aiPending || dropped[0].desc);
+      console.info(`discuss guard kept previous lines: reason=scanner-drop items=${dropped.map((line) => line.desc).join(" | ")}`);
+      const plan = proposeFoldPlan(currentLines, Math.max(1, lines.length), { message: input.message, dropTotals: false });
+      return apply(currentLines, previewReply(plan, reply), false, "ai", "", name, false, aiPending || dropped[0].desc, "", plan);
     }
-    const changed = Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((line) => line.desc + line.hs)) !== JSON.stringify(currentLines.map((line) => line.desc + line.hs));
-    return apply(lines, reply, changed, "ai", "", name, confirmedRemoval || wantsRestore(input.message), changed ? "" : aiPending);
+    const changed = Boolean(parsed?.changed) || lines.length !== currentLines.length || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((line) => line.desc + line.hs)) !== JSON.stringify(currentLines.map((line) => line.desc + line.hs));
+    if (!changed && claimedListChange(reply)) console.info("discuss guard kept previous lines: reason=claimed-change-without-diff");
+    return apply(lines, reply, changed, "ai", "", name, confirmedRemoval || wantsRestore(input.message) || dropTotals, changed ? "" : aiPending, "", changed ? null : (aiPlan || incomingPlan));
   } catch (error) {
     const timedOut = isTimeoutError(error);
     const reason = timedOut
       ? "Live Grok timed out. The built-in assistant answered."
       : `Live Grok could not be reached (${error instanceof Error ? error.message : "AI error"}). The built-in assistant answered.`;
     console.error(reason);
-    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, provider.name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason);
+    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, provider.name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason, fallback.pendingPlan || null);
   }
 }
