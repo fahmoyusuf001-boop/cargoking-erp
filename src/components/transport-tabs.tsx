@@ -8,7 +8,7 @@ import { delayedTruckCount } from "@/server/truck-performance-store";
 import { unrecordedTripCount } from "@/server/transport-store";
 import { truckCleanupCount } from "@/server/truck-cleanup";
 
-export async function TransportTabs({ active, fuelOnly = false }: { active: "register" | "trip" | "unrecorded" | "rates" | "month" | "paid" | "field" | "alerts" | "performance" | "fuel" | "cleanup"; fuelOnly?: boolean }) {
+export async function TransportTabs({ active, fuelOnly = false }: { active: "register" | "trip" | "unrecorded" | "rates" | "unpaid" | "month" | "paid" | "field" | "alerts" | "performance" | "fuel" | "cleanup"; fuelOnly?: boolean }) {
   if (fuelOnly) {
     return <Tabs tabs={[{ href: "/transport/fuel", label: "FUEL RECORDS", active: true }]} />;
   }
@@ -28,6 +28,7 @@ export async function TransportTabs({ active, fuelOnly = false }: { active: "reg
       { href: "/transport/trip", label: "Record trip", active: active === "trip" },
       { href: "/transport/unrecorded", label: "Unrecorded trips", count: unrecorded, active: active === "unrecorded" },
       { href: "/transport/rates", label: "Current Rates", active: active === "rates" },
+      { href: "/transport/unpaid", label: "Unpaid trips", active: active === "unpaid" },
       { href: "/transport/month", label: "Monthly trips", active: active === "month" },
       { href: "/transport/paid", label: "Paid trips", active: active === "paid" },
       { href: "/transport/performance", label: "Truck Performance", count: delayed, active: active === "performance" },

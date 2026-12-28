@@ -158,6 +158,8 @@ model User {
   fieldTruckChangesDecided   FieldGateTruckChange[] @relation("FieldTruckChangeDecided")
   vesselArrivals        BillOfLading[] @relation("VesselArrivedBy")
   truckDelays           TruckDelay[]
+  tripTruckChangesRequested TripTruckChange[] @relation("TripTruckChangeRequested")
+  tripTruckChangesDecided   TripTruckChange[] @relation("TripTruckChangeDecided")
 }
 
 model UserPermission {
@@ -569,6 +571,39 @@ model Trip {
   charges             ChargeLine[]
   payments            TripPayment[]
   delays              TruckDelay[]
+  truckChanges        TripTruckChange[]
+}
+
+/// Staff request to move an unpaid trip onto another truck. Admin approval applies the change.
+model TripTruckChange {
+  id                 String    @id @default(cuid())
+  tripId             String
+  trip               Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  currentTruckId     String?
+  currentPlate       String    @default("")
+  currentOwner       String    @default("")
+  currentDriverId    String?
+  currentDriverName  String    @default("")
+  proposedTruckId    String?
+  proposedPlate      String
+  proposedOwner      String    @default("")
+  proposedCompany    String    @default("")
+  proposedPhone      String    @default("")
+  proposedDriverId   String?
+  registerNew        Boolean   @default(false)
+  reason             String
+  updateFuel         Boolean   @default(false)
+  status             String    @default("PENDING")
+  requestedById      String
+  requestedBy        User      @relation("TripTruckChangeRequested", fields: [requestedById], references: [id])
+  requestedAt        DateTime  @default(now())
+  decidedById        String?
+  decidedBy          User?     @relation("TripTruckChangeDecided", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt          DateTime?
+  decisionNote       String    @default("")
+
+  @@index([status, requestedAt])
+  @@index([tripId, status])
 }
 
 model TruckDelay {

@@ -8,6 +8,8 @@ import { isWaitingSignup } from "@/lib/email-policy";
 import { STATEMENT_CLIENTS, displayRoles } from "@/lib/office";
 import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
+import { listPendingTripTruckChanges } from "@/server/trip-truck-change";
+import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -15,6 +17,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
   const waiting = (await listPeople()).filter((person) => isWaitingSignup(person) && person.requestedRoleKey !== "CLIENT");
+  const truckChanges = await listPendingTripTruckChanges();
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
@@ -30,6 +33,65 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
         </div>
       </div>
       <section className="section">
+        <h2>Truck change requests</h2>
+        <p className="muted">Transport staff can ask to move an unpaid trip onto another truck. Approving applies the change. Paid trips stay blocked.</p>
+        {truckChanges.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.container}</b> · {row.blNumber}</p>
+            <div className="compare-grid">
+              <div>
+                <p className="label">Current truck</p>
+                <p><b>{row.currentPlate || "—"}</b></p>
+                <p>{row.currentOwner || "No owner recorded"}</p>
+              </div>
+              <div>
+                <p className="label">Proposed truck</p>
+                <p><b>{row.proposedPlate}</b>{row.registerNew ? " · new registration" : ""}</p>
+                <p>{row.proposedOwner || "No owner recorded"}</p>
+              </div>
+              <div>
+                <p className="label">Field Loading</p>
+                {row.fieldLoading ? (
+                  <>
+                    <p><b>{row.fieldLoading.plate || "—"}</b></p>
+                    <p>{row.fieldLoading.owner || "No owner recorded"}</p>
+                    {row.fieldMismatch ? <p className="flash bad">Field Loading truck does not match the current trip truck.</p> : null}
+                  </>
+                ) : <p className="muted">No Field Loading record for this container.</p>}
+              </div>
+            </div>
+            {row.fuel.linked ? <p className="warn">Fuel is linked to this trip{row.fuel.records.length ? ` · ${row.fuel.records.length} fuel record${row.fuel.records.length === 1 ? "" : "s"}` : ""}{row.fuel.fuelPending ? " · waiting for a manager" : ""}.</p> : null}
+            {row.paid ? <p className="flash bad">This trip now has a payment. Approval is blocked.</p> : null}
+            <p>Requested by {row.requester} · {formatNairobiDateTime(row.requestedAt)}</p>
+            <p>Reason: {row.reason}</p>
+            {row.paid ? null : (
+              <div className="row">
+                <form action="/api/admin/trip-truck-change" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="APPROVE" />
+                  {row.fuel.linked ? (
+                    <>
+                      <label><input type="checkbox" name="confirmFuel" value="yes" required /> Confirm linked fuel</label>
+                      <label><input type="checkbox" name="updateFuel" value="yes" defaultChecked /> Update linked fuel records</label>
+                    </>
+                  ) : null}
+                  <label><input type="checkbox" name="confirmOpenTrip" value="yes" /> Confirm if the target truck already has an open trip</label>
+                  <button className="btn" type="submit">Approve</button>
+                </form>
+                <form action="/api/admin/trip-truck-change" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="REJECT" />
+                  <label className="field">Rejection note<input name="decisionNote" placeholder="Optional" /></label>
+                  <button className="btn secondary" type="submit">Reject</button>
+                </form>
+              </div>
+            )}
+          </article>
+        ))}
+        {truckChanges.length === 0 ? <p className="muted">No truck change requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Waiting accounts</h2>
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Requested role</th><th></th></tr></thead>
           <tbody>

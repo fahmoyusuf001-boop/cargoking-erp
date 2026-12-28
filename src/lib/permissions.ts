@@ -350,6 +350,23 @@ export function canDecideGateTruckChange(user: { email?: string | null; roleKeys
   return canUndoFieldLoading(user);
 }
 
+/** Admin, Super Admin and Owner can reassign an unpaid trip immediately. */
+export function canChangeTripTruck(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user as Principal);
+}
+
+/** Transport staff who can record trips may request a truck change. Admins change the truck directly. */
+export function canRequestTripTruckChange(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  if (!user || canChangeTripTruck(user)) return false;
+  return can(user as Principal, "TRANSPORT", "edit");
+}
+
+/** Only Admin, Super Admin and Owner can approve or reject a trip truck-change request. */
+export function canDecideTripTruckChange(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
+  return canChangeTripTruck(user);
+}
+
 /** Only Admin and Super Admin can edit a saved Field Loading record, including truck owner details and driver numbers. */
 export function canEditFieldLoading(user: { email?: string | null; roleKeys?: string[]; permissions?: Principal["permissions"] } | null | undefined): boolean {
   return canUndoFieldLoading(user);
