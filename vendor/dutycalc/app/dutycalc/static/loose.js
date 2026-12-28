@@ -300,10 +300,26 @@ function showOcr(r, name) {
 // packing list upload
 $("#lFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
+  if (window.PackingRegroup) window.PackingRegroup.rememberFile(f);
   const fd = new FormData(); fd.append("file", f);
   $("#lImpStatus").textContent = "Reading " + f.name + " …"; $("#lImpNotes").textContent = "";
   try {
-    const r = await post("/api/loose/import", fd);
+    let r = null;
+    try { r = await post("/api/loose/import", fd); }
+    catch (err) {
+      if (window.PackingRegroup && /\.(xlsx|xlsm)$/i.test(f.name)) {
+        const previewed = await window.PackingRegroup.afterUpload(f, { lines: [] });
+        if (previewed) return;
+      }
+      throw err;
+    }
+    if (window.PackingRegroup && /\.(xlsx|xlsm)$/i.test(f.name)) {
+      const previewed = await window.PackingRegroup.afterUpload(f, r);
+      if (previewed) {
+        $("#lImpNotes").innerHTML = (r.notes || []).map(esc).join("<br>");
+        return;
+      }
+    }
     readDom();
     const hasLines = job.lines.some(l => l.desc || l.gw || l.cbm || l.units);
     if (hasLines && !confirm(`Replace the ${job.lines.length} line(s) on screen with the ${r.lines.length} item(s) from ${f.name}?`)) { $("#lImpStatus").textContent = "Not replaced."; return; }
@@ -344,6 +360,7 @@ $("#lNew").onclick = () => {
   if (!confirm("Start a new loose-cargo costing? Unsaved changes on screen will be cleared.")) return;
   job = freshJob(); last = null; fErrs = {};
   $("#lFile").value = ""; $("#lImpStatus").textContent = $("#lImpStatus").dataset.fresh; $("#lImpNotes").textContent = ""; showOcr(null);
+  if (window.PackingRegroup) window.PackingRegroup.reset();
   localStorage.removeItem(KEY); loadForm(); schedule(0);
 };
 $("#lRefresh").onclick = () => { readDom(); schedule(0); toast("Recalculated"); };

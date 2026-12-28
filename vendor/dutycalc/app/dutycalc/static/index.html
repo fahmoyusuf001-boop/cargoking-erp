@@ -75,9 +75,27 @@
 <section class="box"><h3>1. Packing list</h3>
   <div class="imp">
     <input type="file" id="plFile" accept=".xlsx,.xls,.et,.xlsm,.pdf">
+    <button type="button" id="regroupBtn">AI Regroup Packing List</button>
     <span id="impStatus" class="hint">Upload the supplier packing list or invoice (.xlsx, .xls, .et, or PDF). Lines can also be typed in.</span>
   </div>
   <div id="importCheck" class="hidden"></div>
+  <div id="regroupPanel" class="hidden">
+    <h3>Proposed regrouped pattern list <small>check CTNS, CBM and kg before ACD</small></h3>
+    <div id="regroupCallout" class="rg-callout"></div>
+    <div class="gridwrap rg-wrap"><table id="regroupTable" class="rg-table"></table></div>
+    <p id="regroupNotes" class="hint"></p>
+    <div class="imp rg-actions">
+      <button type="button" id="regroupProceed" class="primary">Proceed with this list for ACD</button>
+      <button type="button" id="regroupDiscuss">Discuss First before ACD</button>
+    </div>
+    <div id="regroupChat" class="rg-chat hidden">
+      <div id="regroupChatLog" class="rg-chatlog"></div>
+      <div class="imp">
+        <textarea id="regroupChatInput" rows="2" placeholder="e.g. split Filling machine into fuel dispensers HS 8413.11, or ask why CBM is 58.34"></textarea>
+        <button type="button" id="regroupSend" class="primary">Send</button>
+      </div>
+    </div>
+  </div>
   <div id="impPanel" class="hidden">
     <div class="imp">Sheet: <select id="sheetSel"></select> <button id="fixBtn">Fix columns…</button> <span id="impNotes" class="hint"></span></div>
     <div id="mapPanel" class="hidden">
@@ -170,4 +188,5 @@
 <div id="toast" class="toast hidden"></div>
 <script src="/static/app.js?v=__V__"></script>
 <script src="/static/packing-plan.js?v=__V__"></script>
+<script src="/static/regroup.js?v=__V__"></script>
 </body></html>

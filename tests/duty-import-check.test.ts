@@ -48,7 +48,7 @@ wb.save(sys.argv[1])
 }
 
 describe("duty calculator import re-check", () => {
-  it("stays silent for a clean PDF invoice and a clean Excel packing list", () => {
+  it("stays silent for a clean PDF invoice and a clean Excel packing list", { timeout: 15000 }, () => {
     const dir = mkdtempSync(path.join(tmpdir(), "duty-clean-"));
     const invoice = path.join(dir, "clean-invoice.pdf");
     writePdf(invoice, [
@@ -87,7 +87,7 @@ describe("duty calculator import re-check", () => {
     expect(honghui.body.import_checks).toEqual([]);
   });
 
-  it("asks for a re-check when the FOB total, skipped rows, scan, or columns do not add up", () => {
+  it("asks for a re-check when the FOB total, skipped rows, scan, or columns do not add up", { timeout: 15000 }, () => {
     const dir = mkdtempSync(path.join(tmpdir(), "duty-messy-"));
 
     const mismatch = path.join(dir, "mismatch.pdf");

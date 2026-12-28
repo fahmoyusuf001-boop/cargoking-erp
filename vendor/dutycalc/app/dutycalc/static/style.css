@@ -103,6 +103,33 @@ table.cur tr.ayg td{background:#fff8e1}table.cur td.q{width:120px}table.cur td.q
 #plPlanTable tr.leave td{background:#fff3f3}
 @media(max-width:900px){.pl-compare{grid-template-columns:1fr}}
 
+/* AI packing-list regroup + Discuss First before ACD */
+.rg-callout{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.rg-chip{border:1px solid #d6dce3;border-radius:6px;padding:6px 10px;background:#f8fafc}
+.rg-chip.cbm{border-color:#1565c0;background:#e3f2fd}
+.rg-chip.kg{border-color:#e67e22;background:#fff7ef}
+.rg-chip.tot{border-color:#2e7d32;background:#f2faf4}
+.rg-wrap{max-height:none}
+.rg-table{width:100%;border-collapse:collapse}
+.rg-table th{background:#1F4E78;color:#fff;font-size:11px;padding:5px;text-align:left}
+.rg-table td{border:1px solid #e1e5ea;padding:5px 6px;vertical-align:top}
+.rg-table td.n,.rg-table th:nth-child(n+4){text-align:right;font-variant-numeric:tabular-nums}
+.rg-table tr.rg-hot td{background:#fff8ea}
+.rg-table tr.rg-total td{background:#d9e1f2;font-weight:700}
+.rg-badge{display:inline-block;border-radius:8px;font-size:10px;color:#fff;padding:1px 6px;margin-left:4px}
+.rg-badge.cbm{background:#1565c0}.rg-badge.kg{background:#e67e22}.rg-badge.scan{background:#6a1b9a}
+.rg-chip.cap{border-color:#6a1b9a;background:#f8f1fc}
+.rg-value{margin-top:4px;padding:4px 6px;border-left:3px solid #e0b15a;background:#fff8ea;color:#7a4b00;font-size:12px}
+#regroupProceed:disabled{opacity:.55;cursor:not-allowed}
+.rg-actions button{font-weight:700;padding:8px 12px}
+#regroupDiscuss{background:#1F4E78;color:#fff;border-color:#1F4E78}
+.rg-chat{margin-top:10px;border:1px solid #d6dce3;border-radius:8px;padding:8px;background:#fbfdff}
+.rg-chatlog{max-height:220px;overflow:auto;margin-bottom:8px}
+.rg-msg{margin:0 0 6px;padding:6px 8px;border-radius:6px}
+.rg-msg.user{background:#eef4fb}.rg-msg.assistant{background:#f2faf4}
+#regroupChatInput{flex:1;min-width:260px}
+#regroupPanel.agreed{border-color:#2e9d4f}
+
 /* v1.3.3 freight is mandatory */
 input[data-p=freight].need{border:3px solid #c62828!important;background:#ffebee!important}
 .frblock{padding:12px 14px;border:3px solid #c62828;background:#ffebee;color:#b71c1c;font-weight:800;font-size:16px;border-radius:6px}
