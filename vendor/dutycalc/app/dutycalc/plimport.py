@@ -5,6 +5,7 @@ maps columns to fields, skips subtotal/TOTAL/'ABOVE' rows and container/seal lin
 continuation rows to the item above, and merges invoice-sheet amounts/HS codes into packing-list items.
 """
 import hashlib, os, re
+from .summary_row import is_summary_footer_row, normalize_summary_label
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 CONTAINER_RE = re.compile(r"\b([A-Z]{4}\s?\d{7})\b")
@@ -29,8 +30,7 @@ SYN = {
 PER_UNIT = re.compile(r"单箱|单件|单重|单台|/ctn|/coil|per\s|kg/|\(kg/|pcs/ctn|单品", re.I)
 PRICEWORD = re.compile(r"u/price|unit\s*price|单价|usd\s*/\s*(kg|pc|pcs|set|ton|mt)|/\s*(kg|pc|pcs|set)\b", re.I)
 TOTALWORD = re.compile(r"total|合计|总|t\s*n\s*w|t'w", re.I)
-SKIP_ROW = re.compile(r"\btotal\b|合\s*计|总\s*计|小\s*计|sub-?total|\babove\b|fob\s*total|cif\s*total|sea\s*freight|insur|"
-                      r"cfr\s*amount|^say\b|grand", re.I)
+SKIP_ROW = re.compile(r"\btotal\b|合\s*计|总\s*计|小\s*计|sub-?total|\babove\b|^say\b|grand", re.I)
 META_ROW = re.compile(r"柜\s*号|封柜号|订单号|seal|container\s*no|箱号|marks?\s*&|唛头|入仓号:|^po\s*no", re.I)
 MT_RE = re.compile(r"\bmts?\b|\(mts?\)|吨|\btons?\b|tonne", re.I)
 RMB_RE = re.compile(r"rmb|cny|人民币|元|￥", re.I)
@@ -322,8 +322,13 @@ def extract_items(grid, hdr, cols):
             continue
         desc_en, desc_cn = _s(g(row, "desc_en")), _s(g(row, "desc_cn"))
         desc = desc_en or desc_cn
+        hs = re.sub(r"\D", "", _s(g(row, "hs")).split(".")[0]) if g(row, "hs") is not None else ""
         vals = {f: _num(g(row, f)) for f in NUM_FIELDS}
         w = vals["gw"] if vals["gw"] is not None else vals["nw"]
+        if is_summary_footer_row(desc, hs) or is_summary_footer_row(desc_cn, hs) or (not desc and is_summary_footer_row(rowtxt, hs)):
+            skipped += 1
+            block_w = 0.0; block_n = 0
+            continue
         if SKIP_ROW.search(rowtxt) and not (desc and SKIP_ROW.search(desc) is None and w is not None and not re.search(r"total|合计|above", rowtxt, re.I)):
             skipped += 1
             block_w = 0.0; block_n = 0
@@ -360,7 +365,6 @@ def extract_items(grid, hdr, cols):
             if desc and re.search(r"[A-Za-z\u4e00-\u9fff]", desc):
                 unparsed.append(desc[:70])
             continue
-        hs = re.sub(r"\D", "", _s(g(row, "hs")).split(".")[0]) if g(row, "hs") is not None else ""
         it = {"desc": desc_en or desc_cn, "desc_cn": desc_cn if desc_en else "", "hs": hs,
               "unit": _s(g(row, "unit")), "currency": currency, "row": r + 1}
         for f in NUM_FIELDS:
@@ -419,7 +423,12 @@ def _printed_fob(grid, hdr, cols):
             nums = [n for n in nums if n is not None]
             amount = nums[-1] if nums else None
         upper = text.upper()
-        if re.search(r"TOTAL\s*FOB|FOB\s*TOTAL|合计|总价", upper) and amount is not None:
+        labels = [_s(v) for v in row if _s(v) and _num(v) is None]
+        footer_label = any(
+            is_summary_footer_row(label) and not re.search(r"freight|insurance|\bcif\b|\bcfr\b|\bcnf\b|c\s*&\s*f", normalize_summary_label(label))
+            for label in labels
+        )
+        if (re.search(r"TOTAL\s*FOB|FOB\s*TOTAL|FOB\s*(?:AMOUNT|VALUE)|合计|总价", upper) or footer_label) and amount is not None:
             printed = amount
         elif re.search(r"TOTAL\s*CFR|CFR\s*TOTAL", upper) and amount is not None:
             cfr = amount
