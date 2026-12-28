@@ -22,7 +22,7 @@ export default async function StatementPage({ params, searchParams }: { params: 
   });
   const previousModel = previous ? (previous.snapshot as StatementModel) : null;
   const [bls, rules, cards] = await Promise.all([
-    prisma.billOfLading.findMany({ where: { clientId: statement.clientId }, include: { customs: true, trips: true, consignee: true } }),
+    prisma.billOfLading.findMany({ where: { clientId: statement.clientId }, include: { customs: true, trips: { where: { deletedAt: null } }, consignee: true } }),
     prisma.addonRule.findMany({ where: { clientId: statement.clientId, active: true }, include: { consignee: true } }),
     prisma.rateCard.findMany({ where: { clientId: statement.clientId }, include: { consignee: true } }),
   ]);

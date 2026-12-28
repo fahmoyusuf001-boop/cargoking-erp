@@ -85,6 +85,7 @@ const FILE_INCLUDE = {
     },
   },
   trips: {
+    where: { deletedAt: null },
     select: {
       status: true,
       destinationName: true,
@@ -173,7 +174,7 @@ function searchWhere(tokens: { codes: string[]; names: string[] }): Prisma.BillO
       ors.push({ blNumber: { contains: variant, mode: "insensitive" } });
       ors.push({ containers: { some: { number: { contains: variant, mode: "insensitive" } } } });
       ors.push({ fieldLoadings: { some: { OR: [{ trucks: { contains: variant, mode: "insensitive" } }, { lines: { some: { plate: { contains: variant, mode: "insensitive" } } } }] } } });
-      ors.push({ trips: { some: { truck: { registration: { contains: variant, mode: "insensitive" } } } } });
+      ors.push({ trips: { some: { deletedAt: null, truck: { registration: { contains: variant, mode: "insensitive" } } } } });
     }
     const compact = compactLookupCode(code);
     const tail = compact.match(/(\d{4,})$/)?.[1] || compact.slice(-4);

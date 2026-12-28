@@ -38,6 +38,7 @@ export function payableTripRows(
     pumpBlock: (row: TripRow & { fuelPaid?: boolean; fuelLitres?: number | null; fuelPrice?: number | null; pumpFuelBlock?: string; truck: string }) => string;
     alertBl: Set<string | null>;
     pending: Set<string>;
+    pendingDelete?: Set<string>;
   },
 ): PayableTrip[] {
   return rows.map((row) => ({
@@ -65,6 +66,7 @@ export function payableTripRows(
     paid: row.paid,
     hasPayment: row.hasPayment,
     pendingTruckChange: extras.pending.has(row.id),
+    pendingTripDelete: Boolean(extras.pendingDelete?.has(row.id)),
     open: row.open,
     alert: extras.alertBl.has(row.blId),
   }));

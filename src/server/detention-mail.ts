@@ -44,7 +44,7 @@ async function digestSources(): Promise<DigestSource[]> {
   const bls = await prisma.billOfLading.findMany({
     where: { cargoType: "CONTAINERISED" },
     include: {
-      containers: { include: { emptyReturn: true, trips: { include: { truck: true, driver: true }, orderBy: { loadingDate: "desc" } } } },
+      containers: { include: { emptyReturn: true, trips: { where: { deletedAt: null }, include: { truck: true, driver: true }, orderBy: { loadingDate: "desc" } } } },
       doRecord: true,
       attachments: { where: { superseded: false } },
     },

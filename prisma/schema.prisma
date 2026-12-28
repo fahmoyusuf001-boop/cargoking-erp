@@ -160,6 +160,9 @@ model User {
   truckDelays           TruckDelay[]
   tripTruckChangesRequested TripTruckChange[] @relation("TripTruckChangeRequested")
   tripTruckChangesDecided   TripTruckChange[] @relation("TripTruckChangeDecided")
+  tripsDeleted              Trip[]            @relation("TripDeletedBy")
+  tripDeletesRequested      TripDeleteRequest[] @relation("TripDeleteRequested")
+  tripDeletesDecided        TripDeleteRequest[] @relation("TripDeleteDecided")
 }
 
 model UserPermission {
@@ -568,10 +571,45 @@ model Trip {
   open                Boolean    @default(false)
   recordedAt          DateTime   @default(now())
   closedAt            DateTime?
+  deletedAt           DateTime?
+  deletedById         String?
+  deletedBy           User?      @relation("TripDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  deleteReason        String     @default("")
   charges             ChargeLine[]
   payments            TripPayment[]
   delays              TruckDelay[]
   truckChanges        TripTruckChange[]
+  deleteRequests      TripDeleteRequest[]
+
+  @@index([deletedAt])
+  @@index([containerId])
+}
+
+/// Staff request to delete a wrongly recorded unpaid trip. Admin approval soft-deletes the trip so the container can be recorded again.
+model TripDeleteRequest {
+  id            String    @id @default(cuid())
+  tripId        String
+  trip          Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  container     String    @default("")
+  blNumber      String    @default("")
+  truckPlate    String    @default("")
+  truckOwner    String    @default("")
+  loadedOn      String    @default("")
+  baseRate      Decimal?  @db.Decimal(18, 2)
+  fuelTotal     Decimal   @default(0) @db.Decimal(18, 2)
+  fuelLinked    Boolean   @default(false)
+  reason        String
+  status        String    @default("PENDING")
+  requestedById String
+  requestedBy   User      @relation("TripDeleteRequested", fields: [requestedById], references: [id])
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedBy     User?     @relation("TripDeleteDecided", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  decisionNote  String    @default("")
+
+  @@index([status, requestedAt])
+  @@index([tripId, status])
 }
 
 /// Staff request to move an unpaid trip onto another truck. Admin approval applies the change.

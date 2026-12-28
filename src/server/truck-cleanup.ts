@@ -53,7 +53,7 @@ export async function truckCleanupCount(): Promise<number> {
 
 export async function truckLinkSummary(truckId: string) {
   const [trips, fuel, fieldLoads, delays] = await Promise.all([
-    prisma.trip.count({ where: { truckId } }),
+    prisma.trip.count({ where: { truckId, deletedAt: null } }),
     prisma.fuelRecord.count({ where: { truckId } }),
     prisma.fieldLoadingTruck.count({ where: { truckId } }),
     prisma.truckDelay.count({ where: { truckId } }),

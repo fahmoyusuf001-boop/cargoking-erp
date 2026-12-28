@@ -31,7 +31,7 @@ export async function findShipment(user: Principal, query: string): Promise<Ship
       containers: { select: { number: true, size: true, containerType: true, dischargeDate: true, gatedInDate: true } },
       doRecord: true,
       payments: { where: { kind: "DO" }, orderBy: { submittedAt: "desc" } },
-      trips: { select: { id: true }, take: 1 },
+      trips: { where: { deletedAt: null }, select: { id: true }, take: 1 },
       containerDeposit: { select: { refunded: true, paidOn: true, refundedOn: true } },
     },
   });

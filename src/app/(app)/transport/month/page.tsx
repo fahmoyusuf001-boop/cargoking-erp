@@ -4,7 +4,7 @@ import { DocLink, SheetLink } from "@/components/file-link";
 import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can, canChangeTripTruck, canPayTransport, canRequestTripTruckChange } from "@/lib/permissions";
+import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
@@ -12,6 +12,7 @@ import { fuelPaidMap, pumpFuelMap } from "@/server/fuel-store";
 import { fuelContainerKey, fuelPaidLabel, pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 import { pendingTripTruckChangeIds } from "@/server/trip-truck-change";
+import { pendingTripDeleteIds } from "@/server/trip-delete";
 import { payableTripRows } from "@/lib/trip-pay-rows";
 
 function ksh(value: number) {
@@ -47,15 +48,20 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
     return `/transport/month?${params.toString()}`;
   };
   const back = query.owner ? ownerHref(query.owner) : `/transport/month?${new URLSearchParams(kept).toString()}`;
-  const pending = await pendingTripTruckChangeIds(report.rows.map((row) => row.id));
+  const tripIds = report.rows.map((row) => row.id);
+  const pending = await pendingTripTruckChangeIds(tripIds);
+  const pendingDelete = await pendingTripDeleteIds(tripIds);
   const tableRows = payableTripRows(report.rows, {
     fuelBadge: (container, cargoType) => cargoType === "LOOSE" ? "" : fuelBadge(container),
     pumpBlock,
     alertBl: report.alertBl,
     pending,
+    pendingDelete,
   });
   const changeTruck = canChangeTripTruck(user);
   const requestTruck = canRequestTripTruckChange(user);
+  const deleteTrip = canDeleteTrip(user);
+  const requestDelete = canRequestTripDelete(user);
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -84,12 +90,15 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canEdit={can(user, "TRANSPORT", "edit")}
           canChangeTruck={changeTruck}
           canRequestTruckChange={requestTruck}
+          canDeleteTrip={deleteTrip}
+          canRequestTripDelete={requestDelete}
           back={back}
           today={nairobiToday()}
           printHref={printHref || undefined}
           rows={tableRows}
         />
       ) : !query.owner ? (
+        <>
         <table>
           <thead><tr><th>Transporter</th><th>Trips</th><th>Containers</th><th>Amount owed</th><th>PDF</th></tr></thead>
           <tbody>
@@ -104,6 +113,21 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             ))}
           </tbody>
         </table>
+        {report.rows.length ? (
+          <TripPayTable
+            canPay={canPayTransport(user)}
+            canClose={can(user, "TRANSPORT", "edit")}
+            canEdit={can(user, "TRANSPORT", "edit")}
+            canChangeTruck={changeTruck}
+            canRequestTruckChange={requestTruck}
+            canDeleteTrip={deleteTrip}
+            canRequestTripDelete={requestDelete}
+            back={back}
+            today={nairobiToday()}
+            rows={tableRows}
+          />
+        ) : null}
+        </>
       ) : (
         <>
         <p><Link href={`/transport/month?${new URLSearchParams(kept).toString()}`}>All owners</Link></p>
@@ -113,6 +137,8 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canEdit={can(user, "TRANSPORT", "edit")}
           canChangeTruck={changeTruck}
           canRequestTruckChange={requestTruck}
+          canDeleteTrip={deleteTrip}
+          canRequestTripDelete={requestDelete}
           back={back}
           today={nairobiToday()}
           printHref={printHref || undefined}

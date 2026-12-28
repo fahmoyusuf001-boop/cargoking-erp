@@ -2,12 +2,13 @@ import { redirect } from "next/navigation";
 import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can, canChangeTripTruck, canPayTransport, canRequestTripTruckChange } from "@/lib/permissions";
+import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips } from "@/server/transport-store";
 import { fuelPaidMap, pumpFuelMap } from "@/server/fuel-store";
 import { fuelContainerKey, fuelPaidLabel, pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { pendingTripTruckChangeIds } from "@/server/trip-truck-change";
+import { pendingTripDeleteIds } from "@/server/trip-delete";
 import { payableTripRows } from "@/lib/trip-pay-rows";
 
 export default async function UnpaidTripsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -31,12 +32,15 @@ export default async function UnpaidTripsPage({ searchParams }: { searchParams: 
   };
   const kept = { month, client: query.client || "", truck: query.truck || "", owner: query.owner || "", destination: query.destination || "", bl: query.bl || "" };
   const back = `/transport/unpaid?${new URLSearchParams(kept).toString()}`;
-  const pending = await pendingTripTruckChangeIds(report.rows.map((row) => row.id));
+  const tripIds = report.rows.map((row) => row.id);
+  const pending = await pendingTripTruckChangeIds(tripIds);
+  const pendingDelete = await pendingTripDeleteIds(tripIds);
   const tableRows = payableTripRows(report.rows, {
     fuelBadge: (container, cargoType) => cargoType === "LOOSE" ? "" : fuelBadge(container),
     pumpBlock,
     alertBl: report.alertBl,
     pending,
+    pendingDelete,
   });
   return (
     <>
@@ -60,6 +64,8 @@ export default async function UnpaidTripsPage({ searchParams }: { searchParams: 
         canEdit={can(user, "TRANSPORT", "edit")}
         canChangeTruck={canChangeTripTruck(user)}
         canRequestTruckChange={canRequestTripTruckChange(user)}
+        canDeleteTrip={canDeleteTrip(user)}
+        canRequestTripDelete={canRequestTripDelete(user)}
         back={back}
         today={nairobiToday()}
         rows={tableRows}
