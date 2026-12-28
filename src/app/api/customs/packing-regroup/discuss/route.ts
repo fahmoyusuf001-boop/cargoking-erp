@@ -18,6 +18,7 @@ export async function POST(req: Request) {
     history?: ChatTurn[];
     file?: string;
     previousValues?: PreviousValueHint[];
+    pendingRemoval?: string;
   };
   const message = String(body.message || "").trim();
   if (!message) return NextResponse.json({ error: "Type a question or instruction for the packing list" }, { status: 400 });
@@ -36,6 +37,14 @@ export async function POST(req: Request) {
     history: Array.isArray(body.history) ? body.history : [],
     file: body.file,
     previousValues,
+    pendingRemoval: typeof body.pendingRemoval === "string" ? body.pendingRemoval : "",
   });
-  return NextResponse.json({ saved: false, ...result, originalLines: result.originalLines, previousValues: result.previousValues });
+  return NextResponse.json({
+    saved: false,
+    ...result,
+    originalLines: result.originalLines,
+    previousValues: result.previousValues,
+    pendingRemoval: result.pendingRemoval,
+    fallbackReason: result.fallbackReason,
+  });
 }

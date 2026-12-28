@@ -113,9 +113,9 @@ describe("market value and scanner chat guardrail", () => {
     });
     expect(first.changed).toBe(false);
     expect(first.lines).toHaveLength(3);
-    expect(first.reply).toMatch(/Are you sure Filling machine won't be detected by the customs scanner/);
-    expect(first.reply).toMatch(/I recommend we include it/);
-    expect(first.reply).toMatch(/confirm remove/);
+    expect(first.reply).toMatch(/Filling machine/);
+    expect(first.reply).toMatch(/scanner/i);
+    expect(first.reply).not.toMatch(/Are you sure .+ won't be detected by the customs scanner if we load it/);
 
     const second = await discussRegroup({
       message: "confirm remove",

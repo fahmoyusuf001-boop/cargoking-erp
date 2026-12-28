@@ -9,6 +9,7 @@ import {
   highlightsOf,
   regroupPackingList,
   totalsOf,
+  xaiPackingModels,
   type SheetGrid,
 } from "../src/lib/duty/packing-regroup";
 
@@ -232,7 +233,7 @@ describe("discuss first before ACD", () => {
       env: {},
     });
     expect(first.changed).toBe(false);
-    expect(first.reply).toMatch(/customs scanner/);
+    expect(first.reply).toMatch(/scanner/i);
     expect(first.lines).toHaveLength(4);
 
     const second = await discussRegroup({
@@ -285,5 +286,87 @@ describe("discuss first before ACD", () => {
     const filling = annotated.lines.find((line) => /Filling machine/i.test(line.desc));
     expect(filling?.valueNote).toMatch(/Market value note/);
     expect((filling?.valueNote || "").split("Past ACD").length).toBeLessThanOrEqual(2);
+  });
+
+  it("always calls live Grok for questions and edit instructions when an API key is set", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const calls: { model?: string; reasoning_effort?: string; messages?: { content?: string }[] }[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { model?: string; reasoning_effort?: string; messages?: { content?: string }[] };
+      calls.push(body);
+      const user = JSON.parse(body.messages?.[1]?.content || "{}") as { message?: string; lines?: { desc: string; ctns: number; cbm: number; kg: number; fob: number; members?: string[]; sourceRows?: number[] }[] };
+      const lines = (user.lines || base.lines).map((line, index) => index === 0 && /call the first item/i.test(user.message || "")
+        ? { ...line, desc: "REBAR CUTTING AND BENDING MACHINE & ACCESSORIES" }
+        : line);
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ reply: `Grok answered: ${user.message}`, changed: /call the first item/i.test(user.message || ""), pendingRemoval: "", lines }) } }],
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    const question = await discussRegroup({
+      message: "why is CBM 58.34 and which HS should Filling machine sit under?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    const rename = await discussRegroup({
+      message: "how about we call the first item REBAR CUTTING AND BENDING MACHINE & ACCESSORIES",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(calls.length).toBe(2);
+    expect(calls[0]?.model).toBe("grok-4.7");
+    expect(calls[0]?.reasoning_effort).toBe("high");
+    expect(question.reply).toMatch(/Grok answered/);
+    expect(question.source).toBe("ai");
+    expect(rename.lines[0].desc).toBe("REBAR CUTTING AND BENDING MACHINE & ACCESSORIES");
+    expect(rename.totals.ctns).toBe(440);
+    expect(rename.fallbackReason).toBe("");
+  });
+
+  it("retries xAI models and optional parameters after 400 or 404", async () => {
+    expect(xaiPackingModels({ XAI_MODEL: "grok-4.3" })[0]).toBe("grok-4.3");
+    const base = deterministicRegroup(await aygSheets());
+    const attempts: { model?: string; reasoning_effort?: string; response_format?: unknown }[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { model?: string; reasoning_effort?: string; response_format?: unknown };
+      attempts.push(body);
+      if (body.model === "grok-4.7" && body.reasoning_effort) return new Response("bad param", { status: 400 });
+      if (body.model === "grok-4.7") return new Response("missing model", { status: 404 });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ reply: "CBM is the sum of the four regrouped lines.", changed: false, lines: base.lines }) } }],
+      }), { status: 200 });
+    }) as typeof fetch;
+    const chat = await discussRegroup({
+      message: "why is CBM 58.34?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(attempts[0]).toMatchObject({ model: "grok-4.7", reasoning_effort: "high" });
+    expect(attempts.some((item) => item.model === "grok-4.7" && !item.reasoning_effort)).toBe(true);
+    expect(attempts.some((item) => item.model === "grok-4.6")).toBe(true);
+    expect(chat.source).toBe("ai");
+    expect(chat.reply).toMatch(/four regrouped lines/);
+  });
+
+  it("shows a fallback notice when live Grok cannot be reached", async () => {
+    const base = deterministicRegroup(await aygSheets());
+    const fetchImpl = (async () => new Response("nope", { status: 503 })) as typeof fetch;
+    const chat = await discussRegroup({
+      message: "why is CBM 58.34?",
+      lines: base.lines,
+      originalLines: base.originalLines,
+      env: { XAI_API_KEY: "test-xai-key" },
+      fetchImpl,
+    });
+    expect(chat.source).toBe("fallback");
+    expect(chat.fallbackReason).toMatch(/Live Grok could not be reached/);
+    expect(chat.notice).toMatch(/Live Grok could not be reached/);
+    expect(chat.reply).toMatch(/58\.337 CBM/);
   });
 });

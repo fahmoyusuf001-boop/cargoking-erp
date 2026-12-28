@@ -10,6 +10,7 @@
   let originalLines = [];
   let originalSnapshot = null;
   let previousValues = [];
+  let pendingRemoval = "";
   let undoStack = [];
   let history = [];
   let chatOpen = false;
@@ -62,7 +63,7 @@
     }).join("");
     $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>FOB</th></tr>${rows}
       <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f0(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
-    $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.notice].filter(Boolean).join(" · ");
+    $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.fallbackReason || result.notice].filter(Boolean).join(" · ");
     const undoBtn = $("#regroupUndo");
     const resetBtn = $("#regroupReset");
     if (undoBtn) undoBtn.disabled = !undoStack.length;
@@ -137,6 +138,7 @@
     originalLines = clone(result.originalLines || result.lines || []);
     originalSnapshot = clone(result);
     previousValues = clone(result.previousValues || []);
+    pendingRemoval = "";
     undoStack = [];
     history = [];
     chatOpen = false;
@@ -174,7 +176,7 @@
       await runRegroup(file, true);
     },
     reset() {
-      lastFile = null; result = null; originalLines = []; originalSnapshot = null; previousValues = []; undoStack = []; history = []; chatOpen = false;
+      lastFile = null; result = null; originalLines = []; originalSnapshot = null; previousValues = []; pendingRemoval = ""; undoStack = []; history = []; chatOpen = false;
       const box = panel();
       if (box) { box.classList.add("hidden"); box.classList.remove("agreed"); }
     },
@@ -220,6 +222,7 @@
           lines: result.lines,
           originalLines,
           previousValues,
+          pendingRemoval,
           sheets: result.sheets,
           history,
           file: result.file,
@@ -228,7 +231,9 @@
         result = Object.assign({}, result, data, { originalLines: data.originalLines || originalLines, previousValues: data.previousValues || previousValues });
         if (data.originalLines) originalLines = clone(data.originalLines);
         if (data.previousValues) previousValues = clone(data.previousValues);
-        history.push({ role: "assistant", text: data.reply || "Updated." });
+        pendingRemoval = data.pendingRemoval || "";
+        const spoken = data.fallbackReason ? `${data.reply || "Updated."} (${data.fallbackReason})` : (data.reply || "Updated.");
+        history.push({ role: "assistant", text: spoken });
         paint();
       } catch (error) {
         history.push({ role: "assistant", text: error.message });

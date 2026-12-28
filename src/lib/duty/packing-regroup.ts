@@ -13,6 +13,7 @@ import {
   scannerPushback,
   scannerRemovalTarget,
   lineIsScannerSensitive,
+  userConfirmedRemoval,
   dedupeAdvisoryNotes,
   type PreviousValueHint,
 } from "./packing-acd-rules";
@@ -94,6 +95,8 @@ export type RegroupResult = {
 export type DiscussResult = RegroupResult & {
   reply: string;
   changed: boolean;
+  pendingRemoval: string;
+  fallbackReason: string;
 };
 
 type ColMap = {
@@ -703,44 +706,67 @@ function totalsDecreased(before: RegroupTotals, after: RegroupTotals) {
   return after.ctns < before.ctns - 0.01 || after.cbm < before.cbm - 0.05 || after.kg < before.kg - 1;
 }
 
-function packingXaiModel(env: NodeJS.ProcessEnv) {
-  return env.XAI_PACKING_MODEL || env.XAI_MODEL || "grok-4.7";
+const XAI_DISCUSS_MODELS = ["grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-4-1-fast-reasoning", "grok-4-fast-reasoning", "grok-4", "grok-3"];
+
+export function xaiPackingModels(env: NodeJS.ProcessEnv) {
+  return [...new Set([env.XAI_PACKING_MODEL, env.XAI_MODEL, ...XAI_DISCUSS_MODELS].map((model) => String(model || "").trim()).filter(Boolean))];
 }
 
-async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv) {
+async function callProvider(system: string, user: string, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv, options: { discuss?: boolean } = {}) {
   const provider = detectAiProvider(env);
-  if (!provider) return { provider: null, raw: "" };
+  if (!provider) return { provider: null, raw: "", model: "" };
   if (provider.name === "anthropic") {
     const response = await fetchImpl(provider.url, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: provider.model, max_tokens: 1800, system, messages: [{ role: "user", content: user }] }),
+      body: JSON.stringify({ model: provider.model, max_tokens: 2200, system, messages: [{ role: "user", content: user }] }),
     });
-    if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+    if (!response.ok) {
+      console.error(`Anthropic packing call failed model=${provider.model} status=${response.status}`);
+      throw new Error(`AI provider returned ${response.status}`);
+    }
     const body = await response.json() as { content?: { text?: string }[] };
-    return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "" };
+    return { provider: provider.name, raw: body.content?.map((part) => part.text || "").join("\n") || "", model: provider.model };
   }
-  const model = provider.name === "xai" ? packingXaiModel(env) : provider.model;
-  const payload: Record<string, unknown> = {
-    model,
-    temperature: 0.1,
-    max_tokens: 1800,
-    response_format: { type: "json_object" },
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
-  };
-  if (provider.name === "xai") payload.reasoning_effort = "none";
+  const models = provider.name === "xai" ? xaiPackingModels(env) : [provider.model];
   const post = (body: Record<string, unknown>) => fetchImpl(provider.url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
     body: JSON.stringify(body),
   });
-  let response = await post(payload);
-  if (!response.ok && provider.name === "xai" && model !== "grok-4.3") {
-    response = await post({ ...payload, model: "grok-4.3" });
+  let lastStatus = 0;
+  let lastModel = models[0] || provider.model;
+  for (const model of models) {
+    const variants: Record<string, unknown>[] = [];
+    const base: Record<string, unknown> = {
+      model,
+      temperature: options.discuss ? 0.4 : 0.1,
+      max_tokens: options.discuss ? 2400 : 1800,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    };
+    const withJson = { ...base, response_format: { type: "json_object" } };
+    if (provider.name === "xai" && options.discuss) {
+      variants.push({ ...withJson, reasoning_effort: "high" });
+      variants.push(withJson);
+    } else {
+      variants.push(withJson);
+    }
+    variants.push(base);
+    for (const payload of variants) {
+      lastModel = model;
+      const response = await post(payload);
+      lastStatus = response.status;
+      if (response.ok) {
+        const body = await response.json() as { choices?: { message?: { content?: string } }[] };
+        return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "", model };
+      }
+      console.error(`xAI/OpenAI packing call failed model=${model} status=${response.status} discuss=${Boolean(options.discuss)} reasoning=${"reasoning_effort" in payload} json=${"response_format" in payload}`);
+      if (response.status !== 400 && response.status !== 404) {
+        throw new Error(`AI provider returned ${response.status} for model ${model}`);
+      }
+    }
   }
-  if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
-  const body = await response.json() as { choices?: { message?: { content?: string } }[] };
-  return { provider: provider.name, raw: body.choices?.[0]?.message?.content || "" };
+  throw new Error(`AI provider returned ${lastStatus} for model ${lastModel}`);
 }
 
 function finish(base: Omit<RegroupResult, "source" | "notice" | "provider">, source: RegroupResult["source"], notice: string, provider: string | null, previous: PreviousValueHint[] = []): RegroupResult {
@@ -954,7 +980,7 @@ function honestReply(reply: string, before: RegroupLine[], after: RegroupLine[],
   return cleaned || reply;
 }
 
-export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[] }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean } {
+export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]; totals: RegroupTotals; highlights: RegroupHighlights; sheets?: SheetSummary[]; history?: ChatTurn[]; originalLines?: RegroupLine[]; pendingRemoval?: string }): { reply: string; lines: RegroupLine[]; changed: boolean; allowTotalChange?: boolean; pendingRemoval?: string } {
   const text = message.trim();
   const lower = text.toLowerCase();
   let lines = annotateAcdLines(current.lines.map((line, index) => decorate(line, index)));
@@ -964,19 +990,19 @@ export function fallbackDiscuss(message: string, current: { lines: RegroupLine[]
     return { reply: "Tell me what to change — merge a carton, split a machine, set an HS code, or ask why a total looks the way it does.", lines, changed: false };
   }
 
-  const pending = pendingScannerRemoval(current.history);
-  const confirmRemove = /\b(confirm\s+remove|confirm\s+removal|won'?t be loaded|will not be loaded|not be loaded|yes[, ]+remove)\b/i.test(text);
+  const pending = pendingScannerRemoval(current.history, current.pendingRemoval);
+  const confirmRemove = userConfirmedRemoval(text, pending);
   if (confirmRemove && pending) {
     const index = lines.findIndex((line) => line.desc === pending || line.desc.includes(pending) || pending.includes(line.desc) || line.members.some((member) => pending.toLowerCase().includes(member.toLowerCase())));
     if (index >= 0) {
       const removed = lines[index];
       lines = lines.filter((_, i) => i !== index).map((line, i) => decorate(line, i));
-      return { reply: `Removed ${removed.desc} after your confirmation. Check the scanner risk again before ACD. Totals are now ${totalsOf(lines).ctns} CTNS, ${totalsOf(lines).cbm} CBM, ${totalsOf(lines).kg} kg.`, lines: annotateAcdLines(lines), changed: true, allowTotalChange: true };
+      return { reply: `Taken ${removed.desc} off the pattern list after you confirmed. Totals are now ${totalsOf(lines).ctns} CTNS, ${totalsOf(lines).cbm} CBM, ${totalsOf(lines).kg} kg.`, lines: annotateAcdLines(lines), changed: true, allowTotalChange: true, pendingRemoval: "" };
     }
   }
   const target = scannerRemovalTarget(text, lines);
   if (target && !confirmRemove) {
-    return { reply: scannerPushback(target.desc), lines, changed: false };
+    return { reply: scannerPushback(target.desc), lines, changed: false, pendingRemoval: target.desc };
   }
 
   if (wantsRestore(text) || /gave you a name|combine it/i.test(text)) {
@@ -1145,6 +1171,7 @@ function compactLines(lines: RegroupLine[]) {
     desc: line.desc,
     descCn: line.descCn,
     hs: line.hs,
+    hsHint: line.hsHint,
     ctns: line.ctns,
     cbm: line.cbm,
     kg: line.kg,
@@ -1153,28 +1180,27 @@ function compactLines(lines: RegroupLine[]) {
     unnamedCartons: line.unnamedCartons,
     sourceRows: line.sourceRows,
     scannerSensitive: Boolean(line.scannerSensitive),
+    valueNote: line.valueNote || "",
   }));
 }
 
-function fallbackHandled(message: string, fallback: { reply: string; changed: boolean; allowTotalChange?: boolean }) {
-  if (fallback.changed || fallback.allowTotalChange) return true;
-  if (/customs scanner/i.test(fallback.reply)) return true;
-  if (/sum of the regrouped lines/i.test(fallback.reply)) return true;
-  if (/already inside/i.test(fallback.reply)) return true;
-  if (/Nothing was missing from the original/i.test(fallback.reply)) return true;
-  if (wantsRestore(message) || parseRename(message, [{ id: "g1", desc: "x", descCn: "", hs: "", hsHint: "", ctns: 1, qty: 1, cbm: 1, kg: 1, fob: 0, members: [], unnamedCartons: 0, sourceRows: [] }])) return true;
-  return false;
-}
+const DISCUSS_SYSTEM = `You are Grok, sitting with a senior Kenya Mombasa clearing and forwarding colleague while you agree an ACD pattern list.
+Talk like Grok: sharp, direct, varied, and useful. Answer the actual question or comment. Do not use canned templates, stock openings, or copy-paste warning scripts.
+You have the original regrouped lines, the current lines, CTNS/CBM/KG/FOB totals, HS hints, Previous Values, market-value benchmarks, and the chat history.
 
-const DISCUSS_SYSTEM = `You are a sharp Mombasa / Kenya Customs clearing agent helping agree an ACD pattern list before filing.
-Read the user's intent carefully: rename, reword, combine, split, restore, HS/FOB advice, scanner risk, or a genuine removal.
-Renaming, rewording, combining or splitting is NEVER a removal. Keep every carton's CTNS, CBM and KG.
-Only treat cargo as removed when the user explicitly asks to remove, drop or exclude it. If those goods are scanner-sensitive, do not drop them until the user says confirm remove.
-If the user says they did not ask to remove something, restore it from originalLines with the exact CTNS, CBM and KG.
-Never claim the list changed unless the returned lines actually changed.
-Answer in crisp human prose. Do not paste Past ACD or Market value note boilerplate; mention a value or scanner risk only when it matters to this question.
-Never invent CTNS, CBM or KG. Keep shipment totals unchanged unless the user explicitly edits a quantity or confirms a removal.
-Reply JSON only: {"reply":"short answer","changed":true,"lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}.
+Principles, not scripts:
+- Renaming, rewording, combining or splitting cargo is never a removal. Keep every carton's CTNS, CBM and KG.
+- Scanner risk matters only when scanner-sensitive cargo would actually leave the declared list. If that happens, push back in your own words: name the item and say why that machine, dense cargo or high-weight line would still show on a Mombasa scanner. Do not recite a fixed sentence. Do not warn about scanner removal for a rename, combine or split.
+- If you warned about a removal, wait for a natural confirmation such as yes, go ahead, or confirm. Do not demand a rigid keyword.
+- Market value and Past ACD figures are context. Mention them only when they help this question, in your own words, specific to the goods, HS angle or KRA uplift risk. Never paste "please take note" boilerplate.
+- If the user wants a removed line back, restore it from originalLines with the exact CTNS, CBM and KG.
+- Never invent quantities. Keep shipment totals unchanged unless the user edits a quantity or clearly confirms a removal.
+- Never claim the list changed unless the returned lines actually changed.
+- Keep the ACD list at 20 lines or fewer.
+
+Reply JSON only:
+{"reply":"your own natural prose","changed":true,"pendingRemoval":"","lines":[{"id":"","desc":"","descCn":"","hs":"","ctns":0,"cbm":0,"kg":0,"fob":0,"members":[],"sourceRows":[],"unnamedCartons":0}]}
+If you are holding a scanner-sensitive removal until the user confirms, set pendingRemoval to that line description and keep the current lines.
 If the user only asked a question, set changed=false and return the same lines.`;
 
 export async function discussRegroup(input: {
@@ -1187,6 +1213,7 @@ export async function discussRegroup(input: {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   previousValues?: PreviousValueHint[];
+  pendingRemoval?: string;
 }): Promise<DiscussResult> {
   const env = input.env || process.env;
   const previous = input.previousValues || [];
@@ -1212,11 +1239,14 @@ export async function discussRegroup(input: {
     canProceed: canProceedAcd(currentLines.length),
     maxAcdLines: ACD_LINE_CAP,
     history: input.history || [],
+    pendingRemoval: input.pendingRemoval || "",
   };
   const fallback = fallbackDiscuss(input.message, current);
   const lockedTotals = current.totals;
   const originalTotals = totalsOf(originalLines);
-  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false): DiscussResult => {
+  const pendingNow = pendingScannerRemoval(input.history, input.pendingRemoval);
+  const confirmedRemoval = userConfirmedRemoval(input.message, pendingNow);
+  const apply = (lines: RegroupLine[], reply: string, changed: boolean, source: RegroupResult["source"], notice: string, provider: string | null, allowTotalChange = false, pendingRemoval = "", fallbackReason = ""): DiscussResult => {
     let next = annotateAcdLines(lines.map((line, index) => decorate(line, index)), previous);
     if (wantsRestore(input.message) || /gave you a name|combine it/i.test(input.message)) {
       next = annotateAcdLines(restoreMissingLines(next, originalLines), previous);
@@ -1231,46 +1261,53 @@ export async function discussRegroup(input: {
       ...finish({ ...current, lines: safe, originalLines, previousValues: previous, totals: totalsOf(safe), highlights: highlightsOf(safe), summary: listSummary(safe) }, source, notice, provider, previous),
       reply: totalsOk ? spoken : `${spoken} I kept the previous quantities because the new list would have changed the shipment totals.`,
       changed: safeChanged,
+      pendingRemoval: safeChanged ? "" : pendingRemoval,
+      fallbackReason,
     };
   };
 
   const provider = detectAiProvider(env);
-  if (!provider || fallbackHandled(input.message, fallback)) {
-    return apply(fallback.lines, fallback.reply, fallback.changed, provider ? "ai" : "no-key", provider ? "" : REGROUP_KEY_MISSING_NOTICE, provider?.name || null, Boolean(fallback.allowTotalChange));
+  if (!provider) {
+    return apply(fallback.lines, fallback.reply, fallback.changed, "no-key", REGROUP_KEY_MISSING_NOTICE, null, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", "");
   }
 
   try {
-    const history = (input.history || []).slice(-8).map((turn) => ({ role: turn.role, text: turn.text }));
+    const history = (input.history || []).slice(-16).map((turn) => ({ role: turn.role, text: turn.text }));
     const { raw, provider: name } = await callProvider(
       DISCUSS_SYSTEM,
       JSON.stringify({
         message: input.message,
         history,
+        pendingRemoval: pendingNow,
         lines: compactLines(currentLines),
         originalLines: compactLines(originalLines),
         totals: lockedTotals,
         originalTotals,
+        previousValues: previous,
+        maxAcdLines: ACD_LINE_CAP,
       }),
       input.fetchImpl || fetch,
       env,
+      { discuss: true },
     );
     const parsed = parseJsonObject(raw);
-    const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 800) : "";
+    const reply = typeof parsed?.reply === "string" && parsed.reply.trim() ? parsed.reply.trim().slice(0, 2000) : "";
     let lines = parsed ? asLines(parsed.lines, currentLines) : null;
-    if (!reply || !lines) return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI reply could not be read, so the built-in assistant answered.", name, Boolean(fallback.allowTotalChange));
+    if (!reply || !lines) {
+      const reason = "Live Grok reply could not be read, so the built-in assistant answered.";
+      return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason);
+    }
     if (wantsRestore(input.message)) lines = restoreMissingLines(lines, originalLines);
     const dropped = scannerCargoDropped(currentLines, lines);
-    const explicitRemove = /\b(remove|delete|drop|exclude|leave\s*out|take\s*off|confirm\s+remove)\b/i.test(input.message);
-    if (dropped.length && !/\bconfirm\s+remove\b/i.test(input.message)) {
-      return apply(currentLines, scannerPushback(dropped[0].desc), false, "ai", "", name);
-    }
-    if (explicitRemove && dropped.length === 0 && scannerRemovalTarget(input.message, currentLines) && !/\bconfirm\s+remove\b/i.test(input.message)) {
-      const target = scannerRemovalTarget(input.message, currentLines);
-      if (target) return apply(currentLines, scannerPushback(target.desc), false, "ai", "", name);
+    const aiPending = typeof parsed?.pendingRemoval === "string" ? parsed.pendingRemoval.trim() : "";
+    if (dropped.length && !confirmedRemoval) {
+      return apply(currentLines, reply, false, "ai", "", name, false, aiPending || dropped[0].desc);
     }
     const changed = Boolean(parsed?.changed) || !totalsMatch(totalsOf(lines), totalsOf(currentLines)) || JSON.stringify(lines.map((line) => line.desc + line.hs)) !== JSON.stringify(currentLines.map((line) => line.desc + line.hs));
-    return apply(lines, reply, changed, "ai", "", name, Boolean(fallback.allowTotalChange) || wantsRestore(input.message) || /\bconfirm\s+remove\b/i.test(input.message));
-  } catch {
-    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", "The AI service could not be reached, so the built-in assistant answered.", provider.name, Boolean(fallback.allowTotalChange));
+    return apply(lines, reply, changed, "ai", "", name, confirmedRemoval || wantsRestore(input.message), changed ? "" : aiPending);
+  } catch (error) {
+    const reason = `Live Grok could not be reached (${error instanceof Error ? error.message : "AI error"}). The built-in assistant answered.`;
+    console.error(reason);
+    return apply(fallback.lines, fallback.reply, fallback.changed, "fallback", reason, provider.name, Boolean(fallback.allowTotalChange), fallback.pendingRemoval || "", reason);
   }
 }

@@ -151,7 +151,7 @@ describe("packing regroup API", () => {
     expect(response.status).toBe(200);
     expect(body.changed).toBe(false);
     expect(body.lines).toHaveLength(2);
-    expect(body.reply).toMatch(/customs scanner/);
+    expect(body.reply).toMatch(/scanner/i);
     expect(body.reply).not.toMatch(/Past ACD/i);
     expect(body.reply).not.toMatch(/Market value note/i);
   });
