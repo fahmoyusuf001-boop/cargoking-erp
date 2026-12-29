@@ -302,5 +302,6 @@ describe("discount review lock", () => {
     expect(adminDesk.discountReviewNeeded).toBe(true);
     expect(adminDesk.discountReviewLocked).toBe(true);
     expect(adminDesk.discounts[0]).toMatchObject({ companyName: "JERAAR", discountPerLitre: 4 });
+    expect(adminDesk.price).not.toHaveProperty("buyingPricePerLitre");
   });
 });

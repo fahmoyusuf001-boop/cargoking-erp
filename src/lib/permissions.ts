@@ -308,6 +308,11 @@ export function canManageFuelRecords(user: Principal | null | undefined): boolea
   return isAdmin(user) || isSuperAdmin(user);
 }
 
+/** Fuel buying price, profit and margin. Ordinary Admin (OWNER) does not qualify. */
+export function canSeeFuelProfit(user: Principal | null | undefined): boolean {
+  return isSuperAdmin(user);
+}
+
 /** Admin and Transport office staff can register trucks. Pump Attendants cannot. */
 export function canRegisterFuelTruck(user: Principal | null | undefined): boolean {
   if (!user || isFuelOnlyUser(user)) return false;

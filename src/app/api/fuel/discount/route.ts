@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readFields } from "@/lib/http";
-import { canManageFuelRecords } from "@/lib/permissions";
+import { canManageFuelRecords, canSeeFuelProfit } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { approveCompanyDiscount, fuelDeskData, latestEpraPrice } from "@/server/fuel-store";
 
@@ -9,7 +9,11 @@ export async function GET() {
   if (!user || !canManageFuelRecords(user)) return NextResponse.json({ error: "Only Admin can manage company fuel discounts." }, { status: 403 });
   const data = await fuelDeskData(user);
   const price = await latestEpraPrice();
-  return NextResponse.json({ discounts: data.discounts, discountReviewNeeded: data.discountReviewNeeded, buyingPricePerLitre: price?.buyingPricePerLitre ?? null });
+  return NextResponse.json({
+    discounts: data.discounts,
+    discountReviewNeeded: data.discountReviewNeeded,
+    ...(canSeeFuelProfit(user) ? { buyingPricePerLitre: price?.buyingPricePerLitre ?? null } : {}),
+  });
 }
 
 export async function POST(req: Request) {

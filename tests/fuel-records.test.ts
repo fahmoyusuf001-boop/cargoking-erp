@@ -28,6 +28,7 @@ vi.mock("@/server/fuel-store", () => ({
   deleteFuelRecord: vi.fn(),
   fuelDeskData: vi.fn(async () => ({ records: [] })),
   fuelAnalytics: vi.fn(),
+  fuelDailyReport: vi.fn(),
   latestEpraPrice: vi.fn(),
 }));
 
