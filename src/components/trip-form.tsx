@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { addDays } from "@/lib/dates";
 import Link from "next/link";
 import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, normaliseContainer, rateOverridden } from "@/lib/transport";
+import { DRIVER_MILEAGE_AMOUNTS, DRIVER_MILEAGE_AMOUNT_REQUIRED, DRIVER_MILEAGE_LOCKED, truckMileageLocked } from "@/lib/driver-mileage";
 
-type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
+type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; ownerName?: string; ownerOther?: string; truckCompany?: string; transporterName?: string; ownerCompany?: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
 type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
 type LooseBl = { blNumber: string; consignee: string };
 
-export function TripForm({ trucks, containers, looseBls, rates, canAddRate, initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; initialContainer?: string; initialBl?: string }) {
+export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mileageLocks = [], initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; mileageLocks?: { nameKey: string; label: string }[]; initialContainer?: string; initialBl?: string }) {
   const [cargoType, setCargoType] = useState<"CONTAINERIZED" | "LOOSE">("CONTAINERIZED");
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState(initialContainer);
@@ -25,8 +26,12 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, init
   const [fuelReceipt, setFuelReceipt] = useState("");
   const [pumpBanner, setPumpBanner] = useState("");
   const [pumpTruck, setPumpTruck] = useState("");
+  const [mileage, setMileage] = useState(true);
+  const [mileageAmount, setMileageAmount] = useState("");
+  const [mileageError, setMileageError] = useState("");
   const loose = cargoType === "LOOSE";
   const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
+  const mileageLocked = Boolean(truck && truckMileageLocked(truck, mileageLocks));
   const box = containers.find((item) => item.number === normaliseContainer(container));
   const looseBl = looseBls.find((item) => item.blNumber.replace(/\s+/g, "").toUpperCase() === blNumber.replace(/\s+/g, "").toUpperCase());
   const blMatches = looseBls.filter((item) => !blNumber.trim() || item.blNumber.toLowerCase().includes(blNumber.trim().toLowerCase())).slice(0, 8);
@@ -82,8 +87,24 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, init
   }, [pumpTruck, plate]);
   const listed = rates.find((rate) => cityKey(rate.name) === cityKey(destination));
   const overridden = base !== "" && rateOverridden(listed?.amount, Number(base));
+  useEffect(() => {
+    if (mileageLocked) {
+      setMileage(true);
+      setMileageError("");
+    }
+  }, [mileageLocked, truck?.id]);
   return (
-    <form className="form-grid" action="/api/transport/trip" method="post">
+    <form
+      className="form-grid"
+      action="/api/transport/trip"
+      method="post"
+      onSubmit={(event) => {
+        if ((mileageLocked || mileage) && !mileageAmount) {
+          event.preventDefault();
+          setMileageError(mileageLocked ? DRIVER_MILEAGE_LOCKED : DRIVER_MILEAGE_AMOUNT_REQUIRED);
+        }
+      }}
+    >
       <fieldset className="field" style={{ gridColumn: "1 / -1" }}>
         <legend>Cargo Type</legend>
         <label><input type="radio" name="cargoType" value="CONTAINERIZED" checked={!loose} onChange={() => { setCargoType("CONTAINERIZED"); setPumpBanner(""); }} /> Containerized</label>
@@ -139,7 +160,7 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, init
       {canAddRate ? <p><Link href="/transport/rates">Add a destination</Link></p> : null}
       <label className="field">Base rate (KES)<input name="baseRate" inputMode="decimal" required value={base} onChange={(event) => setBase(event.target.value)} /></label>
       {listed?.amount && listed.amount > 0 ? <p className="muted">{overridden ? `Overridden. Current rate is KSh ${listed.amount.toLocaleString("en-KE")}` : "Using the current rate"}</p> : null}
-      <label>Fuel paid on behalf
+      <label className="field">Fuel paid on behalf
         <select name="fuelPaid" value={fuel ? "yes" : "no"} onChange={(event) => setFuel(event.target.value === "yes")} disabled={Boolean(pumpBanner)}>
           <option value="no">No</option>
           <option value="yes">Yes</option>
@@ -153,6 +174,33 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, init
           <label className="field">Receipt / pump slip no.<input name="fuelReceipt" required value={fuelReceipt} onChange={(event) => setFuelReceipt(event.target.value)} /></label>
         </>
       ) : null}
+      <label className="field">Driver Mileage
+        <select
+          name="driverMileage"
+          value={mileageLocked || mileage ? "yes" : "no"}
+          disabled={mileageLocked}
+          onChange={(event) => {
+            const yes = event.target.value === "yes";
+            setMileage(yes);
+            if (!yes) setMileageAmount("");
+            setMileageError("");
+          }}
+        >
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </label>
+      {mileageLocked ? <input type="hidden" name="driverMileage" value="yes" /> : null}
+      {mileageLocked ? <p className="warn" role="status" style={{ gridColumn: "1 / -1" }}>Driver Mileage is locked to Yes for {truck?.owner || "this owner"}. Staff cannot choose No. Pick an amount.</p> : null}
+      {mileageLocked || mileage ? (
+        <label className="field">Driver Mileage amount (KES)
+          <select name="driverMileageAmount" value={mileageAmount} onChange={(event) => { setMileageAmount(event.target.value); setMileageError(""); }}>
+            <option value="">Choose amount</option>
+            {DRIVER_MILEAGE_AMOUNTS.map((amount) => <option key={amount} value={String(amount)}>{amount.toLocaleString("en-KE")}</option>)}
+          </select>
+        </label>
+      ) : <input type="hidden" name="driverMileageAmount" value="" />}
+      {mileageError ? <p className="field-error" role="alert">{mileageError}</p> : null}
       <button className="btn" type="submit">Record trip</button>
     </form>
   );

@@ -3,7 +3,9 @@ import { fuelContainerKey } from "@/lib/fuel-records";
 import { canChangeTripTruck, canDecideTripTruckChange, canRequestTripTruckChange, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_TRIP } from "@/lib/active-trip";
-import { canonicalOwnerCompanyName, storeOwnerName, truckOwnerName } from "@/lib/transport";
+import { canonicalOwnerCompanyName, netOwed, storeOwnerName, truckOwnerName } from "@/lib/transport";
+import { parseRecordedDriverMileage, storedDriverMileage, truckMileageLocked } from "@/lib/driver-mileage";
+import { driverMileageLockKeys } from "@/server/driver-mileage-store";
 import {
   DUPLICATE_PENDING,
   FUEL_CONFIRM_REQUIRED,
@@ -197,8 +199,10 @@ export type TruckChangePreview = {
   fieldLoading: FieldLoadingSide;
   fieldMismatch: boolean;
   fuel: FuelLink;
-  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean }[];
+  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean; mileageLocked: boolean }[];
   drivers: { id: string; name: string }[];
+  driverMileage: boolean;
+  driverMileageAmount: number;
 };
 
 export async function previewTripTruckChange(actor: Principal, tripId: string): Promise<TruckChangePreview> {
@@ -219,6 +223,8 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
     prisma.driver.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
   const current = currentSide(trip);
+  const locks = await driverMileageLockKeys();
+  const storedMileage = storedDriverMileage(trip);
   return {
     tripId: trip.id,
     container: trip.container?.number || (trip.cargoType === "LOOSE" ? "Loose Cargo" : "—"),
@@ -236,8 +242,11 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
       driverId: truck.driverId,
       driverName: truck.driver?.name || "",
       open: (truck.trips || []).some((row) => row.id !== trip.id),
+      mileageLocked: truckMileageLocked(truck, locks),
     })),
     drivers,
+    driverMileage: storedMileage.yes,
+    driverMileageAmount: storedMileage.amount,
   };
 }
 
@@ -273,10 +282,36 @@ async function applyTripTruckChange(
     driverName: driver.driverName,
   };
   const updateFuel = fuel.linked && yes(input.updateFuel);
+  const locks = await driverMileageLockKeys();
+  const locked = truckMileageLocked(target, locks);
+  const storedMileage = storedDriverMileage(trip);
+  let nextMileage = storedMileage;
+  if (locked && !storedMileage.yes) {
+    const parsed = parseRecordedDriverMileage({ driverMileage: "yes", driverMileageAmount: text(input, "driverMileageAmount") }, { locked: true });
+    if ("error" in parsed) throw new OfficeError("This owner requires Driver Mileage. Pick 10,000, 15,000, 20,000 or 25,000 before changing the truck.");
+    nextMileage = parsed;
+  }
+  const paidAmount = trip.payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   await prisma.$transaction(async (tx) => {
     await tx.trip.update({
       where: { id: trip.id },
-      data: { truckId: target.id, driverId: driver.driverId },
+      data: {
+        truckId: target.id,
+        driverId: driver.driverId,
+        ...(nextMileage.yes !== storedMileage.yes || nextMileage.amount !== storedMileage.amount
+          ? {
+              driverMileage: nextMileage.yes,
+              driverMileageAmount: nextMileage.amount,
+              netOwed: netOwed({
+                base: Number(trip.baseRate || 0),
+                extra: Number(trip.extraTransport || 0),
+                fuel: Number(trip.fuelTotal || 0),
+                mileage: nextMileage.amount,
+                paid: paidAmount,
+              }),
+            }
+          : {}),
+      },
     });
     if (updateFuel && fuel.records.length) {
       await tx.fuelRecord.updateMany({
@@ -309,9 +344,9 @@ async function applyTripTruckChange(
     entityId: trip.id,
     blId: trip.blId,
     module: "TRANSPORT",
-    summary: `Changed truck on unpaid trip ${trip.container?.number || trip.bl.blNumber} from ${before.plate || "—"} (${before.owner || "no owner"}) to ${after.plate} (${after.owner || "no owner"}). Driver ${before.driverName || "—"} → ${after.driverName || "cleared"}. Reason: ${reason}${updateFuel ? ". Linked fuel records updated." : fuel.linked ? ". Linked fuel left on the previous truck." : ""}`,
+    summary: `Changed truck on unpaid trip ${trip.container?.number || trip.bl.blNumber} from ${before.plate || "—"} (${before.owner || "no owner"}) to ${after.plate} (${after.owner || "no owner"}). Driver ${before.driverName || "—"} → ${after.driverName || "cleared"}. Reason: ${reason}${updateFuel ? ". Linked fuel records updated." : fuel.linked ? ". Linked fuel left on the previous truck." : ""}${nextMileage.yes !== storedMileage.yes ? `. Driver Mileage set to ${nextMileage.amount.toLocaleString("en-KE")} for the locked owner.` : ""}`,
     before: snapshotTruck(before),
-    after: { ...snapshotTruck(after), reason, updateFuel, source: options.source, requestId: options.requestId || null, openTripConfirmed: Boolean(open) },
+    after: { ...snapshotTruck(after), reason, updateFuel, source: options.source, requestId: options.requestId || null, openTripConfirmed: Boolean(open), driverMileage: nextMileage.yes, driverMileageAmount: nextMileage.amount },
   });
   return { before, after, fuelUpdated: updateFuel };
 }
@@ -419,6 +454,12 @@ export async function listPendingTripTruckChanges() {
       requestedAt: row.requestedAt,
       reason: row.reason,
       paid: tripHasPayment(row.trip.payments),
+      needsMileage: !storedDriverMileage(row.trip).yes && truckMileageLocked(
+        row.proposedTruckId
+          ? (await prisma.truck.findUnique({ where: { id: row.proposedTruckId } })) || { ownerName: row.proposedOwner, truckCompany: row.proposedCompany, transporterName: row.proposedOwner }
+          : { ownerName: row.proposedOwner, truckCompany: row.proposedCompany, transporterName: row.proposedOwner, ownerOther: row.proposedCompany },
+        await driverMileageLockKeys(),
+      ),
     });
   }
   return detailed;

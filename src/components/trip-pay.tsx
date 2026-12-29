@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { DocLink } from "@/components/file-link";
 import { EMPTY_NOT_RETURNED, emptyReturnLabel, paymentProofIssues, tripAmountIssue, tripEirReady } from "@/lib/transport";
+import { DRIVER_MILEAGE_AMOUNTS, DRIVER_MILEAGE_AMOUNT_REQUIRED, DRIVER_MILEAGE_LOCKED, driverMileageAmountIssue } from "@/lib/driver-mileage";
 import { tripPrintHref, tripPrintLabel } from "@/lib/transport-print";
 import { TripTruckChangeButton } from "@/components/trip-truck-change";
 import { TripDeleteButton } from "@/components/trip-delete";
@@ -22,6 +23,9 @@ export type PayableTrip = {
   overridden?: boolean;
   extra: number;
   fuel: number;
+  driverMileage?: boolean;
+  driverMileageAmount?: number;
+  mileageLocked?: boolean;
   fuelPending: boolean;
   net: number;
   due: string;
@@ -41,11 +45,11 @@ function ksh(value: number) {
   return `KSh ${value.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, canRequestTruckChange, canDeleteTrip, canRequestTripDelete, back, today, printHref }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; canChangeTruck?: boolean; canRequestTruckChange?: boolean; canDeleteTrip?: boolean; canRequestTripDelete?: boolean; back: string; today: string; printHref?: string }) {
+export function TripPayTable({ rows, canPay, canClose, canEdit, canOverrideMileageLock, canChangeTruck, canRequestTruckChange, canDeleteTrip, canRequestTripDelete, back, today, printHref }: { rows: PayableTrip[]; canPay: boolean; canClose: boolean; canEdit: boolean; canOverrideMileageLock?: boolean; canChangeTruck?: boolean; canRequestTruckChange?: boolean; canDeleteTrip?: boolean; canRequestTripDelete?: boolean; back: string; today: string; printHref?: string }) {
   const payable = rows.filter((row) => !row.paid && row.net > 0 && tripEirReady(row) && !row.pumpFuelBlock);
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState("");
-  const [draft, setDraft] = useState({ base: "", extra: "", fuel: "" });
+  const [draft, setDraft] = useState({ base: "", extra: "", fuel: "", mileage: "no", mileageAmount: "" });
   const [editError, setEditError] = useState("");
   const [ask, setAsk] = useState(false);
   const [mode, setMode] = useState("");
@@ -59,6 +63,8 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
   const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
   const proofReady = paymentProofIssues({ mode, chequeNumber, confirmation, hasProof: hasFile }).length === 0;
   const printIds = selected.map((row) => row.id);
+  const editingRow = rows.find((row) => row.id === editing);
+  const mileageLockedNow = Boolean(editingRow?.mileageLocked) && !canOverrideMileageLock && Boolean(editingRow?.driverMileage);
   return (
     <>
       {printHref ? (
@@ -89,6 +95,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
               <th>Base</th>
               <th>Extra</th>
               <th>Fuel</th>
+              <th>Driver Mileage</th>
               <th>Net owed</th>
               <th>Due</th>
               <th></th>
@@ -150,6 +157,11 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
                           if (issue) {
                             event.preventDefault();
                             setEditError(issue);
+                            return;
+                          }
+                          if ((mileageLockedNow || draft.mileage === "yes") && driverMileageAmountIssue(draft.mileageAmount)) {
+                            event.preventDefault();
+                            setEditError(mileageLockedNow && !draft.mileageAmount ? DRIVER_MILEAGE_LOCKED : DRIVER_MILEAGE_AMOUNT_REQUIRED);
                           }
                         }}
                       >
@@ -160,8 +172,27 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
                       <button className="btn secondary tiny" type="button" onClick={() => { setEditing(""); setEditError(""); }}>Cancel</button>
                     </div>
                   ) : canEdit && !row.paid ? (
-                    <button className="btn secondary tiny" type="button" style={{ display: "block", marginTop: 4 }} onClick={() => { setEditing(row.id); setDraft({ base: String(row.base), extra: String(row.extra), fuel: String(row.fuel) }); setEditError(""); }}>Edit</button>
+                    <button className="btn secondary tiny" type="button" style={{ display: "block", marginTop: 4 }} onClick={() => { setEditing(row.id); setDraft({ base: String(row.base), extra: String(row.extra), fuel: String(row.fuel), mileage: row.driverMileage ? "yes" : "no", mileageAmount: row.driverMileage ? String(row.driverMileageAmount || "") : "" }); setEditError(""); }}>Edit</button>
                   ) : null}
+                </td>
+                <td>
+                  {editing === row.id ? (
+                    <>
+                      <select form={`amounts-${row.id}`} name="driverMileage" value={mileageLockedNow ? "yes" : draft.mileage} disabled={mileageLockedNow} onChange={(event) => setDraft((current) => ({ ...current, mileage: event.target.value, mileageAmount: event.target.value === "yes" ? current.mileageAmount : "" }))} aria-label={`Driver Mileage for ${row.truckLabel}`}>
+                        <option value="yes">Yes</option>
+                        <option value="no">No</option>
+                      </select>
+                      {mileageLockedNow ? <input form={`amounts-${row.id}`} type="hidden" name="driverMileage" value="yes" /> : null}
+                      {(mileageLockedNow || draft.mileage === "yes") ? (
+                        <select form={`amounts-${row.id}`} name="driverMileageAmount" value={draft.mileageAmount} onChange={(event) => setDraft((current) => ({ ...current, mileageAmount: event.target.value }))} aria-label={`Driver Mileage amount for ${row.truckLabel}`} style={{ display: "block", marginTop: 4 }}>
+                          <option value="">Choose amount</option>
+                          {DRIVER_MILEAGE_AMOUNTS.map((amount) => <option key={amount} value={String(amount)}>{amount.toLocaleString("en-KE")}</option>)}
+                        </select>
+                      ) : <input form={`amounts-${row.id}`} type="hidden" name="driverMileageAmount" value="" />}
+                      {row.mileageLocked && !canOverrideMileageLock ? <small style={{ display: "block" }}>Locked to Yes for this owner</small> : null}
+                      {row.mileageLocked && canOverrideMileageLock ? <small style={{ display: "block" }}>Admin can change this, including No</small> : null}
+                    </>
+                  ) : row.driverMileage ? ksh(row.driverMileageAmount || 0) : "No"}
                 </td>
                 <td>{ksh(row.net)}</td>
                 <td>{row.due}</td>
@@ -201,7 +232,7 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canChangeTruck, 
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={12}>Total</td>
+              <td colSpan={13}>Total</td>
               <td>{ksh(netTotal)}</td>
               <td colSpan={2}></td>
             </tr>

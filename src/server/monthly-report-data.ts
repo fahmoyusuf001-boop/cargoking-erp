@@ -44,8 +44,9 @@ async function carriedUnpaid(monthKey: string) {
     const base = num(trip.baseRate);
     const extra = num(trip.extraTransport);
     const fuel = num(trip.fuelTotal);
+    const mileage = trip.driverMileage ? num(trip.driverMileageAmount) : 0;
     const paidAmount = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
-    const net = netOwed({ base, extra, fuel, paid: paidAmount });
+    const net = netOwed({ base, extra, fuel, mileage, paid: paidAmount });
     if (paidAmount > 0 && net === 0) return [];
     const plate = trip.truck?.registration || "";
     const trailer = trip.truck?.trailerPlate || "";
@@ -80,8 +81,8 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
     return {
       name: "Monthly trips",
       title: `Monthly trips ${report.from} to ${report.to} (unpaid)`,
-      headers: ["Transporter", "Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Destination", "Base rate", "Extra", "Fuel", "Net owed", "Payment due"],
-      rows: report.rows.map((row) => [row.owner, row.date, row.truckLabel, row.container, row.emptyReturn, row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber, row.client, row.destination, row.base, row.extra, row.fuel, row.net, row.due]),
+      headers: ["Transporter", "Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Destination", "Base rate", "Extra", "Fuel", "Driver Mileage", "Net owed", "Payment due"],
+      rows: report.rows.map((row) => [row.owner, row.date, row.truckLabel, row.container, row.emptyReturn, row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber, row.client, row.destination, row.base, row.extra, row.fuel, row.driverMileageAmount, row.net, row.due]),
       total,
       notes: "Trips loaded in the month that are not fully paid. Total is Net owed.",
     };
@@ -93,8 +94,8 @@ export async function collectMonthlyReports(monthKey: string): Promise<{ sheets:
     return {
       name: "Paid trips",
       title: `Paid trips ${report.from} to ${report.to}`,
-      headers: ["Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Owner", "Destination", "Amount paid", "Paid date", "Mode", "Reference", "Paid by"],
-      rows: report.rows.map((row) => [row.date, row.truckLabel, row.container, row.emptyReturn, row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber, row.client, row.owner, row.destination, row.paidAmount, row.paidOn, row.mode, row.reference, row.paidBy]),
+      headers: ["Loaded", "Truck", "Container", "Empty return", "BL", "Client", "Owner", "Destination", "Driver Mileage", "Amount paid", "Paid date", "Mode", "Reference", "Paid by"],
+      rows: report.rows.map((row) => [row.date, row.truckLabel, row.container, row.emptyReturn, row.containerBadge ? `${row.blNumber} ${row.containerBadge}` : row.blNumber, row.client, row.owner, row.destination, row.driverMileageAmount, row.paidAmount, row.paidOn, row.mode, row.reference, row.paidBy]),
       total,
       notes: "Trips loaded in the month that are fully paid. Total is Amount paid.",
     };

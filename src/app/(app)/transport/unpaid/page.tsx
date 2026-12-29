@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { monthlyTrips } from "@/server/transport-store";
 import { fuelPaidMap, pumpFuelMap } from "@/server/fuel-store";
@@ -62,6 +63,7 @@ export default async function UnpaidTripsPage({ searchParams }: { searchParams: 
         canPay={canPayTransport(user)}
         canClose={can(user, "TRANSPORT", "edit")}
         canEdit={can(user, "TRANSPORT", "edit")}
+        canOverrideMileageLock={isAdmin(user) || isSuperAdmin(user)}
         canChangeTruck={canChangeTripTruck(user)}
         canRequestTruckChange={canRequestTripTruckChange(user)}
         canDeleteTrip={canDeleteTrip(user)}

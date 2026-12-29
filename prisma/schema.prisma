@@ -563,6 +563,8 @@ model Trip {
   fuelPrice           Decimal?   @db.Decimal(18, 2)
   fuelReceipt         String?
   fuelTotal           Decimal    @default(0) @db.Decimal(18, 2)
+  driverMileage       Boolean    @default(false)
+  driverMileageAmount Decimal    @default(0) @db.Decimal(18, 2)
   // Fuel Ops (next module) reconciles these litres, price and receipt against station issues.
   fuelPending         Json?
   paymentDue          DateTime?
@@ -583,6 +585,14 @@ model Trip {
 
   @@index([deletedAt])
   @@index([containerId])
+}
+
+/// Owner or company names whose new trips must take Driver Mileage. Admins edit this list.
+model DriverMileageLock {
+  id        String   @id @default(cuid())
+  nameKey   String   @unique
+  label     String
+  createdAt DateTime @default(now())
 }
 
 /// Staff request to delete a wrongly recorded unpaid trip. Admin approval soft-deletes the trip so the container can be recorded again.

@@ -204,9 +204,9 @@ export function tripAmountIssue(input: { base: string; extra: string; fuel: stri
   return null;
 }
 
-/** Net owed = base + extra − fuel − already paid. Never negative. A new payment is always this full figure; `paid` only covers a settlement already on the trip. */
-export function netOwed(input: { base: number; extra: number; fuel: number; paid?: number }): number {
-  const raw = (Number(input.base) || 0) + (Number(input.extra) || 0) - (Number(input.fuel) || 0) - (Number(input.paid) || 0);
+/** Net owed = base + extra − fuel − driver mileage − already paid. Never negative. A new payment is always this full figure; `paid` only covers a settlement already on the trip. */
+export function netOwed(input: { base: number; extra: number; fuel: number; mileage?: number; paid?: number }): number {
+  const raw = (Number(input.base) || 0) + (Number(input.extra) || 0) - (Number(input.fuel) || 0) - (Number(input.mileage) || 0) - (Number(input.paid) || 0);
   return Math.max(0, moneyRound(raw));
 }
 
@@ -235,8 +235,8 @@ export function paymentProofIssues(input: { mode: string; chequeNumber?: string 
   return [];
 }
 
-export function tripNet(input: { own?: boolean; base: number; payableExtra: number; fuel: number; paid?: number }): number {
-  return netOwed({ base: input.base, extra: input.payableExtra, fuel: input.fuel, paid: input.paid });
+export function tripNet(input: { own?: boolean; base: number; payableExtra: number; fuel: number; mileage?: number; paid?: number }): number {
+  return netOwed({ base: input.base, extra: input.payableExtra, fuel: input.fuel, mileage: input.mileage, paid: input.paid });
 }
 
 export type DestinationCharge = { client: string; destination: string; amount: number; container: string };

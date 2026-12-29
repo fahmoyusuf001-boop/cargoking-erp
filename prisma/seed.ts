@@ -62,6 +62,15 @@ async function main() {
   await prisma.setting.create({ data: { key: "app", value: DEFAULT_SETTINGS } });
   await prisma.tripRate.create({ data: { name: "Nairobi", nameKey: "nairobi", amount: 145000, active: true } });
   await prisma.tripRate.create({ data: { name: "Eldoret", nameKey: "eldoret", amount: 220000, active: true } });
+  const { DEFAULT_DRIVER_MILEAGE_LOCKS } = await import("../src/lib/driver-mileage");
+  await prisma.driverMileageLock.createMany({ data: DEFAULT_DRIVER_MILEAGE_LOCKS, skipDuplicates: true });
+  await prisma.truck.createMany({
+    data: [
+      { registration: "KDA100A", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "BULLE CKING", ownerOther: "BULLE CKING", truckCompany: "BULLE CKING", transporterName: "BULLE CKING", ownerPhone: "0700000001", status: "AVAILABLE", demo: true },
+      { registration: "KDA200B", truckType: "Skeleton", ownFleet: true, ownerCompany: "CARGOKING", ownerName: "CARGOKING EXPRESS LTD", truckCompany: "CARGOKING EXPRESS LTD", transporterName: "CARGOKING EXPRESS LTD", ownerPhone: "0700000002", status: "AVAILABLE", demo: true },
+      { registration: "KDA300C", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "ANZAL(CKING)", ownerOther: "ANZAL(CKING)", truckCompany: "ANZAL(CKING)", transporterName: "ANZAL(CKING)", ownerPhone: "0700000003", status: "AVAILABLE", demo: true },
+    ],
+  });
 
   const today = nairobiToday();
   const accountsUser = makePrincipal(["ACCOUNTANT"], { id: accounts.id, name: accounts.name });

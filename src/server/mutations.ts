@@ -382,6 +382,8 @@ export async function addTrip(user: Principal, blId: string, fields: Record<stri
       podAttached: fields.pod === "yes",
       extraWaived: fields.extraWaived === "yes",
       extraWaiveReason: fields.extraWaiveReason || null,
+      driverMileage: false,
+      driverMileageAmount: 0,
     },
   });
 }

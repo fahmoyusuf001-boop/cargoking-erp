@@ -15,6 +15,9 @@ type TripRow = {
   overridden?: boolean;
   extra: number;
   fuel: number;
+  driverMileage?: boolean;
+  driverMileageAmount?: number;
+  mileageLocked?: boolean;
   fuelPending?: unknown;
   containerId?: string | null;
   eirAttached?: boolean;
@@ -57,6 +60,9 @@ export function payableTripRows(
     overridden: row.overridden,
     extra: row.extra,
     fuel: row.fuel,
+    driverMileage: Boolean(row.driverMileage),
+    driverMileageAmount: Number(row.driverMileageAmount || 0),
+    mileageLocked: Boolean(row.mileageLocked),
     fuelPending: Boolean(row.fuelPending),
     nairobi: isNairobiDestination(row.destination),
     containerId: row.containerId,

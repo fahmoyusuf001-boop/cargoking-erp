@@ -9,13 +9,14 @@ export function rowsForTripPrint<T extends { id: string }>(rows: T[], ids: strin
   return rows.filter((row) => wanted.has(row.id));
 }
 
-export function tripPrintTotals(rows: { base: number; extra: number; fuel: number; net: number }[]) {
-  const totals = { trips: 0, base: 0, extra: 0, fuel: 0, net: 0 };
+export function tripPrintTotals(rows: { base: number; extra: number; fuel: number; mileage?: number; net: number }[]) {
+  const totals = { trips: 0, base: 0, extra: 0, fuel: 0, mileage: 0, net: 0 };
   for (const row of rows) {
     totals.trips += 1;
     totals.base += row.base;
     totals.extra += row.extra;
     totals.fuel += row.fuel;
+    totals.mileage += row.mileage || 0;
     totals.net += row.net;
   }
   return totals;

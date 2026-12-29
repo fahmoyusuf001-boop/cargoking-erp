@@ -78,6 +78,17 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                     </>
                   ) : null}
                   <label><input type="checkbox" name="confirmOpenTrip" value="yes" /> Confirm if the target truck already has an open trip</label>
+                  {row.needsMileage ? (
+                    <label className="field">Driver Mileage amount (KES)
+                      <select name="driverMileageAmount" required defaultValue="">
+                        <option value="">Choose amount</option>
+                        <option value="10000">10,000</option>
+                        <option value="15000">15,000</option>
+                        <option value="20000">20,000</option>
+                        <option value="25000">25,000</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <button className="btn" type="submit">Approve</button>
                 </form>
                 <form action="/api/admin/trip-truck-change" method="post">

@@ -382,6 +382,8 @@ export async function applySimilarNameGroups(actor: Principal, input: Record<str
     auditId = audit.id;
   }, { timeout: 60000, maxWait: 10000 });
   resetFuelCompaniesMemo();
+  const { carryDriverMileageLocks } = await import("@/server/driver-mileage-store");
+  for (const group of chosen) await carryDriverMileageLocks(group.names, [group.chosen]);
   return { changed, groups: chosen.length, auditId };
 }
 
@@ -595,6 +597,8 @@ export async function renameOwnerCompany(actor: Principal, input: Record<string,
   }, { timeout: 60000, maxWait: 10000 });
 
   resetFuelCompaniesMemo();
+  const { carryDriverMileageLocks } = await import("@/server/driver-mileage-store");
+  await carryDriverMileageLocks([fromName], [targets.ownerName, targets.companyName]);
   return { trucks: patches.length, ownerName: targets.ownerName, companyName: targets.companyName, combinedWith: combineWith, auditId, conflicts: conflicts.length };
 }
 

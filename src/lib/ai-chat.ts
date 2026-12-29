@@ -133,6 +133,12 @@ export type LiveShipmentRecord = {
     status: string;
     destinationName?: string | null;
     outsideTransporter?: string | null;
+    baseRate?: { toString(): string } | number | null;
+    extraTransport?: { toString(): string } | number | null;
+    fuelTotal?: { toString(): string } | number | null;
+    driverMileage?: boolean | null;
+    driverMileageAmount?: { toString(): string } | number | null;
+    netOwed?: { toString(): string } | number | null;
     container?: { number: string } | null;
     truck?: {
       registration: string;
@@ -776,6 +782,15 @@ export function projectShipmentFacts(user: Principal, row: LiveShipmentRecord, n
       driverPhone: trip.driver?.phone || trip.truck?.driver?.phone || "",
       transporter: transporterLabel({ outsideTransporter: trip.outsideTransporter, truck: trip.truck }),
       destination: trip.destinationName || "",
+      ...(scope.transport || scope.admin
+        ? {
+            baseRate: trip.baseRate == null ? "" : moneyText(trip.baseRate),
+            extraTransport: trip.extraTransport == null ? "" : moneyText(trip.extraTransport),
+            fuelDeducted: trip.fuelTotal == null ? "" : moneyText(trip.fuelTotal),
+            driverMileage: trip.driverMileage ? moneyText(trip.driverMileageAmount || 0) : "No",
+            netOwed: trip.netOwed == null ? "" : moneyText(trip.netOwed),
+          }
+        : {}),
     }));
   }
 

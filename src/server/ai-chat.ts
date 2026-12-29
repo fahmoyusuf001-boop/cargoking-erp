@@ -90,6 +90,12 @@ const FILE_INCLUDE = {
       status: true,
       destinationName: true,
       outsideTransporter: true,
+      baseRate: true,
+      extraTransport: true,
+      fuelTotal: true,
+      driverMileage: true,
+      driverMileageAmount: true,
+      netOwed: true,
       container: { select: { number: true } },
       driver: { select: { name: true, phone: true } },
       truck: {

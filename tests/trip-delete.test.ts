@@ -277,6 +277,7 @@ describe("re-recording a deleted container", () => {
       destination: "Nairobi",
       baseRate: "145000",
       loadingDate: "2026-12-21",
+      driverMileage: "no",
     });
     expect(prisma.trip.create).toHaveBeenCalled();
   });
@@ -289,6 +290,7 @@ describe("re-recording a deleted container", () => {
       destination: "Nairobi",
       baseRate: "145000",
       loadingDate: "2026-12-21",
+      driverMileage: "no",
     })).rejects.toThrow(CONTAINER_DUPLICATE);
   });
 
@@ -313,6 +315,7 @@ describe("re-recording a deleted container", () => {
       fuelLitres: "200",
       fuelPrice: "185.5",
       fuelReceipt: "PUMP",
+      driverMileage: "no",
     });
     const fuel = fuelCharge(200, 185.5);
     expect(saved.trip).toMatchObject({
