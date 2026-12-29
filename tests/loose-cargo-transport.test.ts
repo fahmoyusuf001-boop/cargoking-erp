@@ -115,6 +115,7 @@ describe("loose cargo fuel and trips", () => {
       destination: "Nairobi",
       baseRate: "145000",
       fuelPaid: "no",
+      driverMileage: "no",
     })).rejects.toMatchObject({ status: 400 });
 
     await recordTrip(clerk, {
@@ -129,6 +130,7 @@ describe("loose cargo fuel and trips", () => {
       fuelLitres: "180",
       fuelPrice: "180",
       fuelReceipt: "PUMP",
+      driverMileage: "no",
     });
     expect(prisma.trip.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ cargoType: "LOOSE", blId: "bl-loose", loadNote: "HRC coils", fuelPaid: true }),

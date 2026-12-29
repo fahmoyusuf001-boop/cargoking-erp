@@ -4,7 +4,8 @@ import { DocLink, SheetLink } from "@/components/file-link";
 import { TripPayTable } from "@/components/trip-pay";
 import { TransportTabs } from "@/components/transport-tabs";
 import { nairobiToday } from "@/lib/dates";
-import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { can, canChangeTripTruck, canDeleteTrip, canPayTransport, canRequestTripDelete, canRequestTripTruckChange, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { monthlyTrips } from "@/server/transport-store";
@@ -88,6 +89,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canPay={canPayTransport(user)}
           canClose={can(user, "TRANSPORT", "edit")}
           canEdit={can(user, "TRANSPORT", "edit")}
+          canOverrideMileageLock={isAdmin(user) || isSuperAdmin(user)}
           canChangeTruck={changeTruck}
           canRequestTruckChange={requestTruck}
           canDeleteTrip={deleteTrip}
@@ -118,6 +120,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
             canPay={canPayTransport(user)}
             canClose={can(user, "TRANSPORT", "edit")}
             canEdit={can(user, "TRANSPORT", "edit")}
+            canOverrideMileageLock={isAdmin(user) || isSuperAdmin(user)}
             canChangeTruck={changeTruck}
             canRequestTruckChange={requestTruck}
             canDeleteTrip={deleteTrip}
@@ -135,6 +138,7 @@ export default async function MonthlyTripsPage({ searchParams }: { searchParams:
           canPay={canPayTransport(user)}
           canClose={can(user, "TRANSPORT", "edit")}
           canEdit={can(user, "TRANSPORT", "edit")}
+          canOverrideMileageLock={isAdmin(user) || isSuperAdmin(user)}
           canChangeTruck={changeTruck}
           canRequestTruckChange={requestTruck}
           canDeleteTrip={deleteTrip}

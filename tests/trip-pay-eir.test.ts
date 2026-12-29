@@ -95,9 +95,9 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.trip.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.truck.findFirst).mockResolvedValue({ id: "truck1", registration: "KAA1", ownerCompany: "OTHER", ownFleet: false, driverId: null, trips: [] } as never);
     vi.mocked(prisma.trip.create).mockResolvedValue({ id: "trip2" } as never);
-    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000" });
+    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000", driverMileage: "no" });
     vi.mocked(prisma.fuelRecord.findMany).mockResolvedValueOnce([{ litres: 300, pricePerLitre: 185.5, totalCost: 55650, truckNumber: "KAA1", fuelingDate: "2026-12-20" }] as never);
-    await expect(recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000", fuelPaid: "no" })).rejects.toMatchObject({ status: 400 });
+    await expect(recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Nairobi", baseRate: "145000", fuelPaid: "no", driverMileage: "no" })).rejects.toMatchObject({ status: 400 });
     expect(prisma.truck.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       include: { trips: { where: { open: true, deletedAt: null }, select: { id: true } } },
     }));
@@ -116,7 +116,7 @@ describe("trip payment EIR block and amount edits", () => {
     vi.mocked(prisma.truck.findFirst).mockResolvedValue({ id: "truck1", registration: "KAA1", ownerCompany: "OTHER", ownFleet: false, driverId: null, trips: [] } as never);
     vi.mocked(prisma.tripRate.findFirst).mockResolvedValue({ amount: 220000 } as never);
     vi.mocked(prisma.trip.create).mockResolvedValue({ id: "trip3" } as never);
-    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Meru", baseRate: "220000", extraTransport: "9000" });
+    await recordTrip(clerk, { loadingDate: "2026-12-19", container: "MSKU7654321", truck: "KAA1", destination: "Meru", baseRate: "220000", extraTransport: "9000", driverMileage: "no" });
     expect(prisma.trip.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         destinationName: "Meru",

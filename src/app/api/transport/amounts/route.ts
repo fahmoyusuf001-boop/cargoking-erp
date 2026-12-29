@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const fields = await readFields(req);
   const back = (fields.back || "").startsWith("/transport") ? fields.back : "/transport/month";
   try {
-    await updateTripAmounts(user, fields.tripId || "", { base: fields.baseRate || "", extra: fields.extraTransport || "", fuel: fields.fuelTotal || "" });
+    await updateTripAmounts(user, fields.tripId || "", { base: fields.baseRate || "", extra: fields.extraTransport || "", fuel: fields.fuelTotal || "", driverMileage: fields.driverMileage, driverMileageAmount: fields.driverMileageAmount });
   } catch (error) {
     if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     throw error;

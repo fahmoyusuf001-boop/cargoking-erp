@@ -31,7 +31,7 @@ export async function GET(req: Request) {
       owner,
       from: report.from,
       to: report.to,
-      rows: printed.map((row) => ({ ...row, truck: row.truckLabel, date: row.date, due: row.due })),
+      rows: printed.map((row) => ({ ...row, truck: row.truckLabel, date: row.date, due: row.due, mileage: row.driverMileageAmount })),
     });
   const safe = (owner || "paid").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(0, 40) || "trips";
   return new NextResponse(new Uint8Array(pdf), {

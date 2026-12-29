@@ -44,6 +44,8 @@ import {
   smsDue,
   transportGapMessage,
 } from "@/lib/transport";
+import { mileageDeduction, parseEditedDriverMileage, parseRecordedDriverMileage, storedDriverMileage } from "@/lib/driver-mileage";
+import { truckHasMileageLock } from "@/server/driver-mileage-store";
 import {
   duplicateTruckMessage,
   findTruckByPlate,
@@ -344,9 +346,11 @@ export async function unrecordedTripCount() {
 }
 
 export async function tripFormData() {
-  const [trucks, catalog] = await Promise.all([
+  const { listDriverMileageLocks } = await import("@/server/driver-mileage-store");
+  const [trucks, catalog, mileageLocks] = await Promise.all([
     prisma.truck.findMany({ include: { driver: true, trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } }, orderBy: { registration: "asc" } }),
     containerCatalog(),
+    listDriverMileageLocks(),
   ]);
   return {
     trucks: trucks.map((truck) => ({
@@ -356,6 +360,11 @@ export async function tripFormData() {
       open: truck.trips.length > 0,
       owner: ownerLabel(truck.ownerCompany, truck.ownerOther, truck.transporterName),
       company: truck.ownerCompany || (truck.ownFleet ? "CARGOKING" : "OTHER"),
+      ownerName: truck.ownerName || "",
+      ownerOther: truck.ownerOther || "",
+      truckCompany: truck.truckCompany || "",
+      transporterName: truck.transporterName || "",
+      ownerCompany: truck.ownerCompany || "",
       driverName: truck.driver?.name || "",
       driverPhone: truck.driver?.phone || "",
       driverIdNo: truck.driver?.idNumber || "",
@@ -365,6 +374,7 @@ export async function tripFormData() {
       name: rate.name,
       amount: rate.amount == null ? null : num(rate.amount),
     })),
+    mileageLocks,
     containers: catalog,
     looseBls: (await prisma.billOfLading.findMany({
       where: { cargoType: "LOOSE" },
@@ -413,6 +423,8 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
     throw new OfficeError(`This container was fueled at the pump (${pump.litres} L · KES ${pump.totalCost.toLocaleString("en-KE")}). Record those litres and the pump price before saving the trip.`);
   }
   const fuel = fuelCharge(litres, price);
+  const mileage = parseRecordedDriverMileage(input, { locked: await truckHasMileageLock(truck) });
+  if ("error" in mileage) throw new OfficeError(mileage.error);
   const payable = 0;
   const driver = text(input, "driverName")
     ? await prisma.driver.create({
@@ -444,9 +456,11 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
       fuelPrice: fuelPaid ? price : null,
       fuelReceipt: receipt || null,
       fuelTotal: fuel,
+      driverMileage: mileage.yes,
+      driverMileageAmount: mileage.amount,
       paymentDue: day(paymentDueDate(loading)),
       extraConfirmed: true,
-      netOwed: netOwed({ base, extra, fuel }),
+      netOwed: netOwed({ base, extra, fuel, mileage: mileage.amount }),
       open: true,
       recordedAt: new Date(),
     },
@@ -496,6 +510,8 @@ async function recordLooseTrip(actor: Principal, input: Record<string, string>, 
     throw new OfficeError(`This truck was fueled at the pump for this Loose Cargo BL (${pump.litres} L · KES ${pump.totalCost.toLocaleString("en-KE")}). Record those litres and the pump price before saving the trip.`);
   }
   const fuel = fuelCharge(litres, price);
+  const mileage = parseRecordedDriverMileage(input, { locked: await truckHasMileageLock(truck) });
+  if ("error" in mileage) throw new OfficeError(mileage.error);
   const driver = text(input, "driverName")
     ? await prisma.driver.create({
         data: {
@@ -526,9 +542,11 @@ async function recordLooseTrip(actor: Principal, input: Record<string, string>, 
       fuelPrice: fuelPaid ? price : null,
       fuelReceipt: receipt || null,
       fuelTotal: fuel,
+      driverMileage: mileage.yes,
+      driverMileageAmount: mileage.amount,
       paymentDue: day(paymentDueDate(loading)),
       extraConfirmed: true,
-      netOwed: netOwed({ base, extra: 0, fuel }),
+      netOwed: netOwed({ base, extra: 0, fuel, mileage: mileage.amount }),
       open: true,
       recordedAt: new Date(),
     },
@@ -613,16 +631,20 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
     ? await prisma.attachment.findMany({ where: { slotKey: { in: eirSlots }, superseded: false, missingNote: null }, select: { slotKey: true } })
     : [];
   const eirReady = new Set(eirFiles.map((file) => file.slotKey));
+  const { driverMileageLockKeys } = await import("@/server/driver-mileage-store");
+  const { truckMileageLocked } = await import("@/lib/driver-mileage");
+  const mileageLocks = await driverMileageLockKeys();
   const rows = trips.map((trip) => {
     const base = num(trip.baseRate);
     const extra = num(trip.extraTransport);
     const fuel = num(trip.fuelTotal);
+    const mileage = mileageDeduction(trip);
     const paidAmount = moneyRound(trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0));
     const latest = [...trip.payments].sort((a, b) => b.paidOn.getTime() - a.paidOn.getTime())[0];
     const batch = latest?.batch;
     const mode = batch?.mode || "";
     const reference = mode === "CHEQUE" ? batch?.chequeNumber || "" : mode === "ONLINE" ? batch?.reference || "" : mode === "CASH" ? "" : latest?.method || "";
-    const net = netOwed({ base, extra, fuel, paid: paidAmount });
+    const net = netOwed({ base, extra, fuel, mileage, paid: paidAmount });
     const plate = trip.truck?.registration || "";
     const trailer = trip.truck?.trailerPlate || "";
     const owner = truckOwnerName(trip.truck || { transporterName: trip.outsideTransporter });
@@ -649,6 +671,9 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       extra,
       payable: num(trip.transporterExtra),
       fuel,
+      driverMileage: storedDriverMileage(trip).yes,
+      driverMileageAmount: mileage,
+      mileageLocked: truckMileageLocked(trip.truck, mileageLocks),
       fuelPaid: trip.fuelPaid,
       fuelLitres: trip.fuelLitres == null ? null : num(trip.fuelLitres),
       fuelPrice: trip.fuelPrice == null ? null : num(trip.fuelPrice),
@@ -722,7 +747,7 @@ export async function payTrips(actor: Principal, ids: string[], input: { paidOn?
   await assertPumpFuelAccounted(trips);
   const lines = trips.map((trip) => {
     const paid = trip.payments.reduce((sum, payment) => sum + num(payment.amount), 0);
-    const amount = netOwed({ base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), paid });
+    const amount = netOwed({ base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), mileage: mileageDeduction(trip), paid });
     return { trip, amount };
   });
   if (lines.some((line) => !(line.amount > 0))) throw new OfficeError("A selected trip is already paid");
@@ -802,7 +827,7 @@ export async function setTransportPayGrant(actor: Principal, roleKey: string, en
   });
 }
 
-export async function updateTripAmounts(actor: Principal, tripId: string, input: { base: string; extra: string; fuel: string }) {
+export async function updateTripAmounts(actor: Principal, tripId: string, input: { base: string; extra: string; fuel: string; driverMileage?: string; driverMileageAmount?: string }) {
   assertTransport(actor);
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { payments: true, truck: true, container: true } });
@@ -815,11 +840,19 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
   const base = moneyRound(Number(input.base));
   const extra = moneyRound(Number(input.extra));
   const fuel = moneyRound(Number(input.fuel));
+  const stored = storedDriverMileage(trip);
+  const locked = await truckHasMileageLock(trip.truck);
+  const mileage = parseEditedDriverMileage(
+    { driverMileage: input.driverMileage, driverMileageAmount: input.driverMileageAmount },
+    stored,
+    { locked, admin: isAdmin(actor) || isSuperAdmin(actor) },
+  );
+  if ("error" in mileage) throw new OfficeError(mileage.error);
   const listed = await prisma.tripRate.findFirst({ where: { nameKey: cityKey(trip.destinationName), active: true } });
   const listedAmount = listed?.amount == null ? null : num(listed.amount);
   const own = ownTruck(trip.truck?.ownerCompany) || Boolean(trip.truck?.ownFleet);
-  const before = { base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), net: num(trip.netOwed) };
-  const net = netOwed({ base, extra, fuel, paid: 0 });
+  const before = { base: num(trip.baseRate), extra: num(trip.extraTransport), fuel: num(trip.fuelTotal), driverMileage: stored.yes, driverMileageAmount: stored.amount, net: num(trip.netOwed) };
+  const net = netOwed({ base, extra, fuel, mileage: mileage.amount, paid: 0 });
   await prisma.trip.update({
     where: { id: trip.id },
     data: {
@@ -830,6 +863,8 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
       fuelPaid: fuel > 0,
       fuelTotal: fuel,
       fuelPending: Prisma.DbNull,
+      driverMileage: mileage.yes,
+      driverMileageAmount: mileage.amount,
       netOwed: net,
     },
   });
@@ -841,9 +876,9 @@ export async function updateTripAmounts(actor: Principal, tripId: string, input:
     blId: trip.blId,
     module: "TRANSPORT",
     moneyRecord: true,
-    summary: `Trip amounts corrected for ${trip.container?.number || trip.id}: base ${before.base} → ${base}, extra ${before.extra} → ${extra}, fuel ${before.fuel} → ${fuel}, net owed ${before.net} → ${net}`,
+    summary: `Trip amounts corrected for ${trip.container?.number || trip.id}: base ${before.base} → ${base}, extra ${before.extra} → ${extra}, fuel ${before.fuel} → ${fuel}, driver mileage ${before.driverMileage ? before.driverMileageAmount : "No"} → ${mileage.yes ? mileage.amount : "No"}, net owed ${before.net} → ${net}`,
     before,
-    after: { base, extra, fuel, net },
+    after: { base, extra, fuel, driverMileage: mileage.yes, driverMileageAmount: mileage.amount, net },
   });
 }
 
@@ -873,7 +908,7 @@ export async function applyPumpFuel(actor: Principal, tripId: string) {
   if (paid > 0) throw new OfficeError("A paid trip cannot be edited");
   const pump = await pumpForTrip(trip);
   if (!pump) throw new OfficeError(fuelCargoType(trip.cargoType) === "LOOSE" ? "This truck and Loose Cargo BL have no pump fuel record." : "This container has no pump fuel record.");
-  await applyFuel(trip.id, { litres: pump.litres, price: pump.pricePerLitre, receipt: trip.fuelReceipt || "PUMP", paid: true }, num(trip.baseRate), num(trip.extraTransport));
+  await applyFuel(trip.id, { litres: pump.litres, price: pump.pricePerLitre, receipt: trip.fuelReceipt || "PUMP", paid: true }, num(trip.baseRate), num(trip.extraTransport), mileageDeduction(trip));
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: trip.id, blId: trip.blId, module: "TRANSPORT", moneyRecord: true, summary: `Pump fuel applied: ${pump.litres} L at KES ${pump.pricePerLitre}` });
 }
 
@@ -908,14 +943,14 @@ export async function requestFuelChange(actor: Principal, tripId: string, input:
   const pending = { litres, price, receipt, paid: input.fuelPaid === "yes", byId: actor.id };
   if (isAdmin(actor)) {
     const truck = trip.truckId ? await prisma.truck.findUnique({ where: { id: trip.truckId } }) : null;
-    await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.extraTransport));
+    await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.extraTransport), mileageDeduction(trip));
     return;
   }
   await prisma.trip.update({ where: { id: tripId }, data: { fuelPending: pending } });
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: tripId, blId: trip.blId, module: "TRANSPORT", summary: "Fuel change waiting for a manager" });
 }
 
-async function applyFuel(tripId: string, pending: { litres: number; price: number; receipt: string; paid: boolean }, base: number, extra: number) {
+async function applyFuel(tripId: string, pending: { litres: number; price: number; receipt: string; paid: boolean }, base: number, extra: number, mileage = 0) {
   const fuel = pending.paid ? fuelCharge(pending.litres, pending.price) : 0;
   const already = await prisma.tripPayment.aggregate({ where: { tripId }, _sum: { amount: true } });
   await prisma.trip.update({
@@ -927,7 +962,7 @@ async function applyFuel(tripId: string, pending: { litres: number; price: numbe
       fuelReceipt: pending.receipt || null,
       fuelTotal: fuel,
       fuelPending: Prisma.DbNull,
-      netOwed: netOwed({ base, extra, fuel, paid: num(already._sum.amount) }),
+      netOwed: netOwed({ base, extra, fuel, mileage, paid: num(already._sum.amount) }),
     },
   });
 }
@@ -942,7 +977,7 @@ export async function decideFuel(actor: Principal, tripId: string, approve: bool
     return;
   }
   const pending = trip.fuelPending as { litres: number; price: number; receipt: string; paid: boolean };
-  await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.extraTransport));
+  await applyFuel(trip.id, pending, num(trip.baseRate), num(trip.extraTransport), mileageDeduction(trip));
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Trip", entityId: tripId, blId: trip.blId, module: "TRANSPORT", summary: "Fuel change approved" });
 }
 

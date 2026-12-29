@@ -65,6 +65,7 @@ describe("Monthly Trips print selection", () => {
       base: selected.reduce((sum, row) => sum + row.base, 0),
       extra: 0,
       fuel: selected.reduce((sum, row) => sum + row.fuel, 0),
+      mileage: 0,
       net: selected.reduce((sum, row) => sum + row.net, 0),
     });
     expect(tripPrintLabel(3)).toBe("Print Selected (3)");

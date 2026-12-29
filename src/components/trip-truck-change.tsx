@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
+import { DRIVER_MILEAGE_AMOUNTS, truckMileageLocked } from "@/lib/driver-mileage";
 import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
 type Preview = {
@@ -14,8 +15,10 @@ type Preview = {
   fieldLoading: { plate: string; owner: string } | null;
   fieldMismatch: boolean;
   fuel: { linked: boolean; fuelTotal: number; fuelPending: boolean; records: { id: string; truckNumber: string; truckOwner: string; litres: number }[] };
-  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean }[];
+  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean; mileageLocked?: boolean }[];
   drivers: { id: string; name: string }[];
+  driverMileage?: boolean;
+  driverMileageAmount?: number;
 };
 
 export function TripTruckChangeButton({
@@ -50,8 +53,13 @@ export function TripTruckChangeButton({
   const [existingNames, setExistingNames] = useState<string[]>([]);
   const [canConfirmSimilar, setCanConfirmSimilar] = useState(false);
   const [confirmSimilar, setConfirmSimilar] = useState(false);
+  const [mileageAmount, setMileageAmount] = useState("");
 
   const selected = preview?.trucks.find((truck) => truck.id === truckId) || null;
+  const proposedLocked = registerNew
+    ? truckMileageLocked({ ownerName, truckCompany: truckCompany || ownerName, transporterName: ownerName, ownerOther: truckCompany || ownerName }, ["cargoking", "nexus", "anzal", "anzal cking", "maryam", "maryam cking", "meryam", "meryam cking", "suleiman abdi", "adan reys", "yusuf abdullahi nexus", "yusuf nexus", "cargoking express ltd"])
+    : Boolean(selected?.mileageLocked);
+  const needsMileage = Boolean(proposedLocked && !preview?.driverMileage);
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!preview) return [];
@@ -87,7 +95,8 @@ export function TripTruckChangeButton({
   const canSubmit = Boolean(reason.trim())
     && (registerNew ? Boolean(plate.trim() && ownerName.trim() && ownerPhone.trim() && !ownerIssue) : Boolean(truckId))
     && (!fuelLinked || mode === "request" || confirmFuel)
-    && (!targetOpen || mode === "request" || confirmOpenTrip);
+    && (!targetOpen || mode === "request" || confirmOpenTrip)
+    && (!needsMileage || mode === "request" || Boolean(mileageAmount));
 
   return (
     <>
@@ -202,6 +211,19 @@ export function TripTruckChangeButton({
                     ) : null}
                   </>
                 ) : <input type="hidden" name="driverMode" value="new-truck" />}
+                {needsMileage ? (
+                  <div className="warn">
+                    <p>The new truck belongs to an owner whose Driver Mileage is locked to Yes. This trip currently has Driver Mileage No, so pick an amount before the truck is changed.</p>
+                    {mode === "change" ? (
+                      <label className="field">Driver Mileage amount (KES)
+                        <select name="driverMileageAmount" value={mileageAmount} onChange={(event) => setMileageAmount(event.target.value)}>
+                          <option value="">Choose amount</option>
+                          {DRIVER_MILEAGE_AMOUNTS.map((amount) => <option key={amount} value={String(amount)}>{amount.toLocaleString("en-KE")}</option>)}
+                        </select>
+                      </label>
+                    ) : <p className="muted">Admin will pick the amount when approving this request.</p>}
+                  </div>
+                ) : null}
                 <label className="field">Reason
                   <textarea name="reason" required value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why this unpaid trip is on the wrong truck" />
                 </label>

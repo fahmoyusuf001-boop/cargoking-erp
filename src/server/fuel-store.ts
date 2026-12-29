@@ -391,7 +391,7 @@ async function syncTripPumpFuel(containerKeys: string[]) {
         fuelLitres: pump.litres,
         fuelPrice: pump.pricePerLitre,
         fuelTotal: fuel,
-        netOwed: Math.max(0, Math.round((num(trip.baseRate) + num(trip.extraTransport) - fuel) * 100) / 100),
+        netOwed: Math.max(0, Math.round((num(trip.baseRate) + num(trip.extraTransport) - fuel - num(trip.driverMileageAmount)) * 100) / 100),
       },
     });
   }

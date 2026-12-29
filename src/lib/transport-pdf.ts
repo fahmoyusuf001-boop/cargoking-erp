@@ -13,6 +13,7 @@ export type TripStatementRow = {
   base: number;
   extra: number;
   fuel: number;
+  mileage: number;
   net: number;
   due: string | null;
   emptyReturn?: string;
@@ -34,18 +35,19 @@ export function tripStatementPdf(input: { owner: string; from: string; to: strin
   doc.text(`Period: ${period} (Nairobi)`);
   doc.moveDown(0.4);
   const columns = [
-    { title: "Loaded", width: 50, value: (row: TripStatementRow) => formatDisplayDate(row.date) },
-    { title: "Truck", width: 58, value: (row: TripStatementRow) => row.truck },
-    { title: "Container", width: 66, value: (row: TripStatementRow) => row.container },
-    { title: "Empty return", width: 108, value: (row: TripStatementRow) => row.emptyReturn || "—" },
-    { title: "BL", width: 62, value: (row: TripStatementRow) => row.blNumber },
-    { title: "Client", width: 54, value: (row: TripStatementRow) => row.client },
-    { title: "Destination", width: 58, value: (row: TripStatementRow) => row.destination },
-    { title: "Base", width: 54, value: (row: TripStatementRow) => money(row.base) },
-    { title: "Extra", width: 50, value: (row: TripStatementRow) => money(row.extra) },
-    { title: "Fuel", width: 50, value: (row: TripStatementRow) => money(row.fuel) },
-    { title: "Net owed", width: 60, value: (row: TripStatementRow) => money(row.net) },
-    { title: "Due", width: 50, value: (row: TripStatementRow) => formatDisplayDate(row.due) },
+    { title: "Loaded", width: 48, value: (row: TripStatementRow) => formatDisplayDate(row.date), wrap: false },
+    { title: "Truck", width: 54, value: (row: TripStatementRow) => row.truck, wrap: true },
+    { title: "Container", width: 62, value: (row: TripStatementRow) => row.container, wrap: false },
+    { title: "Empty return", width: 88, value: (row: TripStatementRow) => row.emptyReturn || "—", wrap: false },
+    { title: "BL", width: 58, value: (row: TripStatementRow) => row.blNumber, wrap: true },
+    { title: "Client", width: 46, value: (row: TripStatementRow) => row.client, wrap: false },
+    { title: "Destination", width: 52, value: (row: TripStatementRow) => row.destination, wrap: false },
+    { title: "Base", width: 50, value: (row: TripStatementRow) => money(row.base), wrap: false },
+    { title: "Extra", width: 44, value: (row: TripStatementRow) => money(row.extra), wrap: false },
+    { title: "Fuel", width: 46, value: (row: TripStatementRow) => money(row.fuel), wrap: false },
+    { title: "Mileage", width: 50, value: (row: TripStatementRow) => money(row.mileage), wrap: false },
+    { title: "Net owed", width: 56, value: (row: TripStatementRow) => money(row.net), wrap: false },
+    { title: "Due", width: 58, value: (row: TripStatementRow) => formatDisplayDate(row.due), wrap: false },
   ];
   const drawHeader = () => {
     doc.font("Helvetica-Bold").fontSize(8).fillColor("#102040");
@@ -69,27 +71,33 @@ export function tripStatementPdf(input: { owner: string; from: string; to: strin
     }
     let x = 36;
     const y = doc.y;
+    let rowHeight = 12;
     for (const column of columns) {
-      doc.text(column.value(row), x, y, { width: column.width - 4, lineBreak: false });
+      const text = column.value(row);
+      doc.text(text, x, y, { width: column.width - 4, lineBreak: column.wrap });
+      if (column.wrap) rowHeight = Math.max(rowHeight, doc.heightOfString(text, { width: column.width - 4 }));
       x += column.width;
     }
-    doc.moveDown(0.7);
+    doc.y = y + rowHeight + 4;
   }
   if (!input.rows.length) doc.text("No trips in this month.");
   const totals = input.rows.reduce(
-    (sum, row) => ({ base: sum.base + row.base, extra: sum.extra + row.extra, fuel: sum.fuel + row.fuel, net: sum.net + row.net }),
-    { base: 0, extra: 0, fuel: 0, net: 0 },
+    (sum, row) => ({ base: sum.base + row.base, extra: sum.extra + row.extra, fuel: sum.fuel + row.fuel, mileage: sum.mileage + row.mileage, net: sum.net + row.net }),
+    { base: 0, extra: 0, fuel: 0, mileage: 0, net: 0 },
   );
   doc.moveDown(0.6);
   const totalY = doc.y;
   doc.font("Helvetica-Bold").fontSize(10).fillColor("#111111");
-  doc.text(`Totals: ${input.rows.length} trips · base KSh ${money(totals.base)} · extra KSh ${money(totals.extra)} · fuel deducted KSh ${money(totals.fuel)} · net owed KSh ${money(totals.net)}`, 36, totalY, { width: doc.page.width - 72 });
+  doc.text(`Totals: ${input.rows.length} trips · base KSh ${money(totals.base)} · extra KSh ${money(totals.extra)} · fuel deducted KSh ${money(totals.fuel)} · driver mileage deducted KSh ${money(totals.mileage)} · net owed KSh ${money(totals.net)}`, 36, totalY, { width: doc.page.width - 72 });
   const range = doc.bufferedPageRange();
   for (let index = 0; index < range.count; index += 1) {
     doc.switchToPage(range.start + index);
+    const bottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
     doc.font("Helvetica").fontSize(8).fillColor("#445566");
     doc.text(`Page ${index + 1} of ${range.count}`, 36, doc.page.height - 36, { width: doc.page.width - 72, align: "right", lineBreak: false });
     doc.text(TRIBUTE, 36, doc.page.height - 22, { width: doc.page.width - 72, align: "center", lineBreak: false });
+    doc.page.margins.bottom = bottom;
   }
   doc.end();
   return done;

@@ -14,6 +14,7 @@ import { ensureFuelCompanies } from "@/server/fuel-store";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
 import { uniqueCompanyChoices } from "@/lib/owner-name";
 import { existingOwnerCompanyNames } from "@/server/similar-owner-name";
+import { listDriverMileageLocks } from "@/server/driver-mileage-store";
 
 export default async function TruckCleanupPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; view?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -22,7 +23,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const truckView = query.view === "trucks";
   await ensureFuelCompanies();
-  const [items, grouped, companies, trucks, renames, discounts, namePreview, nameCleanups, similarGroups, existingNames] = await Promise.all([
+  const [items, grouped, companies, trucks, renames, discounts, namePreview, nameCleanups, similarGroups, existingNames, mileageLocks] = await Promise.all([
     listTruckCleanup(),
     listOwnerCompanyCleanup(),
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
@@ -33,6 +34,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
     recentOwnerNameCleanups(),
     listSimilarNameGroups(),
     existingOwnerCompanyNames(),
+    listDriverMileageLocks(),
   ]);
   const usedNames = trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]);
   const dropdownCompanies = uniqueCompanyChoices(companies.filter((row) => companyVisibleInDropdown(row.name, usedNames)));
@@ -49,6 +51,27 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
         </div>
       </div>
       <TransportTabs active="cleanup" />
+      <section className="section">
+        <h2>Driver Mileage locked owners</h2>
+        <p>New trips for these owners must take Driver Mileage. Matching ignores case and punctuation. A rename or merge in Needs Cleanup keeps the lock on the new name. Admins can add or remove a lock here.</p>
+        <ul>
+          {mileageLocks.map((lock) => (
+            <li key={lock.id} className="row">
+              <span>{lock.label}</span>
+              <form action="/api/transport/mileage-lock" method="post">
+                <input type="hidden" name="action" value="remove" />
+                <input type="hidden" name="id" value={lock.id} />
+                <button className="btn secondary tiny" type="submit">Remove lock</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        {mileageLocks.length === 0 ? <p className="muted">No owners are locked. New trips can still choose Driver Mileage Yes or No.</p> : null}
+        <form className="row" action="/api/transport/mileage-lock" method="post">
+          <label className="field">Lock another owner or company<input name="name" required placeholder="Owner or company name" /></label>
+          <button className="btn" type="submit">Add lock</button>
+        </form>
+      </section>
       <div className="row cleanup-switch">
         <Link className={truckView ? "btn secondary" : "btn"} href="/transport/cleanup">By owner/company ({grouped.groups.length})</Link>
         <Link className={truckView ? "btn" : "btn secondary"} href="/transport/cleanup?view=trucks">By truck ({items.length})</Link>
