@@ -11,6 +11,7 @@ import { OpenTruckTrips } from "@/components/open-truck-trips";
 import { TruckCompanyAddForm, TruckRegisterForm, TruckRegistryEdit } from "@/components/truck-owner-fields";
 import { listTrucks } from "@/server/transport-store";
 import { ensureFuelCompanies } from "@/server/fuel-store";
+import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
 import { prisma } from "@/lib/prisma";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 import { searchInModule } from "@/server/module-search";
@@ -26,6 +27,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
   ]);
   const admin = isAdmin(user) || isSuperAdmin(user);
+  const dropdownCompanies = companies.filter((row) => companyVisibleInDropdown(row.name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""])));
   const q = (query.q || "").trim();
   const plateSearch = (query.q || query.find || "").trim();
   const openMatches = plateSearch ? await openTripsForPlate(plateSearch) : [];
@@ -132,7 +134,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
                         registration={truck.registration}
                         ownerDefault={truck.ownerName || ""}
                         companyDefault={truck.truckCompany || ""}
-                        companies={companies}
+                        companies={dropdownCompanies}
                       />
                       <form action="/api/transport/truck" method="post">
                         <input type="hidden" name="id" value={truck.id} />
@@ -155,7 +157,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         <section className="section">
           <h2>New truck</h2>
           <TruckRegisterForm
-            companies={companies}
+            companies={dropdownCompanies}
             plateDefault={query.plate || ""}
             ownerDefault={query.ownerName || ""}
             phoneDefault={query.phone || ""}

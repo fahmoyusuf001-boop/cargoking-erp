@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    fuelCompany: { count: vi.fn(), createMany: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
+    fuelCompany: { count: vi.fn(), createMany: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
     truck: { findMany: vi.fn() },
   },
 }));
@@ -16,6 +16,7 @@ describe("ensureFuelCompanies memoization", () => {
     vi.mocked(prisma.fuelCompany.count).mockReset().mockResolvedValue(2);
     vi.mocked(prisma.fuelCompany.findMany).mockReset().mockResolvedValue([{ name: "Cargoking Express Limited" }, { name: "BSH Logistics" }] as never);
     vi.mocked(prisma.fuelCompany.createMany).mockReset().mockResolvedValue({ count: 0 });
+    vi.mocked(prisma.fuelCompany.deleteMany).mockReset().mockResolvedValue({ count: 0 });
     vi.mocked(prisma.fuelCompany.upsert).mockReset();
     vi.mocked(prisma.truck.findMany).mockReset().mockResolvedValue([
       { ownerName: "Jane Owner", truckCompany: "BSH Logistics", transporterName: "", ownerOther: "" },
@@ -30,6 +31,16 @@ describe("ensureFuelCompanies memoization", () => {
     expect(prisma.truck.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.fuelCompany.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.fuelCompany.upsert).not.toHaveBeenCalled();
+  });
+
+  it("does not seed a one-word company name and does not delete companies on page load", async () => {
+    vi.mocked(prisma.fuelCompany.findMany).mockResolvedValue([{ name: "AMEY" }, { name: "Amey Ahmed" }] as never);
+    vi.mocked(prisma.truck.findMany).mockResolvedValue([
+      { ownerName: "AMEY", truckCompany: "AMEY", transporterName: "AMEY", ownerOther: "AMEY" },
+    ] as never);
+    await ensureFuelCompanies();
+    expect(prisma.fuelCompany.createMany).not.toHaveBeenCalled();
+    expect(prisma.fuelCompany.deleteMany).not.toHaveBeenCalled();
   });
 
   it("retries after a failed seed instead of caching the error", async () => {

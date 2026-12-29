@@ -32,6 +32,7 @@ import {
   type EpraPriceRow,
   type FuelRecordView,
 } from "@/lib/fuel-records";
+import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
 import { canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords } from "@/lib/permissions";
 import { TRUCK_NOT_REGISTERED } from "@/lib/fuel-records";
 import type { Principal } from "@/lib/permissions";
@@ -120,7 +121,9 @@ async function seedFuelCompanies() {
     if (details?.company) names.add(details.company);
     if (details?.owner) names.add(details.owner);
   }
-  const missing = [...names].filter((name) => !have.has(name));
+  const { twoNameIssue } = await import("@/lib/truck-registry");
+  const allowed = (name: string) => !twoNameIssue(name, { allowBuiltIn: true, required: true });
+  const missing = [...names].filter((name) => !have.has(name) && allowed(name));
   if (missing.length) await prisma.fuelCompany.createMany({ data: missing.map((name) => ({ name })), skipDuplicates: true });
 }
 
@@ -212,7 +215,9 @@ export async function fuelDeskData(user?: Principal) {
   const publicPrice = price ? { pricePerLitre: price.pricePerLitre, cycleStart: price.cycleStart, confirmedAt: price.confirmedAt, updatedByName: price.updatedByName } : null;
   return {
     records: await withTripStatus(records.map((row) => view(row, admin))),
-    companies: companies.map((row) => row.name),
+    companies: companies
+      .map((row) => row.name)
+      .filter((name) => companyVisibleInDropdown(name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]))),
     price: admin ? price : publicPrice,
     priceActive: epraPriceActive(price),
     cycleStart,
@@ -468,8 +473,8 @@ export async function lookupFuelContext(containerNumber: string, truckNumber: st
     consignee: container?.bl.consignee?.name || "",
     missing: containerNumber.trim() && !found ? CONTAINER_NOT_IN_RECORDS : "",
     warning: priorFuelWarning(prior.map((row) => ({ fuelingDate: row.fuelingDate, litres: num(row.litres), truckNumber: row.truckNumber }))),
-    truckOwner: lastTruck?.truckOwner || truck?.ownerName || "",
-    truckCompany: lastTruck?.truckCompany || truck?.ownerCompany || truck?.transporterName || "",
+    truckOwner: (truck ? truckFuelDetails(truck)?.owner : "") || lastTruck?.truckOwner || truck?.ownerName || "",
+    truckCompany: (truck ? truckFuelDetails(truck)?.company : "") || lastTruck?.truckCompany || truck?.truckCompany || "",
   };
 }
 

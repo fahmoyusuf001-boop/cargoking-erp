@@ -13,8 +13,8 @@ export async function writeAudit(entry: {
   before?: unknown;
   after?: unknown;
   blId?: string | null;
-}) {
-  await prisma.auditLog.create({
+}, db: { auditLog: { create: typeof prisma.auditLog.create } } = prisma) {
+  await db.auditLog.create({
     data: {
       userId: entry.userId ?? null,
       action: entry.action,

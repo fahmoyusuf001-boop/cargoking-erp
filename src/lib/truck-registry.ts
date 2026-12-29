@@ -1,3 +1,4 @@
+import { truckFuelDetails } from "@/lib/fuel-records";
 import { fleetOwnerFromCompany, ownerKey, truckOwnerName } from "@/lib/transport";
 
 export const TWO_NAMES_MESSAGE =
@@ -125,9 +126,19 @@ export type FieldLoadOwnerRow = {
   id?: string;
   plate: string;
   ownerName?: string | null;
+  truckId?: string | null;
 };
 
-export type CleanupKind = "single-name" | "duplicate-plate" | "near-duplicate" | "duplicate-trailer" | "duplicate-chassis" | "conflicting-owner";
+export type LinkedOwnerRecord = {
+  id?: string;
+  truckId?: string | null;
+  plate?: string | null;
+  owner?: string | null;
+  company?: string | null;
+  source: string;
+};
+
+export type CleanupKind = "single-name" | "duplicate-plate" | "near-duplicate" | "duplicate-trailer" | "duplicate-chassis" | "conflicting-owner" | "record-mismatch";
 
 export type CleanupItem = {
   key: string;
@@ -193,7 +204,7 @@ function pushItem(items: CleanupItem[], truck: RegistryTruck | null, extra: Part
 }
 
 /** Flag existing trucks that still have single-word owners, duplicate plates, or conflicting owners. */
-export function detectTruckCleanup(trucks: RegistryTruck[], fieldLoads: FieldLoadOwnerRow[] = []): CleanupItem[] {
+export function detectTruckCleanup(trucks: RegistryTruck[], fieldLoads: FieldLoadOwnerRow[] = [], linkedRecords: LinkedOwnerRecord[] = []): CleanupItem[] {
   const items: CleanupItem[] = [];
 
   for (const truck of trucks) {
@@ -326,6 +337,34 @@ export function detectTruckCleanup(trucks: RegistryTruck[], fieldLoads: FieldLoa
         truckId: null,
       });
     }
+  }
+
+  const truckById = new Map(trucks.map((truck) => [truck.id, truck]));
+  const truckByPlate = new Map(trucks.map((truck) => [normalizeTruckPlate(truck.registration), truck]));
+  for (const record of linkedRecords) {
+    const truck = (record.truckId && truckById.get(record.truckId)) || truckByPlate.get(normalizeTruckPlate(record.plate));
+    if (!truck) continue;
+    const identity = truckFuelDetails({ ...truck, status: "AVAILABLE" }) || { owner: "", company: "" };
+    const belongs = (value: string) => {
+      const key = canonicalOwnerKey(value);
+      return Boolean(key) && (key === canonicalOwnerKey(identity.owner) || key === canonicalOwnerKey(identity.company));
+    };
+    const reasons: string[] = [];
+    const owner = fieldText(record.owner);
+    const company = fieldText(record.company);
+    if (owner && identity.owner && !belongs(owner)) {
+      reasons.push(`${record.source} owner "${owner}" does not match registered owner "${identity.owner}"`);
+    }
+    if (company && identity.company && !belongs(company)) {
+      reasons.push(`${record.source} company "${company}" does not match registered company "${identity.company}"`);
+    }
+    if (!reasons.length) continue;
+    pushItem(items, truck, {
+      kind: "record-mismatch",
+      registration: truck.registration,
+      reasons,
+      related: [record.source, record.id || ""].filter(Boolean),
+    });
   }
 
   return items;

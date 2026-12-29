@@ -222,6 +222,7 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .flash { padding: 10px 12px; border-radius: 8px; }
 .flash.bad { background: var(--red-bg); color: var(--red); }
 .flash.good { background: var(--green-bg); color: var(--green); }
+.cleanup-switch { margin-bottom: 12px; }
 .invoice-check { padding: 12px 14px; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
 .invoice-check.warn { background: var(--red-bg); color: var(--red); border: 1px solid #f0b4ae; }
 .invoice-check.match { background: var(--green-bg); color: var(--green); border: 1px solid #b7e0c8; }

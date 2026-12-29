@@ -18,13 +18,13 @@ vi.mock("@/lib/prisma", () => ({
     epraFuelPrice: { findFirst: vi.fn() },
     truck: { findUnique: vi.fn() },
     container: { findMany: vi.fn(async () => [{ number: "MSCU1234567", bl: { blNumber: "BLMSCU1", consignee: { name: "DEMO Mill" } } }]) },
-    fuelRecord: { create: vi.fn(), findMany: vi.fn(async () => []) },
+    fuelRecord: { create: vi.fn(), findMany: vi.fn(async () => []), findUnique: vi.fn(), update: vi.fn() },
     fuelCompanyDiscount: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   },
 }));
 
 import { prisma } from "@/lib/prisma";
-import { createFuelRecord } from "../src/server/fuel-store";
+import { createFuelRecord, updateFuelRecord } from "../src/server/fuel-store";
 import { fuelSlipFromRecord } from "../src/lib/fuel-slip";
 
 const pump = makePrincipal(["PUMP_ATTENDANT"], { id: "pump", name: "Pump One" });
@@ -45,6 +45,8 @@ describe("shared Transport truck registry", () => {
     expect(truckFuelDetails({ ownerName: "Salim", truckCompany: "", transporterName: "Salim", status: "AVAILABLE" })).toEqual({ owner: "Salim", company: "Salim" });
     expect(truckFuelDetails({ ownerName: "Jane Owner", truckCompany: "BSH Logistics", status: "INACTIVE" })).toBeNull();
     expect(truckFuelDetails(registered)).toEqual({ owner: "Jane Owner", company: "BSH Logistics" });
+    expect(truckFuelDetails({ ownerCompany: "CARGOKING", status: "AVAILABLE" })).toEqual({ owner: "Cargoking Express Ltd", company: "Cargoking Express Ltd" });
+    expect(truckFuelDetails({ ownerOther: "Nexus Fleet", ownerCompany: "NEXUS", status: "AVAILABLE" })).toEqual({ owner: "Nexus Fleet", company: "Nexus Fleet" });
     expect(fleetOwnerFromCompany("Cargoking Express Limited")).toEqual({ ownerCompany: "CARGOKING", ownerOther: null });
     expect(fleetOwnerFromCompany("BSH Logistics")).toEqual({ ownerCompany: "OTHER", ownerOther: "BSH Logistics" });
   });
@@ -99,6 +101,51 @@ describe("fuel store registered truck rule", () => {
     expect(prisma.fuelRecord.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ truckId: "truck-1", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }),
     }));
+  });
+
+  it("ignores a posted owner and company and uses the registered truck, including a legacy fleet truck", async () => {
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue({
+      id: "truck-legacy",
+      registration: "KCG100C",
+      ownerName: null,
+      truckCompany: null,
+      ownerOther: null,
+      transporterName: "Cargoking Express Ltd",
+      ownerCompany: "CARGOKING",
+      status: "AVAILABLE",
+    } as never);
+    vi.mocked(prisma.fuelRecord.create).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: "fuel-legacy",
+      blNumber: "",
+      consignee: "",
+      ...data,
+    }) as never);
+    const saved = await createFuelRecord(pump, { ...fields, truckId: "truck-legacy", truckOwner: "Someone Else", truckCompany: "Other Co" }, new Date("2026-12-25T10:00:00+03:00"));
+    expect(saved.truckOwner).toBe("Cargoking Express Ltd");
+    expect(saved.truckCompany).toBe("Cargoking Express Ltd");
+  });
+
+  it("keeps the registered owner when Admin edits a fuel record with a different posted owner", async () => {
+    const admin = makePrincipal(["OWNER"], { id: "admin", name: "Admin" });
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue(registered as never);
+    vi.mocked(prisma.fuelRecord.findUnique).mockResolvedValue({
+      id: "fuel-1",
+      truckId: "truck-1",
+      pricePerLitre: 180,
+      givenBy: "Pump One",
+      containerPending: false,
+      cargoType: "CONTAINERIZED",
+    } as never);
+    vi.mocked(prisma.fuelRecord.update).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "fuel-1", blNumber: "", consignee: "", ...data }) as never);
+    const saved = await updateFuelRecord(admin, "fuel-1", {
+      ...fields,
+      truckId: "truck-1",
+      truckOwner: "Someone Else",
+      truckCompany: "Other Co",
+      givenBy: "Admin",
+    });
+    expect(saved.truckOwner).toBe("Jane Owner");
+    expect(saved.truckCompany).toBe("BSH Logistics");
   });
 
   it("rejects a Pump Attendant fueling the same container a second time", async () => {

@@ -91,6 +91,15 @@ export function TruckCleanupRow({
         ) : (
           <p className="muted">Fix the Field Loading owner on the loading record, or register this plate under one owner.</p>
         )}
+        {item.kind === "record-mismatch" && item.truckId && item.related[1] ? (
+          <form action="/api/transport/truck-cleanup" method="post">
+            <input type="hidden" name="action" value="align-record" />
+            <input type="hidden" name="id" value={item.truckId} />
+            <input type="hidden" name="source" value={item.related[0] || ""} />
+            <input type="hidden" name="recordId" value={item.related[1]} />
+            <button className="btn secondary tiny" type="submit">Use registered owner</button>
+          </form>
+        ) : null}
       </td>
     </tr>
   );

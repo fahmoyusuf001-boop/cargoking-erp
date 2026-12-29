@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 
-export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
+export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
   const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<{ id: string; plate: string } | null>(initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
+  const initialTruck = initial?.mode === "registered" ? trucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
+  const [picked, setPicked] = useState<{ id: string; plate: string; owner?: string; company?: string } | null>(initialTruck ? { id: initialTruck.id, plate: initialTruck.plate, owner: initialTruck.owner, company: initialTruck.company } : initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
   const matches = useMemo(() => {
     const key = plateKey(query);
     if (!key) return [];
@@ -26,7 +27,10 @@ export function TruckPick({ index, trucks, initial, hideOwner }: { index: number
           <input type="hidden" name={`truck_${index}`} value={picked?.plate || ""} />
           <input type="hidden" name={`truckId_${index}`} value={picked?.id || ""} />
           {picked ? (
-            <p>Selected <b>{picked.plate}</b> <button className="btn secondary tiny" type="button" onClick={() => { setPicked(null); setQuery(""); }}>Change</button></p>
+            <>
+              <p>Selected <b>{picked.plate}</b> <button className="btn secondary tiny" type="button" onClick={() => { setPicked(null); setQuery(""); }}>Change</button></p>
+              <p className="muted">Owner {picked.owner || "from the registered truck"}{picked.company ? ` · Company ${picked.company}` : ""}. This stays fixed unless Admin changes the truck.</p>
+            </>
           ) : (
             <>
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by plate" autoCapitalize="characters" aria-label="Search registered trucks by plate" />
@@ -34,7 +38,7 @@ export function TruckPick({ index, trucks, initial, hideOwner }: { index: number
                 matches.length ? (
                   <div className="row">
                     {matches.map((truck) => (
-                      <button key={truck.id} className="btn secondary tiny" type="button" onClick={() => { setPicked({ id: truck.id, plate: truck.plate }); setQuery(truck.plate); }}>
+                      <button key={truck.id} className="btn secondary tiny" type="button" onClick={() => { setPicked({ id: truck.id, plate: truck.plate, owner: truck.owner, company: truck.company }); setQuery(truck.plate); }}>
                         {truck.plate}{truck.label ? ` · ${truck.label}` : ""}
                       </button>
                     ))}
@@ -45,7 +49,7 @@ export function TruckPick({ index, trucks, initial, hideOwner }: { index: number
           )}
         </>
       ) : (
-        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} />
+        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} registeredPlates={trucks.map((truck) => truck.plate)} />
       )}
     </div>
   );
@@ -56,13 +60,14 @@ function plateMessage(value: string): string {
   return otherTruckPlateIssue(value) || "";
 }
 
-function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean }) {
+function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner, registeredPlates = [] }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean; registeredPlates?: string[] }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLInputElement>(null);
   const [plate, setPlate] = useState(initialPlate);
   const [owner, setOwner] = useState(initialOwner);
   const [tried, setTried] = useState(false);
-  const issue = plateMessage(plate);
+  const registeredHit = registeredPlates.some((item) => plateKey(item) === plateKey(plate) && plateKey(plate));
+  const issue = registeredHit ? "This plate is already a registered truck. Choose Registered truck." : plateMessage(plate);
   const ownerIssue = hideOwner ? "" : (owner.trim() ? twoNameIssue(owner, { required: true }) || "" : "");
   useEffect(() => {
     const input = inputRef.current;
@@ -71,7 +76,10 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
     const form = input.form;
     if (!form) return;
     const block = (event: Event) => {
-      const message = plateMessage(input.value);
+      const typed = input.value;
+      const message = registeredPlates.some((item) => plateKey(item) === plateKey(typed) && plateKey(typed))
+        ? "This plate is already a registered truck. Choose Registered truck."
+        : plateMessage(typed);
       const ownerMessage = hideOwner ? "" : (twoNameIssue(ownerRef.current?.value || owner, { required: true }) || "");
       if (!message && !ownerMessage) return;
       event.preventDefault();
@@ -88,7 +96,7 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
     };
     form.addEventListener("submit", block);
     return () => form.removeEventListener("submit", block);
-  }, [issue, hideOwner, owner]);
+  }, [issue, hideOwner, owner, registeredPlates]);
   const shown = issue && (tried || plate.trim()) ? issue : "";
   const shownOwner = ownerIssue && (tried || owner.trim()) ? ownerIssue : "";
   return (
@@ -104,7 +112,9 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
           aria-describedby={shown ? `truck-plate-${index}` : undefined}
           onChange={(event) => {
             setPlate(event.target.value);
-            event.target.setCustomValidity(plateMessage(event.target.value));
+            const typed = event.target.value;
+            const registered = registeredPlates.some((item) => plateKey(item) === plateKey(typed) && plateKey(typed));
+            event.target.setCustomValidity(registered ? "This plate is already a registered truck. Choose Registered truck." : plateMessage(typed));
           }}
           onInvalid={() => setTried(true)}
         />

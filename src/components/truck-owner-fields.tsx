@@ -187,6 +187,10 @@ export function TruckRegistryEdit({
         {companies.map((row) => <option key={row.id}>{row.name}</option>)}
       </select>
       <button className="btn secondary tiny" type="submit">Save</button>
+      <label className="tick">
+        <input type="checkbox" name="syncHistory" value="yes" />
+        <span>Also update past fuel and Field Loading records that still show this truck&apos;s previous owner or company</span>
+      </label>
       {issue ? <p className="flash bad" role="alert">{issue}</p> : null}
     </form>
   );

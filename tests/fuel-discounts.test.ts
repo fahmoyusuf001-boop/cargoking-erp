@@ -7,7 +7,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => []),
     epraFuelPrice: { findFirst: vi.fn(), create: vi.fn() },
-    fuelCompany: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 1), createMany: vi.fn() },
+    fuelCompany: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 1), createMany: vi.fn(), deleteMany: vi.fn(async () => ({ count: 0 })) },
     fuelCompanyDiscount: { findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     fuelRecord: { findMany: vi.fn(async () => []), update: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     trip: { findMany: vi.fn(), update: vi.fn() },
