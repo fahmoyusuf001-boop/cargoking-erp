@@ -13,12 +13,16 @@ import {
   discountRateNote,
   discountedPumpPrice,
   fuelConsumptionAnalytics,
+  fuelDailyTotals,
+  fuelDateRangeError,
   fuelMonthLabel,
   fuelMonthSummary,
   fuelCargoLabel,
+  fuelRangePreset,
   fuelTotal,
   groupFuelByCompany,
   searchFuelRecords,
+  type FuelRangePreset,
   truckPlateKey,
   TRUCK_NOT_REGISTERED_NOTICE,
   ADMIN_RECORD_OVERRIDE,
@@ -55,6 +59,7 @@ export function FuelRecords({
   givenBy,
   canCreate,
   canManage,
+  canSeeProfit,
   fuelOnly,
 }: {
   records: FuelRecordView[];
@@ -72,6 +77,7 @@ export function FuelRecords({
   givenBy: string;
   canCreate: boolean;
   canManage: boolean;
+  canSeeProfit: boolean;
   fuelOnly: boolean;
 }) {
   const router = useRouter();
@@ -207,10 +213,11 @@ export function FuelRecords({
 
   async function savePrice(confirmSame: boolean, priceValue: string, buyingPrice: string) {
     setError("");
+    const payload = confirmSame ? { confirmSame: "1" } : { pricePerLitre: priceValue };
     const response = await fetch("/api/fuel/price", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(confirmSame ? { confirmSame: "1", buyingPricePerLitre: buyingPrice } : { pricePerLitre: priceValue, buyingPricePerLitre: buyingPrice }),
+      body: JSON.stringify(canSeeProfit ? { ...payload, buyingPricePerLitre: buyingPrice } : payload),
     });
     const body = await response.json() as { error?: string };
     if (!response.ok) { setError(body.error || "Could not save the price"); return; }
@@ -285,9 +292,15 @@ export function FuelRecords({
         .fuel-combo li button, .fuel-combo li span { display: block; width: 100%; text-align: left; min-height: 48px; padding: 10px 12px; border: 0; background: white; font: inherit; }
         .fuel-combo li button:hover, .fuel-combo li button:focus { background: #eef4fa; }
         .fuel-combo li span { color: #8a3b12; }
+        .fuel-daily-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+        .fuel-daily-presets .btn { min-height: 44px; }
+        .fuel-daily-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .fuel-desk .fuel-daily-scroll table, .fuel-daily-scroll table { min-width: 0; width: 100%; }
+        .fuel-daily-scroll tfoot td { font-weight: 750; background: #f3f8fd; }
         @media (max-width: 430px) {
           .fuel-head img { width: 52px; height: 52px; }
           .fuel-desk label.field input, .fuel-desk label.field select { min-height: 48px; font-size: 16px; }
+          .fuel-daily-presets .btn { flex: 1 1 calc(50% - 8px); justify-content: center; }
         }
       `}</style>
       {error ? <p className="flash bad">{error}</p> : null}
@@ -305,7 +318,7 @@ export function FuelRecords({
       {!priceActive ? <p className="flash bad">{EPRA_PRICE_EXPIRED}</p> : null}
       {priceActive && discountReviewLocked ? <p className="flash bad" role="alert">{DISCOUNT_REVIEW_LOCK}</p> : null}
       {canManage && discountReviewNeeded ? <p className="flash bad" role="alert">{DISCOUNT_REVIEW_ALERT}</p> : null}
-      {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} onSave={savePrice} /> : null}
+      {canManage ? <AdminPrice price={price} cycleStart={cycleStart} active={priceActive} canSeeProfit={canSeeProfit} onSave={savePrice} /> : null}
       {canManage ? <CompanyDiscounts companies={companies} discounts={discounts} reviewNeeded={discountReviewNeeded} onSaved={() => router.refresh()} onError={setError} /> : null}
       {canRegister ? <p className="muted"><Link href="/transport">Manage trucks in Register new truck</Link></p> : null}
       {!fuelOnly ? (
@@ -323,7 +336,8 @@ export function FuelRecords({
             <label><input type="checkbox" checked={allMonths || searching} onChange={(event) => setAllMonths(event.target.checked)} disabled={searching} /> All Months</label>
           </form>
           <p className="muted">{searching ? "Search totals include every matching month." : allMonths ? "All months" : fuelMonthLabel(month)}</p>
-          {analytics && !searching ? <FuelAnalytics analytics={analytics} /> : null}
+          {analytics && !searching ? <FuelAnalytics analytics={analytics} canSeeProfit={canSeeProfit} /> : null}
+          {canManage ? <DailyFuelTotals records={records} today={today} canSeeProfit={canSeeProfit} /> : null}
         </>
       ) : null}
       {canCreate ? (
@@ -500,18 +514,29 @@ export function FuelRecords({
   );
 }
 
-function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsumptionAnalytics> }) {
+function profitNote(profit: number | null | undefined, margin: number | null | undefined, unpricedLitres = 0, incomplete = false): string {
+  if (profit == null && unpricedLitres > 0) return ` ${unpricedLitres.toLocaleString("en-KE")} L have no buying price, so profit cannot be calculated.`;
+  if (profit == null) return " Set the buying price to see profit.";
+  const made = ` Estimated net profit KES ${profit.toLocaleString("en-KE")}. Avg net margin KES ${margin?.toLocaleString("en-KE")}/L.`;
+  if (incomplete || unpricedLitres > 0) return `${made} ${unpricedLitres.toLocaleString("en-KE")} L have no buying price, so profit is incomplete.`;
+  return made;
+}
+
+function FuelAnalytics({ analytics, canSeeProfit }: { analytics: ReturnType<typeof fuelConsumptionAnalytics>; canSeeProfit: boolean }) {
   return (
     <section className="section">
       <h2>Fuel consumption</h2>
       <p>
         {analytics.peakDay ? `Peak day ${analytics.peakDay.date.split("-").reverse().join("/")} · ${analytics.peakDay.litres.toLocaleString("en-KE")} L. ` : "No fuel recorded this month. "}
         Month daily average {analytics.dailyAverage.toLocaleString("en-KE")} L/day.
-        {analytics.profit != null ? ` Discounts given KES ${analytics.discountsGiven.toLocaleString("en-KE")}. Estimated net profit KES ${analytics.profit.toLocaleString("en-KE")}. Avg net margin KES ${analytics.margin?.toLocaleString("en-KE")}/L.` : " Set the buying price to see profit."}
+        {` Discounts given KES ${analytics.discountsGiven.toLocaleString("en-KE")}.`}
+        {canSeeProfit ? profitNote(analytics.profit, analytics.margin, analytics.unpricedLitres, analytics.profitIncomplete) : ""}
       </p>
+      <p className="muted">Top-up litres count on the day they were given.</p>
       <h3>Weekly breakdown</h3>
+      <div className="table-scroll fuel-daily-scroll">
       <table>
-        <thead><tr><th>Week</th><th>Fuelings</th><th>Total Litres</th><th>Avg Litres/Day</th><th>Total Spend (KES)</th><th>Discounts (KES)</th><th>Net Profit (KES)</th><th>Margin (KES/L)</th><th></th></tr></thead>
+        <thead><tr><th>Week</th><th>Fuelings</th><th>Total Litres</th><th>Avg Litres/Day</th><th>Total Spend (KES)</th><th>Discounts (KES)</th>{canSeeProfit ? <><th>Net Profit (KES)</th><th>Margin (KES/L)</th></> : null}<th></th></tr></thead>
         <tbody>
           {analytics.weeks.map((week) => (
             <tr key={week.week}>
@@ -521,8 +546,7 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
               <td>{week.avgLitresPerDay.toLocaleString("en-KE")}</td>
               <td>{week.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
               <td>{week.discountsGiven.toLocaleString("en-KE")}</td>
-              <td>{week.profit == null ? "—" : week.profit.toLocaleString("en-KE")}</td>
-              <td>{week.margin == null ? "—" : week.margin.toLocaleString("en-KE")}</td>
+              {canSeeProfit ? <><td>{week.profit == null ? "—" : week.profit.toLocaleString("en-KE")}{week.profitIncomplete ? " *" : ""}</td><td>{week.margin == null ? "—" : week.margin.toLocaleString("en-KE")}</td></> : null}
               <td style={{ minWidth: 120 }}>
                 <div className="fuel-bar" aria-hidden="true"><span style={{ width: `${analytics.maxWeekLitres ? Math.round((week.litres / analytics.maxWeekLitres) * 100) : 0}%` }} /></div>
               </td>
@@ -530,9 +554,11 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
           ))}
         </tbody>
       </table>
+      </div>
       <h3>By company</h3>
+      <div className="table-scroll fuel-daily-scroll">
       <table>
-        <thead><tr><th>Truck Company</th><th>Total Litres</th><th>Share</th><th>Fuelings</th><th>Total Spend (KES)</th><th>Discounts (KES)</th><th>Net Profit (KES)</th><th>Margin (KES/L)</th><th>Weekly litres</th></tr></thead>
+        <thead><tr><th>Truck Company</th><th>Total Litres</th><th>Share</th><th>Fuelings</th><th>Total Spend (KES)</th><th>Discounts (KES)</th>{canSeeProfit ? <><th>Net Profit (KES)</th><th>Margin (KES/L)</th></> : null}<th>Weekly litres</th></tr></thead>
         <tbody>
           {analytics.companies.map((company) => (
             <tr key={company.company}>
@@ -542,19 +568,113 @@ function FuelAnalytics({ analytics }: { analytics: ReturnType<typeof fuelConsump
               <td>{company.fuelings}</td>
               <td>{company.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
               <td>{company.discountsGiven.toLocaleString("en-KE")}</td>
-              <td>{company.profit == null ? "—" : company.profit.toLocaleString("en-KE")}</td>
-              <td>{company.margin == null ? "—" : company.margin.toLocaleString("en-KE")}</td>
+              {canSeeProfit ? <><td>{company.profit == null ? "—" : company.profit.toLocaleString("en-KE")}{company.profitIncomplete ? " *" : ""}</td><td>{company.margin == null ? "—" : company.margin.toLocaleString("en-KE")}</td></> : null}
               <td>{company.weeks.map((week) => `W${week.week} ${week.litres}`).join(" · ")}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
       {!analytics.companies.length ? <p className="muted">No company fuel for this month.</p> : null}
     </section>
   );
 }
 
-function AdminPrice({ price, cycleStart, active, onSave }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; onSave: (confirmSame: boolean, price: string, buyingPrice: string) => void }) {
+function DailyFuelTotals({ records, today, canSeeProfit }: { records: FuelRecordView[]; today: string; canSeeProfit: boolean }) {
+  const initial = fuelRangePreset("last-7", today);
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const [preset, setPreset] = useState<FuelRangePreset | "">("last-7");
+  const rangeError = fuelDateRangeError(from, to);
+  const report = useMemo(() => fuelDailyTotals(records, from, to, canSeeProfit), [records, from, to, canSeeProfit]);
+  const presets: { id: FuelRangePreset; label: string }[] = [
+    { id: "today", label: "Today" },
+    { id: "yesterday", label: "Yesterday" },
+    { id: "this-week", label: "This week (Mon–Sun)" },
+    { id: "last-7", label: "Last 7 days" },
+    { id: "this-month", label: "This month" },
+  ];
+
+  function applyPreset(id: FuelRangePreset) {
+    const next = fuelRangePreset(id, today);
+    setPreset(id);
+    setFrom(next.from);
+    setTo(next.to);
+  }
+
+  return (
+    <section className="section">
+      <h2>Daily fuel totals</h2>
+      <p className="muted">Litres sold each day. Top-up fuel counts on the day it was given.</p>
+      <form className="row" onSubmit={(event) => event.preventDefault()}>
+        <label className="field">From
+          <input type="date" value={from} onChange={(event) => { setPreset(""); setFrom(event.target.value); }} />
+        </label>
+        <label className="field">To
+          <input type="date" value={to} onChange={(event) => { setPreset(""); setTo(event.target.value); }} />
+        </label>
+      </form>
+      <div className="fuel-daily-presets">
+        {presets.map((item) => (
+          <button key={item.id} className={preset === item.id ? "btn" : "btn secondary"} type="button" onClick={() => applyPreset(item.id)}>{item.label}</button>
+        ))}
+      </div>
+      {rangeError ? <p className="flash bad" role="alert">{rangeError}</p> : null}
+      {!rangeError ? (
+        <>
+          <div className="fuel-summary">
+            <div><span className="muted">Fuelings</span><b>{report.totals.fuelings}</b></div>
+            <div><span className="muted">Total Litres</span><b>{report.totals.litres.toLocaleString("en-KE")}</b></div>
+            <div><span className="muted">Total Value (KES)</span><b>{report.totals.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</b></div>
+            {canSeeProfit ? <div><span className="muted">Fuel Profit (KES)</span><b>{report.totals.profit == null ? "—" : report.totals.profit.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</b></div> : null}
+            {canSeeProfit ? <div><span className="muted">Margin (KES/L)</span><b>{report.totals.margin == null ? "—" : report.totals.margin.toLocaleString("en-KE")}</b></div> : null}
+          </div>
+          {canSeeProfit && (report.totals.profitIncomplete || (report.totals.unpricedLitres || 0) > 0) ? (
+            <p className="flash bad" role="status">{(report.totals.unpricedLitres || 0).toLocaleString("en-KE")} L in this range have no buying price, so profit is incomplete.</p>
+          ) : null}
+          <div className="fuel-daily-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Fuelings</th>
+                  <th>Total Litres</th>
+                  <th>Total Value (KES)</th>
+                  {canSeeProfit ? <th>Profit (KES)</th> : null}
+                  {canSeeProfit ? <th>Margin (KES/L)</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {report.days.map((day) => (
+                  <tr key={day.date}>
+                    <td>{day.label}</td>
+                    <td>{day.fuelings}</td>
+                    <td>{day.litres.toLocaleString("en-KE")}</td>
+                    <td>{day.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+                    {canSeeProfit ? <td>{day.profit == null ? "—" : day.profit.toLocaleString("en-KE", { minimumFractionDigits: 2 })}{day.profitIncomplete ? " *" : ""}</td> : null}
+                    {canSeeProfit ? <td>{day.margin == null ? "—" : day.margin.toLocaleString("en-KE")}</td> : null}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td>{report.totals.fuelings}</td>
+                  <td>{report.totals.litres.toLocaleString("en-KE")}</td>
+                  <td>{report.totals.spend.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td>
+                  {canSeeProfit ? <td>{report.totals.profit == null ? "—" : report.totals.profit.toLocaleString("en-KE", { minimumFractionDigits: 2 })}</td> : null}
+                  {canSeeProfit ? <td>{report.totals.margin == null ? "—" : report.totals.margin.toLocaleString("en-KE")}</td> : null}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function AdminPrice({ price, cycleStart, active, canSeeProfit, onSave }: { price: EpraPriceRow | null; cycleStart: string; active: boolean; canSeeProfit: boolean; onSave: (confirmSame: boolean, price: string, buyingPrice: string) => void }) {
   const [value, setValue] = useState(price ? String(price.pricePerLitre) : "");
   const [buying, setBuying] = useState(price?.buyingPricePerLitre ? String(price.buyingPricePerLitre) : "");
   return (
@@ -563,7 +683,7 @@ function AdminPrice({ price, cycleStart, active, onSave }: { price: EpraPriceRow
       <p>Cycle started {cycleStart.split("-").reverse().join("/")}. {active ? "This cycle is confirmed." : "Confirm or update the price before new fuel can be recorded."}</p>
       <div className="row">
         <label className="field">Price per Litre (KES)<input value={value} onChange={(event) => setValue(event.target.value)} /></label>
-        <label className="field">Buying Price per Litre (KES)<input value={buying} onChange={(event) => setBuying(event.target.value)} /></label>
+        {canSeeProfit ? <label className="field">Buying Price per Litre (KES)<input value={buying} onChange={(event) => setBuying(event.target.value)} /></label> : null}
         <button className="btn" type="button" onClick={() => onSave(false, value, buying)}>Save price</button>
         <button className="btn secondary" type="button" onClick={() => onSave(true, value, buying)} disabled={!price}>Confirm same price for this cycle</button>
       </div>

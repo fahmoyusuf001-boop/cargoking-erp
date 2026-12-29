@@ -1,4 +1,4 @@
-import { nairobiToday } from "@/lib/dates";
+import { addDays, nairobiToday } from "@/lib/dates";
 import { canonicalOwnerCompanyName, discountNameKey, normaliseContainer } from "@/lib/transport";
 
 export const EPRA_PRICE_EXPIRED = "Pump price expired — please follow up with Admin to update the latest EPRA price.";
@@ -277,41 +277,318 @@ export function fuelMonthWeeks(monthKey: string) {
     });
 }
 
+function roundFuel(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function isoDateOk(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/** Africa/Nairobi calendar date of a top-up. Missing or invalid timestamps fall back to fuelingDate. */
+export function additionalFuelIssueDate(row: Pick<FuelRecordView, "fuelingDate" | "additionalIssuedAt">): string {
+  const raw = (row.additionalIssuedAt || "").trim();
+  if (!raw) return row.fuelingDate;
+  if (isoDateOk(raw)) return raw;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return row.fuelingDate;
+  return nairobiToday(parsed) || row.fuelingDate;
+}
+
+export type FuelIssueSlice = {
+  recordId: string;
+  date: string;
+  litres: number;
+  cost: number;
+  kind: "initial" | "additional";
+  truckCompany: string;
+  discountPerLitre: number;
+  buyingPricePerLitre: number | null;
+  pricePerLitre: number;
+};
+
+/**
+ * Split a fuel record into the litres/value issued on fuelingDate and any later top-up.
+ * Live data stores litres = initialLitres + additionalLitres and totalCost includes additionalTotalCost.
+ * After admin edits or missing fields, the two parts still add up exactly to the record totals.
+ */
+export function fuelIssueSlices(row: FuelRecordView): FuelIssueSlice[] {
+  const additionalRaw = Number(row.additionalLitres || 0);
+  const buying = row.buyingPricePerLitre == null || !(Number(row.buyingPricePerLitre) > 0) ? null : Number(row.buyingPricePerLitre);
+  const base = {
+    recordId: row.id,
+    truckCompany: row.truckCompany,
+    discountPerLitre: row.discountPerLitre || 0,
+    buyingPricePerLitre: buying,
+  };
+  if (!(additionalRaw > 0)) {
+    return [{ ...base, date: row.fuelingDate, litres: row.litres, cost: row.totalCost, kind: "initial", pricePerLitre: row.pricePerLitre }];
+  }
+  let additionalLitres = additionalRaw;
+  if (additionalLitres > row.litres) additionalLitres = row.litres;
+  additionalLitres = roundFuel(additionalLitres);
+  const initialLitres = roundFuel(row.litres - additionalLitres);
+  let additionalCost = Number(row.additionalTotalCost || 0);
+  if (!(additionalCost > 0) && additionalLitres > 0) {
+    additionalCost = fuelTotal(additionalLitres, Number(row.additionalPricePerLitre || row.pricePerLitre));
+  }
+  if (additionalCost > row.totalCost) additionalCost = row.totalCost;
+  additionalCost = roundFuel(additionalCost);
+  const initialCost = roundFuel(row.totalCost - additionalCost);
+  const additionalDate = additionalFuelIssueDate(row);
+  const additionalPrice = Number(row.additionalPricePerLitre || row.pricePerLitre);
+  const slices: FuelIssueSlice[] = [];
+  if (initialLitres > 0 || additionalLitres === 0) {
+    slices.push({ ...base, date: row.fuelingDate, litres: initialLitres, cost: initialCost, kind: "initial", pricePerLitre: row.pricePerLitre });
+  } else if (initialCost !== 0) {
+    slices.push({ ...base, date: row.fuelingDate, litres: 0, cost: initialCost, kind: "initial", pricePerLitre: row.pricePerLitre });
+  }
+  if (additionalLitres > 0 || additionalCost !== 0) {
+    slices.push({ ...base, date: additionalDate, litres: additionalLitres, cost: additionalCost, kind: "additional", pricePerLitre: additionalPrice });
+  }
+  const litreSum = roundFuel(slices.reduce((sum, slice) => sum + slice.litres, 0));
+  const costSum = roundFuel(slices.reduce((sum, slice) => sum + slice.cost, 0));
+  if (litreSum !== roundFuel(row.litres) || costSum !== roundFuel(row.totalCost)) {
+    return [{ ...base, date: row.fuelingDate, litres: row.litres, cost: row.totalCost, kind: "initial", pricePerLitre: row.pricePerLitre }];
+  }
+  return slices;
+}
+
+export function fuelSlicesReconcile(row: FuelRecordView): boolean {
+  const slices = fuelIssueSlices(row);
+  const litres = roundFuel(slices.reduce((sum, slice) => sum + slice.litres, 0));
+  const cost = roundFuel(slices.reduce((sum, slice) => sum + slice.cost, 0));
+  return litres === roundFuel(row.litres) && cost === roundFuel(row.totalCost);
+}
+
+function sliceSummary(slices: FuelIssueSlice[]) {
+  return {
+    fuelings: new Set(slices.map((slice) => slice.recordId)).size,
+    litres: roundFuel(slices.reduce((sum, slice) => sum + slice.litres, 0)),
+    spend: roundFuel(slices.reduce((sum, slice) => sum + slice.cost, 0)),
+  };
+}
+
+function slicesInMonth(records: FuelRecordView[], monthKey: string): FuelIssueSlice[] {
+  const slices = records.flatMap(fuelIssueSlices);
+  if (monthKey === "all") return slices;
+  return slices.filter((slice) => slice.date.slice(0, 7) === monthKey);
+}
+
+export function fuelDayLabel(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return iso;
+  const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day)));
+  return `${weekday} ${displayDay(iso)}`;
+}
+
+export function fuelEachDay(from: string, to: string): string[] {
+  if (!isoDateOk(from) || !isoDateOk(to) || from > to) return [];
+  const days: string[] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+export const FUEL_RANGE_INVALID = "From date must be on or before To date.";
+export const FUEL_RANGE_REQUIRED = "Choose a From date and a To date.";
+
+export type FuelRangePreset = "today" | "yesterday" | "this-week" | "last-7" | "this-month";
+
+export function fuelRangePreset(preset: FuelRangePreset, today = nairobiToday()): { from: string; to: string } {
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "yesterday") {
+    const day = addDays(today, -1);
+    return { from: day, to: day };
+  }
+  if (preset === "this-week") {
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+    const from = addDays(today, mondayOffset);
+    return { from, to: addDays(from, 6) };
+  }
+  if (preset === "this-month") return { from: `${today.slice(0, 7)}-01`, to: today };
+  return { from: addDays(today, -6), to: today };
+}
+
+export function fuelDateRangeError(from: string, to: string): string | null {
+  if (!isoDateOk(from) || !isoDateOk(to)) return FUEL_RANGE_REQUIRED;
+  if (from > to) return FUEL_RANGE_INVALID;
+  return null;
+}
+
+export type FuelProfitFigures = {
+  discountsGiven: number;
+  profit: number | null;
+  margin: number | null;
+  pricedLitres: number;
+  unpricedLitres: number;
+  profitIncomplete: boolean;
+};
+
+export function fuelProfitFromSlices(slices: FuelIssueSlice[]): FuelProfitFigures {
+  const discountsGiven = roundFuel(slices.reduce((sum, slice) => sum + slice.litres * (slice.discountPerLitre || 0), 0));
+  const priced = slices.filter((slice) => slice.buyingPricePerLitre != null && slice.buyingPricePerLitre > 0);
+  const pricedLitres = roundFuel(priced.reduce((sum, slice) => sum + slice.litres, 0));
+  const unpricedLitres = roundFuel(slices.reduce((sum, slice) => sum + slice.litres, 0) - pricedLitres);
+  if (!priced.length) {
+    return { discountsGiven, profit: null, margin: null, pricedLitres: 0, unpricedLitres, profitIncomplete: unpricedLitres > 0 };
+  }
+  const profit = roundFuel(priced.reduce((sum, slice) => sum + (slice.cost - Number(slice.buyingPricePerLitre) * slice.litres), 0));
+  return {
+    discountsGiven,
+    profit,
+    margin: pricedLitres ? roundFuel(profit / pricedLitres) : null,
+    pricedLitres,
+    unpricedLitres,
+    profitIncomplete: unpricedLitres > 0,
+  };
+}
+
+export function fuelProfit(records: FuelRecordView[]): FuelProfitFigures {
+  return fuelProfitFromSlices(records.flatMap(fuelIssueSlices));
+}
+
+export type FuelDailyRow = {
+  date: string;
+  label: string;
+  fuelings: number;
+  litres: number;
+  spend: number;
+  profit?: number | null;
+  margin?: number | null;
+  unpricedLitres?: number;
+  profitIncomplete?: boolean;
+};
+
+export type FuelDailyTotals = {
+  from: string;
+  to: string;
+  error: string | null;
+  days: FuelDailyRow[];
+  totals: {
+    fuelings: number;
+    litres: number;
+    spend: number;
+    profit?: number | null;
+    margin?: number | null;
+    unpricedLitres?: number;
+    profitIncomplete?: boolean;
+    pricedLitres?: number;
+  };
+};
+
+export function fuelDailyTotals(records: FuelRecordView[], from: string, to: string, includeProfit = false): FuelDailyTotals {
+  const error = fuelDateRangeError(from, to);
+  if (error) {
+    return { from, to, error, days: [], totals: { fuelings: 0, litres: 0, spend: 0 } };
+  }
+  const slices = records.flatMap(fuelIssueSlices).filter((slice) => slice.date >= from && slice.date <= to);
+  const byDay = new Map<string, FuelIssueSlice[]>();
+  for (const slice of slices) {
+    const list = byDay.get(slice.date) ?? [];
+    list.push(slice);
+    byDay.set(slice.date, list);
+  }
+  const days = fuelEachDay(from, to).reverse().map((date) => {
+    const daySlices = byDay.get(date) ?? [];
+    const summary = sliceSummary(daySlices);
+    const row: FuelDailyRow = { date, label: fuelDayLabel(date), fuelings: summary.fuelings, litres: summary.litres, spend: summary.spend };
+    if (includeProfit) {
+      const profit = fuelProfitFromSlices(daySlices);
+      row.profit = profit.profit;
+      row.margin = profit.margin;
+      row.unpricedLitres = profit.unpricedLitres;
+      row.profitIncomplete = profit.profitIncomplete;
+    }
+    return row;
+  });
+  const range = sliceSummary(slices);
+  const totals: FuelDailyTotals["totals"] = {
+    fuelings: days.reduce((sum, day) => sum + day.fuelings, 0),
+    litres: range.litres,
+    spend: range.spend,
+  };
+  if (includeProfit) {
+    const profit = fuelProfitFromSlices(slices);
+    totals.profit = profit.profit;
+    totals.margin = profit.margin;
+    totals.unpricedLitres = profit.unpricedLitres;
+    totals.profitIncomplete = profit.profitIncomplete;
+    totals.pricedLitres = profit.pricedLitres;
+  }
+  return { from, to, error: null, days, totals };
+}
+
+export function stripFuelProfitFields<T extends Record<string, unknown>>(row: T): Omit<T, "profit" | "margin" | "unpricedLitres" | "profitIncomplete" | "pricedLitres" | "buyingPricePerLitre"> {
+  const { profit: _profit, margin: _margin, unpricedLitres: _unpriced, profitIncomplete: _incomplete, pricedLitres: _priced, buyingPricePerLitre: _buying, ...rest } = row;
+  return rest;
+}
+
+export function fuelAnalyticsForViewer(analytics: ReturnType<typeof fuelConsumptionAnalytics>, seeProfit: boolean) {
+  if (seeProfit) return analytics;
+  return {
+    ...stripFuelProfitFields(analytics as unknown as Record<string, unknown>),
+    weeks: analytics.weeks.map((week) => stripFuelProfitFields(week as unknown as Record<string, unknown>)),
+    companies: analytics.companies.map((company) => stripFuelProfitFields(company as unknown as Record<string, unknown>)),
+  };
+}
+
+export function fuelDailyTotalsForViewer(report: FuelDailyTotals, seeProfit: boolean): FuelDailyTotals {
+  if (seeProfit) return report;
+  return {
+    ...report,
+    days: report.days.map((day) => stripFuelProfitFields(day as unknown as Record<string, unknown>) as FuelDailyRow),
+    totals: stripFuelProfitFields(report.totals as unknown as Record<string, unknown>) as FuelDailyTotals["totals"],
+  };
+}
+
 export function fuelConsumptionAnalytics(records: FuelRecordView[], monthKey: string) {
-  const scoped = recordsInMonth(records, monthKey);
+  const scoped = slicesInMonth(records, monthKey);
   const weeks = fuelMonthWeeks(monthKey).map((week) => {
-    const rows = scoped.filter((row) => row.fuelingDate >= week.start && row.fuelingDate <= week.end);
-    const summary = fuelMonthSummary(rows);
+    const rows = scoped.filter((slice) => slice.date >= week.start && slice.date <= week.end);
+    const summary = sliceSummary(rows);
     return {
       ...week,
       fuelings: summary.fuelings,
       litres: summary.litres,
       avgLitresPerDay: Math.round((summary.litres / week.days) * 100) / 100,
       spend: summary.spend,
-      ...fuelProfit(rows),
+      ...fuelProfitFromSlices(rows),
     };
   });
   const byDay = new Map<string, number>();
-  for (const row of scoped) byDay.set(row.fuelingDate, Math.round(((byDay.get(row.fuelingDate) || 0) + row.litres) * 100) / 100);
+  for (const slice of scoped) byDay.set(slice.date, roundFuel((byDay.get(slice.date) || 0) + slice.litres));
   let peakDay: { date: string; litres: number } | null = null;
   for (const [date, litres] of byDay) {
     if (!peakDay || litres > peakDay.litres) peakDay = { date, litres };
   }
   const [year, month] = monthKey.split("-").map(Number);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const monthSummary = fuelMonthSummary(scoped);
-  const companies = groupFuelByCompany(scoped).map((group) => ({
-    company: group.company,
-    litres: group.litres,
-    share: monthSummary.litres ? Math.round((group.litres / monthSummary.litres) * 1000) / 10 : 0,
-    fuelings: group.fuelings,
-    spend: group.spend,
-    ...fuelProfit(group.rows),
-    weeks: weeks.map((week) => {
-      const litres = group.rows.filter((row) => row.fuelingDate >= week.start && row.fuelingDate <= week.end).reduce((sum, row) => sum + row.litres, 0);
-      return { week: week.week, litres: Math.round(litres * 100) / 100 };
-    }),
-  }));
+  const monthSummary = sliceSummary(scoped);
+  const companiesMap = new Map<string, FuelIssueSlice[]>();
+  for (const slice of scoped) {
+    const key = slice.truckCompany.trim() || "No company";
+    const list = companiesMap.get(key) ?? [];
+    list.push(slice);
+    companiesMap.set(key, list);
+  }
+  const companies = [...companiesMap.entries()]
+    .map(([company, rows]) => {
+      const summary = sliceSummary(rows);
+      return {
+        company,
+        litres: summary.litres,
+        share: monthSummary.litres ? Math.round((summary.litres / monthSummary.litres) * 1000) / 10 : 0,
+        fuelings: summary.fuelings,
+        spend: summary.spend,
+        ...fuelProfitFromSlices(rows),
+        weeks: weeks.map((week) => {
+          const litres = rows.filter((slice) => slice.date >= week.start && slice.date <= week.end).reduce((sum, slice) => sum + slice.litres, 0);
+          return { week: week.week, litres: roundFuel(litres) };
+        }),
+      };
+    })
+    .sort((a, b) => a.company.localeCompare(b.company));
   return {
     month: monthKey,
     weeks,
@@ -319,19 +596,10 @@ export function fuelConsumptionAnalytics(records: FuelRecordView[], monthKey: st
     dailyAverage: Math.round((monthSummary.litres / daysInMonth) * 100) / 100,
     litres: monthSummary.litres,
     spend: monthSummary.spend,
-    ...fuelProfit(scoped),
+    ...fuelProfitFromSlices(scoped),
     companies,
     maxWeekLitres: Math.max(0, ...weeks.map((week) => week.litres)),
   };
-}
-
-export function fuelProfit(records: FuelRecordView[]) {
-  const discountsGiven = Math.round(records.reduce((sum, row) => sum + row.litres * (row.discountPerLitre || 0), 0) * 100) / 100;
-  const priced = records.filter((row) => row.buyingPricePerLitre != null && Number(row.buyingPricePerLitre) > 0);
-  if (!priced.length) return { discountsGiven, profit: null as number | null, margin: null as number | null };
-  const litres = priced.reduce((sum, row) => sum + row.litres, 0);
-  const profit = Math.round(priced.reduce((sum, row) => sum + (row.pricePerLitre - Number(row.buyingPricePerLitre)) * row.litres, 0) * 100) / 100;
-  return { discountsGiven, profit, margin: litres ? Math.round((profit / litres) * 100) / 100 : null };
 }
 
 export function groupFuelByCompany(records: FuelRecordView[]) {

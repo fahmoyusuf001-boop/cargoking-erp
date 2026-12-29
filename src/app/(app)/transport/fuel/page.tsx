@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { FuelRecords } from "@/components/fuel-records";
 import { TransportTabs } from "@/components/transport-tabs";
-import { canCreateFuelRecord, canManageFuelRecords, canRegisterFuelTruck, canSeeFuelRecords, isFuelOnlyUser } from "@/lib/permissions";
+import { canCreateFuelRecord, canManageFuelRecords, canRegisterFuelTruck, canSeeFuelProfit, canSeeFuelRecords, isFuelOnlyUser } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fuelDeskData } from "@/server/fuel-store";
 
@@ -29,6 +29,7 @@ export default async function FuelRecordsPage() {
         givenBy={user.name}
         canCreate={canCreateFuelRecord(user)}
         canManage={canManageFuelRecords(user)}
+        canSeeProfit={canSeeFuelProfit(user)}
         fuelOnly={fuelOnly}
       />
     </>
