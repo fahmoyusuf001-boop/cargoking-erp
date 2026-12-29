@@ -33,7 +33,7 @@ import {
   type FuelRecordView,
 } from "@/lib/fuel-records";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
-import { canonicalOwnerCompanyName, ownerKey, storeOwnerName } from "@/lib/transport";
+import { canonicalOwnerCompanyName, discountNameKey, ownerKey, storeOwnerName } from "@/lib/transport";
 import { uniqueCompanyChoices } from "@/lib/owner-name";
 import { canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords } from "@/lib/permissions";
 import { TRUCK_NOT_REGISTERED } from "@/lib/fuel-records";
@@ -170,7 +170,7 @@ async function latestDiscount(companyName: string, cycleStart: string) {
     where: { cycleStart },
     orderBy: { approvedAt: "desc" },
   });
-  return rows.find((row) => ownerKey(row.companyName) === ownerKey(companyName)) || null;
+  return rows.find((row) => discountNameKey(row.companyName) === discountNameKey(companyName)) || null;
 }
 
 export async function approvedDiscount(companyName: string, cycleStart = epraCycleStart()): Promise<number> {
@@ -220,7 +220,7 @@ export async function fuelDeskData(user?: Principal) {
   ]);
   const latestByCompany = new Map<string, (typeof discounts)[number]>();
   for (const row of discounts) {
-    const key = `${row.cycleStart}|${ownerKey(row.companyName)}`;
+    const key = `${row.cycleStart}|${discountNameKey(row.companyName)}`;
     if (!latestByCompany.has(key)) latestByCompany.set(key, row);
   }
   const currentDiscounts = [...latestByCompany.values()].filter((row) => row.cycleStart === cycleStart);
@@ -235,7 +235,7 @@ export async function fuelDeskData(user?: Principal) {
     priceActive: epraPriceActive(price),
     cycleStart,
     companyRates: companies.map((row) => row.name).map((name) => {
-      const current = currentDiscounts.find((row) => ownerKey(row.companyName) === ownerKey(name) && row.reviewStatus === "APPROVED");
+      const current = currentDiscounts.find((row) => discountNameKey(row.companyName) === discountNameKey(name) && row.reviewStatus === "APPROVED");
       return { companyName: name, discountPerLitre: current?.discountPerLitre || 0 };
     }),
     discounts: admin ? [...latestByCompany.values()].map((row) => ({
@@ -313,14 +313,14 @@ async function assertCanIssueNewFuel(now = new Date()) {
 
 export async function approveCompanyDiscount(user: Principal, input: { companyName?: string; discountPerLitre?: string; approvedBy?: string }) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can approve company fuel discounts."), { status: 403 });
-  const companyName = storeOwnerName(input.companyName || "");
+  const companyName = canonicalOwnerCompanyName(input.companyName || "");
   const approvedBy = String(input.approvedBy || "").trim();
   const discount = Number(input.discountPerLitre);
   if (!companyName) throw Object.assign(new Error("Choose the truck company."), { status: 400 });
   if (!approvedBy) throw Object.assign(new Error("Approver Name is required."), { status: 400 });
   if (!Number.isInteger(discount) || discount < 0 || discount > 6) throw Object.assign(new Error("Discount must be 0, 1, 2, 3, 4, 5, or 6 KES per litre."), { status: 400 });
   const companies = await prisma.fuelCompany.findMany({ select: { id: true, name: true } });
-  const company = companies.find((row) => ownerKey(row.name) === ownerKey(companyName));
+  const company = companies.find((row) => discountNameKey(row.name) === discountNameKey(companyName));
   if (!company) throw Object.assign(new Error("Choose a truck company from the list."), { status: 400 });
   const price = await latestEpraPrice();
   if (!price || !epraPriceActive(price)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
@@ -341,7 +341,7 @@ export async function approveCompanyDiscount(user: Principal, input: { companyNa
 }
 
 async function repriceCurrentCycle(companyName: string, basePrice: number, discount: number, buyingPrice: number | null, cycleStart: string) {
-  const rows = await prisma.fuelRecord.findMany({ where: { truckCompany: companyName } });
+  const rows = (await prisma.fuelRecord.findMany()).filter((row) => discountNameKey(row.truckCompany) === discountNameKey(companyName));
   const touched = new Set<string>();
   for (const row of rows) {
     const additionalLitres = num(row.additionalLitres);

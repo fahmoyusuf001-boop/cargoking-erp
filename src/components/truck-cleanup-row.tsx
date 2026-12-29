@@ -17,8 +17,8 @@ export function TruckCleanupRow({
   trucks: { id: string; registration: string; owner: string }[];
   existingNames?: string[];
 }) {
-  const [owner, setOwner] = useState(item.ownerName || item.truckCompany);
-  const [company, setCompany] = useState(item.truckCompany || item.ownerName);
+  const [owner, setOwner] = useState((item.ownerName || item.truckCompany || "").toUpperCase());
+  const [company, setCompany] = useState((item.truckCompany || item.ownerName || "").toUpperCase());
   const [plate, setPlate] = useState(item.registration);
   const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
@@ -54,7 +54,8 @@ export function TruckCleanupRow({
               action="/api/transport/truck-cleanup"
               method="post"
               onSubmit={(event) => {
-                if (!issue && !similarNameBlocksSave(owner, existingNames, true, confirmSimilar)) return;
+                const unchanged = owner.trim().toUpperCase() === (item.ownerName || item.truckCompany || "").trim().toUpperCase();
+                if (!issue && (unchanged || !similarNameBlocksSave(owner, existingNames, true, confirmSimilar))) return;
                 event.preventDefault();
               }}
             >

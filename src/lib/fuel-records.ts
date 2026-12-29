@@ -1,5 +1,5 @@
 import { nairobiToday } from "@/lib/dates";
-import { canonicalOwnerCompanyName, normaliseContainer } from "@/lib/transport";
+import { canonicalOwnerCompanyName, discountNameKey, normaliseContainer } from "@/lib/transport";
 
 export const EPRA_PRICE_EXPIRED = "Pump price expired — please follow up with Admin to update the latest EPRA price.";
 export const DISCOUNT_REVIEW_LOCK = "Company discounts from the previous cycle still need Admin review — please follow up with Admin before issuing fuel.";
@@ -122,7 +122,8 @@ export function latestDiscountByCompany<T extends DiscountReviewRow>(rows: T[]):
   const latest = new Map<string, T>();
   const ordered = [...rows].sort((a, b) => approvedAtMs(b.approvedAt) - approvedAtMs(a.approvedAt));
   for (const row of ordered) {
-    if (!latest.has(row.companyName)) latest.set(row.companyName, row);
+    const key = discountNameKey(row.companyName);
+    if (!latest.has(key)) latest.set(key, row);
   }
   return [...latest.values()];
 }

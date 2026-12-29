@@ -5,7 +5,19 @@ import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
-export function TruckPick({ index, trucks, initial, hideOwner, existingNames = [], canConfirmSimilar = false }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean; existingNames?: string[]; canConfirmSimilar?: boolean }) {
+export function TruckPick({ index, trucks, initial, hideOwner, existingNames, canConfirmSimilar }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean; existingNames?: string[]; canConfirmSimilar?: boolean }) {
+  const [loadedNames, setLoadedNames] = useState<string[]>(existingNames || []);
+  const [loadedConfirm, setLoadedConfirm] = useState(Boolean(canConfirmSimilar));
+  useEffect(() => {
+    if (existingNames) return;
+    let active = true;
+    fetch("/api/transport/owner-names").then((response) => response.json()).then((body: { names?: string[]; canConfirmSimilar?: boolean }) => {
+      if (!active) return;
+      setLoadedNames(body.names || []);
+      setLoadedConfirm(Boolean(body.canConfirmSimilar));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [existingNames]);
   const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
   const [query, setQuery] = useState("");
   const initialTruck = initial?.mode === "registered" ? trucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
@@ -50,7 +62,7 @@ export function TruckPick({ index, trucks, initial, hideOwner, existingNames = [
           )}
         </>
       ) : (
-        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} registeredPlates={trucks.map((truck) => truck.plate)} existingNames={existingNames} canConfirmSimilar={canConfirmSimilar} />
+        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} registeredPlates={trucks.map((truck) => truck.plate)} existingNames={existingNames || loadedNames} canConfirmSimilar={canConfirmSimilar ?? loadedConfirm} />
       )}
     </div>
   );
@@ -65,7 +77,7 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
   const inputRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLInputElement>(null);
   const [plate, setPlate] = useState(initialPlate);
-  const [owner, setOwner] = useState(initialOwner);
+  const [owner, setOwner] = useState(initialOwner.toUpperCase());
   const [tried, setTried] = useState(false);
   const [confirmSimilar, setConfirmSimilar] = useState(false);
   const registeredHit = registeredPlates.some((item) => plateKey(item) === plateKey(plate) && plateKey(plate));

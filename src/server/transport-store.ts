@@ -206,7 +206,9 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
   });
   if (namesIssue) throw new OfficeError(namesIssue);
-  await guardSimilarOwnerNames(actor, [ownerName, truckCompany], text(input, "confirmSimilar") === "1", [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]);
+  const currentNames = [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""];
+  const changedNames = [ownerName, truckCompany].filter((name) => !currentNames.some((current) => ownerKey(current) === ownerKey(name)));
+  await guardSimilarOwnerNames(actor, changedNames, text(input, "confirmSimilar") === "1", currentNames);
   const nextPlate = text(input, "truckNumber") || text(input, "registration") || text(input, "plate");
   const plate = nextPlate ? normalizeTruckPlate(nextPlate) : truck.registration;
   if (nextPlate && !plate) throw new OfficeError("Truck Number is required");

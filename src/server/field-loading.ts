@@ -4,7 +4,7 @@ import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, 
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
-import { canonicalOwnerCompanyName, storeOwnerName, truckOwnerName } from "@/lib/transport";
+import { canonicalOwnerCompanyName, ownerKey, storeOwnerName, truckOwnerName } from "@/lib/transport";
 import { canonicalOwnerKey, conflictingOwnerMessage, fieldOwnerConflictIssue, findTruckByPlate, truckOwnerFieldsIssue } from "@/lib/truck-registry";
 import { registeredTruckIdentity } from "@/lib/truck-owner-lock";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
@@ -574,7 +574,7 @@ function truckLine(fields: Record<string, string>, index: string, containerNumbe
   return { containerNumber, plate: savedPlate, truckId, ownerName: "", ownerPhone: "", source: "REGISTERED" };
 }
 
-async function enforceFieldTruckOwners(lines: PlanLine[], excludeLineId?: string | null, actor?: Principal, confirmSimilar = false) {
+async function enforceFieldTruckOwners(lines: PlanLine[], excludeLineId?: string | null, actor?: Principal, confirmSimilar = false, previousOwner = "", skipSimilar = false) {
   const [fleet, fieldLoads] = await Promise.all([
     prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true, ownerCompany: true, ownerOther: true, transporterName: true, truckCompany: true } }),
     prisma.fieldLoadingTruck.findMany({ select: { id: true, plate: true, ownerName: true } }),
@@ -596,7 +596,9 @@ async function enforceFieldTruckOwners(lines: PlanLine[], excludeLineId?: string
       if (names) throw new OfficeError(names);
       if (actor) {
         const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");
-        await guardSimilarOwnerNames(actor, [line.ownerName], confirmSimilar);
+        if (!skipSimilar && (!previousOwner || ownerKey(previousOwner) !== ownerKey(line.ownerName))) {
+          await guardSimilarOwnerNames(actor, [line.ownerName], confirmSimilar, previousOwner ? [previousOwner] : []);
+        }
       }
     }
     const conflict = fieldOwnerConflictIssue(line.plate, line.ownerName, fieldLoads, excludeLineId);
@@ -944,7 +946,7 @@ export async function decideGateTruckChange(actor: Principal, fields: Record<str
       ownerPhone: request.requestedOwnerPhone,
       source: request.requestedSource,
     };
-    await enforceFieldTruckOwners([nextLine], request.lineId, actor, fields.confirmSimilar === "1");
+    await enforceFieldTruckOwners([nextLine], request.lineId, actor, true, request.requestedOwnerName, true);
     await prisma.fieldLoadingTruck.update({
       where: { id: request.lineId },
       data: {
@@ -1132,7 +1134,7 @@ export async function editFieldLoading(actor: Principal, fields: Record<string, 
       nextLine.ownerName = identity.owner || nextLine.ownerName;
     } else {
       if (!nextLine.ownerName.trim()) throw new OfficeError("Truck owner is required");
-      await enforceFieldTruckOwners([{ ...nextLine, containerNumber: line.containerNumber }], line.id, actor, fields.confirmSimilar === "1");
+      await enforceFieldTruckOwners([{ ...nextLine, containerNumber: line.containerNumber }], line.id, actor, fields.confirmSimilar === "1", line.ownerName);
     }
     await prisma.fieldLoadingTruck.update({
       where: { id: line.id },

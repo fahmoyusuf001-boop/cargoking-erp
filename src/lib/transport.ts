@@ -91,6 +91,15 @@ export function fleetOwnerFromCompany(company: string): { ownerCompany: OwnerCom
   return { ownerCompany: "OTHER", ownerOther: storeOwnerName(company) };
 }
 
+/** Discount rows match the canonical Cargoking name even when an older spelling is still stored. */
+export function discountNameKey(name: string | null | undefined): string {
+  const key = ownerKey(canonicalOwnerCompanyName(name) || name);
+  if (!key) return "";
+  if (key.includes("cargoking")) return "cargoking";
+  if (key === "nexus") return "nexus";
+  return key;
+}
+
 /** Case, spacing, and trivial punctuation do not make a different owner or company. */
 export function ownerKey(name: string | null | undefined): string {
   return storeOwnerName(name)

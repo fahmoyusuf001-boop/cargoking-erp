@@ -13,6 +13,7 @@ export type SimilarNameGroup = {
   names: string[];
   suggested: string;
   reasons: string[];
+  discounts?: { id: string; companyName: string; discountPerLitre: number; cycleStart: string }[];
 };
 
 function compactKey(name: string): string {
@@ -109,23 +110,47 @@ function pairReason(left: AlignNameStat, right: AlignNameStat): string | null {
   return null;
 }
 
+/** Tidy slash spacing and drop a repeated part such as SWALEH in SWALEH TRANSPORTERS/SWALEH. */
+export function tidyAlignedName(name: string): string {
+  const stored = canonicalOwnerCompanyName(name).replace(/\s*\/\s*/g, "/").replace(/\s+/g, " ").trim();
+  const parts = stored.split("/").map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return stored;
+  const kept = parts.filter((part) => !parts.some((other) => other !== part && ownerKey(other).startsWith(`${ownerKey(part)} `)));
+  return (kept.length ? kept : parts).join("/");
+}
+
+function shortenedOf(shortName: string, fullName: string): boolean {
+  const short = ownerKey(shortName);
+  const full = ownerKey(fullName);
+  if (!short || !full || short === full || short.includes(" ") || short.length >= full.length) return false;
+  if (full.startsWith(short)) return true;
+  return abbreviatedName(shortName, fullName);
+}
+
 export function suggestAlignedName(stats: AlignNameStat[]): string {
   if (stats.some((row) => fleetClass(row.name) === "CARGOKING")) return "CARGOKING EXPRESS LTD";
   if (stats.some((row) => fleetClass(row.name) === "NEXUS")) return "NEXUS";
   const ranked = [...stats].sort((left, right) => {
-    const leftName = canonicalOwnerCompanyName(left.name);
-    const rightName = canonicalOwnerCompanyName(right.name);
+    const leftName = tidyAlignedName(left.name);
+    const rightName = tidyAlignedName(right.name);
+    const leftFuller = shortenedOf(leftName, rightName) ? 1 : 0;
+    const rightFuller = shortenedOf(rightName, leftName) ? 1 : 0;
     const leftWords = ownerKey(leftName).split(" ").filter(Boolean).length;
     const rightWords = ownerKey(rightName).split(" ").filter(Boolean).length;
     const leftCombined = /[\/()]/.test(leftName) ? 1 : 0;
     const rightCombined = /[\/()]/.test(rightName) ? 1 : 0;
-    return rightWords - leftWords
+    return leftFuller - rightFuller
+      || rightWords - leftWords
       || leftCombined - rightCombined
       || right.uses - left.uses
       || rightName.length - leftName.length
       || leftName.localeCompare(rightName);
   });
-  return canonicalOwnerCompanyName(ranked[0]?.name || "");
+  return tidyAlignedName(ranked[0]?.name || "");
+}
+
+export function oneWordAlignedName(name: string): boolean {
+  return ownerKey(name).split(" ").filter(Boolean).length < 2;
 }
 
 export function buildSimilarNameGroups(stats: AlignNameStat[], dismissed: Iterable<string> = []): SimilarNameGroup[] {

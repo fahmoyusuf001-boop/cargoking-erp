@@ -22,8 +22,8 @@ export function TruckOwnerFields({
   ownerLabel?: string;
   companyLabel?: string;
 }) {
-  const [owner, setOwner] = useState(ownerDefault);
-  const [company, setCompany] = useState(companyDefault);
+  const [owner, setOwner] = useState(ownerDefault.toUpperCase());
+  const [company, setCompany] = useState(companyDefault.toUpperCase());
   const issue = useMemo(() => {
     if (!owner.trim() && !company.trim()) return "";
     const mapped = fleetOwnerFromCompany(company || owner);
@@ -78,8 +78,8 @@ export function TruckRegisterForm({
   companyDefault?: string;
 }) {
   const [plate, setPlate] = useState(plateDefault);
-  const [owner, setOwner] = useState(ownerDefault);
-  const [company, setCompany] = useState(companyDefault);
+  const [owner, setOwner] = useState(ownerDefault.toUpperCase());
+  const [company, setCompany] = useState(companyDefault.toUpperCase());
   const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
     if (!owner.trim() && !company.trim()) return "";
@@ -155,8 +155,8 @@ export function TruckRegistryEdit({
   existingNames?: string[];
   canConfirmSimilar?: boolean;
 }) {
-  const [owner, setOwner] = useState(ownerDefault);
-  const [company, setCompany] = useState(companyDefault);
+  const [owner, setOwner] = useState(ownerDefault.toUpperCase());
+  const [company, setCompany] = useState(companyDefault.toUpperCase());
   const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
     if (!owner.trim() && !company.trim()) return "";
@@ -175,7 +175,8 @@ export function TruckRegistryEdit({
       action="/api/transport/truck"
       method="post"
       onSubmit={(event) => {
-        if (!issue && !similarNameBlocksSave(owner, existingNames, canConfirmSimilar, confirmSimilar)) return;
+        const unchanged = owner.trim().toUpperCase() === ownerDefault.trim().toUpperCase();
+        if (!issue && (unchanged || !similarNameBlocksSave(owner, existingNames, canConfirmSimilar, confirmSimilar))) return;
         event.preventDefault();
       }}
     >
@@ -207,7 +208,7 @@ export function TruckRegistryEdit({
         <input type="checkbox" name="syncHistory" value="yes" defaultChecked />
         <span>Also update past fuel and Field Loading records that still show this truck&apos;s previous owner or company</span>
       </label>
-      <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />
+      {owner.trim().toUpperCase() === ownerDefault.trim().toUpperCase() ? null : <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />}
       {issue ? <p className="flash bad" role="alert">{issue}</p> : null}
     </form>
   );

@@ -30,7 +30,7 @@ import { rememberFuelCompany, resetFuelCompaniesMemo } from "@/server/fuel-store
 import { guardSimilarOwnerNames } from "@/server/similar-owner-name";
 import { findNearDuplicatePairs } from "@/lib/owner-name";
 import { buildSimilarNameGroups, type SimilarNameGroup } from "@/lib/owner-align";
-import { canonicalOwnerCompanyName, ownerKey, storeOwnerName } from "@/lib/transport";
+import { canonicalOwnerCompanyName, discountNameKey, ownerKey, storeOwnerName } from "@/lib/transport";
 import { OfficeError } from "@/server/office-store";
 
 function assertAdmin(actor: Principal) {
@@ -139,12 +139,13 @@ export async function listOwnerCompanyCleanup(): Promise<{
 }
 
 export async function listSimilarNameGroups(): Promise<SimilarNameGroup[]> {
-  const [trucks, companies, fuel, loads, dismissed] = await Promise.all([
+  const [trucks, companies, fuel, loads, dismissed, discounts] = await Promise.all([
     prisma.truck.findMany({ select: { ownerName: true, truckCompany: true, transporterName: true, ownerOther: true, ownerPhone: true } }),
     prisma.fuelCompany.findMany({ select: { name: true } }),
     prisma.fuelRecord.findMany({ select: { truckOwner: true, truckCompany: true } }),
     prisma.fieldLoadingTruck.findMany({ select: { ownerName: true } }),
     prisma.auditLog.findMany({ where: { entity: "OwnerNameDismiss" }, select: { entityId: true } }),
+    prisma.fuelCompanyDiscount.findMany({ where: { reviewStatus: "APPROVED" }, select: { id: true, companyName: true, discountPerLitre: true, cycleStart: true, approvedAt: true }, orderBy: { approvedAt: "desc" } }),
   ]);
   const stats = new Map<string, { name: string; uses: number; phones: string[] }>();
   const add = (name: string | null | undefined, phone?: string | null) => {
@@ -167,7 +168,20 @@ export async function listSimilarNameGroups(): Promise<SimilarNameGroup[]> {
     add(row.truckCompany);
   }
   for (const row of loads) add(row.ownerName);
-  return buildSimilarNameGroups([...stats.values()], dismissed.map((row) => row.entityId || "").filter(Boolean));
+  return buildSimilarNameGroups([...stats.values()], dismissed.map((row) => row.entityId || "").filter(Boolean)).map((group) => {
+    const keys = new Set(group.names.map((name) => ownerKey(name)));
+    const latest = new Map<string, { id: string; companyName: string; discountPerLitre: number; cycleStart: string }>();
+    for (const row of discounts) {
+      if (!keys.has(ownerKey(row.companyName)) && !group.names.some((name) => discountNameKey(name) === discountNameKey(row.companyName))) continue;
+      const key = `${row.cycleStart}|${discountNameKey(row.companyName)}`;
+      if (!latest.has(key)) latest.set(key, { id: row.id, companyName: row.companyName, discountPerLitre: row.discountPerLitre, cycleStart: row.cycleStart });
+    }
+    const rows = [...latest.values()];
+    const cycles = new Map<string, typeof rows>();
+    for (const row of rows) cycles.set(row.cycleStart, [...(cycles.get(row.cycleStart) || []), row]);
+    const clash = [...cycles.values()].some((items) => items.length > 1 && new Set(items.map((item) => item.discountPerLitre)).size > 1);
+    return clash ? { ...group, discounts: rows } : group;
+  });
 }
 
 function replacementMap(groups: { names: string[]; chosen: string }[]): Map<string, string> {
@@ -205,17 +219,23 @@ export async function applySimilarNameGroups(actor: Principal, input: Record<str
   const listed = await listSimilarNameGroups();
   const chosen = listed
     .filter((group) => text(input, `align_${group.key}`) === "1")
-    .map((group) => ({ names: group.names, chosen: text(input, `name_${group.key}`) || group.suggested }));
+    .map((group) => ({ key: group.key, names: group.names, chosen: text(input, `name_${group.key}`) || group.suggested, discounts: group.discounts }));
   if (!chosen.length) throw new OfficeError("Tick at least one group to align.");
   for (const group of chosen) {
     if (!group.chosen.trim()) throw new OfficeError("Each ticked group needs a name to keep.");
+    if (group.discounts && group.discounts.length > 1 && !text(input, `discountKeep_${group.key}`)) {
+      throw new OfficeError(`${group.names.join(" and ")} have different fuel discounts. Choose which discount to keep.`);
+    }
+    if (group.discounts && group.discounts.length > 1 && !group.discounts.some((row) => row.id === text(input, `discountKeep_${group.key}`))) {
+      throw new OfficeError("Choose one of the fuel discounts shown for that group.");
+    }
   }
   const map = replacementMap(chosen);
   const sources = await loadNameSources();
   const snapshot = {
-    trucks: [] as { id: string; before: Record<string, string | null> }[],
-    fuel: [] as { id: string; before: { truckOwner: string; truckCompany: string } }[],
-    fieldLoads: [] as { id: string; before: string }[],
+    trucks: [] as { id: string; before: Record<string, string | null>; after: Record<string, string | null> }[],
+    fuel: [] as { id: string; before: { truckOwner: string; truckCompany: string }; after: { truckOwner: string; truckCompany: string } }[],
+    fieldLoads: [] as { id: string; before: string; after: string }[],
     loadings: [] as { id: string; before: string }[],
     gateChanges: [] as { id: string; before: string }[],
     deleteRequests: [] as { id: string; before: string }[],
@@ -237,7 +257,7 @@ export async function applySimilarNameGroups(actor: Principal, input: Record<str
       };
       if (after.ownerName === before.ownerName && after.ownerOther === before.ownerOther && after.transporterName === before.transporterName && after.truckCompany === before.truckCompany) continue;
       await tx.truck.update({ where: { id: truck.id }, data: after });
-      snapshot.trucks.push({ id: truck.id, before });
+      snapshot.trucks.push({ id: truck.id, before, after });
       changed += 1;
     }
     for (const row of sources.fuel) {
@@ -246,14 +266,14 @@ export async function applySimilarNameGroups(actor: Principal, input: Record<str
       if (truckOwner === row.truckOwner && truckCompany === row.truckCompany) continue;
       const before = { truckOwner: row.truckOwner, truckCompany: row.truckCompany };
       await tx.fuelRecord.update({ where: { id: row.id }, data: { truckOwner, truckCompany } });
-      snapshot.fuel.push({ id: row.id, before });
+      snapshot.fuel.push({ id: row.id, before, after: { truckOwner, truckCompany } });
       changed += 1;
     }
     for (const row of sources.fieldLoads) {
       const ownerName = replacedName(map, row.ownerName) || row.ownerName;
       if (ownerName === row.ownerName) continue;
       await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName } });
-      snapshot.fieldLoads.push({ id: row.id, before: row.ownerName });
+      snapshot.fieldLoads.push({ id: row.id, before: row.ownerName, after: ownerName });
       changed += 1;
     }
     for (const row of sources.loadings) {
@@ -295,33 +315,56 @@ export async function applySimilarNameGroups(actor: Principal, input: Record<str
       snapshot.truckChanges.push({ id: row.id, before: { currentOwner: row.currentOwner, proposedOwner: row.proposedOwner, proposedCompany: row.proposedCompany } });
       changed += 1;
     }
+    const touched = sources.companies.filter((company) => map.has(ownerKey(company.name)));
     const kept = new Map<string, { id: string; name: string }>();
-    for (const company of sources.companies) {
-      const next = replacedName(map, company.name) || company.name;
+    for (const company of touched) {
+      const next = map.get(ownerKey(company.name)) || company.name;
       const key = ownerKey(next);
       const survivor = kept.get(key);
       if (!survivor) {
         kept.set(key, { id: company.id, name: company.name });
         continue;
       }
-      await tx.fuelCompanyDiscount.updateMany({ where: { companyId: company.id }, data: { companyId: survivor.id } });
-      await tx.fuelCompany.delete({ where: { id: company.id } });
-      snapshot.companies.deleted.push({ id: company.id, name: company.name });
+      const preferCurrent = ownerKey(company.name) === key && ownerKey(survivor.name) !== key;
+      const winner = preferCurrent ? company : survivor;
+      const extra = preferCurrent ? survivor : company;
+      kept.set(key, { id: winner.id, name: winner.name });
+      const moved = sources.discounts.filter((row) => row.companyId === extra.id);
+      for (const row of moved) {
+        if (!snapshot.discounts.some((item) => item.id === row.id)) {
+          snapshot.discounts.push({ id: row.id, before: { companyName: row.companyName, companyId: row.companyId, reviewStatus: row.reviewStatus, discountPerLitre: row.discountPerLitre } });
+        }
+      }
+      await tx.fuelCompanyDiscount.updateMany({ where: { companyId: extra.id }, data: { companyId: winner.id } });
+      await tx.fuelCompany.delete({ where: { id: extra.id } });
+      snapshot.companies.deleted.push({ id: extra.id, name: extra.name });
       changed += 1;
     }
     for (const company of kept.values()) {
-      const next = canonicalOwnerCompanyName(replacedName(map, company.name) || company.name);
+      const next = map.get(ownerKey(company.name)) || company.name;
       if (company.name === next) continue;
       await tx.fuelCompany.update({ where: { id: company.id }, data: { name: next } });
       snapshot.companies.updated.push({ id: company.id, before: company.name, after: next });
       changed += 1;
     }
     for (const row of sources.discounts) {
-      const companyName = replacedName(map, row.companyName) || row.companyName;
-      if (companyName === row.companyName) continue;
-      const before = { companyName: row.companyName, companyId: row.companyId, reviewStatus: row.reviewStatus, discountPerLitre: row.discountPerLitre };
-      await tx.fuelCompanyDiscount.update({ where: { id: row.id }, data: { companyName } });
-      snapshot.discounts.push({ id: row.id, before });
+      const companyName = map.get(ownerKey(row.companyName)) || row.companyName;
+      const group = chosen.find((item) => item.names.some((name) => ownerKey(name) === ownerKey(row.companyName) || discountNameKey(name) === discountNameKey(row.companyName)));
+      const chosenDiscount = group ? text(input, `discountKeep_${group.key}`) : "";
+      let reviewStatus = row.reviewStatus;
+      let discountPerLitre = row.discountPerLitre;
+      if (chosenDiscount && row.reviewStatus === "APPROVED" && row.id !== chosenDiscount && group?.discounts?.some((item) => item.id === row.id)) {
+        reviewStatus = "REMOVED";
+        discountPerLitre = 0;
+      }
+      const already = snapshot.discounts.find((item) => item.id === row.id);
+      if (companyName === row.companyName && reviewStatus === row.reviewStatus && discountPerLitre === row.discountPerLitre && !already) continue;
+      const before = already?.before || { companyName: row.companyName, companyId: row.companyId, reviewStatus: row.reviewStatus, discountPerLitre: row.discountPerLitre };
+      const current = await tx.fuelCompanyDiscount.findUnique({ where: { id: row.id } });
+      await tx.fuelCompanyDiscount.update({ where: { id: row.id }, data: { companyName, reviewStatus, discountPerLitre } });
+      if (!already) snapshot.discounts.push({ id: row.id, before });
+      else already.before = before;
+      void current;
       changed += 1;
     }
     const audit = await tx.auditLog.create({
@@ -736,7 +779,9 @@ export async function editCleanupTruck(actor: Principal, input: Record<string, s
     transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
   });
   if (namesIssue) throw new OfficeError(namesIssue);
-  await guardSimilarOwnerNames(actor, [ownerName, truckCompany], text(input, "confirmSimilar") === "1", [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]);
+  const currentNames = [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""];
+  const changedNames = [ownerName, truckCompany].filter((name) => !currentNames.some((current) => ownerKey(current) === ownerKey(name)));
+  await guardSimilarOwnerNames(actor, changedNames, text(input, "confirmSimilar") === "1", currentNames);
   const plate = normalizeTruckPlate(text(input, "registration") || text(input, "truckNumber") || truck.registration);
   if (!plate) throw new OfficeError("Truck Number is required");
   const clash = findTruckByPlate(
@@ -922,9 +967,9 @@ export async function applyOwnerNameCleanup(actor: Principal, input: Record<stri
   ].filter((value): value is string => Boolean(value && value.trim()));
   const map = canonicalMap(values);
   const snapshot = {
-    trucks: [] as { id: string; before: Record<string, string | null> }[],
-    fuel: [] as { id: string; before: { truckOwner: string; truckCompany: string } }[],
-    fieldLoads: [] as { id: string; before: string }[],
+    trucks: [] as { id: string; before: Record<string, string | null>; after: Record<string, string | null> }[],
+    fuel: [] as { id: string; before: { truckOwner: string; truckCompany: string }; after: { truckOwner: string; truckCompany: string } }[],
+    fieldLoads: [] as { id: string; before: string; after: string }[],
     loadings: [] as { id: string; before: string }[],
     gateChanges: [] as { id: string; before: string }[],
     deleteRequests: [] as { id: string; before: string }[],
@@ -946,7 +991,7 @@ export async function applyOwnerNameCleanup(actor: Principal, input: Record<stri
       };
       if (after.ownerName === before.ownerName && after.ownerOther === before.ownerOther && after.transporterName === before.transporterName && after.truckCompany === before.truckCompany) continue;
       await tx.truck.update({ where: { id: truck.id }, data: after });
-      snapshot.trucks.push({ id: truck.id, before });
+      snapshot.trucks.push({ id: truck.id, before, after });
       changed += 1;
     }
     for (const row of sources.fuel) {
@@ -954,14 +999,14 @@ export async function applyOwnerNameCleanup(actor: Principal, input: Record<stri
       const truckCompany = mappedName(map, row.truckCompany) || row.truckCompany;
       if (truckOwner === row.truckOwner && truckCompany === row.truckCompany) continue;
       await tx.fuelRecord.update({ where: { id: row.id }, data: { truckOwner, truckCompany } });
-      snapshot.fuel.push({ id: row.id, before: { truckOwner: row.truckOwner, truckCompany: row.truckCompany } });
+      snapshot.fuel.push({ id: row.id, before: { truckOwner: row.truckOwner, truckCompany: row.truckCompany }, after: { truckOwner, truckCompany } });
       changed += 1;
     }
     for (const row of sources.fieldLoads) {
       const ownerName = row.ownerName ? mappedName(map, row.ownerName) : row.ownerName;
       if (ownerName === row.ownerName) continue;
       await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName } });
-      snapshot.fieldLoads.push({ id: row.id, before: row.ownerName });
+      snapshot.fieldLoads.push({ id: row.id, before: row.ownerName, after: ownerName });
       changed += 1;
     }
     for (const row of sources.loadings) {
@@ -1077,6 +1122,8 @@ export async function undoOwnerNameCleanup(actor: Principal, input: Record<strin
   assertAdmin(actor);
   const audit = text(input, "auditId") ? await prisma.auditLog.findUnique({ where: { id: text(input, "auditId") } }) : null;
   if (!audit || (audit.entity !== "OwnerNameNormalize" && audit.entity !== "OwnerNameAlign")) throw new OfficeError("That name conversion could not be found.", 404);
+  const alreadyUndone = await prisma.auditLog.findFirst({ where: { entityId: audit.id, summary: { startsWith: "Undid " } } });
+  if (alreadyUndone) throw new OfficeError("That action was already undone.");
   const snapshot = (audit.before as { snapshot?: {
     trucks: { id: string; before: Record<string, string | null> }[];
     fuel: { id: string; before: { truckOwner: string; truckCompany: string } }[];
@@ -1090,16 +1137,60 @@ export async function undoOwnerNameCleanup(actor: Principal, input: Record<strin
     companies: { updated: { id: string; before: string; after: string }[]; deleted: { id: string; name: string }[] };
   } } | null)?.snapshot;
   if (!snapshot) throw new OfficeError("That name conversion does not have enough detail to undo.");
-  await prisma.$transaction(async (tx) => {
-    for (const row of snapshot.companies.deleted) {
-      await tx.fuelCompany.upsert({ where: { name: row.name }, update: {}, create: { id: row.id, name: row.name } });
-    }
+  const confirmUndo = text(input, "confirmUndo") === "1";
+  if (!confirmUndo) {
     for (const row of snapshot.companies.updated) {
+      const current = await prisma.fuelCompany.findUnique({ where: { id: row.id } });
+      if (current && current.name !== row.after) throw new OfficeError("A company name changed after this action. Confirm undo to restore the earlier names anyway.");
+    }
+    for (const row of snapshot.trucks as { id: string; before: Record<string, string | null>; after?: Record<string, string | null> }[]) {
+      if (!row.after) continue;
+      const current = await prisma.truck.findUnique({ where: { id: row.id } });
+      if (!current) continue;
+      if (current.ownerName !== row.after.ownerName || current.truckCompany !== row.after.truckCompany || current.ownerOther !== row.after.ownerOther || current.transporterName !== row.after.transporterName) {
+        throw new OfficeError("A truck changed after this action. Confirm undo to restore the earlier names anyway.");
+      }
+    }
+    for (const row of snapshot.fuel as { id: string; before: { truckOwner: string; truckCompany: string }; after?: { truckOwner: string; truckCompany: string } }[]) {
+      if (!row.after) continue;
+      const current = await prisma.fuelRecord.findUnique({ where: { id: row.id } });
+      if (current && (current.truckOwner !== row.after.truckOwner || current.truckCompany !== row.after.truckCompany)) {
+        throw new OfficeError("A fuel record changed after this action. Confirm undo to restore the earlier names anyway.");
+      }
+    }
+  }
+  await prisma.$transaction(async (tx) => {
+    for (const row of snapshot.companies.updated) {
+      const current = await tx.fuelCompany.findUnique({ where: { id: row.id } });
+      if (!current) continue;
+      if (current.name !== row.after && !confirmUndo) continue;
       await tx.fuelCompany.update({ where: { id: row.id }, data: { name: row.before } });
     }
-    for (const row of snapshot.trucks) await tx.truck.update({ where: { id: row.id }, data: row.before });
-    for (const row of snapshot.fuel) await tx.fuelRecord.update({ where: { id: row.id }, data: row.before });
-    for (const row of snapshot.fieldLoads) await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: row.before } });
+    for (const row of snapshot.companies.deleted) {
+      const existing = await tx.fuelCompany.findUnique({ where: { id: row.id } });
+      if (existing) continue;
+      const nameTaken = await tx.fuelCompany.findUnique({ where: { name: row.name } });
+      if (nameTaken) throw new OfficeError(`Cannot restore ${row.name} because that company name is already in use.`);
+      await tx.fuelCompany.create({ data: { id: row.id, name: row.name } });
+    }
+    for (const row of snapshot.trucks as { id: string; before: Record<string, string | null>; after?: Record<string, string | null> }[]) {
+      const current = await tx.truck.findUnique({ where: { id: row.id } });
+      if (!current) continue;
+      if (row.after && !confirmUndo && (current.ownerName !== row.after.ownerName || current.truckCompany !== row.after.truckCompany)) continue;
+      await tx.truck.update({ where: { id: row.id }, data: row.before });
+    }
+    for (const row of snapshot.fuel as { id: string; before: { truckOwner: string; truckCompany: string }; after?: { truckOwner: string; truckCompany: string } }[]) {
+      const current = await tx.fuelRecord.findUnique({ where: { id: row.id } });
+      if (!current) continue;
+      if (row.after && !confirmUndo && (current.truckOwner !== row.after.truckOwner || current.truckCompany !== row.after.truckCompany)) continue;
+      await tx.fuelRecord.update({ where: { id: row.id }, data: row.before });
+    }
+    for (const row of snapshot.fieldLoads as { id: string; before: string; after?: string }[]) {
+      const current = await tx.fieldLoadingTruck.findUnique({ where: { id: row.id } });
+      if (!current) continue;
+      if (row.after && !confirmUndo && current.ownerName !== row.after) continue;
+      await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: row.before } });
+    }
     for (const row of snapshot.loadings) await tx.fieldLoading.update({ where: { id: row.id }, data: { transportCompany: row.before } });
     for (const row of snapshot.gateChanges) await tx.fieldGateTruckChange.update({ where: { id: row.id }, data: { requestedOwnerName: row.before } });
     for (const row of snapshot.deleteRequests) await tx.tripDeleteRequest.update({ where: { id: row.id }, data: { truckOwner: row.before } });

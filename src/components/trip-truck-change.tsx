@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
+import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
 type Preview = {
   tripId: string;
@@ -46,6 +47,9 @@ export function TripTruckChangeButton({
   const [confirmFuel, setConfirmFuel] = useState(false);
   const [updateFuel, setUpdateFuel] = useState(false);
   const [confirmOpenTrip, setConfirmOpenTrip] = useState(false);
+  const [existingNames, setExistingNames] = useState<string[]>([]);
+  const [canConfirmSimilar, setCanConfirmSimilar] = useState(false);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
 
   const selected = preview?.trucks.find((truck) => truck.id === truckId) || null;
   const matches = useMemo(() => {
@@ -66,6 +70,10 @@ export function TripTruckChangeButton({
         return;
       }
       setPreview(body);
+      const namesResponse = await fetch("/api/transport/owner-names");
+      const namesBody = await namesResponse.json() as { names?: string[]; canConfirmSimilar?: boolean };
+      setExistingNames(namesBody.names || []);
+      setCanConfirmSimilar(Boolean(namesBody.canConfirmSimilar));
     } catch {
       setError("Could not load this trip");
     }
@@ -92,6 +100,9 @@ export function TripTruckChangeButton({
             className="modal wide"
             action="/api/transport/truck-change"
             method="post"
+            onSubmit={(event) => {
+              if (registerNew && similarNameBlocksSave(ownerName, existingNames, canConfirmSimilar, confirmSimilar)) event.preventDefault();
+            }}
             role="dialog"
             aria-modal="true"
             aria-labelledby={`truck-change-${tripId}`}
@@ -166,6 +177,7 @@ export function TripTruckChangeButton({
                   <>
                     <label className="field">New truck plate<input name="plate" value={plate} onChange={(event) => setPlate(event.target.value)} autoCapitalize="characters" required /></label>
                     <label className="field">Truck owner / company<input name="ownerName" value={ownerName} onChange={(event) => setOwnerName(event.target.value.toUpperCase())} autoCapitalize="characters" required /></label>
+                    <SimilarNameNotice value={ownerName} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwnerName} />
                     {ownerIssue ? <p className="flash bad" role="alert">{ownerIssue || TWO_NAMES_MESSAGE}</p> : null}
                     <label className="field">Truck company<input name="truckCompany" value={truckCompany} onChange={(event) => setTruckCompany(event.target.value.toUpperCase())} autoCapitalize="characters" placeholder="Same as owner if blank" /></label>
                     <label className="field">Owner phone<input name="ownerPhone" value={ownerPhone} onChange={(event) => setOwnerPhone(event.target.value)} required /></label>

@@ -14,6 +14,7 @@ import { ensureFuelCompanies } from "@/server/fuel-store";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
 import { uniqueCompanyChoices } from "@/lib/owner-name";
 import { prisma } from "@/lib/prisma";
+import { existingOwnerCompanyNames } from "@/server/similar-owner-name";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 import { searchInModule } from "@/server/module-search";
 
@@ -29,7 +30,7 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
   ]);
   const admin = isAdmin(user) || isSuperAdmin(user);
   const dropdownCompanies = uniqueCompanyChoices(companies.filter((row) => companyVisibleInDropdown(row.name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]))));
-  const existingNames = [...new Set([...companies.map((row) => row.name), ...trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""])].filter(Boolean))];
+  const existingNames = await existingOwnerCompanyNames();
   const q = (query.q || "").trim();
   const plateSearch = (query.q || query.find || "").trim();
   const openMatches = plateSearch ? await openTripsForPlate(plateSearch) : [];

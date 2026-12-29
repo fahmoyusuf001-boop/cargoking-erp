@@ -132,7 +132,7 @@ async function resolveDriver(trip: LoadedTrip, target: { driverId: string | null
   return { driverId: target.driverId, driverName: driver?.name || "" };
 }
 
-async function resolveTargetTruck(actor: Principal, input: Record<string, string>, options: { register: boolean }) {
+async function resolveTargetTruck(actor: Principal, input: Record<string, string>, options: { register: boolean; skipSimilar?: boolean }) {
   const truckId = text(input, "truckId") || text(input, "proposedTruckId");
   if (truckId) {
     const truck = await prisma.truck.findUnique({ where: { id: truckId }, include: { driver: true } });
@@ -179,7 +179,7 @@ async function resolveTargetTruck(actor: Principal, input: Record<string, string
     truckCompany,
     ownerPhone: phone,
     truckType: text(input, "truckType") || "Flatbed",
-    confirmSimilar: text(input, "confirmSimilar"),
+    confirmSimilar: options.skipSimilar ? "1" : text(input, "confirmSimilar"),
   }).then(async (created) => {
     const truck = await prisma.truck.findUnique({ where: { id: created.id }, include: { driver: true } });
     if (!truck) throw new OfficeError("The new truck could not be registered");
@@ -251,7 +251,7 @@ async function applyTripTruckChange(
   const reason = text(input, "reason");
   const missingReason = reasonIssue(reason);
   if (missingReason) throw new OfficeError(missingReason);
-  const target = await resolveTargetTruck(actor, input, { register: true });
+  const target = await resolveTargetTruck(actor, input, { register: true, skipSimilar: options.source === "approval" });
   if (!target.id) throw new OfficeError("Choose a registered truck or register a new one");
   if (trip.truckId && trip.truckId === target.id) throw new OfficeError(SAME_TRUCK);
   if (normalizeTruckPlate(trip.truck?.registration) && normalizeTruckPlate(trip.truck?.registration) === normalizeTruckPlate(target.registration)) {
@@ -334,6 +334,10 @@ export async function requestTripTruckChange(actor: Principal, input: Record<str
   const waiting = await prisma.tripTruckChange.findFirst({ where: { tripId: trip.id, status: "PENDING" }, select: { id: true } });
   if (waiting) throw new OfficeError(DUPLICATE_PENDING);
   const target = await resolveTargetTruck(actor, input, { register: false });
+  if (!target.id) {
+    const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");
+    await guardSimilarOwnerNames(actor, [target.ownerName || "", target.truckCompany || ""].filter(Boolean), text(input, "confirmSimilar") === "1");
+  }
   const current = currentSide(trip);
   if (target.id && trip.truckId === target.id) throw new OfficeError(SAME_TRUCK);
   if (current.plate && normalizeTruckPlate(current.plate) === normalizeTruckPlate(target.registration)) throw new OfficeError(SAME_TRUCK);

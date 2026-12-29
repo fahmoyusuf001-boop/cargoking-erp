@@ -13,6 +13,7 @@ import { SimilarNameReview } from "@/components/similar-name-review";
 import { ensureFuelCompanies } from "@/server/fuel-store";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
 import { uniqueCompanyChoices } from "@/lib/owner-name";
+import { existingOwnerCompanyNames } from "@/server/similar-owner-name";
 
 export default async function TruckCleanupPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; view?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -21,7 +22,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const truckView = query.view === "trucks";
   await ensureFuelCompanies();
-  const [items, grouped, companies, trucks, renames, discounts, namePreview, nameCleanups, similarGroups] = await Promise.all([
+  const [items, grouped, companies, trucks, renames, discounts, namePreview, nameCleanups, similarGroups, existingNames] = await Promise.all([
     listTruckCleanup(),
     listOwnerCompanyCleanup(),
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
@@ -31,6 +32,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
     previewOwnerNameCleanup(),
     recentOwnerNameCleanups(),
     listSimilarNameGroups(),
+    existingOwnerCompanyNames(),
   ]);
   const usedNames = trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]);
   const dropdownCompanies = uniqueCompanyChoices(companies.filter((row) => companyVisibleInDropdown(row.name, usedNames)));
@@ -54,7 +56,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
       {!truckView && (namePreview.changes || namePreview.duplicateCompanies) ? (
         <section className="section">
           <h2>Capitals and exact duplicates</h2>
-          <p>Existing owner and company names are not changed when this page opens. Convert them once so ADAN REYS and Adan reys stay one name. Near matches such as CARGOKING and CARGOKING EXPRESS LIMITED stay separate until you combine them below.</p>
+          <p>Existing owner and company names are not changed when this page opens. Convert them once so ADAN REYS and Adan reys stay one name. Similar names, including Cargoking spellings, are aligned on the review below.</p>
           <p className="muted">{namePreview.changes} stored name{namePreview.changes === 1 ? "" : "s"} would change. {namePreview.duplicateCompanies} company list entr{namePreview.duplicateCompanies === 1 ? "y is" : "ies are"} an exact duplicate.{namePreview.discountCollisions.length ? ` ${namePreview.discountCollisions.length} fuel discount clash${namePreview.discountCollisions.length === 1 ? "" : "es"} will keep the newest discount.` : ""}</p>
           <form className="row" action="/api/transport/truck-cleanup" method="post">
             <input type="hidden" name="action" value="normalize-names" />
@@ -82,7 +84,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
                   key={item.key}
                   item={item}
                   companies={dropdownCompanies}
-                  existingNames={grouped.existingNames}
+                  existingNames={existingNames}
                   trucks={trucks.map((truck) => ({ id: truck.id, registration: truck.registration, owner: truckOwnerName(truck) }))}
                 />
               ))}
@@ -106,7 +108,7 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
                   key={group.key}
                   group={group}
                   companies={dropdownCompanies}
-                  existingNames={grouped.existingNames}
+                  existingNames={existingNames}
                   discountCompanies={discountCompanies}
                 />
               ))}
@@ -123,7 +125,8 @@ export default async function TruckCleanupPage({ searchParams }: { searchParams:
               <input type="hidden" name="action" value="undo-normalize" />
               <input type="hidden" name="auditId" value={row.id} />
               <span>{row.summary}</span>
-              <button className="btn secondary tiny" type="submit">Undo</button>
+              <label className="tick"><input type="checkbox" name="confirmUndo" value="1" /> Confirm undo if later edits exist</label>
+              <button className="btn secondary tiny" type="submit">{row.summary.startsWith("Aligned ") ? "Undo alignment" : "Undo conversion"}</button>
             </form>
           ))}
         </section>

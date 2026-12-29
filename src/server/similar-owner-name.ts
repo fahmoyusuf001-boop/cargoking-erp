@@ -42,6 +42,7 @@ export async function guardSimilarOwnerNames(
 ) {
   const existing = (await existingOwnerCompanyNames()).filter((name) => !ignore.some((skip) => ownerKey(skip) === ownerKey(name)));
   for (const name of names) {
+    if (ignore.some((skip) => ownerKey(skip) === ownerKey(name))) continue;
     const similar = similarExistingName(name, existing);
     if (!similar) continue;
     const admin = isAdmin(actor) || isSuperAdmin(actor);

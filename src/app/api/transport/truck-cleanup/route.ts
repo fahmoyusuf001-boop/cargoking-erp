@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     }
     if (fields.action === "undo-normalize") {
       await undoOwnerNameCleanup(user, fields);
-      return respond(req, 200, "Undid the owner and company name conversion", back);
+      return respond(req, 200, "Undid the owner and company name change", back);
     }
     if (fields.action === "align-similar") {
       const result = await applySimilarNameGroups(user, fields);

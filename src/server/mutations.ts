@@ -937,7 +937,7 @@ export async function addTruck(user: Principal, fields: Record<string, string>) 
     ownerName: transporterName || (ownFleet ? "CARGOKING EXPRESS LTD" : ""),
     ownerCompany: ownFleet ? "CARGOKING" : "OTHER",
     transporterName,
-    truckCompany: ownFleet ? "CARGOKING EXPRESS LIMITED" : transporterName,
+    truckCompany: ownFleet ? "CARGOKING EXPRESS LTD" : transporterName,
   });
   if (namesIssue) throw new AppError(namesIssue);
   const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { SimilarNameGroup } from "@/lib/owner-align";
+import { oneWordAlignedName, type SimilarNameGroup } from "@/lib/owner-align";
 
 export function SimilarNameReview({ groups }: { groups: SimilarNameGroup[] }) {
   const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(groups.map((group) => [group.key, group.suggested])));
@@ -35,7 +35,18 @@ export function SimilarNameReview({ groups }: { groups: SimilarNameGroup[] }) {
                     aria-label={`Name to keep for ${group.names.join(", ")}`}
                   />
                 </td>
-                <td className="muted">{group.reasons.join(" ")}</td>
+                <td className="muted">
+                  {group.reasons.join(" ")}
+                  {oneWordAlignedName(names[group.key] || group.suggested) ? <div>This kept name still needs two names.</div> : null}
+                  {group.discounts && group.discounts.length > 1 ? (
+                    <label className="field">These names have different fuel discounts. Keep
+                      <select name={`discountKeep_${group.key}`} defaultValue="" required>
+                        <option value="">Choose a discount</option>
+                        {group.discounts.map((row) => <option key={row.id} value={row.id}>{row.companyName} · {row.discountPerLitre} · {row.cycleStart}</option>)}
+                      </select>
+                    </label>
+                  ) : null}
+                </td>
                 <td>
                   <button className="btn secondary tiny" type="submit" name="action" value="dismiss-similar" formNoValidate onClick={(event) => {
                     const form = event.currentTarget.form;
