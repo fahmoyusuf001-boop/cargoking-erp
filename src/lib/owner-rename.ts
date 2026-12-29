@@ -1,4 +1,4 @@
-import { fleetOwnerFromCompany, ownerKey, ownerLabel } from "@/lib/transport";
+import { canonicalOwnerCompanyName, fleetOwnerFromCompany, ownerKey, ownerLabel, storeOwnerName } from "@/lib/transport";
 import {
   hasTwoNames,
   isBuiltInFleetCompany,
@@ -173,13 +173,14 @@ export function resolveRenameTargets(input: {
   existingCompany?: string | null;
   existingNames?: string[];
 }): RenameTargets {
-  const typed = text(input.newName);
+  const typed = canonicalOwnerCompanyName(input.newName);
   const chosen = text(input.existingCompany);
-  if (!typed && !chosen) throw new Error("Enter the new full name, or choose an existing company.");
+  if (typed && chosen) throw new Error("Type a new name, or choose an existing company. Do not do both.");
+  if (!typed && !chosen) throw new Error("Type a new name, or choose an existing company.");
   const existing = input.existingNames || [];
-  const ownerName = matchingExistingName(typed || chosen, existing) || typed || chosen;
-  const companyName = matchingExistingName(chosen || typed, existing) || chosen || typed;
-  return { ownerName, companyName };
+  const next = matchingExistingName(typed || chosen, existing) || typed || canonicalOwnerCompanyName(chosen);
+  const stored = canonicalOwnerCompanyName(next);
+  return { ownerName: stored, companyName: stored };
 }
 
 export function renameTargetsIssue(targets: RenameTargets): string | null {
@@ -199,8 +200,8 @@ export function rewriteTruckOwnerCompany(
   const transporterMatch = namesMatch(truck.transporterName, fromName);
   if (!ownerMatch && !companyMatch && !otherMatch && !transporterMatch) return null;
 
-  const ownerName = ownerMatch ? targets.ownerName : text(truck.ownerName);
-  let truckCompany = companyMatch ? targets.companyName : text(truck.truckCompany);
+  const ownerName = ownerMatch ? storeOwnerName(targets.ownerName) : text(truck.ownerName);
+  let truckCompany = companyMatch ? storeOwnerName(targets.companyName) : text(truck.truckCompany);
   if (!truckCompany && (otherMatch || transporterMatch) && !text(truck.truckCompany)) {
     truckCompany = targets.companyName;
   }

@@ -7,8 +7,8 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => []),
     epraFuelPrice: { findFirst: vi.fn(), create: vi.fn() },
-    fuelCompany: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(async () => 1), createMany: vi.fn(), deleteMany: vi.fn(async () => ({ count: 0 })) },
-    fuelCompanyDiscount: { findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    fuelCompany: { findUnique: vi.fn(), findMany: vi.fn(async () => [{ id: "co-jeraar", name: "JERAAR" }]), count: vi.fn(async () => 1), createMany: vi.fn(), deleteMany: vi.fn(async () => ({ count: 0 })) },
+    fuelCompanyDiscount: { findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(async () => []), updateMany: vi.fn() },
     fuelRecord: { findMany: vi.fn(async () => []), update: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     trip: { findMany: vi.fn(), update: vi.fn() },
     truck: { findUnique: vi.fn(), findMany: vi.fn() },
@@ -65,7 +65,7 @@ describe("company fuel discounts", () => {
 
   it("charges a new fueling at the EPRA price minus the company discount", async () => {
     vi.mocked(prisma.truck.findUnique).mockResolvedValue({ id: "truck-1", registration: "KDD281R", ownerName: "Jane", truckCompany: "JERAAR", status: "AVAILABLE" } as never);
-    vi.mocked(prisma.fuelCompanyDiscount.findFirst).mockResolvedValue({ discountPerLitre: 4, reviewStatus: "APPROVED" } as never);
+    vi.mocked(prisma.fuelCompanyDiscount.findMany).mockResolvedValue([{ companyName: "JERAAR", cycleStart: "2026-12-15", discountPerLitre: 4, reviewStatus: "APPROVED", approvedAt: new Date() }] as never);
     vi.mocked(prisma.fuelRecord.create).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "fuel-1", blNumber: "", consignee: "", ...data }) as never);
     const saved = await createFuelRecord(pump, {
       truckId: "truck-1",
@@ -276,7 +276,7 @@ describe("discount review lock", () => {
       { companyName: "JERAAR", discountPerLitre: 5, cycleStart: "2026-12-15", reviewStatus: "APPROVED", approvedAt: new Date("2026-12-16T09:00:00.000Z"), approvedBy: "AYG" },
       { companyName: "BSH Logistics", discountPerLitre: 0, cycleStart: "2026-12-15", reviewStatus: "REMOVED", approvedAt: new Date("2026-12-16T10:00:00.000Z"), approvedBy: "AYG" },
     ] as never);
-    vi.mocked(prisma.fuelCompanyDiscount.findFirst).mockResolvedValue({ discountPerLitre: 5, reviewStatus: "APPROVED" } as never);
+    vi.mocked(prisma.fuelCompanyDiscount.findMany).mockResolvedValue([{ companyName: "JERAAR", cycleStart: "2026-12-15", discountPerLitre: 5, reviewStatus: "APPROVED", approvedAt: new Date() }] as never);
     vi.mocked(prisma.fuelRecord.create).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "fuel-1", blNumber: "", consignee: "", ...data }) as never);
     const saved = await createFuelRecord(pump, fuelFields, new Date("2026-12-25T10:00:00+03:00"));
     expect(saved.discountPerLitre).toBe(5);

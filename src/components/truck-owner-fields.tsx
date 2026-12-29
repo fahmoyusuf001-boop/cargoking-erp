@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { fleetOwnerFromCompany } from "@/lib/transport";
 import { TWO_NAMES_MESSAGE, truckOwnerFieldsIssue } from "@/lib/truck-registry";
+import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
 export function TruckOwnerFields({
   companies,
@@ -42,15 +43,16 @@ export function TruckOwnerFields({
           name={ownerName}
           required
           value={owner}
-          onChange={(event) => setOwner(event.target.value)}
+          onChange={(event) => setOwner(event.target.value.toUpperCase())}
+          autoCapitalize="characters"
           aria-invalid={issue ? true : undefined}
         />
       </label>
       <label className="field">{companyLabel}
         <select name={companyName} required value={company} onChange={(event) => setCompany(event.target.value)} aria-invalid={issue ? true : undefined}>
           <option value="">Choose company</option>
-          {company && !companies.some((row) => row.name === company) ? <option>{company}</option> : null}
-          {companies.map((row) => <option key={row.id}>{row.name}</option>)}
+          {company && !companies.some((row) => row.name === company) ? <option value={company}>{company.toUpperCase()}</option> : null}
+          {companies.map((row) => <option key={row.id} value={row.name}>{row.name.toUpperCase()}</option>)}
         </select>
       </label>
       {issue ? <p className="flash bad" role="alert">{issue || TWO_NAMES_MESSAGE}</p> : null}
@@ -60,12 +62,16 @@ export function TruckOwnerFields({
 
 export function TruckRegisterForm({
   companies,
+  existingNames = [],
+  canConfirmSimilar = false,
   plateDefault = "",
   ownerDefault = "",
   phoneDefault = "",
   companyDefault = "",
 }: {
   companies: { id: string; name: string }[];
+  existingNames?: string[];
+  canConfirmSimilar?: boolean;
   plateDefault?: string;
   ownerDefault?: string;
   phoneDefault?: string;
@@ -74,6 +80,7 @@ export function TruckRegisterForm({
   const [plate, setPlate] = useState(plateDefault);
   const [owner, setOwner] = useState(ownerDefault);
   const [company, setCompany] = useState(companyDefault);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
     if (!owner.trim() && !company.trim()) return "";
     const mapped = fleetOwnerFromCompany(company || owner);
@@ -92,7 +99,7 @@ export function TruckRegisterForm({
       action="/api/transport/truck"
       method="post"
       onSubmit={(event) => {
-        if (!issue) return;
+        if (!issue && !similarNameBlocksSave(owner, existingNames, canConfirmSimilar, confirmSimilar)) return;
         event.preventDefault();
       }}
     >
@@ -100,15 +107,18 @@ export function TruckRegisterForm({
         <input name="truckNumber" required value={plate} onChange={(event) => setPlate(event.target.value)} autoCapitalize="characters" />
       </label>
       <label className="field">Truck Owner
-        <input name="ownerName" required value={owner} onChange={(event) => setOwner(event.target.value)} aria-invalid={issue ? true : undefined} />
+        <input name="ownerName" required value={owner} onChange={(event) => setOwner(event.target.value.toUpperCase())} autoCapitalize="characters" aria-invalid={issue ? true : undefined} />
       </label>
       <label className="field">Truck Company
         <select name="truckCompany" required value={company} onChange={(event) => setCompany(event.target.value)} aria-invalid={issue ? true : undefined}>
           <option value="">Choose company</option>
-          {companies.map((row) => <option key={row.id}>{row.name}</option>)}
+          {companies.map((row) => <option key={row.id} value={row.name}>{row.name.toUpperCase()}</option>)}
         </select>
       </label>
       {issue ? <p className="flash bad" role="alert" style={{ gridColumn: "1 / -1" }}>{issue}</p> : null}
+      <div style={{ gridColumn: "1 / -1" }}>
+        <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />
+      </div>
       <label className="field">Trailer plate<input name="trailerPlate" /></label>
       <label className="field">Make / model<input name="makeModel" /></label>
       <label className="field">Year<input name="year" inputMode="numeric" /></label>
@@ -134,15 +144,20 @@ export function TruckRegistryEdit({
   ownerDefault,
   companyDefault,
   companies,
+  existingNames = [],
+  canConfirmSimilar = false,
 }: {
   truckId: string;
   registration: string;
   ownerDefault: string;
   companyDefault: string;
   companies: { id: string; name: string }[];
+  existingNames?: string[];
+  canConfirmSimilar?: boolean;
 }) {
   const [owner, setOwner] = useState(ownerDefault);
   const [company, setCompany] = useState(companyDefault);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
     if (!owner.trim() && !company.trim()) return "";
     const mapped = fleetOwnerFromCompany(company || owner);
@@ -160,7 +175,7 @@ export function TruckRegistryEdit({
       action="/api/transport/truck"
       method="post"
       onSubmit={(event) => {
-        if (!issue) return;
+        if (!issue && !similarNameBlocksSave(owner, existingNames, canConfirmSimilar, confirmSimilar)) return;
         event.preventDefault();
       }}
     >
@@ -170,7 +185,8 @@ export function TruckRegistryEdit({
         name="ownerName"
         required
         value={owner}
-        onChange={(event) => setOwner(event.target.value)}
+        onChange={(event) => setOwner(event.target.value.toUpperCase())}
+        autoCapitalize="characters"
         aria-label={`Truck Owner for ${registration}`}
         aria-invalid={issue ? true : undefined}
       />
@@ -183,21 +199,23 @@ export function TruckRegistryEdit({
         aria-invalid={issue ? true : undefined}
       >
         <option value="">Choose company</option>
-        {company && !companies.some((row) => row.name === company) ? <option>{company}</option> : null}
-        {companies.map((row) => <option key={row.id}>{row.name}</option>)}
+        {company && !companies.some((row) => row.name === company) ? <option value={company}>{company.toUpperCase()}</option> : null}
+        {companies.map((row) => <option key={row.id} value={row.name}>{row.name.toUpperCase()}</option>)}
       </select>
       <button className="btn secondary tiny" type="submit">Save</button>
       <label className="tick">
-        <input type="checkbox" name="syncHistory" value="yes" />
+        <input type="checkbox" name="syncHistory" value="yes" defaultChecked />
         <span>Also update past fuel and Field Loading records that still show this truck&apos;s previous owner or company</span>
       </label>
+      <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />
       {issue ? <p className="flash bad" role="alert">{issue}</p> : null}
     </form>
   );
 }
 
-export function TruckCompanyAddForm() {
+export function TruckCompanyAddForm({ existingNames = [], canConfirmSimilar = false }: { existingNames?: string[]; canConfirmSimilar?: boolean }) {
   const [name, setName] = useState("");
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = name.trim() ? truckOwnerFieldsIssue({ ownerName: name, ownerCompany: "OTHER", truckCompany: name, transporterName: name }) || "" : "";
   return (
     <form
@@ -205,14 +223,15 @@ export function TruckCompanyAddForm() {
       action="/api/fuel/company"
       method="post"
       onSubmit={(event) => {
-        if (!issue) return;
+        if (!issue && !similarNameBlocksSave(name, existingNames, canConfirmSimilar, confirmSimilar)) return;
         event.preventDefault();
       }}
     >
       <label className="field">Add truck company
-        <input name="name" required value={name} onChange={(event) => setName(event.target.value)} aria-invalid={issue ? true : undefined} />
+        <input name="name" required value={name} onChange={(event) => setName(event.target.value.toUpperCase())} autoCapitalize="characters" aria-invalid={issue ? true : undefined} />
       </label>
       <button className="btn secondary" type="submit">Add company</button>
+      <SimilarNameNotice value={name} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setName} />
       {issue ? <p className="flash bad" role="alert">{issue}</p> : null}
     </form>
   );

@@ -27,7 +27,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
 vi.mock("@/server/field-check", () => ({ clearRegisteredTruckAlerts: vi.fn() }));
-vi.mock("@/server/fuel-store", () => ({ resetFuelCompaniesMemo: vi.fn() }));
+vi.mock("@/server/fuel-store", () => ({ resetFuelCompaniesMemo: vi.fn(), rememberFuelCompany: vi.fn(async (name: string) => name) }));
 
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
@@ -139,7 +139,7 @@ describe("owner/company cleanup grouping", () => {
 
   it("renames a company without overwriting a distinct valid owner", () => {
     const patch = rewriteTruckOwnerCompany(ameyTrucks[0], "AMEY", { ownerName: "Amey Ahmed", companyName: "Amey Ahmed" });
-    expect(patch).toMatchObject({ ownerName: "AMEY AHEMD", truckCompany: "Amey Ahmed", transporterName: "Amey Ahmed" });
+    expect(patch).toMatchObject({ ownerName: "AMEY AHEMD", truckCompany: "AMEY AHMED", transporterName: "AMEY AHMED" });
   });
 
   it("warns when the new name matches another existing owner/company", () => {
@@ -151,6 +151,7 @@ describe("owner/company cleanup grouping", () => {
 describe("bulk owner/company rename", () => {
   beforeEach(() => {
     vi.mocked(writeAudit).mockReset();
+    vi.mocked(prisma.auditLog.create).mockClear();
     mockRenameStore();
   });
 
@@ -158,25 +159,25 @@ describe("bulk owner/company rename", () => {
     const listed = await listOwnerCompanyCleanup();
     expect(listed.groups).toHaveLength(1);
     expect(listed.groups[0].truckCount).toBe(2);
-    await expect(renameOwnerCompany(clerk, { fromName: "AMEY", newName: "Amey Ahmed" })).rejects.toMatchObject({ status: 403 });
+    await expect(renameOwnerCompany(clerk, { fromName: "AMEY", newName: "Amey Ahmed", confirmSimilar: "1" })).rejects.toMatchObject({ status: 403 });
   });
 
   it("renames every AMEY truck, fuel record, field load, and company in one action", async () => {
     const state = mockRenameStore();
-    const result = await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", conflictChoice: "leave" });
+    const result = await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", confirmSimilar: "1" });
     expect(result.trucks).toBe(2);
-    expect(state.trucks[0]).toMatchObject({ ownerName: "AMEY AHEMD", truckCompany: "Amey Ahmed", transporterName: "Amey Ahmed" });
-    expect(state.trucks[1]).toMatchObject({ ownerName: "Amey Ahmed", truckCompany: "Amey Ahmed" });
+    expect(state.trucks[0]).toMatchObject({ ownerName: "AMEY AHEMD", truckCompany: "AMEY AHMED", transporterName: "AMEY AHMED" });
+    expect(state.trucks[1]).toMatchObject({ ownerName: "AMEY AHMED", truckCompany: "AMEY AHMED" });
     expect(state.trucks[2]).toMatchObject({ ownerName: "Jane Wanjiku", truckCompany: "BSH Logistics" });
-    expect(state.fuel[0]).toMatchObject({ truckOwner: "AMEY AHEMD", truckCompany: "Amey Ahmed" });
-    expect(state.fuel[1]).toMatchObject({ truckOwner: "Amey Ahmed", truckCompany: "Amey Ahmed" });
-    expect(state.fieldLoads[0].ownerName).toBe("Amey Ahmed");
-    expect(state.loadings[0].transportCompany).toBe("Amey Ahmed");
-    expect(state.discounts[0].companyName).toBe("Amey Ahmed");
-    expect(state.companies.some((row) => row.name === "Amey Ahmed")).toBe(true);
+    expect(state.fuel[0]).toMatchObject({ truckOwner: "AMEY AHEMD", truckCompany: "AMEY AHMED" });
+    expect(state.fuel[1]).toMatchObject({ truckOwner: "AMEY AHMED", truckCompany: "AMEY AHMED" });
+    expect(state.fieldLoads[0].ownerName).toBe("AMEY AHMED");
+    expect(state.loadings[0].transportCompany).toBe("AMEY AHMED");
+    expect(state.discounts[0].companyName).toBe("AMEY AHMED");
+    expect(state.companies.some((row) => row.name === "AMEY AHMED")).toBe(true);
     expect(state.companies.some((row) => row.name === "AMEY")).toBe(false);
-    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ entity: "OwnerRename", summary: expect.stringMatching(/Renamed owner\/company AMEY to Amey Ahmed on 2 trucks/) }) }));
-    expect(groupTruckOwners(state.trucks).some((group) => group.label === "Amey Ahmed" && group.trucks.length === 2)).toBe(true);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ entity: "OwnerRename", summary: expect.stringMatching(/Renamed owner\/company AMEY to AMEY AHMED on 2 trucks/) }) }));
+    expect(groupTruckOwners(state.trucks).some((group) => group.label === "AMEY AHMED" && group.trucks.length === 2)).toBe(true);
   });
 
   it("requires confirmation before combining with an existing company", async () => {
@@ -184,10 +185,10 @@ describe("bulk owner/company rename", () => {
       message: expect.stringMatching(/already exists/),
     });
     const state = mockRenameStore();
-    await renameOwnerCompany(admin, { fromName: "AMEY", existingCompany: "BSH Logistics", confirmCombine: "1", conflictChoice: "leave" });
-    expect(state.trucks[0].truckCompany).toBe("BSH Logistics");
+    await renameOwnerCompany(admin, { fromName: "AMEY", existingCompany: "BSH Logistics", confirmCombine: "1" });
+    expect(state.trucks[0].truckCompany).toBe("BSH LOGISTICS");
     expect(state.trucks[0].ownerName).toBe("AMEY AHEMD");
-    expect(state.trucks[1].ownerName).toBe("BSH Logistics");
+    expect(state.trucks[1].ownerName).toBe("BSH LOGISTICS");
   });
 
   it("keeps the two-name rule and lets a new truck register under the renamed owner", async () => {
@@ -196,23 +197,32 @@ describe("bulk owner/company rename", () => {
     });
     await expect(renameOwnerCompany(admin, { fromName: "AMEY", newName: "SALIM" })).rejects.toMatchObject({ message: TWO_NAMES_MESSAGE });
     const state = mockRenameStore();
-    await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", conflictChoice: "leave" });
+    await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", confirmSimilar: "1" });
     vi.mocked(prisma.truck.findMany).mockResolvedValue(state.trucks as never);
     vi.mocked(prisma.truck.create).mockResolvedValue({ id: "new1", registration: "KCC300D" } as never);
     vi.mocked(prisma.fuelCompany.upsert).mockResolvedValue({} as never);
     await registerTruck(clerk, { truckNumber: "KCC 300D", ownerName: "Amey Ahmed", truckCompany: "Amey Ahmed", ownerPhone: "0700000000" });
-    expect(prisma.truck.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ownerName: "Amey Ahmed", truckCompany: "Amey Ahmed" }) });
+    expect(prisma.truck.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ownerName: "AMEY AHMED", truckCompany: "AMEY AHMED" }) });
     expect(truckOwnerFieldsIssue({ ownerName: "AMEY", ownerCompany: "OTHER", truckCompany: "AMEY" })).toBe(TWO_NAMES_MESSAGE);
     expect(truckOwnerFieldsIssue({ ownerName: "CARGOKING", ownerCompany: "CARGOKING", truckCompany: "Cargoking Express Limited" })).toBeNull();
   });
 
-  it("does not overwrite a linked fuel record that names a different owner", async () => {
+  it("aligns a linked fuel record that names a different owner and keeps the previous values for undo", async () => {
     const state = mockRenameStore();
     state.fuel.push({ id: "f3", truckId: "t2", truckOwner: "Other Hauliers", truckCompany: "AMEY" });
-    await expect(renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed" })).rejects.toMatchObject({
-      message: expect.stringMatching(/different owner/),
-    });
-    await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", conflictChoice: "leave" });
-    expect(state.fuel.find((row) => row.id === "f3")).toMatchObject({ truckOwner: "Other Hauliers", truckCompany: "Amey Ahmed" });
+    await renameOwnerCompany(admin, { fromName: "AMEY", newName: "Amey Ahmed", confirmSimilar: "1" });
+    expect(state.fuel.find((row) => row.id === "f3")).toMatchObject({ truckOwner: "AMEY AHMED", truckCompany: "AMEY AHMED" });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        entity: "OwnerRename",
+        before: expect.objectContaining({
+          snapshot: expect.objectContaining({
+            fuel: expect.arrayContaining([
+              expect.objectContaining({ id: "f3", before: { truckOwner: "Other Hauliers", truckCompany: "AMEY" } }),
+            ]),
+          }),
+        }),
+      }),
+    }));
   });
 });

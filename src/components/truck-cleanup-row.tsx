@@ -4,19 +4,23 @@ import { useState } from "react";
 import { ConfirmForm } from "@/components/confirm-form";
 import { fleetOwnerFromCompany } from "@/lib/transport";
 import { truckOwnerFieldsIssue, type CleanupItem } from "@/lib/truck-registry";
+import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
 export function TruckCleanupRow({
   item,
   companies,
   trucks,
+  existingNames = [],
 }: {
   item: CleanupItem;
   companies: { id: string; name: string }[];
   trucks: { id: string; registration: string; owner: string }[];
+  existingNames?: string[];
 }) {
   const [owner, setOwner] = useState(item.ownerName || item.truckCompany);
   const [company, setCompany] = useState(item.truckCompany || item.ownerName);
   const [plate, setPlate] = useState(item.registration);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
   const issue = (() => {
     if (!item.truckId) return "";
     const mapped = fleetOwnerFromCompany(company || owner);
@@ -50,20 +54,25 @@ export function TruckCleanupRow({
               action="/api/transport/truck-cleanup"
               method="post"
               onSubmit={(event) => {
-                if (!issue) return;
+                if (!issue && !similarNameBlocksSave(owner, existingNames, true, confirmSimilar)) return;
                 event.preventDefault();
               }}
             >
               <input type="hidden" name="action" value="edit" />
               <input type="hidden" name="id" value={item.truckId} />
               <input name="registration" value={plate} onChange={(event) => setPlate(event.target.value)} aria-label={`Registration for ${item.registration}`} />
-              <input name="ownerName" required value={owner} onChange={(event) => setOwner(event.target.value)} aria-label={`Truck Owner for ${item.registration}`} />
+              <input name="ownerName" required value={owner} onChange={(event) => setOwner(event.target.value.toUpperCase())} autoCapitalize="characters" aria-label={`Truck Owner for ${item.registration}`} />
               <select name="truckCompany" required value={company} onChange={(event) => setCompany(event.target.value)} aria-label={`Truck Company for ${item.registration}`}>
                 <option value="">Choose company</option>
-                {company && !companies.some((row) => row.name === company) ? <option>{company}</option> : null}
-                {companies.map((row) => <option key={row.id}>{row.name}</option>)}
+                {company && !companies.some((row) => row.name === company) ? <option value={company}>{company.toUpperCase()}</option> : null}
+                {companies.map((row) => <option key={row.id} value={row.name}>{row.name.toUpperCase()}</option>)}
               </select>
               <button className="btn secondary tiny" type="submit">Edit</button>
+              <label className="tick">
+                <input type="checkbox" name="syncHistory" value="yes" defaultChecked />
+                <span>Also update past fuel and Field Loading records for this truck</span>
+              </label>
+              <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />
               {issue ? <p className="flash bad" role="alert">{issue}</p> : null}
             </form>
             <ConfirmForm action="/api/transport/truck-cleanup" subject={`truck ${item.registration}`}>

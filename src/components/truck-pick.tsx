@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
+import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
-export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
+export function TruckPick({ index, trucks, initial, hideOwner, existingNames = [], canConfirmSimilar = false }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean; existingNames?: string[]; canConfirmSimilar?: boolean }) {
   const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
   const [query, setQuery] = useState("");
   const initialTruck = initial?.mode === "registered" ? trucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
@@ -49,7 +50,7 @@ export function TruckPick({ index, trucks, initial, hideOwner }: { index: number
           )}
         </>
       ) : (
-        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} registeredPlates={trucks.map((truck) => truck.plate)} />
+        <OtherTruckFields index={index} initialPlate={initial?.mode === "other" ? initial.plate : ""} initialOwner={initial?.ownerName || ""} hideOwner={hideOwner} registeredPlates={trucks.map((truck) => truck.plate)} existingNames={existingNames} canConfirmSimilar={canConfirmSimilar} />
       )}
     </div>
   );
@@ -60,12 +61,13 @@ function plateMessage(value: string): string {
   return otherTruckPlateIssue(value) || "";
 }
 
-function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner, registeredPlates = [] }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean; registeredPlates?: string[] }) {
+function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwner, registeredPlates = [], existingNames = [], canConfirmSimilar = false }: { index: number; initialPlate?: string; initialOwner?: string; hideOwner?: boolean; registeredPlates?: string[]; existingNames?: string[]; canConfirmSimilar?: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLInputElement>(null);
   const [plate, setPlate] = useState(initialPlate);
   const [owner, setOwner] = useState(initialOwner);
   const [tried, setTried] = useState(false);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
   const registeredHit = registeredPlates.some((item) => plateKey(item) === plateKey(plate) && plateKey(plate));
   const issue = registeredHit ? "This plate is already a registered truck. Choose Registered truck." : plateMessage(plate);
   const ownerIssue = hideOwner ? "" : (owner.trim() ? twoNameIssue(owner, { required: true }) || "" : "");
@@ -81,6 +83,11 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
         ? "This plate is already a registered truck. Choose Registered truck."
         : plateMessage(typed);
       const ownerMessage = hideOwner ? "" : (twoNameIssue(ownerRef.current?.value || owner, { required: true }) || "");
+      if (!hideOwner && similarNameBlocksSave(ownerRef.current?.value || owner, existingNames, canConfirmSimilar, confirmSimilar)) {
+        event.preventDefault();
+        setTried(true);
+        return;
+      }
       if (!message && !ownerMessage) return;
       event.preventDefault();
       setTried(true);
@@ -127,16 +134,19 @@ function OtherTruckFields({ index, initialPlate = "", initialOwner = "", hideOwn
             name={`owner_${index}`}
             value={owner}
             placeholder="Owner name / company"
+            autoCapitalize="characters"
             aria-invalid={shownOwner ? true : undefined}
             onChange={(event) => {
-              setOwner(event.target.value);
-              event.target.setCustomValidity(twoNameIssue(event.target.value, { required: true }) || "");
+              const next = event.target.value.toUpperCase();
+              setOwner(next);
+              event.target.setCustomValidity(twoNameIssue(next, { required: true }) || "");
             }}
             onInvalid={() => setTried(true)}
           />
         </label>
       )}
       {shownOwner ? <p className="flash bad" role="alert">{shownOwner || TWO_NAMES_MESSAGE}</p> : null}
+      {hideOwner ? null : <SimilarNameNotice value={owner} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwner} />}
     </>
   );
 }

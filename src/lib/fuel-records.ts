@@ -1,5 +1,5 @@
 import { nairobiToday } from "@/lib/dates";
-import { normaliseContainer } from "@/lib/transport";
+import { canonicalOwnerCompanyName, normaliseContainer } from "@/lib/transport";
 
 export const EPRA_PRICE_EXPIRED = "Pump price expired — please follow up with Admin to update the latest EPRA price.";
 export const DISCOUNT_REVIEW_LOCK = "Company discounts from the previous cycle still need Admin review — please follow up with Admin before issuing fuel.";
@@ -37,15 +37,15 @@ export function truckFuelDetails(truck: { ownerName?: string | null; truckCompan
   const status = (truck.status || "").toUpperCase();
   if (status === "INACTIVE" || status === "RETIRED") return null;
   const fleet = (truck.ownerCompany || "").trim().toUpperCase();
-  const legacyFleet = fleet === "CARGOKING" ? "Cargoking Express Ltd" : fleet === "NEXUS" ? "Nexus" : "";
-  const earlierOwner = (truck.ownerName || "").trim() || (truck.transporterName || "").trim() || (truck.ownerOther || "").trim() || legacyFleet;
-  const companyField = (truck.truckCompany || "").trim();
-  const owner = (truck.ownerName || "").trim() || earlierOwner || companyField;
+  const legacyFleet = fleet === "CARGOKING" ? "CARGOKING EXPRESS LTD" : fleet === "NEXUS" ? "NEXUS" : "";
+  const earlierOwner = canonicalOwnerCompanyName(truck.ownerName) || canonicalOwnerCompanyName(truck.transporterName) || canonicalOwnerCompanyName(truck.ownerOther) || legacyFleet;
+  const companyField = canonicalOwnerCompanyName(truck.truckCompany);
+  const owner = canonicalOwnerCompanyName(truck.ownerName) || earlierOwner || companyField;
   const company = companyField || earlierOwner || owner;
   if (!owner && !company) return null;
   return { owner: owner || company, company: company || owner };
 }
-export const FUEL_COMPANY_DEFAULTS = ["Cargoking Express Limited", "BSH Logistics"];
+export const FUEL_COMPANY_DEFAULTS = ["CARGOKING EXPRESS LTD", "BSH LOGISTICS"];
 
 export type FuelRecordView = {
   id: string;

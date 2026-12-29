@@ -34,6 +34,8 @@ import {
   ownTruck,
   ownerKey,
   ownerLabel,
+  canonicalOwnerCompanyName,
+  storeOwnerName,
   paymentDueDate,
   paymentProofIssues,
   rateOverridden,
@@ -49,7 +51,9 @@ import {
   registeredTruckOwner,
   truckOwnerFieldsIssue,
 } from "@/lib/truck-registry";
-import { nameBelongsToTruck, registeredTruckIdentity, sameOwnerName } from "@/lib/truck-owner-lock";
+import { registeredTruckIdentity, sameOwnerName } from "@/lib/truck-owner-lock";
+import { rememberFuelCompany } from "@/server/fuel-store";
+import { guardSimilarOwnerNames } from "@/server/similar-owner-name";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
@@ -125,9 +129,9 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
   if (!actor.permissions.TRANSPORT.edit) throw new OfficeError("You do not have access to this module", 403);
   const plate = normalizeTruckPlate(text(input, "truckNumber") || text(input, "plate"));
   if (!plate) throw new OfficeError("Truck Number is required");
-  const ownerName = text(input, "ownerName");
+  const ownerName = canonicalOwnerCompanyName(text(input, "ownerName"));
   if (!ownerName) throw new OfficeError("Truck Owner is required");
-  const truckCompany = text(input, "truckCompany") || ownerName;
+  const truckCompany = canonicalOwnerCompanyName(text(input, "truckCompany") || ownerName);
   if (!truckCompany) throw new OfficeError("Truck Company is required");
   const phone = text(input, "ownerPhone");
   if (!phone) throw new OfficeError("Owner phone is required");
@@ -136,9 +140,10 @@ export async function registerTruck(actor: Principal, input: Record<string, stri
   const ownerOther = mapped.ownerOther;
   const namesIssue = truckOwnerFieldsIssue({ ownerName, ownerCompany: company, ownerOther, truckCompany, transporterName: ownerLabel(company, ownerOther, ownerName) });
   if (namesIssue) throw new OfficeError(namesIssue);
+  await guardSimilarOwnerNames(actor, [ownerName, truckCompany], text(input, "confirmSimilar") === "1");
   const existing = await existingTruckForPlate(plate);
   if (existing) throw new OfficeError(duplicateTruckMessage(existing.registration, registeredTruckOwner(existing)));
-  await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
+  await rememberFuelCompany(truckCompany);
   const type = text(input, "truckType") === "Skeleton" ? "Skeleton" : "Flatbed";
   const driver = text(input, "driverName")
     ? await prisma.driver.create({
@@ -189,8 +194,8 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `${status === "INACTIVE" ? "Deactivated" : "Activated"} truck ${truck.registration}` });
     return saved;
   }
-  const ownerName = text(input, "ownerName") || text(input, "truckCompany");
-  const truckCompany = text(input, "truckCompany") || ownerName;
+  const ownerName = canonicalOwnerCompanyName(text(input, "ownerName") || text(input, "truckCompany"));
+  const truckCompany = canonicalOwnerCompanyName(text(input, "truckCompany") || ownerName);
   if (!ownerName && !truckCompany) throw new OfficeError("Truck Owner and Truck Company are required");
   const mapped = fleetOwnerFromCompany(truckCompany);
   const namesIssue = truckOwnerFieldsIssue({
@@ -201,6 +206,7 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
   });
   if (namesIssue) throw new OfficeError(namesIssue);
+  await guardSimilarOwnerNames(actor, [ownerName, truckCompany], text(input, "confirmSimilar") === "1", [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]);
   const nextPlate = text(input, "truckNumber") || text(input, "registration") || text(input, "plate");
   const plate = nextPlate ? normalizeTruckPlate(nextPlate) : truck.registration;
   if (nextPlate && !plate) throw new OfficeError("Truck Number is required");
@@ -211,7 +217,7 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     const clash = await existingTruckForPlate(truck.registration, truck.id);
     if (clash) throw new OfficeError(duplicateTruckMessage(clash.registration, registeredTruckOwner(clash)));
   }
-  await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
+  await rememberFuelCompany(truckCompany);
   const previous = registeredTruckIdentity(truck);
   const nextIdentity = registeredTruckIdentity({ ownerName, truckCompany, transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName), ownerOther: mapped.ownerOther, ownerCompany: mapped.ownerCompany });
   const ownerChanged = !sameOwnerName(previous.owner, nextIdentity.owner) || !sameOwnerName(previous.company, nextIdentity.company);
@@ -253,16 +259,13 @@ async function syncLinkedTruckRecords(
   const next = registeredTruckIdentity(after);
   const fuel = await tx.fuelRecord.findMany({ where: { truckId: before.id }, select: { id: true, truckOwner: true, truckCompany: true } });
   for (const row of fuel) {
-    const data: { truckOwner?: string; truckCompany?: string } = {};
-    if (!row.truckOwner.trim() || nameBelongsToTruck(before, row.truckOwner)) data.truckOwner = next.owner;
-    if (!row.truckCompany.trim() || nameBelongsToTruck(before, row.truckCompany)) data.truckCompany = next.company;
-    if (data.truckOwner || data.truckCompany) await tx.fuelRecord.update({ where: { id: row.id }, data });
+    if (row.truckOwner === next.owner && row.truckCompany === next.company) continue;
+    await tx.fuelRecord.update({ where: { id: row.id }, data: { truckOwner: next.owner, truckCompany: next.company } });
   }
   const loads = await tx.fieldLoadingTruck.findMany({ where: { truckId: before.id }, select: { id: true, ownerName: true } });
   for (const row of loads) {
-    if (!row.ownerName.trim() || nameBelongsToTruck(before, row.ownerName)) {
-      await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: next.owner } });
-    }
+    if (row.ownerName === next.owner) continue;
+    await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: next.owner } });
   }
 }
 

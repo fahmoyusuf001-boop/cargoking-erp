@@ -40,8 +40,8 @@ describe("transport and empty return", () => {
       { registration: "KBB2", truckType: "Flatbed", transporterName: "Cargoking Express Ltd" },
     ]);
     expect(groups.map((group) => [group.label, group.trucks.length, group.flatbed, group.skeleton])).toEqual([
-      ["Cargoking Express Ltd", 2, 2, 0],
-      ["Salim", 2, 1, 1],
+      ["CARGOKING EXPRESS LTD", 2, 2, 0],
+      ["SALIM", 2, 1, 1],
     ]);
     expect(truckMatchesQuery({ registration: "KBH3175", transporterName: "Cargoking Express Ltd" }, "kbh")).toBe(true);
     expect(truckMatchesQuery({ registration: "KBH3175", transporterName: "Cargoking Express Ltd" }, "salim")).toBe(false);

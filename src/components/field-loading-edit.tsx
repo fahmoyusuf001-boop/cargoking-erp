@@ -52,7 +52,7 @@ export function FieldLoadingEdit({
                     <p className="muted">Owner {current?.owner || line.ownerName || "from the registered truck"}{current?.company ? ` · Company ${current.company}` : ""}. This stays fixed unless Admin changes the truck.</p>
                   ) : (
                     <label className="field">Truck owner
-                      <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" />
+                      <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" autoCapitalize="characters" onInput={(event) => { event.currentTarget.value = event.currentTarget.value.toUpperCase(); }} />
                     </label>
                   )}
                 </>

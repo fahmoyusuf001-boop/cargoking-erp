@@ -3,7 +3,7 @@ import { fuelContainerKey } from "@/lib/fuel-records";
 import { canChangeTripTruck, canDecideTripTruckChange, canRequestTripTruckChange, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_TRIP } from "@/lib/active-trip";
-import { truckOwnerName } from "@/lib/transport";
+import { canonicalOwnerCompanyName, storeOwnerName, truckOwnerName } from "@/lib/transport";
 import {
   DUPLICATE_PENDING,
   FUEL_CONFIRM_REQUIRED,
@@ -151,10 +151,10 @@ async function resolveTargetTruck(actor: Principal, input: Record<string, string
     if (!truck) throw new OfficeError("That truck was not found", 404);
     return truck;
   }
-  const ownerName = text(input, "ownerName") || text(input, "proposedOwner");
+  const ownerName = canonicalOwnerCompanyName(text(input, "ownerName") || text(input, "proposedOwner"));
   const ownerIssue = twoNameIssue(ownerName, { required: true, allowBuiltIn: true });
   if (ownerIssue) throw new OfficeError(ownerIssue);
-  const truckCompany = text(input, "truckCompany") || text(input, "proposedCompany") || ownerName;
+  const truckCompany = canonicalOwnerCompanyName(text(input, "truckCompany") || text(input, "proposedCompany") || ownerName);
   const namesIssue = truckOwnerFieldsIssue({ ownerName, truckCompany, transporterName: ownerName, ownerOther: truckCompany });
   if (namesIssue) throw new OfficeError(namesIssue);
   if (!options.register) {
@@ -179,6 +179,7 @@ async function resolveTargetTruck(actor: Principal, input: Record<string, string
     truckCompany,
     ownerPhone: phone,
     truckType: text(input, "truckType") || "Flatbed",
+    confirmSimilar: text(input, "confirmSimilar"),
   }).then(async (created) => {
     const truck = await prisma.truck.findUnique({ where: { id: created.id }, include: { driver: true } });
     if (!truck) throw new OfficeError("The new truck could not be registered");

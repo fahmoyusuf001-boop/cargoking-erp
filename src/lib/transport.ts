@@ -56,12 +56,27 @@ export function seedRateAmount(key: string): number | null {
   return null;
 }
 
+/** Stored owner and company names are capitals with single spaces. */
+export function storeOwnerName(name: string | null | undefined): string {
+  return (name || "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+/** User-facing Cargoking and Nexus spellings collapse to one name. Internal ownerCompany keys stay CARGOKING, NEXUS, or OTHER. */
+export function canonicalOwnerCompanyName(name: string | null | undefined): string {
+  const stored = storeOwnerName(name);
+  if (!stored) return "";
+  const key = stored.toLowerCase();
+  if (key.includes("cargoking")) return "CARGOKING EXPRESS LTD";
+  if (key === "nexus") return "NEXUS";
+  return stored;
+}
+
 export function ownerLabel(company: string | null | undefined, other?: string | null, fallback?: string | null): string {
   const key = (company || "").toUpperCase();
-  if (key === "CARGOKING") return "Cargoking Express Ltd";
-  if (key === "NEXUS") return "Nexus";
-  if (key === "OTHER") return (other || fallback || "Other").trim() || "Other";
-  return (fallback || other || "Other").trim() || "Other";
+  if (key === "CARGOKING") return "CARGOKING EXPRESS LTD";
+  if (key === "NEXUS") return "NEXUS";
+  if (key === "OTHER") return storeOwnerName(other || fallback || "OTHER") || "OTHER";
+  return storeOwnerName(fallback || other || "OTHER") || "OTHER";
 }
 
 export function ownTruck(company: string | null | undefined): boolean {
@@ -73,12 +88,16 @@ export function fleetOwnerFromCompany(company: string): { ownerCompany: OwnerCom
   const key = company.trim().toLowerCase();
   if (key.includes("cargoking")) return { ownerCompany: "CARGOKING", ownerOther: null };
   if (key === "nexus" || key.startsWith("nexus ")) return { ownerCompany: "NEXUS", ownerOther: null };
-  return { ownerCompany: "OTHER", ownerOther: company.trim() };
+  return { ownerCompany: "OTHER", ownerOther: storeOwnerName(company) };
 }
 
-/** Trimmed, collapsed, case-insensitive owner name so "SALIM" and "Salim " stay one company. */
+/** Case, spacing, and trivial punctuation do not make a different owner or company. */
 export function ownerKey(name: string | null | undefined): string {
-  return (name || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return storeOwnerName(name)
+    .replace(/[.'’`"“”(),/\\_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
 
 export type PaidTripGroup = { key: string; owner: string; trips: number; containers: number; paid: number };
@@ -118,7 +137,8 @@ export function groupTruckOwners<T extends { truckType?: string | null; transpor
     const label = truckOwnerName(truck);
     const key = ownerKey(label) || "other";
     const group = groups.get(key) || { key, label, trucks: [], flatbed: 0, skeleton: 0 };
-    if (group.label === group.label.toUpperCase() && label !== label.toUpperCase()) group.label = label;
+    if (label === storeOwnerName(label) && group.label !== storeOwnerName(group.label)) group.label = label;
+    else group.label = storeOwnerName(group.label) || group.label;
     const type = (truck.truckType || "").trim().toLowerCase();
     if (type === "flatbed") group.flatbed += 1;
     else if (type === "skeleton") group.skeleton += 1;

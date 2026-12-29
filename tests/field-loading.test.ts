@@ -12,6 +12,8 @@ vi.mock("@/lib/prisma", () => ({
     officeAlert: { updateMany: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), createMany: vi.fn() },
     user: { findMany: vi.fn() },
     truck: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    fuelCompany: { findMany: vi.fn(async () => []) },
+    fuelRecord: { findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
@@ -348,11 +350,11 @@ describe("confirm and undo", () => {
     await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "other", truck_0: "kdt071r", owner_0: "Ali Hauliers", container_0: "TEMU1" });
     expect(prisma.fieldLoading.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        lines: { create: [expect.objectContaining({ plate: "KDT 071R", truckId: null, source: "OTHER", ownerName: "Ali Hauliers" })] },
+        lines: { create: [expect.objectContaining({ plate: "KDT 071R", truckId: null, source: "OTHER", ownerName: "ALI HAULIERS" })] },
       }),
     });
     expect(prisma.officeAlert.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ kind: "NEW_TRUCK", message: expect.stringContaining("owner Ali Hauliers") }),
+      data: expect.objectContaining({ kind: "NEW_TRUCK", message: expect.stringContaining("owner ALI HAULIERS") }),
     });
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2999-01-01", loadedById: "u1" })).rejects.toThrow(/future/);
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue({ ...ready, fieldLoadings: [{ lines: [{ containerNumber: "TEMU1" }] }] } as never);

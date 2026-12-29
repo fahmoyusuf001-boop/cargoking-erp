@@ -19,6 +19,7 @@ import { canUploadSlot, slotMeta, uploadMime } from "@/lib/slots";
 import { entryNumberIssue, parseContainerKind } from "@/lib/office";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
 import { writeAudit } from "@/lib/audit";
+import { canonicalOwnerCompanyName } from "@/lib/transport";
 import { getSettings, loadRecord } from "@/server/queries";
 import { blInclude, toReadyInput } from "@/server/map";
 import { postJournal } from "@/server/post";
@@ -369,7 +370,7 @@ export async function addTrip(user: Principal, blId: string, fields: Record<stri
       tonnesLoaded: fields.tonnesLoaded ? Number(fields.tonnesLoaded) : null,
       truckId: fields.truckId || null,
       driverId: fields.driverId || null,
-      outsideTransporter: fields.outsideTransporter || null,
+      outsideTransporter: fields.outsideTransporter ? canonicalOwnerCompanyName(fields.outsideTransporter) : null,
       destinationName: fields.destinationName || "Nairobi",
       outsideNairobi: outside,
       outsideReason: fields.outsideReason || null,
@@ -931,14 +932,20 @@ export async function addTruck(user: Principal, fields: Record<string, string>) 
   const plate = normalizeTruckPlate(fields.registration || "");
   if (!plate) throw new AppError("Truck Number is required");
   const ownFleet = fields.ownFleet !== "no";
-  const transporterName = (fields.transporterName || "").trim();
+  const transporterName = canonicalOwnerCompanyName(fields.transporterName || "");
   const namesIssue = truckOwnerFieldsIssue({
-    ownerName: transporterName || (ownFleet ? "Cargoking Express Ltd" : ""),
+    ownerName: transporterName || (ownFleet ? "CARGOKING EXPRESS LTD" : ""),
     ownerCompany: ownFleet ? "CARGOKING" : "OTHER",
     transporterName,
-    truckCompany: ownFleet ? "Cargoking Express Limited" : transporterName,
+    truckCompany: ownFleet ? "CARGOKING EXPRESS LIMITED" : transporterName,
   });
   if (namesIssue) throw new AppError(namesIssue);
+  const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");
+  try {
+    await guardSimilarOwnerNames(user, [transporterName || (ownFleet ? "CARGOKING EXPRESS LTD" : "")].filter(Boolean), fields.confirmSimilar === "1");
+  } catch (error) {
+    throw new AppError(error instanceof Error ? error.message : "A similar name already exists.");
+  }
   const existing = findTruckByPlate(await prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true, ownerCompany: true, ownerOther: true, transporterName: true, truckCompany: true } }), plate);
   if (existing) throw new AppError(duplicateTruckMessage(existing.registration, registeredTruckOwner(existing)));
   await prisma.truck.create({
@@ -947,7 +954,7 @@ export async function addTruck(user: Principal, fields: Record<string, string>) 
       truckType: fields.truckType || "Flatbed",
       ownFleet,
       status: fields.status || "AVAILABLE",
-      transporterName: transporterName || (ownFleet ? "Cargoking Express Ltd" : null),
+      transporterName: transporterName || (ownFleet ? "CARGOKING EXPRESS LTD" : null),
       ownerCompany: ownFleet ? "CARGOKING" : "OTHER",
       insuranceExpiry: day(fields.insuranceExpiry),
       inspectionExpiry: day(fields.inspectionExpiry),

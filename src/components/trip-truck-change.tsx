@@ -165,9 +165,9 @@ export function TripTruckChangeButton({
                 ) : (
                   <>
                     <label className="field">New truck plate<input name="plate" value={plate} onChange={(event) => setPlate(event.target.value)} autoCapitalize="characters" required /></label>
-                    <label className="field">Truck owner / company<input name="ownerName" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} required /></label>
+                    <label className="field">Truck owner / company<input name="ownerName" value={ownerName} onChange={(event) => setOwnerName(event.target.value.toUpperCase())} autoCapitalize="characters" required /></label>
                     {ownerIssue ? <p className="flash bad" role="alert">{ownerIssue || TWO_NAMES_MESSAGE}</p> : null}
-                    <label className="field">Truck company<input name="truckCompany" value={truckCompany} onChange={(event) => setTruckCompany(event.target.value)} placeholder="Same as owner if blank" /></label>
+                    <label className="field">Truck company<input name="truckCompany" value={truckCompany} onChange={(event) => setTruckCompany(event.target.value.toUpperCase())} autoCapitalize="characters" placeholder="Same as owner if blank" /></label>
                     <label className="field">Owner phone<input name="ownerPhone" value={ownerPhone} onChange={(event) => setOwnerPhone(event.target.value)} required /></label>
                   </>
                 )}
