@@ -37,6 +37,11 @@ describe("one owner per registered truck", () => {
     expect(recordDisagreesWithTruck(truck, { owner: "Other Hauliers", company: "Amey Logistics" })).toEqual([
       'Record owner "Other Hauliers" does not match registered owner "Amey Ahmed"',
     ]);
+    expect(recordDisagreesWithTruck(truck, { owner: "Amey Logistics", company: "Amey Logistics" })).toEqual([]);
+    expect(recordDisagreesWithTruck(
+      { ownerCompany: "CARGOKING", transporterName: "Cargoking Express Ltd", truckCompany: "Cargoking Express Limited" },
+      { owner: "Cargoking Express Limited", company: "Cargoking" },
+    )).toEqual([]);
     const items = detectTruckCleanup([truck], [], [
       { id: "f1", truckId: "t1", plate: "KAM001A", owner: "Other Hauliers", company: "Amey Logistics", source: "Fuel record" },
     ]);

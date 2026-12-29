@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { TruckPick } from "@/components/truck-pick";
-import { twoNameIssue } from "@/lib/truck-registry";
 import type { FieldLoadingEditLine } from "@/server/field-loading";
 
 export function FieldLoadingEdit({
@@ -17,13 +16,12 @@ export function FieldLoadingEdit({
   label: string;
   back: string;
   staff: { id: string; name: string }[];
-  trucks: { id: string; plate: string; label: string }[];
+  trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[];
   missingPhone?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [owner, setOwner] = useState(line.ownerName);
   const registered = Boolean(line.truckId) || line.source === "REGISTERED";
-  const ownerIssue = owner.trim() ? twoNameIssue(owner, { required: true, allowBuiltIn: registered }) || "" : "";
+  const current = trucks.find((truck) => truck.id === line.truckId || truck.plate === line.plate);
   return (
     <>
       <button className="btn secondary tiny" type="button" onClick={() => setOpen(true)}>
@@ -34,10 +32,7 @@ export function FieldLoadingEdit({
           <div className="modal gate-choice" role="dialog" aria-modal="true" aria-labelledby={`edit-${line.lineId}`} onClick={(event) => event.stopPropagation()}>
             <p id={`edit-${line.lineId}`}>Edit Field Loading · {label}</p>
             <p className="muted">Saving does not change Gate Out or delivery status. By default only this loading line is updated.</p>
-            <form action="/api/field-loading" method="post" onSubmit={(event) => {
-              if (!ownerIssue) return;
-              event.preventDefault();
-            }}>
+            <form action="/api/field-loading" method="post">
               <div className="gate-choice-scroll">
               <input type="hidden" name="action" value="edit" />
               <input type="hidden" name="loadingId" value={line.loadingId} />
@@ -46,27 +41,23 @@ export function FieldLoadingEdit({
               <label className="field">Driver number
                 <input name="phone_0" defaultValue={line.ownerPhone || (line.driverPhone === "—" ? "" : line.driverPhone)} placeholder="Phone number" inputMode="tel" />
               </label>
-              {registered ? (
-                <label className="field">Truck owner
-                  <input name="owner_0" value={line.ownerName || owner} readOnly aria-label="Registered truck owner" />
-                  <span className="muted">This truck has one registered owner. Only Admin can change it on the truck record.</span>
-                </label>
-              ) : (
-                <label className="field">Truck owner
-                  <input name="owner_0" value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="Owner name / company" aria-invalid={ownerIssue ? true : undefined} />
-                </label>
-              )}
-              {!registered && ownerIssue ? <p className="flash bad" role="alert">{ownerIssue}</p> : null}
               <p>Current truck <b>{line.plate || "—"}</b>{line.ownerName ? ` · ${line.ownerName}` : ""}</p>
               {line.pendingTruckChange ? (
                 <>
-                  <p className="flash bad">A truck change is waiting. Approve or reject it before changing the truck. You can still add the driver number and owner details.</p>
+                  <p className="flash bad">A truck change is waiting. Approve or reject it before changing the truck. You can still add the driver number.</p>
                   <input type="hidden" name="truckMode_0" value={registered ? "registered" : "other"} />
                   <input type="hidden" name="truck_0" value={line.plate} />
                   <input type="hidden" name="truckId_0" value={line.truckId || ""} />
+                  {registered ? (
+                    <p className="muted">Owner {current?.owner || line.ownerName || "from the registered truck"}{current?.company ? ` · Company ${current.company}` : ""}. This stays fixed unless Admin changes the truck.</p>
+                  ) : (
+                    <label className="field">Truck owner
+                      <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" />
+                    </label>
+                  )}
                 </>
               ) : (
-                <TruckPick index={0} trucks={trucks} hideOwner initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
+                <TruckPick index={0} trucks={trucks} initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
               )}
               <label className="tick">
                 <input type="checkbox" name="updateFleet" value="yes" />

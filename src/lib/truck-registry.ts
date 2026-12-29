@@ -1,3 +1,4 @@
+import { truckFuelDetails } from "@/lib/fuel-records";
 import { fleetOwnerFromCompany, ownerKey, truckOwnerName } from "@/lib/transport";
 
 export const TWO_NAMES_MESSAGE =
@@ -343,16 +344,19 @@ export function detectTruckCleanup(trucks: RegistryTruck[], fieldLoads: FieldLoa
   for (const record of linkedRecords) {
     const truck = (record.truckId && truckById.get(record.truckId)) || truckByPlate.get(normalizeTruckPlate(record.plate));
     if (!truck) continue;
-    const identityOwner = fieldText(truck.ownerName) || fieldText(truck.transporterName) || fieldText(truck.ownerOther) || fieldText(truck.truckCompany);
-    const identityCompany = fieldText(truck.truckCompany) || identityOwner;
+    const identity = truckFuelDetails({ ...truck, status: "AVAILABLE" }) || { owner: "", company: "" };
+    const belongs = (value: string) => {
+      const key = canonicalOwnerKey(value);
+      return Boolean(key) && (key === canonicalOwnerKey(identity.owner) || key === canonicalOwnerKey(identity.company));
+    };
     const reasons: string[] = [];
     const owner = fieldText(record.owner);
     const company = fieldText(record.company);
-    if (owner && identityOwner && ownerKey(owner) !== ownerKey(identityOwner)) {
-      reasons.push(`${record.source} owner "${owner}" does not match registered owner "${identityOwner}"`);
+    if (owner && identity.owner && !belongs(owner)) {
+      reasons.push(`${record.source} owner "${owner}" does not match registered owner "${identity.owner}"`);
     }
-    if (company && identityCompany && ownerKey(company) !== ownerKey(identityCompany)) {
-      reasons.push(`${record.source} company "${company}" does not match registered company "${identityCompany}"`);
+    if (company && identity.company && !belongs(company)) {
+      reasons.push(`${record.source} company "${company}" does not match registered company "${identity.company}"`);
     }
     if (!reasons.length) continue;
     pushItem(items, truck, {

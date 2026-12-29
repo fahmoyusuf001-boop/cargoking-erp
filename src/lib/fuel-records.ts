@@ -33,10 +33,12 @@ export function truckPlateKey(value: string): string {
   return value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
 }
 
-export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; status?: string | null }): { owner: string; company: string } | null {
+export function truckFuelDetails(truck: { ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; ownerCompany?: string | null; status?: string | null }): { owner: string; company: string } | null {
   const status = (truck.status || "").toUpperCase();
   if (status === "INACTIVE" || status === "RETIRED") return null;
-  const earlierOwner = (truck.ownerName || "").trim() || (truck.transporterName || "").trim() || (truck.ownerOther || "").trim();
+  const fleet = (truck.ownerCompany || "").trim().toUpperCase();
+  const legacyFleet = fleet === "CARGOKING" ? "Cargoking Express Ltd" : fleet === "NEXUS" ? "Nexus" : "";
+  const earlierOwner = (truck.ownerName || "").trim() || (truck.transporterName || "").trim() || (truck.ownerOther || "").trim() || legacyFleet;
   const companyField = (truck.truckCompany || "").trim();
   const owner = (truck.ownerName || "").trim() || earlierOwner || companyField;
   const company = companyField || earlierOwner || owner;

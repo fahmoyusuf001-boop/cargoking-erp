@@ -1,6 +1,6 @@
 import { truckFuelDetails } from "@/lib/fuel-records";
 import { ownerKey } from "@/lib/transport";
-import { isBuiltInFleetCompany, twoNameIssue } from "@/lib/truck-registry";
+import { canonicalOwnerKey, isBuiltInFleetCompany, twoNameIssue } from "@/lib/truck-registry";
 
 export const ONE_OWNER_MESSAGE = "A registered truck has one owner. Only Admin can change that owner on the truck record.";
 export const REGISTERED_PLATE_MESSAGE = "This plate is already a registered truck. Choose Registered truck.";
@@ -25,9 +25,17 @@ export function registeredTruckIdentity(truck: RegisteredTruckIdentity): { owner
 }
 
 export function sameOwnerName(left: string | null | undefined, right: string | null | undefined): boolean {
-  const a = ownerKey(left);
-  const b = ownerKey(right);
+  const a = canonicalOwnerKey(left);
+  const b = canonicalOwnerKey(right);
   return Boolean(a) && a === b;
+}
+
+/** True when the stored name is this truck's owner, its company, or a legacy spelling of either. */
+export function nameBelongsToTruck(truck: RegisteredTruckIdentity, value: string | null | undefined): boolean {
+  const entered = (value || "").trim();
+  if (!entered) return false;
+  const identity = registeredTruckIdentity(truck);
+  return sameOwnerName(entered, identity.owner) || sameOwnerName(entered, identity.company);
 }
 
 export function submittedOwnerConflict(submitted: string | null | undefined, registeredOwner: string): string | null {
@@ -45,10 +53,10 @@ export function recordDisagreesWithTruck(
   const reasons: string[] = [];
   const owner = (record.owner || "").trim();
   const company = (record.company || "").trim();
-  if (owner && identity.owner && !sameOwnerName(owner, identity.owner)) {
+  if (owner && identity.owner && !nameBelongsToTruck(truck, owner)) {
     reasons.push(`Record owner "${owner}" does not match registered owner "${identity.owner}"`);
   }
-  if (company && identity.company && !sameOwnerName(company, identity.company)) {
+  if (company && identity.company && !nameBelongsToTruck(truck, company)) {
     reasons.push(`Record company "${company}" does not match registered company "${identity.company}"`);
   }
   return reasons;

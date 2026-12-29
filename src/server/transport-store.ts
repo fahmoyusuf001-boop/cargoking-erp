@@ -49,8 +49,7 @@ import {
   registeredTruckOwner,
   truckOwnerFieldsIssue,
 } from "@/lib/truck-registry";
-import { registeredTruckIdentity } from "@/lib/truck-owner-lock";
-import { canonicalOwnerKey } from "@/lib/truck-registry";
+import { nameBelongsToTruck, registeredTruckIdentity, sameOwnerName } from "@/lib/truck-owner-lock";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
@@ -213,49 +212,56 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
     if (clash) throw new OfficeError(duplicateTruckMessage(clash.registration, registeredTruckOwner(clash)));
   }
   await prisma.fuelCompany.upsert({ where: { name: truckCompany }, update: {}, create: { name: truckCompany } });
-  const saved = await prisma.truck.update({
-    where: { id: truck.id },
-    data: {
-      registration: plate,
-      ownerName,
-      truckCompany,
-      ownerCompany: mapped.ownerCompany,
-      ownerOther: mapped.ownerOther,
-      ownFleet: mapped.ownerCompany === "CARGOKING",
-      transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
-    },
-  });
-  await syncLinkedTruckRecords(truck, saved);
-  await writeAudit({
-    userId: actor.id,
-    action: "UPDATE",
-    entity: "Truck",
-    entityId: truck.id,
-    module: "TRANSPORT",
-    summary: `Updated truck ${saved.registration} owner and company`,
-    before: { ownerName: truck.ownerName, truckCompany: truck.truckCompany, transporterName: truck.transporterName },
-    after: { ownerName: saved.ownerName, truckCompany: saved.truckCompany, transporterName: saved.transporterName },
+  const previous = registeredTruckIdentity(truck);
+  const nextIdentity = registeredTruckIdentity({ ownerName, truckCompany, transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName), ownerOther: mapped.ownerOther, ownerCompany: mapped.ownerCompany });
+  const ownerChanged = !sameOwnerName(previous.owner, nextIdentity.owner) || !sameOwnerName(previous.company, nextIdentity.company);
+  const syncHistory = text(input, "syncHistory") === "yes";
+  const saved = await prisma.$transaction(async (tx) => {
+    const updated = await tx.truck.update({
+      where: { id: truck.id },
+      data: {
+        registration: plate,
+        ownerName,
+        truckCompany,
+        ownerCompany: mapped.ownerCompany,
+        ownerOther: mapped.ownerOther,
+        ownFleet: mapped.ownerCompany === "CARGOKING",
+        transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
+      },
+    });
+    if (ownerChanged && syncHistory) await syncLinkedTruckRecords(tx, truck, updated);
+    await writeAudit({
+      userId: actor.id,
+      action: "UPDATE",
+      entity: "Truck",
+      entityId: truck.id,
+      module: "TRANSPORT",
+      summary: `Updated truck ${updated.registration}${ownerChanged && syncHistory ? " and past records that still showed the previous owner or company" : ""}`,
+      before: { ownerName: truck.ownerName, truckCompany: truck.truckCompany, transporterName: truck.transporterName },
+      after: { ownerName: updated.ownerName, truckCompany: updated.truckCompany, transporterName: updated.transporterName, syncHistory: ownerChanged && syncHistory },
+    }, tx);
+    return updated;
   });
   return saved;
 }
 
 async function syncLinkedTruckRecords(
-  before: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null },
-  after: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null },
+  tx: { fuelRecord: typeof prisma.fuelRecord; fieldLoadingTruck: typeof prisma.fieldLoadingTruck },
+  before: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; ownerCompany?: string | null },
+  after: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null; ownerOther?: string | null; ownerCompany?: string | null },
 ) {
-  const previous = registeredTruckIdentity(before);
   const next = registeredTruckIdentity(after);
-  const fuel = await prisma.fuelRecord.findMany({ where: { truckId: before.id }, select: { id: true, truckOwner: true, truckCompany: true } });
+  const fuel = await tx.fuelRecord.findMany({ where: { truckId: before.id }, select: { id: true, truckOwner: true, truckCompany: true } });
   for (const row of fuel) {
     const data: { truckOwner?: string; truckCompany?: string } = {};
-    if (!row.truckOwner.trim() || canonicalOwnerKey(row.truckOwner) === canonicalOwnerKey(previous.owner)) data.truckOwner = next.owner;
-    if (!row.truckCompany.trim() || canonicalOwnerKey(row.truckCompany) === canonicalOwnerKey(previous.company)) data.truckCompany = next.company;
-    if (data.truckOwner || data.truckCompany) await prisma.fuelRecord.update({ where: { id: row.id }, data });
+    if (!row.truckOwner.trim() || nameBelongsToTruck(before, row.truckOwner)) data.truckOwner = next.owner;
+    if (!row.truckCompany.trim() || nameBelongsToTruck(before, row.truckCompany)) data.truckCompany = next.company;
+    if (data.truckOwner || data.truckCompany) await tx.fuelRecord.update({ where: { id: row.id }, data });
   }
-  const loads = await prisma.fieldLoadingTruck.findMany({ where: { truckId: before.id }, select: { id: true, ownerName: true } });
+  const loads = await tx.fieldLoadingTruck.findMany({ where: { truckId: before.id }, select: { id: true, ownerName: true } });
   for (const row of loads) {
-    if (!row.ownerName.trim() || canonicalOwnerKey(row.ownerName) === canonicalOwnerKey(previous.owner) || canonicalOwnerKey(row.ownerName) === canonicalOwnerKey(previous.company)) {
-      await prisma.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: next.owner } });
+    if (!row.ownerName.trim() || nameBelongsToTruck(before, row.ownerName)) {
+      await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: next.owner } });
     }
   }
 }

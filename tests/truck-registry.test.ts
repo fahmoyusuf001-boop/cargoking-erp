@@ -21,7 +21,12 @@ vi.mock("@/lib/prisma", () => ({
     fuelRecord: { count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     fieldLoadingTruck: { count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     truckDelay: { count: vi.fn(), updateMany: vi.fn() },
-    $transaction: vi.fn(async (ops: unknown) => ops),
+    $transaction: vi.fn(async (ops: unknown) => typeof ops === "function" ? (ops as (tx: unknown) => Promise<unknown>)({
+      truck: { update: (...args: unknown[]) => prisma.truck.update(...args as never) },
+      fuelRecord: { findMany: vi.fn(async () => []), update: vi.fn() },
+      fieldLoadingTruck: { findMany: vi.fn(async () => []), update: vi.fn() },
+      auditLog: { create: vi.fn() },
+    }) : ops),
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));

@@ -7,7 +7,8 @@ import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 export function TruckPick({ index, trucks, initial, hideOwner }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean }) {
   const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<{ id: string; plate: string; owner?: string; company?: string } | null>(initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
+  const initialTruck = initial?.mode === "registered" ? trucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
+  const [picked, setPicked] = useState<{ id: string; plate: string; owner?: string; company?: string } | null>(initialTruck ? { id: initialTruck.id, plate: initialTruck.plate, owner: initialTruck.owner, company: initialTruck.company } : initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
   const matches = useMemo(() => {
     const key = plateKey(query);
     if (!key) return [];
