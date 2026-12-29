@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { deleteCleanupTruck, editCleanupTruck, renameOwnerCompany } from "@/server/truck-cleanup";
+import { alignCleanupRecord, deleteCleanupTruck, editCleanupTruck, renameOwnerCompany, undoOwnerCompanyRename } from "@/server/truck-cleanup";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -14,6 +14,14 @@ export async function POST(req: Request) {
       const result = await renameOwnerCompany(user, fields);
       const renamed = result.ownerName === result.companyName ? result.ownerName : `${result.ownerName} / ${result.companyName}`;
       return respond(req, 200, `Renamed ${fields.fromName} to ${renamed} on ${result.trucks} truck${result.trucks === 1 ? "" : "s"}`, back);
+    }
+    if (fields.action === "undo-rename") {
+      const result = await undoOwnerCompanyRename(user, fields);
+      return respond(req, 200, `Undid the rename on ${result.undone} truck${result.undone === 1 ? "" : "s"}`, back);
+    }
+    if (fields.action === "align-record") {
+      await alignCleanupRecord(user, fields);
+      return respond(req, 200, "Record aligned to the registered truck owner", `${back}?view=trucks`);
     }
     if (fields.action === "delete" || fields.action === "archive" || fields.action === "merge") {
       if (fields.action === "archive") fields.mode = "archive";

@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => ({
     fuelCompany: { upsert: vi.fn() },
     driver: { create: vi.fn() },
     trip: { count: vi.fn(), updateMany: vi.fn() },
-    fuelRecord: { count: vi.fn(), updateMany: vi.fn() },
+    fuelRecord: { count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     fieldLoadingTruck: { count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     truckDelay: { count: vi.fn(), updateMany: vi.fn() },
     $transaction: vi.fn(async (ops: unknown) => ops),
@@ -101,6 +101,7 @@ describe("truck registry store", () => {
     vi.mocked(prisma.fuelCompany.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.fieldLoadingTruck.findMany).mockReset();
     vi.mocked(prisma.fieldLoadingTruck.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.fuelRecord.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.trip.count).mockResolvedValue(0 as never);
     vi.mocked(prisma.fuelRecord.count).mockResolvedValue(0 as never);
     vi.mocked(prisma.fieldLoadingTruck.count).mockResolvedValue(0 as never);

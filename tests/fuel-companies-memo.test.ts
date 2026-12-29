@@ -33,21 +33,14 @@ describe("ensureFuelCompanies memoization", () => {
     expect(prisma.fuelCompany.upsert).not.toHaveBeenCalled();
   });
 
-  it("does not seed or keep an unused one-word company name", async () => {
+  it("does not seed a one-word company name and does not delete companies on page load", async () => {
     vi.mocked(prisma.fuelCompany.findMany).mockResolvedValue([{ name: "AMEY" }, { name: "Amey Ahmed" }] as never);
     vi.mocked(prisma.truck.findMany).mockResolvedValue([
       { ownerName: "AMEY", truckCompany: "AMEY", transporterName: "AMEY", ownerOther: "AMEY" },
     ] as never);
     await ensureFuelCompanies();
     expect(prisma.fuelCompany.createMany).not.toHaveBeenCalled();
-
-    resetFuelCompaniesMemo();
-    vi.mocked(prisma.fuelCompany.findMany).mockResolvedValue([{ name: "AMEY" }, { name: "Amey Ahmed" }] as never);
-    vi.mocked(prisma.truck.findMany).mockResolvedValue([
-      { ownerName: "Amey Ahmed", truckCompany: "Amey Ahmed", transporterName: "Amey Ahmed", ownerOther: "Amey Ahmed" },
-    ] as never);
-    await ensureFuelCompanies();
-    expect(prisma.fuelCompany.deleteMany).toHaveBeenCalledWith({ where: { name: { in: ["AMEY"] } } });
+    expect(prisma.fuelCompany.deleteMany).not.toHaveBeenCalled();
   });
 
   it("retries after a failed seed instead of caching the error", async () => {

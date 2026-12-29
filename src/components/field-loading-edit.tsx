@@ -46,10 +46,17 @@ export function FieldLoadingEdit({
               <label className="field">Driver number
                 <input name="phone_0" defaultValue={line.ownerPhone || (line.driverPhone === "—" ? "" : line.driverPhone)} placeholder="Phone number" inputMode="tel" />
               </label>
-              <label className="field">Truck owner
-                <input name="owner_0" value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="Owner name / company" aria-invalid={ownerIssue ? true : undefined} />
-              </label>
-              {ownerIssue ? <p className="flash bad" role="alert">{ownerIssue}</p> : null}
+              {registered ? (
+                <label className="field">Truck owner
+                  <input name="owner_0" value={line.ownerName || owner} readOnly aria-label="Registered truck owner" />
+                  <span className="muted">This truck has one registered owner. Only Admin can change it on the truck record.</span>
+                </label>
+              ) : (
+                <label className="field">Truck owner
+                  <input name="owner_0" value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="Owner name / company" aria-invalid={ownerIssue ? true : undefined} />
+                </label>
+              )}
+              {!registered && ownerIssue ? <p className="flash bad" role="alert">{ownerIssue}</p> : null}
               <p>Current truck <b>{line.plate || "—"}</b>{line.ownerName ? ` · ${line.ownerName}` : ""}</p>
               {line.pendingTruckChange ? (
                 <>
@@ -63,7 +70,7 @@ export function FieldLoadingEdit({
               )}
               <label className="tick">
                 <input type="checkbox" name="updateFleet" value="yes" />
-                <span>Also update the fleet truck and driver records. Other shipments using this truck will then show the new owner details and driver number.</span>
+                <span>Also update the fleet driver number. The truck owner stays the registered owner unless Admin changes it on the truck record.</span>
               </label>
               <label className="field">Loading date
                 <input type="date" name="loadedOn" required defaultValue={line.loadedOn} />

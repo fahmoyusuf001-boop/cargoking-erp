@@ -49,6 +49,8 @@ import {
   registeredTruckOwner,
   truckOwnerFieldsIssue,
 } from "@/lib/truck-registry";
+import { registeredTruckIdentity } from "@/lib/truck-owner-lock";
+import { canonicalOwnerKey } from "@/lib/truck-registry";
 import { OfficeError } from "@/server/office-store";
 import { pumpFuelAccounted, pumpFuelPaymentMessage } from "@/lib/fuel-records";
 import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
@@ -223,8 +225,39 @@ export async function updateTruckRegistry(actor: Principal, input: Record<string
       transporterName: ownerLabel(mapped.ownerCompany, mapped.ownerOther, ownerName),
     },
   });
-  await writeAudit({ userId: actor.id, action: "UPDATE", entity: "Truck", entityId: truck.id, module: "TRANSPORT", summary: `Updated truck ${saved.registration}` });
+  await syncLinkedTruckRecords(truck, saved);
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "Truck",
+    entityId: truck.id,
+    module: "TRANSPORT",
+    summary: `Updated truck ${saved.registration} owner and company`,
+    before: { ownerName: truck.ownerName, truckCompany: truck.truckCompany, transporterName: truck.transporterName },
+    after: { ownerName: saved.ownerName, truckCompany: saved.truckCompany, transporterName: saved.transporterName },
+  });
   return saved;
+}
+
+async function syncLinkedTruckRecords(
+  before: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null },
+  after: { id: string; ownerName?: string | null; truckCompany?: string | null; transporterName?: string | null },
+) {
+  const previous = registeredTruckIdentity(before);
+  const next = registeredTruckIdentity(after);
+  const fuel = await prisma.fuelRecord.findMany({ where: { truckId: before.id }, select: { id: true, truckOwner: true, truckCompany: true } });
+  for (const row of fuel) {
+    const data: { truckOwner?: string; truckCompany?: string } = {};
+    if (!row.truckOwner.trim() || canonicalOwnerKey(row.truckOwner) === canonicalOwnerKey(previous.owner)) data.truckOwner = next.owner;
+    if (!row.truckCompany.trim() || canonicalOwnerKey(row.truckCompany) === canonicalOwnerKey(previous.company)) data.truckCompany = next.company;
+    if (data.truckOwner || data.truckCompany) await prisma.fuelRecord.update({ where: { id: row.id }, data });
+  }
+  const loads = await prisma.fieldLoadingTruck.findMany({ where: { truckId: before.id }, select: { id: true, ownerName: true } });
+  for (const row of loads) {
+    if (!row.ownerName.trim() || canonicalOwnerKey(row.ownerName) === canonicalOwnerKey(previous.owner) || canonicalOwnerKey(row.ownerName) === canonicalOwnerKey(previous.company)) {
+      await prisma.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: next.owner } });
+    }
+  }
 }
 
 async function containerCatalog() {

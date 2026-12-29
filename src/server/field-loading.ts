@@ -6,6 +6,7 @@ import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { truckOwnerName } from "@/lib/transport";
 import { canonicalOwnerKey, conflictingOwnerMessage, fieldOwnerConflictIssue, findTruckByPlate, truckOwnerFieldsIssue } from "@/lib/truck-registry";
+import { registeredTruckIdentity, submittedOwnerConflict } from "@/lib/truck-owner-lock";
 import { containerSummary as containerSizeBadge, destinationLabel } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
@@ -472,10 +473,10 @@ export async function gatePassDocument(id: string) {
 }
 
 export async function fieldTruckChoices() {
-  const rows = await prisma.truck.findMany({ select: { id: true, registration: true, status: true, ownerCompany: true, transporterName: true }, orderBy: { registration: "asc" } });
+  const rows = await prisma.truck.findMany({ select: { id: true, registration: true, status: true, ownerCompany: true, transporterName: true, ownerName: true, truckCompany: true }, orderBy: { registration: "asc" } });
   return rows
     .sort((left, right) => Number(right.status === "AVAILABLE") - Number(left.status === "AVAILABLE") || left.registration.localeCompare(right.registration))
-    .map((truck) => ({ id: truck.id, plate: truck.registration, label: [truck.ownerCompany || truck.transporterName || "", truck.status === "AVAILABLE" ? "Active" : truck.status].filter(Boolean).join(" · ") }));
+    .map((truck) => ({ id: truck.id, plate: truck.registration, owner: truck.ownerName || truck.transporterName || "", company: truck.truckCompany || "", label: [truck.ownerName || truck.transporterName || truck.ownerCompany || "", truck.status === "AVAILABLE" ? "Active" : truck.status].filter(Boolean).join(" · ") }));
 }
 
 export async function fieldStaff() {
@@ -579,7 +580,7 @@ async function enforceFieldTruckOwners(lines: PlanLine[], excludeLineId?: string
     if (!line.plate) continue;
     const registered = findTruckByPlate(fleet, line.plate);
     if (registered) {
-      const owner = truckOwnerName(registered);
+      const owner = registeredTruckIdentity(registered).owner;
       const knownOwner = owner && canonicalOwnerKey(owner) !== "other" ? owner : "";
       if (line.ownerName && knownOwner && canonicalOwnerKey(line.ownerName) !== canonicalOwnerKey(knownOwner)) {
         throw new OfficeError(conflictingOwnerMessage(line.plate, knownOwner, line.ownerName));
@@ -1120,24 +1121,16 @@ export async function editFieldLoading(actor: Principal, fields: Record<string, 
       nextLine.plate,
     );
     if (registered) {
-      const currentOwner = truckOwnerName(registered);
-      const knownOwner = currentOwner && canonicalOwnerKey(currentOwner) !== "other" ? currentOwner : "";
+      const identity = registeredTruckIdentity(registered);
+      const knownOwner = identity.owner;
       const wantedOwner = (ownerName || nextLine.ownerName || "").trim();
       if (wantedOwner && knownOwner && canonicalOwnerKey(wantedOwner) !== canonicalOwnerKey(knownOwner)) {
-        if (!updateFleet) throw new OfficeError(conflictingOwnerMessage(nextLine.plate, knownOwner, wantedOwner));
-        const namesIssue = truckOwnerFieldsIssue({
-          ownerName: wantedOwner,
-          ownerCompany: registered.ownerCompany,
-          ownerOther: registered.ownerOther,
-          truckCompany: registered.truckCompany,
-          transporterName: registered.transporterName,
-        });
-        if (namesIssue) throw new OfficeError(namesIssue);
+        throw new OfficeError(submittedOwnerConflict(wantedOwner, knownOwner) || conflictingOwnerMessage(nextLine.plate, knownOwner, wantedOwner));
       }
       nextLine.truckId = registered.id;
       nextLine.plate = registered.registration;
       nextLine.source = "REGISTERED";
-      nextLine.ownerName = updateFleet && wantedOwner ? wantedOwner : (knownOwner || wantedOwner || nextLine.ownerName);
+      nextLine.ownerName = knownOwner || nextLine.ownerName;
     } else {
       await enforceFieldTruckOwners([{ ...nextLine, containerNumber: line.containerNumber }], line.id);
     }
@@ -1157,7 +1150,7 @@ export async function editFieldLoading(actor: Principal, fields: Record<string, 
       if (truck) {
         await prisma.truck.update({
           where: { id: truck.id },
-          data: { ownerName: ownerName || truck.ownerName, ownerPhone: driverPhone || truck.ownerPhone },
+          data: { ownerPhone: driverPhone || truck.ownerPhone },
         });
         if (truck.driverId) {
           await prisma.driver.update({ where: { id: truck.driverId }, data: { phone: driverPhone || truck.driver?.phone || null } });

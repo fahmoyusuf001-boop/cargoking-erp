@@ -225,3 +225,21 @@ export function usedAsLabel(group: OwnerCompanyGroup): string {
   if (group.usedAsOwner) return "Owner";
   return "Company";
 }
+
+export type LinkedNameDecision = "rename" | "fill" | "keep" | "conflict";
+
+/** Old name follows the rename. Blank can be filled. A genuinely different name is a conflict. */
+export function linkedNameDecision(current: string | null | undefined, fromName: string, nextName: string): LinkedNameDecision {
+  const value = (current || "").trim();
+  if (!value) return "fill";
+  if (namesMatch(value, fromName)) return "rename";
+  if (namesMatch(value, nextName)) return "keep";
+  return "conflict";
+}
+
+export function renamePreviewText(fromName: string, targets: RenameTargets): string {
+  if (namesMatch(targets.ownerName, targets.companyName)) {
+    return `Owner and company fields named ${fromName} will become ${targets.ownerName}.`;
+  }
+  return `Owner fields named ${fromName} will become ${targets.ownerName}. Company fields named ${fromName} will become ${targets.companyName}.`;
+}
