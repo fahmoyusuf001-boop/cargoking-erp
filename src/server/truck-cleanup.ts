@@ -2,6 +2,18 @@ import { isSuperAdmin } from "@/lib/account-guards";
 import { writeAudit } from "@/lib/audit";
 import { isAdmin, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { truckFuelDetails } from "@/lib/fuel-records";
+import {
+  collectExistingOwnerCompanyNames,
+  combineTargetName,
+  groupFlaggedOwnerCompanies,
+  isFlaggedOwnerCompanyName,
+  namesMatch,
+  renameTargetsIssue,
+  resolveRenameTargets,
+  rewriteTruckOwnerCompany,
+  type OwnerCompanyGroup,
+} from "@/lib/owner-rename";
 import { fleetOwnerFromCompany, ownerLabel, truckOwnerName } from "@/lib/transport";
 import {
   detectTruckCleanup,
@@ -12,6 +24,7 @@ import {
   truckOwnerFieldsIssue,
   type CleanupItem,
 } from "@/lib/truck-registry";
+import { resetFuelCompaniesMemo } from "@/server/fuel-store";
 import { OfficeError } from "@/server/office-store";
 
 function assertAdmin(actor: Principal) {
@@ -49,6 +62,201 @@ export async function listTruckCleanup(): Promise<CleanupItem[]> {
 export async function truckCleanupCount(): Promise<number> {
   const items = await listTruckCleanup();
   return items.length;
+}
+
+const truckNameSelect = {
+  id: true,
+  registration: true,
+  ownerName: true,
+  ownerOther: true,
+  transporterName: true,
+  truckCompany: true,
+  ownerCompany: true,
+  trailerPlate: true,
+  chassisNumber: true,
+} as const;
+
+export async function listOwnerCompanyCleanup(): Promise<{
+  groups: OwnerCompanyGroup[];
+  existingNames: string[];
+  companies: { id: string; name: string }[];
+}> {
+  const [trucks, fieldLoads, fuelRecords, companies] = await Promise.all([
+    prisma.truck.findMany({ select: truckNameSelect, orderBy: { registration: "asc" } }),
+    prisma.fieldLoadingTruck.findMany({ where: { NOT: { plate: "" } }, select: { ownerName: true } }),
+    prisma.fuelRecord.findMany({ select: { truckOwner: true, truckCompany: true } }),
+    prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
+  ]);
+  const extraNames = [
+    ...fieldLoads.map((row) => ({ name: row.ownerName, records: 1 })),
+    ...fuelRecords.flatMap((row) => [
+      { name: row.truckOwner, records: 1 },
+      { name: row.truckCompany, records: 1 },
+    ]),
+  ];
+  return {
+    groups: groupFlaggedOwnerCompanies(trucks, extraNames),
+    existingNames: collectExistingOwnerCompanyNames(trucks, companies),
+    companies,
+  };
+}
+
+function stillUsesName(
+  name: string,
+  trucks: { ownerName?: string | null; ownerOther?: string | null; transporterName?: string | null; truckCompany?: string | null }[],
+): boolean {
+  return trucks.some((truck) =>
+    [truck.ownerName, truck.ownerOther, truck.transporterName, truck.truckCompany].some((value) => namesMatch(value, name)),
+  );
+}
+
+export async function renameOwnerCompany(actor: Principal, input: Record<string, string>) {
+  assertAdmin(actor);
+  const fromName = text(input, "fromName");
+  if (!fromName) throw new OfficeError("Choose the owner or company to rename.");
+  if (!isFlaggedOwnerCompanyName(fromName) && text(input, "force") !== "1") {
+    throw new OfficeError("That owner or company already has at least 2 names.");
+  }
+
+  const [trucks, companies] = await Promise.all([
+    prisma.truck.findMany({ select: truckNameSelect }),
+    prisma.fuelCompany.findMany({ select: { name: true } }),
+  ]);
+  const existingNames = collectExistingOwnerCompanyNames(trucks, companies);
+  let targets;
+  try {
+    targets = resolveRenameTargets({
+      fromName,
+      newName: text(input, "newName"),
+      existingCompany: text(input, "existingCompany"),
+      existingNames,
+    });
+  } catch (error) {
+    throw new OfficeError(error instanceof Error ? error.message : "Enter the new full name, or choose an existing company.");
+  }
+  const namesIssue = renameTargetsIssue(targets);
+  if (namesIssue) throw new OfficeError(namesIssue);
+  if (namesMatch(targets.ownerName, fromName) && namesMatch(targets.companyName, fromName)) {
+    throw new OfficeError("Enter a different full name for this owner or company.");
+  }
+
+  const combineWith = combineTargetName(targets, fromName, existingNames);
+  if (combineWith && text(input, "confirmCombine") !== "1") {
+    throw new OfficeError(`${combineWith} already exists. Confirm that these trucks will be combined with that owner/company.`);
+  }
+
+  const patches = trucks
+    .map((truck) => ({ truck, patch: rewriteTruckOwnerCompany(truck, fromName, targets) }))
+    .filter((row): row is { truck: (typeof trucks)[number]; patch: NonNullable<ReturnType<typeof rewriteTruckOwnerCompany>> } => Boolean(row.patch));
+
+  await prisma.$transaction(async (tx) => {
+    for (const { truck, patch } of patches) {
+      await tx.truck.update({ where: { id: truck.id }, data: patch });
+      const details = truckFuelDetails({ ...truck, ...patch });
+      if (details) {
+        await tx.fuelRecord.updateMany({
+          where: { truckId: truck.id },
+          data: { truckOwner: details.owner, truckCompany: details.company },
+        });
+        await tx.fieldLoadingTruck.updateMany({
+          where: { truckId: truck.id },
+          data: { ownerName: truckOwnerName({ ...truck, ...patch }) },
+        });
+      }
+    }
+
+    const fuelRows = await tx.fuelRecord.findMany({ select: { id: true, truckOwner: true, truckCompany: true } });
+    for (const row of fuelRows) {
+      const data: { truckOwner?: string; truckCompany?: string } = {};
+      if (namesMatch(row.truckOwner, fromName)) data.truckOwner = targets.ownerName;
+      if (namesMatch(row.truckCompany, fromName)) data.truckCompany = targets.companyName;
+      if (data.truckOwner || data.truckCompany) await tx.fuelRecord.update({ where: { id: row.id }, data });
+    }
+
+    const fieldRows = await tx.fieldLoadingTruck.findMany({ select: { id: true, ownerName: true } });
+    for (const row of fieldRows) {
+      if (namesMatch(row.ownerName, fromName)) {
+        await tx.fieldLoadingTruck.update({ where: { id: row.id }, data: { ownerName: targets.companyName || targets.ownerName } });
+      }
+    }
+
+    const loadings = await tx.fieldLoading.findMany({ select: { id: true, transportCompany: true } });
+    for (const row of loadings) {
+      if (namesMatch(row.transportCompany, fromName)) {
+        await tx.fieldLoading.update({ where: { id: row.id }, data: { transportCompany: targets.companyName } });
+      }
+    }
+
+    const gateChanges = await tx.fieldGateTruckChange.findMany({ select: { id: true, requestedOwnerName: true } });
+    for (const row of gateChanges) {
+      if (namesMatch(row.requestedOwnerName, fromName)) {
+        await tx.fieldGateTruckChange.update({ where: { id: row.id }, data: { requestedOwnerName: targets.ownerName } });
+      }
+    }
+
+    const deleteRequests = await tx.tripDeleteRequest.findMany({ select: { id: true, truckOwner: true } });
+    for (const row of deleteRequests) {
+      if (namesMatch(row.truckOwner, fromName)) {
+        await tx.tripDeleteRequest.update({ where: { id: row.id }, data: { truckOwner: targets.ownerName } });
+      }
+    }
+
+    const trips = await tx.trip.findMany({ select: { id: true, outsideTransporter: true } });
+    for (const row of trips) {
+      if (namesMatch(row.outsideTransporter, fromName)) {
+        await tx.trip.update({ where: { id: row.id }, data: { outsideTransporter: targets.companyName || targets.ownerName } });
+      }
+    }
+
+    const truckChanges = await tx.tripTruckChange.findMany({
+      select: { id: true, currentOwner: true, proposedOwner: true, proposedCompany: true },
+    });
+    for (const row of truckChanges) {
+      const data: { currentOwner?: string; proposedOwner?: string; proposedCompany?: string } = {};
+      if (namesMatch(row.currentOwner, fromName)) data.currentOwner = targets.ownerName;
+      if (namesMatch(row.proposedOwner, fromName)) data.proposedOwner = targets.ownerName;
+      if (namesMatch(row.proposedCompany, fromName)) data.proposedCompany = targets.companyName;
+      if (data.currentOwner || data.proposedOwner || data.proposedCompany) {
+        await tx.tripTruckChange.update({ where: { id: row.id }, data });
+      }
+    }
+
+    const discounts = await tx.fuelCompanyDiscount.findMany({ select: { id: true, companyName: true } });
+    for (const row of discounts) {
+      if (namesMatch(row.companyName, fromName)) {
+        await tx.fuelCompanyDiscount.update({ where: { id: row.id }, data: { companyName: targets.companyName } });
+      }
+    }
+
+    for (const name of [targets.companyName, targets.ownerName]) {
+      if (!name) continue;
+      await tx.fuelCompany.upsert({ where: { name }, update: {}, create: { name } });
+    }
+
+    const remaining = await tx.truck.findMany({
+      select: { ownerName: true, ownerOther: true, transporterName: true, truckCompany: true },
+    });
+    const storedCompanies = await tx.fuelCompany.findMany({ select: { id: true, name: true } });
+    for (const company of storedCompanies) {
+      if (namesMatch(company.name, fromName) && !stillUsesName(fromName, remaining) && !namesMatch(company.name, targets.companyName) && !namesMatch(company.name, targets.ownerName)) {
+        await tx.fuelCompany.delete({ where: { id: company.id } });
+      }
+    }
+  });
+
+  resetFuelCompaniesMemo();
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "Truck",
+    entityId: patches[0]?.truck.id || null,
+    module: "TRANSPORT",
+    summary: `Renamed owner/company ${fromName} to ${targets.ownerName === targets.companyName ? targets.ownerName : `${targets.ownerName} / ${targets.companyName}`} on ${patches.length} truck${patches.length === 1 ? "" : "s"}`,
+    before: { name: fromName, trucks: patches.length },
+    after: { ownerName: targets.ownerName, companyName: targets.companyName, combinedWith: combineWith },
+  });
+
+  return { trucks: patches.length, ownerName: targets.ownerName, companyName: targets.companyName, combinedWith: combineWith };
 }
 
 export async function truckLinkSummary(truckId: string) {

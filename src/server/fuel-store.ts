@@ -120,8 +120,13 @@ async function seedFuelCompanies() {
     if (details?.company) names.add(details.company);
     if (details?.owner) names.add(details.owner);
   }
-  const missing = [...names].filter((name) => !have.has(name));
+  const { twoNameIssue } = await import("@/lib/truck-registry");
+  const allowed = (name: string) => !twoNameIssue(name, { allowBuiltIn: true, required: true });
+  const missing = [...names].filter((name) => !have.has(name) && allowed(name));
   if (missing.length) await prisma.fuelCompany.createMany({ data: missing.map((name) => ({ name })), skipDuplicates: true });
+  const used = new Set([...names].map((name) => name.trim().toLowerCase()));
+  const stale = existing.filter((row) => !allowed(row.name) && !used.has(row.name.trim().toLowerCase()));
+  if (stale.length) await prisma.fuelCompany.deleteMany({ where: { name: { in: stale.map((row) => row.name) } } });
 }
 
 export function resetFuelCompaniesMemo() {

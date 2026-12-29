@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { deleteCleanupTruck, editCleanupTruck } from "@/server/truck-cleanup";
+import { deleteCleanupTruck, editCleanupTruck, renameOwnerCompany } from "@/server/truck-cleanup";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -10,6 +10,11 @@ export async function POST(req: Request) {
   const fields = Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   const back = "/transport/cleanup";
   try {
+    if (fields.action === "rename") {
+      const result = await renameOwnerCompany(user, fields);
+      const renamed = result.ownerName === result.companyName ? result.ownerName : `${result.ownerName} / ${result.companyName}`;
+      return respond(req, 200, `Renamed ${fields.fromName} to ${renamed} on ${result.trucks} truck${result.trucks === 1 ? "" : "s"}`, back);
+    }
     if (fields.action === "delete" || fields.action === "archive" || fields.action === "merge") {
       if (fields.action === "archive") fields.mode = "archive";
       if (fields.action === "merge") fields.mode = "merge";
@@ -22,5 +27,5 @@ export async function POST(req: Request) {
     throw error;
   }
   const ok = fields.action === "delete" ? "Truck deleted" : fields.action === "archive" ? "Truck archived" : fields.action === "merge" ? "Truck merged" : "Truck updated";
-  return respond(req, 200, ok, back);
+  return respond(req, 200, ok, fields.action === "edit" ? `${back}?view=trucks` : back);
 }
