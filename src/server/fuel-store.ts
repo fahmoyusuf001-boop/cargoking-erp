@@ -33,6 +33,8 @@ import {
   type FuelRecordView,
 } from "@/lib/fuel-records";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
+import { canonicalOwnerCompanyName, discountNameKey, ownerKey, storeOwnerName } from "@/lib/transport";
+import { uniqueCompanyChoices } from "@/lib/owner-name";
 import { canCreateFuelRecord, canManageFuelRecords, canSeeFuelRecords } from "@/lib/permissions";
 import { TRUCK_NOT_REGISTERED } from "@/lib/fuel-records";
 import type { Principal } from "@/lib/permissions";
@@ -114,17 +116,27 @@ async function seedFuelCompanies() {
     prisma.truck.findMany({ select: { ownerName: true, truckCompany: true, transporterName: true, ownerOther: true } }),
     prisma.fuelCompany.findMany({ select: { name: true } }),
   ]);
-  const have = new Set(existing.map((row) => row.name));
+  const have = new Set(existing.map((row) => ownerKey(row.name)));
   const names = new Set<string>();
   for (const truck of trucks) {
     const details = truckFuelDetails(truck);
-    if (details?.company) names.add(details.company);
-    if (details?.owner) names.add(details.owner);
+    if (details?.company) names.add(canonicalOwnerCompanyName(details.company));
+    if (details?.owner) names.add(canonicalOwnerCompanyName(details.owner));
   }
   const { twoNameIssue } = await import("@/lib/truck-registry");
   const allowed = (name: string) => !twoNameIssue(name, { allowBuiltIn: true, required: true });
-  const missing = [...names].filter((name) => !have.has(name) && allowed(name));
+  const missing = [...names].filter((name) => !have.has(ownerKey(name)) && allowed(name));
   if (missing.length) await prisma.fuelCompany.createMany({ data: missing.map((name) => ({ name })), skipDuplicates: true });
+}
+
+export async function rememberFuelCompany(name: string): Promise<string> {
+  const stored = canonicalOwnerCompanyName(name);
+  if (!stored) return "";
+  const existing = await prisma.fuelCompany.findMany({ select: { id: true, name: true } });
+  const hit = existing.find((row) => ownerKey(row.name) === ownerKey(stored));
+  if (hit) return hit.name;
+  await prisma.fuelCompany.create({ data: { name: stored } });
+  return stored;
 }
 
 export function resetFuelCompaniesMemo() {
@@ -154,10 +166,11 @@ export async function latestEpraPrice(): Promise<EpraPriceRow | null> {
 }
 
 async function latestDiscount(companyName: string, cycleStart: string) {
-  return prisma.fuelCompanyDiscount.findFirst({
-    where: { companyName, cycleStart },
+  const rows = await prisma.fuelCompanyDiscount.findMany({
+    where: { cycleStart },
     orderBy: { approvedAt: "desc" },
   });
+  return rows.find((row) => discountNameKey(row.companyName) === discountNameKey(companyName)) || null;
 }
 
 export async function approvedDiscount(companyName: string, cycleStart = epraCycleStart()): Promise<number> {
@@ -207,7 +220,7 @@ export async function fuelDeskData(user?: Principal) {
   ]);
   const latestByCompany = new Map<string, (typeof discounts)[number]>();
   for (const row of discounts) {
-    const key = `${row.cycleStart}|${row.companyName}`;
+    const key = `${row.cycleStart}|${discountNameKey(row.companyName)}`;
     if (!latestByCompany.has(key)) latestByCompany.set(key, row);
   }
   const currentDiscounts = [...latestByCompany.values()].filter((row) => row.cycleStart === cycleStart);
@@ -215,14 +228,14 @@ export async function fuelDeskData(user?: Principal) {
   const publicPrice = price ? { pricePerLitre: price.pricePerLitre, cycleStart: price.cycleStart, confirmedAt: price.confirmedAt, updatedByName: price.updatedByName } : null;
   return {
     records: await withTripStatus(records.map((row) => view(row, admin))),
-    companies: companies
-      .map((row) => row.name)
-      .filter((name) => companyVisibleInDropdown(name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]))),
+    companies: uniqueCompanyChoices(companies)
+      .filter((row) => companyVisibleInDropdown(row.name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""])))
+      .map((row) => row.name),
     price: admin ? price : publicPrice,
     priceActive: epraPriceActive(price),
     cycleStart,
     companyRates: companies.map((row) => row.name).map((name) => {
-      const current = currentDiscounts.find((row) => row.companyName === name && row.reviewStatus === "APPROVED");
+      const current = currentDiscounts.find((row) => discountNameKey(row.companyName) === discountNameKey(name) && row.reviewStatus === "APPROVED");
       return { companyName: name, discountPerLitre: current?.discountPerLitre || 0 };
     }),
     discounts: admin ? [...latestByCompany.values()].map((row) => ({
@@ -300,13 +313,14 @@ async function assertCanIssueNewFuel(now = new Date()) {
 
 export async function approveCompanyDiscount(user: Principal, input: { companyName?: string; discountPerLitre?: string; approvedBy?: string }) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can approve company fuel discounts."), { status: 403 });
-  const companyName = String(input.companyName || "").trim();
+  const companyName = canonicalOwnerCompanyName(input.companyName || "");
   const approvedBy = String(input.approvedBy || "").trim();
   const discount = Number(input.discountPerLitre);
   if (!companyName) throw Object.assign(new Error("Choose the truck company."), { status: 400 });
   if (!approvedBy) throw Object.assign(new Error("Approver Name is required."), { status: 400 });
   if (!Number.isInteger(discount) || discount < 0 || discount > 6) throw Object.assign(new Error("Discount must be 0, 1, 2, 3, 4, 5, or 6 KES per litre."), { status: 400 });
-  const company = await prisma.fuelCompany.findUnique({ where: { name: companyName } });
+  const companies = await prisma.fuelCompany.findMany({ select: { id: true, name: true } });
+  const company = companies.find((row) => discountNameKey(row.name) === discountNameKey(companyName));
   if (!company) throw Object.assign(new Error("Choose a truck company from the list."), { status: 400 });
   const price = await latestEpraPrice();
   if (!price || !epraPriceActive(price)) throw Object.assign(new Error(EPRA_PRICE_EXPIRED), { status: 400 });
@@ -314,7 +328,7 @@ export async function approveCompanyDiscount(user: Principal, input: { companyNa
   const saved = await prisma.fuelCompanyDiscount.create({
     data: {
       companyId: company.id,
-      companyName,
+      companyName: storeOwnerName(company.name) === company.name ? company.name : companyName,
       discountPerLitre: discount,
       approvedBy,
       approvedAt: new Date(),
@@ -327,7 +341,7 @@ export async function approveCompanyDiscount(user: Principal, input: { companyNa
 }
 
 async function repriceCurrentCycle(companyName: string, basePrice: number, discount: number, buyingPrice: number | null, cycleStart: string) {
-  const rows = await prisma.fuelRecord.findMany({ where: { truckCompany: companyName } });
+  const rows = (await prisma.fuelRecord.findMany()).filter((row) => discountNameKey(row.truckCompany) === discountNameKey(companyName));
   const touched = new Set<string>();
   for (const row of rows) {
     const additionalLitres = num(row.additionalLitres);
@@ -383,15 +397,21 @@ async function syncTripPumpFuel(containerKeys: string[]) {
   }
 }
 
-export async function addFuelCompany(user: Principal, name: string) {
+export async function addFuelCompany(user: Principal, name: string, confirmSimilar = false) {
   if (!canManageFuelRecords(user)) throw Object.assign(new Error("Only Admin can manage truck companies."), { status: 403 });
-  const clean = name.trim();
+  const clean = canonicalOwnerCompanyName(name);
   if (!clean) throw Object.assign(new Error("Enter the truck company name."), { status: 400 });
   const { twoNameIssue } = await import("@/lib/truck-registry");
   const namesIssue = twoNameIssue(clean, { allowBuiltIn: true, required: true });
   if (namesIssue) throw Object.assign(new Error(namesIssue), { status: 400 });
-  await prisma.fuelCompany.upsert({ where: { name: clean }, update: {}, create: { name: clean } });
-  return clean;
+  const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");
+  try {
+    await guardSimilarOwnerNames(user, [clean], confirmSimilar);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "A similar name already exists.";
+    throw Object.assign(new Error(message), { status: 400 });
+  }
+  return rememberFuelCompany(clean);
 }
 
 function likeContains(value: string): string {

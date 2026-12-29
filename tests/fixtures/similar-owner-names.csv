@@ -1,0 +1,83 @@
+group,match_id,name,trucks,in_fuel_company_list,company_list_only,all_capitals,ownerName_trucks,truckCompany_trucks,ownerOther_trucks,transporterName_trucks,ownerCompany_category_trucks,similar_names,note
+1 - Exact duplicates (case/spacing/punctuation),1A,Adan reys,5,yes,no,no,5,5,5,5,0,ADAN REYS (2),Differ only by case; same recorded contact details.
+1 - Exact duplicates (case/spacing/punctuation),1A,ADAN REYS,2,yes,no,yes,2,2,2,2,0,Adan reys (5),Differ only by case; same recorded contact details.
+1 - Exact duplicates (case/spacing/punctuation),1B,Cargoking,1,yes,no,no,1,0,1,0,0,CARGOKING (40); CargoKing (2),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1B,CargoKing,2,yes,no,no,1,1,0,0,0,CARGOKING (40); Cargoking (1),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1B,CARGOKING,40,yes,no,yes,26,1,3,0,40,CargoKing (2); Cargoking (1),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1C,Cargoking Express Ltd,40,no,no,no,0,0,0,40,0,CARGOKING EXPRESS LTD (1),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1C,CARGOKING EXPRESS LTD,1,yes,no,yes,1,0,1,0,0,Cargoking Express Ltd (40),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1D,Nexus,8,yes,no,no,0,8,0,8,0,NEXUS (8),Differ only by case.
+1 - Exact duplicates (case/spacing/punctuation),1D,NEXUS,8,no,no,yes,0,0,4,0,8,Nexus (8),Differ only by case.
+2 - Likely same,2A,ABDI HAKIM KR,0,yes,yes,yes,0,0,0,0,0,ABDI HAKIM KRA (5),ABDI HAKIM KR appears truncated and is only in FuelCompany.
+2 - Likely same,2A,ABDI HAKIM KRA,5,yes,no,yes,5,5,5,5,0,ABDI HAKIM KR (0),ABDI HAKIM KR appears truncated and is only in FuelCompany.
+2 - Likely same,2B,YUSSUF ABDULLAHI,1,yes,no,yes,1,0,0,0,0,YUSUF ABDULLAHI (18),Spelling variant; same owner phone.
+2 - Likely same,2B,YUSUF ABDULLAHI,18,yes,no,yes,18,0,0,0,0,YUSSUF ABDULLAHI (1),Spelling variant; same owner phone.
+2 - Likely same,2C,MOHAMAD KHALID,1,yes,no,yes,1,0,0,0,0,MOHAMED KHALID (2),Spelling variant; both appear on the same truck.
+2 - Likely same,2C,MOHAMED KHALID,2,yes,no,yes,1,2,2,2,0,MOHAMAD KHALID (1),Spelling variant; both appear on the same truck.
+2 - Likely same,2D,Cargoking,1,yes,no,no,1,0,1,0,0,CARGOKING (40); CargoKing (2); Cargoking Express Limited (38); Cargoking Express Ltd (40); CARGOKING EXPRESS LTD (1),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2D,CargoKing,2,yes,no,no,1,1,0,0,0,CARGOKING (40); Cargoking (1); Cargoking Express Limited (38); Cargoking Express Ltd (40); CARGOKING EXPRESS LTD (1),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2D,CARGOKING,40,yes,no,yes,26,1,3,0,40,CargoKing (2); Cargoking (1); Cargoking Express Limited (38); Cargoking Express Ltd (40); CARGOKING EXPRESS LTD (1),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2D,Cargoking Express Limited,38,yes,no,no,0,38,0,0,0,CARGOKING (40); CargoKing (2); Cargoking (1); Cargoking Express Ltd (40); CARGOKING EXPRESS LTD (1),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2D,Cargoking Express Ltd,40,no,no,no,0,0,0,40,0,CARGOKING (40); CargoKing (2); Cargoking (1); Cargoking Express Limited (38); CARGOKING EXPRESS LTD (1),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2D,CARGOKING EXPRESS LTD,1,yes,no,yes,1,0,1,0,0,CARGOKING (40); CargoKing (2); Cargoking (1); Cargoking Express Limited (38); Cargoking Express Ltd (40),"All six are Cargoking names, across 40 trucks."
+2 - Likely same,2E,HUDE,3,yes,no,yes,0,3,3,3,0,HUDHEIFA (3),HUDE appears to be a shortened form; both appear on the same 3 trucks.
+2 - Likely same,2E,HUDHEIFA,3,yes,no,yes,3,0,0,0,0,HUDE (3),HUDE appears to be a shortened form; both appear on the same 3 trucks.
+2 - Likely same,2F,WEE LOGISTIC,5,yes,no,yes,4,5,5,5,0,ZEE LOGISTIC (1),Differ by one letter; the only ZEE truck lists WEE as its company. Could also be separate owner and company.
+2 - Likely same,2F,ZEE LOGISTIC,1,yes,no,yes,1,0,0,0,0,WEE LOGISTIC (5),Differ by one letter; the only ZEE truck lists WEE as its company. Could also be separate owner and company.
+2 - Likely same,2G,SWALEH,3,yes,no,yes,3,3,3,3,0,SWALEH TRANSPORTERS/SWALEH (0),Same name expanded into a transporter label.
+2 - Likely same,2G,SWALEH TRANSPORTERS/SWALEH,0,yes,yes,yes,0,0,0,0,0,SWALEH (3),Same name expanded into a transporter label.
+3 - Possible match,3A,MOHAMED EPZ,1,yes,no,yes,1,0,0,0,0,ORYX/MOHA EPZ (1),Both appear on the same truck; ORYX/MOHA EPZ may be a separate company label.
+3 - Possible match,3A,ORYX/MOHA EPZ,1,yes,no,yes,0,1,1,1,0,MOHAMED EPZ (1),Both appear on the same truck; ORYX/MOHA EPZ may be a separate company label.
+3 - Possible match,3B,YUSUF,1,yes,no,yes,1,0,0,0,0,YUSUF ABDULLAHI (18); YUSUF/NEXUS (1),YUSUF and YUSUF ABDULLAHI share an owner phone; YUSUF/NEXUS is used on a YUSUF ABDULLAHI truck.
+3 - Possible match,3B,YUSUF ABDULLAHI,18,yes,no,yes,18,0,0,0,0,YUSUF (1); YUSUF/NEXUS (1),YUSUF and YUSUF ABDULLAHI share an owner phone; YUSUF/NEXUS is used on a YUSUF ABDULLAHI truck.
+3 - Possible match,3B,YUSUF/NEXUS,1,no,no,yes,0,0,1,0,0,YUSUF (1); YUSUF ABDULLAHI (18),YUSUF and YUSUF ABDULLAHI share an owner phone; YUSUF/NEXUS is used on a YUSUF ABDULLAHI truck.
+3 - Possible match,3C,ANZAL,9,yes,no,yes,9,0,0,0,0,ANZAL(CKING) (10),"Owner and CKING company label, on 9 of the same trucks."
+3 - Possible match,3C,ANZAL(CKING),10,yes,no,yes,0,10,10,10,0,ANZAL (9),"Owner and CKING company label, on 9 of the same trucks."
+3 - Possible match,3D,BULLE,2,yes,no,yes,2,0,0,0,0,BULLE/CKING (2),Owner and CKING company label on the same trucks.
+3 - Possible match,3D,BULLE/CKING,2,yes,no,yes,0,2,2,2,0,BULLE (2),Owner and CKING company label on the same trucks.
+3 - Possible match,3E,MERYAM,2,yes,no,yes,2,0,0,0,0,MERYAM/CKING (2),Owner and CKING company label on the same trucks.
+3 - Possible match,3E,MERYAM/CKING,2,yes,no,yes,0,2,2,2,0,MERYAM (2),Owner and CKING company label on the same trucks.
+3 - Possible match,3F,LYDIA,6,yes,no,yes,6,0,0,0,0,LYDIA/RALYNN INVESTMENT (6),Owner and combined company label on the same trucks.
+3 - Possible match,3F,LYDIA/RALYNN INVESTMENT,6,yes,no,yes,0,6,6,6,0,LYDIA (6),Owner and combined company label on the same trucks.
+3 - Possible match,3G,MASIMBA,5,yes,no,yes,5,1,1,1,0,MASIMBA/PORT SYNERGY (4),Owner and combined company label on 4 of 5 trucks.
+3 - Possible match,3G,MASIMBA/PORT SYNERGY,4,yes,no,yes,0,4,4,4,0,MASIMBA (5),Owner and combined company label on 4 of 5 trucks.
+3 - Possible match,3H,GOLDEN BOY,3,yes,no,yes,0,3,3,3,0,GOLDEN BOY /SAEED (3),Company and combined owner label on the same trucks.
+3 - Possible match,3H,GOLDEN BOY /SAEED,3,yes,no,yes,3,0,0,0,0,GOLDEN BOY (3),Company and combined owner label on the same trucks.
+3 - Possible match,3I,FAIZ/GIRAFFE FORWARDERS,1,yes,no,yes,1,0,0,0,0,GIRAFFE FORWARDERS (1),Company and combined owner label on the same truck.
+3 - Possible match,3I,GIRAFFE FORWARDERS,1,yes,no,yes,0,1,1,1,0,FAIZ/GIRAFFE FORWARDERS (1),Company and combined owner label on the same truck.
+3 - Possible match,3J,ALI HASHI/MIRAJCITYLINK,1,yes,no,yes,1,0,0,0,0,MIRAJ CITYLINK (1),Company and combined owner label on the same truck.
+3 - Possible match,3J,MIRAJ CITYLINK,1,yes,no,yes,0,1,1,1,0,ALI HASHI/MIRAJCITYLINK (1),Company and combined owner label on the same truck.
+No similar match listed,,ABDINASIR,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,ABDISALAM,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,ALI XIRSI,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,AMEY,12,yes,no,yes,12,12,12,12,0,,
+No similar match listed,,BLUE LIME LTD,0,yes,yes,yes,0,0,0,0,0,,
+No similar match listed,,BSH Logistics,0,yes,yes,no,0,0,0,0,0,,
+No similar match listed,,DOMINIC,2,yes,no,yes,2,2,2,2,0,,
+No similar match listed,,FASTGATE,3,yes,no,yes,3,3,3,3,0,,
+No similar match listed,,FATHUDIN,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,FUAT,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,HASHIM,2,yes,no,yes,2,2,2,2,0,,
+No similar match listed,,ISMAIL ORANGE,4,yes,no,yes,4,4,4,4,0,,
+No similar match listed,,KIMZEE,4,yes,no,yes,4,4,4,4,0,,
+No similar match listed,,LIBAN MOHAMED,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,LOGIC,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,MISKI,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,MOHAMED TYRE,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,Mohammed Harith,0,yes,yes,no,0,0,0,0,0,,
+No similar match listed,,MOODY,9,yes,no,yes,9,9,9,9,0,,
+No similar match listed,,MZEE ALI,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,ODAK,2,yes,no,yes,2,2,2,2,0,,
+No similar match listed,,OMAR,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,OSMAN,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,SALIM,5,yes,no,yes,5,5,5,5,0,,
+No similar match listed,,SHABIBI,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,SHUKRI,3,yes,no,yes,3,3,3,3,0,,
+No similar match listed,,SHUKRI KAHIN,0,yes,yes,yes,0,0,0,0,0,,
+No similar match listed,,SIFA,5,yes,no,yes,5,5,5,5,0,,
+No similar match listed,,SULEIMAN ABDI,1,yes,no,yes,1,1,1,1,0,,
+No similar match listed,,SUMRA LOGISTICS,0,yes,yes,yes,0,0,0,0,0,,
+No similar match listed,,SUSAN,7,yes,no,yes,7,7,7,7,0,,
+No similar match listed,,WESBAR,5,yes,no,yes,5,5,5,5,0,,
+No similar match listed,,WEST COAST CHOPPERS,5,yes,no,yes,5,5,5,5,0,,
+No similar match listed,,YUSSUF J. ABDI,1,yes,no,yes,1,1,1,1,0,,

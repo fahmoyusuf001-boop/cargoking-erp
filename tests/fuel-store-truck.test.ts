@@ -41,14 +41,14 @@ const fields = {
 describe("shared Transport truck registry", () => {
   it("keeps a truck off the fuel list until owner and company are filled, and maps company names", () => {
     expect(truckFuelDetails({ ownerName: "", truckCompany: "", transporterName: "", status: "AVAILABLE" })).toBeNull();
-    expect(truckFuelDetails({ ownerName: "", truckCompany: "BSH Logistics", status: "AVAILABLE" })).toEqual({ owner: "BSH Logistics", company: "BSH Logistics" });
-    expect(truckFuelDetails({ ownerName: "Salim", truckCompany: "", transporterName: "Salim", status: "AVAILABLE" })).toEqual({ owner: "Salim", company: "Salim" });
+    expect(truckFuelDetails({ ownerName: "", truckCompany: "BSH Logistics", status: "AVAILABLE" })).toEqual({ owner: "BSH LOGISTICS", company: "BSH LOGISTICS" });
+    expect(truckFuelDetails({ ownerName: "Salim", truckCompany: "", transporterName: "Salim", status: "AVAILABLE" })).toEqual({ owner: "SALIM", company: "SALIM" });
     expect(truckFuelDetails({ ownerName: "Jane Owner", truckCompany: "BSH Logistics", status: "INACTIVE" })).toBeNull();
-    expect(truckFuelDetails(registered)).toEqual({ owner: "Jane Owner", company: "BSH Logistics" });
-    expect(truckFuelDetails({ ownerCompany: "CARGOKING", status: "AVAILABLE" })).toEqual({ owner: "Cargoking Express Ltd", company: "Cargoking Express Ltd" });
-    expect(truckFuelDetails({ ownerOther: "Nexus Fleet", ownerCompany: "NEXUS", status: "AVAILABLE" })).toEqual({ owner: "Nexus Fleet", company: "Nexus Fleet" });
+    expect(truckFuelDetails(registered)).toEqual({ owner: "JANE OWNER", company: "BSH LOGISTICS" });
+    expect(truckFuelDetails({ ownerCompany: "CARGOKING", status: "AVAILABLE" })).toEqual({ owner: "CARGOKING EXPRESS LTD", company: "CARGOKING EXPRESS LTD" });
+    expect(truckFuelDetails({ ownerOther: "Nexus Fleet", ownerCompany: "NEXUS", status: "AVAILABLE" })).toEqual({ owner: "NEXUS FLEET", company: "NEXUS FLEET" });
     expect(fleetOwnerFromCompany("Cargoking Express Limited")).toEqual({ ownerCompany: "CARGOKING", ownerOther: null });
-    expect(fleetOwnerFromCompany("BSH Logistics")).toEqual({ ownerCompany: "OTHER", ownerOther: "BSH Logistics" });
+    expect(fleetOwnerFromCompany("BSH Logistics")).toEqual({ ownerCompany: "OTHER", ownerOther: "BSH LOGISTICS" });
   });
 });
 
@@ -91,15 +91,15 @@ describe("fuel store registered truck rule", () => {
     }) as never);
     const saved = await createFuelRecord(pump, { ...fields, truckId: "truck-1", truckNumber: "typed over" }, new Date("2026-12-25T10:00:00+03:00"));
     expect(saved.truckNumber).toBe("KDD281R");
-    expect(saved.truckOwner).toBe("Jane Owner");
-    expect(saved.truckCompany).toBe("BSH Logistics");
+    expect(saved.truckOwner).toBe("JANE OWNER");
+    expect(saved.truckCompany).toBe("BSH LOGISTICS");
     const slip = fuelSlipFromRecord(saved, "Pump One");
     expect(slip.referenceId).toBe("FUEL-fuel-1");
     expect(slip.rows.find((row) => row.label === "Cargo Type")?.value).toBe("Containerized");
     expect(slip.rows.find((row) => row.label === "Container Number")?.value).toBe("MSCU1234567");
     expect(slip.rows.find((row) => row.label === "Truck Number")?.value).toBe("KDD281R");
     expect(prisma.fuelRecord.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ truckId: "truck-1", truckOwner: "Jane Owner", truckCompany: "BSH Logistics" }),
+      data: expect.objectContaining({ truckId: "truck-1", truckOwner: "JANE OWNER", truckCompany: "BSH LOGISTICS" }),
     }));
   });
 
@@ -121,8 +121,8 @@ describe("fuel store registered truck rule", () => {
       ...data,
     }) as never);
     const saved = await createFuelRecord(pump, { ...fields, truckId: "truck-legacy", truckOwner: "Someone Else", truckCompany: "Other Co" }, new Date("2026-12-25T10:00:00+03:00"));
-    expect(saved.truckOwner).toBe("Cargoking Express Ltd");
-    expect(saved.truckCompany).toBe("Cargoking Express Ltd");
+    expect(saved.truckOwner).toBe("CARGOKING EXPRESS LTD");
+    expect(saved.truckCompany).toBe("CARGOKING EXPRESS LTD");
   });
 
   it("keeps the registered owner when Admin edits a fuel record with a different posted owner", async () => {
@@ -144,8 +144,8 @@ describe("fuel store registered truck rule", () => {
       truckCompany: "Other Co",
       givenBy: "Admin",
     });
-    expect(saved.truckOwner).toBe("Jane Owner");
-    expect(saved.truckCompany).toBe("BSH Logistics");
+    expect(saved.truckOwner).toBe("JANE OWNER");
+    expect(saved.truckCompany).toBe("BSH LOGISTICS");
   });
 
   it("rejects a Pump Attendant fueling the same container a second time", async () => {

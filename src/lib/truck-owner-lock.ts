@@ -1,5 +1,5 @@
 import { truckFuelDetails } from "@/lib/fuel-records";
-import { ownerKey } from "@/lib/transport";
+import { ownerKey, storeOwnerName } from "@/lib/transport";
 import { canonicalOwnerKey, isBuiltInFleetCompany, twoNameIssue } from "@/lib/truck-registry";
 
 export const ONE_OWNER_MESSAGE = "A registered truck has one owner. Only Admin can change that owner on the truck record.";
@@ -19,8 +19,8 @@ export type RegisteredTruckIdentity = {
 export function registeredTruckIdentity(truck: RegisteredTruckIdentity): { owner: string; company: string } {
   const details = truckFuelDetails({ ...truck, status: "AVAILABLE" });
   return {
-    owner: details?.owner || (truck.ownerName || "").trim(),
-    company: details?.company || (truck.truckCompany || "").trim(),
+    owner: details?.owner || storeOwnerName(truck.ownerName),
+    company: details?.company || storeOwnerName(truck.truckCompany),
   };
 }
 

@@ -3,6 +3,7 @@ import { formatDisplayDate, isoDate, nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { FleetTruckAddForm } from "@/components/fleet-truck-add";
 
 export default async function FleetPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -39,14 +40,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
           </tbody>
         </table>
         {can(user, "TRANSPORT", "edit") ? (
-          <form className="form-grid" style={{ marginTop: 12 }} action="/api/forms" method="post">
-            <input type="hidden" name="_action" value="add-truck" />
-            <input type="hidden" name="_back" value="/fleet" />
-            <label className="field">Registration<input name="registration" required /></label>
-            <label className="field">Type<input name="truckType" defaultValue="Flatbed" /></label>
-            <label className="field">Own fleet<select name="ownFleet"><option value="yes">Yes</option><option value="no">Hired</option></select></label>
-            <button className="btn" type="submit">Add truck</button>
-          </form>
+          <FleetTruckAddForm />
         ) : null}
       </section>
       <section className="section">

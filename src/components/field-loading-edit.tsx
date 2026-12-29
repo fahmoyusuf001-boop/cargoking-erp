@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 import { TruckPick } from "@/components/truck-pick";
 import type { FieldLoadingEditLine } from "@/server/field-loading";
 
@@ -20,6 +21,17 @@ export function FieldLoadingEdit({
   missingPhone?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [ownerDraft, setOwnerDraft] = useState((line.ownerName || "").toUpperCase());
+  const [existingNames, setExistingNames] = useState<string[]>([]);
+  const [canConfirmSimilar, setCanConfirmSimilar] = useState(false);
+  const [confirmSimilar, setConfirmSimilar] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    fetch("/api/transport/owner-names").then((response) => response.json()).then((body: { names?: string[]; canConfirmSimilar?: boolean }) => {
+      setExistingNames(body.names || []);
+      setCanConfirmSimilar(Boolean(body.canConfirmSimilar));
+    }).catch(() => undefined);
+  }, [open]);
   const registered = Boolean(line.truckId) || line.source === "REGISTERED";
   const current = trucks.find((truck) => truck.id === line.truckId || truck.plate === line.plate);
   return (
@@ -32,7 +44,10 @@ export function FieldLoadingEdit({
           <div className="modal gate-choice" role="dialog" aria-modal="true" aria-labelledby={`edit-${line.lineId}`} onClick={(event) => event.stopPropagation()}>
             <p id={`edit-${line.lineId}`}>Edit Field Loading · {label}</p>
             <p className="muted">Saving does not change Gate Out or delivery status. By default only this loading line is updated.</p>
-            <form action="/api/field-loading" method="post">
+            <form action="/api/field-loading" method="post" onSubmit={(event) => {
+              const unchanged = ownerDraft.trim().toUpperCase() === (line.ownerName || "").trim().toUpperCase();
+              if (!registered && !unchanged && similarNameBlocksSave(ownerDraft, existingNames, canConfirmSimilar, confirmSimilar)) event.preventDefault();
+            }}>
               <div className="gate-choice-scroll">
               <input type="hidden" name="action" value="edit" />
               <input type="hidden" name="loadingId" value={line.loadingId} />
@@ -52,7 +67,8 @@ export function FieldLoadingEdit({
                     <p className="muted">Owner {current?.owner || line.ownerName || "from the registered truck"}{current?.company ? ` · Company ${current.company}` : ""}. This stays fixed unless Admin changes the truck.</p>
                   ) : (
                     <label className="field">Truck owner
-                      <input name="owner_0" defaultValue={line.ownerName} placeholder="Owner name / company" />
+                      <input name="owner_0" value={ownerDraft} placeholder="Owner name / company" autoCapitalize="characters" onChange={(event) => setOwnerDraft(event.target.value.toUpperCase())} />
+                      {ownerDraft.trim().toUpperCase() === (line.ownerName || "").trim().toUpperCase() ? null : <SimilarNameNotice value={ownerDraft} existingNames={existingNames} canConfirm={canConfirmSimilar} confirmed={confirmSimilar} onConfirm={setConfirmSimilar} onUseExisting={setOwnerDraft} />}
                     </label>
                   )}
                 </>

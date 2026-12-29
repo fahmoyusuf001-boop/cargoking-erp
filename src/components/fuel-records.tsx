@@ -30,6 +30,7 @@ import {
   type EpraPriceRow,
   type FuelRecordView,
 } from "@/lib/fuel-records";
+import { discountNameKey } from "@/lib/transport";
 
 type TruckChoice = { id: string; registration: string; owner: string; company: string; active: boolean; ready: boolean; allowPending?: boolean };
 type ContainerHint = { number: string; blNumber: string; consignee: string };
@@ -121,7 +122,7 @@ export function FuelRecords({
   const pickedTruck = activeTrucks.find((truck) => truck.id === form.truckId && truck.ready) || null;
   const pendingFuel = form.containerPending === "1" && Boolean(pickedTruck?.allowPending);
   const pricePerLitre = price?.pricePerLitre || 0;
-  const companyDiscount = companyRates.find((row) => row.companyName === (pickedTruck?.company || form.truckCompany))?.discountPerLitre || 0;
+  const companyDiscount = companyRates.find((row) => discountNameKey(row.companyName) === discountNameKey(pickedTruck?.company || form.truckCompany))?.discountPerLitre || 0;
   const effectivePrice = discountedPumpPrice(pricePerLitre, companyDiscount);
   const litres = Number(form.litres) || 0;
   const shownPrice = editId ? (records.find((row) => row.id === editId)?.pricePerLitre || effectivePrice) : effectivePrice;
@@ -591,7 +592,7 @@ function CompanyDiscounts({ companies, discounts, reviewNeeded, onSaved, onError
       <div className="row">
         <label className="field">Truck Company
           <select value={companyName} onChange={(event) => setCompanyName(event.target.value)}>
-            {companies.map((company) => <option key={company}>{company}</option>)}
+            {companies.map((company) => <option key={company} value={company}>{company.toUpperCase()}</option>)}
           </select>
         </label>
         <label className="field">Discount per Litre (KES)
@@ -608,7 +609,7 @@ function CompanyDiscounts({ companies, discounts, reviewNeeded, onSaved, onError
         <tbody>
           {discounts.map((row) => (
             <tr key={`${row.cycleStart}-${row.companyName}`}>
-              <td>{row.companyName}</td>
+              <td>{row.companyName.toUpperCase()}</td>
               <td>{row.discountPerLitre ? `${row.discountPerLitre} KES/L` : "No discount"}</td>
               <td>{row.approvedBy}</td>
               <td>{row.cycleStart.split("-").reverse().join("/")}</td>
@@ -687,7 +688,7 @@ function ConfirmContainerModal({ row, canManage, price, priceActive, discountRev
   const [busy, setBusy] = useState(false);
   const loose = cargoType === "LOOSE";
   const parsedAdditional = parseAdditionalLitres(additionalLitres);
-  const discount = companyRates.find((rate) => rate.companyName === row.truckCompany)?.discountPerLitre || 0;
+  const discount = companyRates.find((rate) => discountNameKey(rate.companyName) === discountNameKey(row.truckCompany))?.discountPerLitre || 0;
   const activePrice = priceActive && price ? discountedPumpPrice(price.pricePerLitre, discount) : 0;
   const additionalCost = parsedAdditional && parsedAdditional > 0 ? fuelTotal(parsedAdditional, activePrice) : 0;
   const combinedLitres = Math.round((row.litres + (parsedAdditional || 0)) * 100) / 100;

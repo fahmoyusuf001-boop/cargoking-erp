@@ -12,7 +12,7 @@ vi.mock("@/lib/prisma", () => ({
     user: { findMany: vi.fn(async () => []) },
     truck: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     driver: { create: vi.fn(), update: vi.fn() },
-    fuelCompany: { upsert: vi.fn() },
+    fuelCompany: { upsert: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn(async ({ data }: { data: { name: string } }) => data) },
     fuelRecord: { findMany: vi.fn(async () => []), update: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     auditLog: { create: vi.fn() },
     $transaction: vi.fn(),
@@ -82,7 +82,7 @@ describe("owner lock server flows", () => {
     });
     expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({
       where: { id: "line1" },
-      data: expect.objectContaining({ ownerName: "Jane Wanjiku", ownerPhone: "0712555000", truckId: "t1" }),
+      data: expect.objectContaining({ ownerName: "JANE WANJIKU", ownerPhone: "0712555000", truckId: "t1" }),
     });
   });
 
@@ -101,7 +101,7 @@ describe("owner lock server flows", () => {
     });
     expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({
       where: { id: "line1" },
-      data: expect.objectContaining({ plate: "KDA202B", truckId: "t2", ownerName: "Peter Otieno", source: "REGISTERED" }),
+      data: expect.objectContaining({ plate: "KDA202B", truckId: "t2", ownerName: "PETER OTIENO", source: "REGISTERED" }),
     });
   });
 
@@ -119,7 +119,7 @@ describe("owner lock server flows", () => {
     });
     expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({
       where: { id: "line1" },
-      data: expect.objectContaining({ plate: "KDT 071R", truckId: null, ownerName: "Ali Hauliers", source: "OTHER" }),
+      data: expect.objectContaining({ plate: "KDT 071R", truckId: null, ownerName: "ALI HAULIERS", source: "OTHER" }),
     });
   });
 
@@ -141,7 +141,7 @@ describe("owner lock server flows", () => {
       reason: "Breakdown",
     });
     expect(prisma.fieldGateTruckChange.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ requestedPlate: "KDA202B", requestedTruckId: "t2", requestedOwnerName: "Peter Otieno" }),
+      data: expect.objectContaining({ requestedPlate: "KDA202B", requestedTruckId: "t2", requestedOwnerName: "PETER OTIENO" }),
     });
   });
 
@@ -154,7 +154,7 @@ describe("owner lock server flows", () => {
 
     await updateTruckRegistry(admin, { id: "t1", ownerName: "Janet Wanjiku", truckCompany: "BSH Logistics", registration: "KDA101A", syncHistory: "yes" });
     expect(prisma.$transaction).toHaveBeenCalled();
-    expect(prisma.fuelRecord.update).toHaveBeenCalledWith({ where: { id: "f1" }, data: expect.objectContaining({ truckOwner: "Janet Wanjiku" }) });
-    expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({ where: { id: "line1" }, data: { ownerName: "Janet Wanjiku" } });
+    expect(prisma.fuelRecord.update).toHaveBeenCalledWith({ where: { id: "f1" }, data: expect.objectContaining({ truckOwner: "JANET WANJIKU" }) });
+    expect(prisma.fieldLoadingTruck.update).toHaveBeenCalledWith({ where: { id: "line1" }, data: { ownerName: "JANET WANJIKU" } });
   });
 });

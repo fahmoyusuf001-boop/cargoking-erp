@@ -21,7 +21,7 @@ const truck = {
 
 describe("one owner per registered truck", () => {
   it("keeps owner and company as separate registered fields", () => {
-    expect(registeredTruckIdentity(truck)).toEqual({ owner: "Amey Ahmed", company: "Amey Logistics" });
+    expect(registeredTruckIdentity(truck)).toEqual({ owner: "AMEY AHMED", company: "AMEY LOGISTICS" });
   });
 
   it("refuses a different owner for a registered truck and blocks Other truck for that plate", () => {
@@ -35,7 +35,7 @@ describe("one owner per registered truck", () => {
 
   it("surfaces linked records that disagree with the registered owner", () => {
     expect(recordDisagreesWithTruck(truck, { owner: "Other Hauliers", company: "Amey Logistics" })).toEqual([
-      'Record owner "Other Hauliers" does not match registered owner "Amey Ahmed"',
+      'Record owner "Other Hauliers" does not match registered owner "AMEY AHMED"',
     ]);
     expect(recordDisagreesWithTruck(truck, { owner: "Amey Logistics", company: "Amey Logistics" })).toEqual([]);
     expect(recordDisagreesWithTruck(

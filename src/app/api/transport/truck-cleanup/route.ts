@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
-import { alignCleanupRecord, deleteCleanupTruck, editCleanupTruck, renameOwnerCompany, undoOwnerCompanyRename } from "@/server/truck-cleanup";
+import { alignCleanupRecord, applyOwnerNameCleanup, applySimilarNameGroups, deleteCleanupTruck, dismissSimilarNameGroup, editCleanupTruck, renameOwnerCompany, undoOwnerCompanyRename, undoOwnerNameCleanup } from "@/server/truck-cleanup";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -18,6 +18,22 @@ export async function POST(req: Request) {
     if (fields.action === "undo-rename") {
       const result = await undoOwnerCompanyRename(user, fields);
       return respond(req, 200, `Undid the rename on ${result.undone} truck${result.undone === 1 ? "" : "s"}`, back);
+    }
+    if (fields.action === "normalize-names") {
+      const result = await applyOwnerNameCleanup(user, fields);
+      return respond(req, 200, result.changed ? `Converted ${result.changed} owner and company records to capitals` : "Owner and company names are already capitals with no exact duplicates", back);
+    }
+    if (fields.action === "undo-normalize") {
+      await undoOwnerNameCleanup(user, fields);
+      return respond(req, 200, "Undid the owner and company name change", back);
+    }
+    if (fields.action === "align-similar") {
+      const result = await applySimilarNameGroups(user, fields);
+      return respond(req, 200, `Aligned ${result.groups} similar-name group${result.groups === 1 ? "" : "s"}`, back);
+    }
+    if (fields.action === "dismiss-similar") {
+      await dismissSimilarNameGroup(user, fields);
+      return respond(req, 200, "Left that group unchanged", back);
     }
     if (fields.action === "align-record") {
       await alignCleanupRecord(user, fields);

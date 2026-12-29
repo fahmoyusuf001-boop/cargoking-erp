@@ -12,7 +12,9 @@ import { TruckCompanyAddForm, TruckRegisterForm, TruckRegistryEdit } from "@/com
 import { listTrucks } from "@/server/transport-store";
 import { ensureFuelCompanies } from "@/server/fuel-store";
 import { companyVisibleInDropdown } from "@/lib/truck-owner-lock";
+import { uniqueCompanyChoices } from "@/lib/owner-name";
 import { prisma } from "@/lib/prisma";
+import { existingOwnerCompanyNames } from "@/server/similar-owner-name";
 import { openTripsForPlate } from "@/server/truck-performance-store";
 import { searchInModule } from "@/server/module-search";
 
@@ -27,7 +29,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
     prisma.fuelCompany.findMany({ orderBy: { name: "asc" } }),
   ]);
   const admin = isAdmin(user) || isSuperAdmin(user);
-  const dropdownCompanies = companies.filter((row) => companyVisibleInDropdown(row.name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""])));
+  const dropdownCompanies = uniqueCompanyChoices(companies.filter((row) => companyVisibleInDropdown(row.name, trucks.flatMap((truck) => [truck.ownerName || "", truck.truckCompany || "", truck.transporterName || "", truck.ownerOther || ""]))));
+  const existingNames = await existingOwnerCompanyNames();
   const q = (query.q || "").trim();
   const plateSearch = (query.q || query.find || "").trim();
   const openMatches = plateSearch ? await openTripsForPlate(plateSearch) : [];
@@ -135,6 +138,8 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
                         ownerDefault={truck.ownerName || ""}
                         companyDefault={truck.truckCompany || ""}
                         companies={dropdownCompanies}
+                        existingNames={existingNames}
+                        canConfirmSimilar
                       />
                       <form action="/api/transport/truck" method="post">
                         <input type="hidden" name="id" value={truck.id} />
@@ -151,13 +156,15 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
         {trucks.length === 0 ? <p className="muted">No trucks registered yet.</p> : null}
       </section>
       {admin ? (
-        <TruckCompanyAddForm />
+        <TruckCompanyAddForm existingNames={existingNames} canConfirmSimilar />
       ) : null}
       {can(user, "TRANSPORT", "edit") ? (
         <section className="section">
           <h2>New truck</h2>
           <TruckRegisterForm
             companies={dropdownCompanies}
+            existingNames={existingNames}
+            canConfirmSimilar={admin}
             plateDefault={query.plate || ""}
             ownerDefault={query.ownerName || ""}
             phoneDefault={query.phone || ""}

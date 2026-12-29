@@ -15,11 +15,11 @@ import { truckChoiceIssue } from "../src/lib/field-loading";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     truck: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    fuelCompany: { upsert: vi.fn() },
+    fuelCompany: { upsert: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn(async ({ data }: { data: { name: string } }) => data) },
     driver: { create: vi.fn() },
     trip: { count: vi.fn(), updateMany: vi.fn() },
-    fuelRecord: { count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
-    fieldLoadingTruck: { count: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    fuelRecord: { count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(async () => []) },
+    fieldLoadingTruck: { count: vi.fn(), findMany: vi.fn(async () => []), updateMany: vi.fn() },
     truckDelay: { count: vi.fn(), updateMany: vi.fn() },
     $transaction: vi.fn(async (ops: unknown) => typeof ops === "function" ? (ops as (tx: unknown) => Promise<unknown>)({
       truck: { update: (...args: unknown[]) => prisma.truck.update(...args as never) },
@@ -121,6 +121,19 @@ describe("truck registry store", () => {
       message: "Truck KCG227W is already registered under Salim Hassan. A truck cannot be registered to two owners.",
     });
     expect(prisma.truck.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks a similar new owner unless Admin confirms it is different", async () => {
+    vi.mocked(prisma.truck.findMany).mockResolvedValue([{ id: "t1", registration: "KAA111A", ownerName: "ABDI HAKIM KRA", truckCompany: "ABDI HAKIM KRA", ownerCompany: "OTHER", transporterName: "ABDI HAKIM KRA" }] as never);
+    await expect(registerTruck(clerk, { truckNumber: "KCC100C", ownerName: "ABDI HAKIM KR", truckCompany: "ABDI HAKIM KRA", ownerPhone: "0700000000" })).rejects.toMatchObject({
+      message: "A similar name already exists: ABDI HAKIM KRA",
+    });
+    await expect(registerTruck(clerk, { truckNumber: "KCC100C", ownerName: "ABDI HAKIM KR", truckCompany: "ABDI HAKIM KRA", ownerPhone: "0700000000", confirmSimilar: "1" })).rejects.toMatchObject({
+      message: "A similar name already exists: ABDI HAKIM KRA",
+    });
+    vi.mocked(prisma.truck.create).mockResolvedValue({ id: "new2", registration: "KCC100C" } as never);
+    await registerTruck(admin, { truckNumber: "KCC100C", ownerName: "ABDI HAKIM KR", truckCompany: "ABDI HAKIM KRA", ownerPhone: "0700000000", confirmSimilar: "1" });
+    expect(prisma.truck.create).toHaveBeenCalled();
   });
 
   it("registers a valid third-party truck and a Cargoking truck", async () => {

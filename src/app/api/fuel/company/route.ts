@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!user || !canManageFuelRecords(user)) return respond(req, 403, "Only Admin can manage truck companies.", "/transport");
   try {
     const fields = await readFields(req);
-    await addFuelCompany(user, fields.name || "");
+    await addFuelCompany(user, fields.name || "", fields.confirmSimilar === "1");
     return respond(req, 200, "Truck company added", "/transport");
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) || 400 : 400;
