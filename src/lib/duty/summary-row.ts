@@ -11,6 +11,8 @@ const FOOTER_LABEL = new RegExp(
     String.raw`^(?:commercial\s+)?invoice\s+(?:amount|total|value)$`,
     String.raw`^total\s+invoice$`,
     String.raw`^grand\s+total$`,
+    String.raw`^合计$`,
+    String.raw`^总计$`,
     String.raw`^net\s+total$`,
     String.raw`^total\s+(?:amount|value)$`,
     String.raw`^amount\s+total$`,

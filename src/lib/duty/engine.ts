@@ -7,6 +7,11 @@ export type DutyParams = {
   idf: number;
   globalSpec: number;
   mss: number;
+  currency?: string;
+  fxUsd?: number;
+  fx_usd?: number;
+  sourcePerUsd?: number;
+  source_per_usd?: number;
 };
 
 export type DutyInputLine = {
@@ -65,6 +70,10 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
   const idfRate = dutyNum(p.idf);
   const globalSpec = dutyNum(p.globalSpec);
   const mss = dutyNum(p.mss);
+  const currency = String(p.currency || "USD").toUpperCase();
+  const fxUsd = dutyNum(p.fxUsd ?? p.fx_usd) || (currency === "USD" ? fx : 0);
+  const sourcePerUsd = dutyNum(p.sourcePerUsd ?? p.source_per_usd) || (currency === "USD" ? 1 : 0);
+  const usdFx = currency === "USD" ? fx : (fxUsd || fx);
   const totalGw = lines.reduce((sum, line) => sum + (dutyNum(line.gw) > 0 ? dutyNum(line.gw) : 0), 0);
   const out: DutyResultLine[] = [];
   const totals = { qty: 0, gw: 0, cbm: 0, fob: 0, freight: 0, cvUsd: 0, cvKes: 0, tonnes: 0, specKes: 0, adval: 0, duty: 0, excise: 0, vat: 0, idf: 0, mss: 0, eip: 0, total: 0 };
@@ -82,10 +91,11 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
     const unitBasis = exciseBasisIsUnit(line.basis);
     const eipRate = dutyNum(line.eip);
     const share = gw === 0 || totalGw === 0 ? 0 : (gw / totalGw) * freight;
-    const cvUsd = fob === 0 ? 0 : fob + share;
-    const cvKes = cvUsd === 0 ? 0 : cvUsd * fx;
+    const fobUsd = currency === "USD" ? fob : (sourcePerUsd > 0 ? fob / sourcePerUsd : (usdFx > 0 ? (fob * fx) / usdFx : 0));
+    const cvUsd = fob === 0 ? 0 : fobUsd + share;
+    const cvKes = fob === 0 ? 0 : (currency === "USD" ? cvUsd * fx : fob * fx + share * usdFx);
     const tonnes = gw === 0 ? 0 : gw / 1000;
-    const specKes = dutyPct === 0 ? 0 : (spec === 0 ? globalSpec : spec) * tonnes * fx;
+    const specKes = dutyPct === 0 ? 0 : (spec === 0 ? globalSpec : spec) * tonnes * usdFx;
     const adval = cvKes === 0 ? 0 : dutyPct * cvKes;
     const duty = dutyPct === 0 ? 0 : Math.max(specKes, adval);
     const specificExcise = excAmt > 0 ? (unitBasis ? excAmt * qty : excAmt * gw) : 0;
@@ -93,7 +103,7 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
     const excise = cvKes === 0 ? 0 : Math.max(adValoremExcise, specificExcise);
     const vat = cvKes === 0 ? 0 : vatRate * (cvKes + duty + excise);
     const idf = cvKes === 0 ? 0 : idfRate * cvKes;
-    const mssKes = gw === 0 ? 0 : mss * fx * tonnes;
+    const mssKes = gw === 0 ? 0 : mss * usdFx * tonnes;
     const eip = eipRate * cvKes;
     const total = duty + excise + vat + idf + mssKes + eip;
     const row = { fob, freight: share, cvUsd, cvKes, tonnes, specKes, adval, duty, excise, vat, idf, mss: mssKes, eip, total };
@@ -103,5 +113,5 @@ export function calcDuty(params: Partial<DutyParams> | null | undefined, lines: 
     totals.cbm += cbm;
     for (const key of ["fob", "freight", "cvUsd", "cvKes", "tonnes", "specKes", "adval", "duty", "excise", "vat", "idf", "mss", "eip", "total"] as const) totals[key] += row[key];
   }
-  return { params: { fx, freight, vat: vatRate, idf: idfRate, globalSpec, mss }, lines: out, totals };
+  return { params: { fx, freight, vat: vatRate, idf: idfRate, globalSpec, mss, currency, fxUsd: usdFx, sourcePerUsd }, lines: out, totals };
 }

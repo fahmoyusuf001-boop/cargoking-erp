@@ -51,9 +51,19 @@ def fob_of(line):
 
 
 def calc(params, lines):
+    raw = params or {}
     p = dict(DEFAULT_PARAMS)
-    p.update({k: num(v) for k, v in (params or {}).items() if k in DEFAULT_PARAMS})
+    p.update({k: num(v) for k, v in raw.items() if k in DEFAULT_PARAMS})
     fx, freight = p["fx"], p["freight"]
+    currency = str(raw.get("currency") or "USD").upper()
+    if currency == "RMB":
+        currency = "CNY"
+    fx_usd = num(raw.get("fx_usd") or raw.get("fxUsd")) or (fx if currency == "USD" else 0.0)
+    source_per_usd = num(raw.get("source_per_usd") or raw.get("sourcePerUsd")) or (1.0 if currency == "USD" else 0.0)
+    usd_fx = fx if currency == "USD" else (fx_usd or fx)
+    p["currency"] = currency
+    p["fx_usd"] = usd_fx
+    p["source_per_usd"] = source_per_usd
     total_gw = sum(num(l.get("gw")) for l in lines if num(l.get("gw")) > 0)
     total_fob = sum(fob_of(l) for l in lines if fob_of(l) > 0)
     out = []
@@ -72,10 +82,15 @@ def calc(params, lines):
             H = G / total_fob * freight
         else:
             H = 0.0
-        I = 0.0 if G == 0 else G + H
-        J = 0.0 if I == 0 else I * fx
+        if currency == "USD":
+            I = 0.0 if G == 0 else G + H
+            J = 0.0 if I == 0 else I * fx
+        else:
+            fob_usd = (G / source_per_usd) if source_per_usd else ((G * fx) / usd_fx if usd_fx else 0.0)
+            I = 0.0 if G == 0 else fob_usd + H
+            J = 0.0 if G == 0 else G * fx + H * usd_fx
         K = 0.0 if E == 0 else E / 1000
-        N = 0.0 if L == 0 else (p["global_spec"] if M == 0 else M) * K * fx
+        N = 0.0 if L == 0 else (p["global_spec"] if M == 0 else M) * K * usd_fx
         O = 0.0 if J == 0 else L * J
         P = 0.0 if L == 0 else max(N, O)
         if J == 0:
@@ -85,7 +100,7 @@ def calc(params, lines):
             T = max(Q * (J + P), specific)
         U = 0.0 if J == 0 else p["vat"] * (J + P + T)
         V = 0.0 if J == 0 else p["idf"] * J
-        W = 0.0 if E == 0 else p["mss"] * fx * K
+        W = 0.0 if E == 0 else p["mss"] * usd_fx * K
         Y = X * J
         Z = P + T + U + V + W + Y
         r = {"fob": G, "freight": H, "cv_usd": I, "cv_kes": J, "tonnes": K, "spec_kes": N,

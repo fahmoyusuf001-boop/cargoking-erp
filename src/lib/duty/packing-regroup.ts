@@ -4,6 +4,9 @@ import ExcelJS from "exceljs";
 import { detectAiProvider } from "./ai-plan";
 import { englishGoodsName, hsForChineseGoods, looksLikeChineseHeader, moneyAmount, ZH_CBM, ZH_CTNS, ZH_DESC, ZH_FOB, ZH_QTY, ZH_SPEC, ZH_TT_CBM, ZH_TT_KG, ZH_UNIT_KG } from "./packing-zh";
 import { isSummaryFooterRow } from "./summary-row";
+import { invoiceCurrencyInfo, usdFobForPastValue, type InvoiceCurrencyInfo } from "./invoice-currency";
+import { lineGrossKg, parseNwGw, parseSizeCbm } from "./packing-weight";
+import { resolveSheetFormulas } from "./sheet-formula";
 import {
   ACD_LINE_CAP,
   annotateAcdLines,
@@ -110,6 +113,8 @@ export type RegroupResult = {
   maxAcdLines: number;
   originalLines: RegroupLine[];
   previousValues: PreviousValueHint[];
+  currency: InvoiceCurrencyInfo;
+  nwKg: number;
 };
 
 export type DiscussResult = RegroupResult & {
@@ -136,6 +141,8 @@ type ColMap = {
   kg?: number;
   ttKg?: number;
   fob?: number;
+  price?: number;
+  size?: number;
 };
 
 type ItemRow = {
@@ -147,6 +154,7 @@ type ItemRow = {
   qty: number;
   cbm: number;
   kg: number;
+  nw: number;
   fob: number;
   unnamed: boolean;
   sourceRows: number[];
@@ -158,13 +166,13 @@ type Block = {
 };
 
 const CJK = /[\u4e00-\u9fff]/;
-const HEADER_HINT = /chinese|description|desc|品名|货物|材料名称|商品名称|货物名称|规格|型号|箱数|件数|包数|总重量|毛重|总毛重|件重量|单重|总体积|体积|方数|金额|总价|货值|数量|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs/i;
-const FOB_HINT = /fob|amount|total\s*price|总价|金额|货值|usd|value/i;
+const HEADER_HINT = /chinese|description|desc|品名|货物|材料名称|商品名称|货物名称|规格|型号|箱数|件数|包数|总重量|毛重|总毛重|件重量|单重|总体积|体积|方数|金额|总价|货值|数量|ctns?|carton|箱|cbm|ttcbm|kg|ttkg|qty|quantity|gross|weight|fob|amount|hs|price|rmb|cny|nw\/gw/i;
+const FOB_HINT = /fob|amount|total\s*price|总价|金额|货值|usd|rmb|cny|value/i;
+const TOTAL_WORD = /\b(total|grand|合计|总计|小计|sub-?total)\b|合计|总计|小计/i;
 export const PACKING_AI_FETCH_TIMEOUT_MS = 25_000;
 export const PACKING_AI_ROUTE_BUDGET_MS = 55_000;
 export const PACKING_AI_MAX_TOKENS = 3000;
 const REF_ERR = /^#(?:REF|VALUE|N\/A|DIV\/0|NAME|NULL|NUM)!?$/i;
-const TOTAL_WORD = /\b(total|grand|合计|总计|小计|sub-?total)\b/i;
 
 const HS_HINTS: { test: RegExp; hs: string; hint: string }[] = [
   { test: /rebar|钢筋|stirrup|bender|cutter/i, hs: "84622900", hint: "HS 8462 — metal bending / cutting machines" },
@@ -307,15 +315,17 @@ function mapColumns(row: unknown[]): ColMap {
     if (/tt\s*cbm|total\s*cbm/.test(text) || ZH_TT_CBM.test(raw)) cols.ttCbm = index;
     else if (/tt\s*kg|total\s*(kg|weight|gw)/.test(text) || ZH_TT_KG.test(raw)) cols.ttKg = index;
     else if ((/^cbm$|volume|m3|m³/.test(text) || ZH_CBM.test(raw)) && cols.cbm == null) cols.cbm = index;
-    else if (/^(kg|kgs|gw|gross)/.test(text) || text === "重量" || ZH_UNIT_KG.test(raw)) cols.kg = index;
+    else if (/^(kg|kgs|gw|gross|weight|wt)\b/.test(text) || /nw\s*\/\s*gw|n\.?w\.?\s*\/\s*g\.?w/.test(text) || text === "重量" || ZH_UNIT_KG.test(raw)) cols.kg = index;
     else if ((/ctns?|carton|packages?/.test(text) || ZH_CTNS.test(raw)) && cols.ctns == null) cols.ctns = index;
+    else if ((/^size$|尺寸|规格尺寸|meas/.test(text) || /l\s*[x×*]\s*w/.test(text)) && cols.size == null) cols.size = index;
     else if (/tt\s*qty|total\s*qty/.test(text)) { /* skip running qty */ }
     else if ((/qty|quantity/.test(text) || (ZH_QTY.test(raw) && !/包装/.test(raw))) && cols.qty == null) cols.qty = index;
     else if (ZH_SPEC.test(raw) && cols.spec == null) cols.spec = index;
     else if ((/chinese|中文/.test(text) || ZH_DESC.test(raw)) && cols.descCn == null) cols.descCn = index;
     else if (/description|english|goods|item\s*name/.test(text) && cols.descEn == null) cols.descEn = index;
     else if (/hs|h\.s/.test(text) && cols.hs == null) cols.hs = index;
-    else if ((FOB_HINT.test(text) || ZH_FOB.test(raw)) && !/单价|unit\s*price/.test(text) && cols.fob == null) cols.fob = index;
+    else if ((/unit\s*price|单价|^price/.test(text) || /price\s*-{0,2}\s*(rmb|cny|usd)/.test(text)) && cols.price == null) cols.price = index;
+    else if ((FOB_HINT.test(text) || ZH_FOB.test(raw)) && !/单价|unit\s*price|^price/.test(text) && cols.fob == null) cols.fob = index;
   });
   if (cols.descEn == null && cols.descCn != null) cols.descEn = cols.descCn;
   if (cols.descCn == null && cols.descEn != null) cols.descCn = cols.descEn;
@@ -330,21 +340,36 @@ function lineCbm(row: unknown[], cols: ColMap) {
   const total = cellNumber(pick(row, cols.ttCbm));
   const unit = cellNumber(pick(row, cols.cbm));
   if (total != null) return total;
-  return unit || 0;
+  if (unit) return unit;
+  const ctns = cellNumber(pick(row, cols.ctns)) || 0;
+  return parseSizeCbm(pick(row, cols.size), ctns);
 }
 
 function lineKg(row: unknown[], cols: ColMap) {
   const total = cellNumber(pick(row, cols.ttKg));
-  const unit = cellNumber(pick(row, cols.kg));
+  const raw = pick(row, cols.kg);
+  const parsed = parseNwGw(raw);
+  const unit = parsed?.gw ?? cellNumber(raw);
+  const ctns = cellNumber(pick(row, cols.ctns));
+  if (parsed?.perCarton && ctns && ctns > 0) return lineGrossKg(raw, ctns).kg;
   if (total != null) return total;
   if (unit == null) return null;
-  const ctns = cellNumber(pick(row, cols.ctns));
   if (cols.ttKg != null && cols.kg != null && ctns && ctns > 0) return unit * ctns;
   return unit;
 }
 
+function lineNw(row: unknown[], cols: ColMap) {
+  const ctns = cellNumber(pick(row, cols.ctns)) || 0;
+  return lineGrossKg(pick(row, cols.kg), ctns).nw;
+}
+
 function lineFob(row: unknown[], cols: ColMap) {
-  return moneyAmount(pick(row, cols.fob)) || 0;
+  const amount = moneyAmount(pick(row, cols.fob));
+  if (amount) return amount;
+  const price = moneyAmount(pick(row, cols.price));
+  const qty = cellNumber(pick(row, cols.qty)) || 0;
+  if (price && qty) return price * qty;
+  return amount || 0;
 }
 
 function hasPackedQty(ctns: number, cbm: number, kg: number) {
@@ -486,6 +511,15 @@ function parseSheet(grid: SheetGrid) {
     const footerDesc = cellText(pick(row, cols.descEn)) || cellText(pick(row, cols.descCn));
     const footerHs = cellText(pick(row, cols.hs));
     if (isSummaryFooterRow(footerDesc, footerHs) || (!footerDesc && isSummaryFooterRow(row.map(cellText).join(" "), footerHs))) return;
+    if (TOTAL_WORD.test(row.map(cellText).join(" ")) && (!footerDesc || TOTAL_WORD.test(footerDesc))) {
+      printedTotals = {
+        ctns: cellNumber(pick(row, cols.ctns)),
+        cbm: cellNumber(pick(row, cols.ttCbm)) ?? cellNumber(pick(row, cols.cbm)),
+        kg: cellNumber(pick(row, cols.ttKg)) ?? cellNumber(pick(row, cols.kg)),
+      };
+      closeBlock();
+      return;
+    }
     if (isGrandTotalRow(row, cols, blocks.concat(current.items.length ? [current] : []), running()) && !current.items.length) {
       printedTotals = {
         ctns: cellNumber(pick(row, cols.ctns)),
@@ -512,6 +546,7 @@ function parseSheet(grid: SheetGrid) {
     const qty = cellNumber(pick(row, cols.qty)) || ctns;
     const cbm = lineCbm(row, cols);
     const kg = lineKg(row, cols) || 0;
+    const nw = lineNw(row, cols);
     const fob = lineFob(row, cols);
     const hs = cellText(pick(row, cols.hs)).replace(/\D/g, "");
     // Continuation cartons such as 毛巾架 row 79 keep their own kg/CBM but inherit the name above.
@@ -545,6 +580,7 @@ function parseSheet(grid: SheetGrid) {
       qty,
       cbm,
       kg,
+      nw,
       fob,
       unnamed: !desc,
       sourceRows: [index + 1],
@@ -568,7 +604,8 @@ function parseSheet(grid: SheetGrid) {
     }
   }
 
-  return { blocks, headerRepeats, missingFob, hasRefErrors, printedTotals, previewRows, cols };
+  const nwKg = blocks.reduce((sum, block) => sum + block.items.reduce((inner, item) => inner + (item.nw || 0), 0), 0);
+  return { blocks, headerRepeats, missingFob, hasRefErrors, printedTotals, previewRows, cols, nwKg };
 }
 
 function linesFromBlocks(blocks: Block[]): RegroupLine[] {
@@ -618,7 +655,7 @@ function linesFromBlocks(blocks: Block[]): RegroupLine[] {
 export function inspectSheets(sheets: SheetGrid[]): { messy: boolean; reasons: string[]; summaries: SheetSummary[] } {
   const reasons: string[] = [];
   const summaries = sheets.map((sheet) => {
-    const parsed = parseSheet(sheet);
+    const parsed = parseSheet({ ...sheet, rows: resolveSheetFormulas(sheet.rows) });
     if (parsed.headerRepeats >= 2) reasons.push(`Sheet "${sheet.name}" repeats the column titles ${parsed.headerRepeats} times.`);
     if (parsed.hasRefErrors) reasons.push(`Sheet "${sheet.name}" contains #REF! or other Excel error cells.`);
     if (parsed.missingFob) reasons.push(`Sheet "${sheet.name}" has no FOB / Amount column.`);
@@ -642,8 +679,12 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
   let rawLineCount = 0;
   let printedTotals: RegroupResult["printedTotals"] = null;
   const notes: string[] = [];
+  let nwKg = 0;
+  const currencyRows: unknown[][] = [];
   for (const sheet of sheets) {
-    const parsed = parseSheet(sheet);
+    const parsed = parseSheet({ ...sheet, rows: resolveSheetFormulas(sheet.rows) });
+    nwKg += parsed.nwKg || 0;
+    currencyRows.push(...parsed.previewRows, ...sheet.rows.slice(0, 12));
     rawLineCount += parsed.blocks.reduce((sum, block) => sum + block.items.length, 0);
     const sheetLines = linesFromBlocks(parsed.blocks);
     if (sheetLines.length) {
@@ -669,13 +710,19 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
   const note = consolidationNote(rawLineCount || ready.length, ready.length);
   notes.push(note);
   if (!canProceedAcd(ready.length)) notes.push(`This ACD pattern list has ${ready.length} lines. Merge or regroup down to ${ACD_LINE_CAP} lines before proceeding.`);
+  const currency = invoiceCurrencyInfo(currencyRows.length ? currencyRows : sheets.flatMap((sheet) => sheet.rows), readyTotals.fob);
+  if (currency.code !== "USD") {
+    notes.push(`Invoice currency is ${currency.label}. Amounts are ${currency.code === "CNY" ? "RMB" : currency.iso} ${readyTotals.fob.toFixed(2)}, not USD. Confirm the conversion rate before ACD.`);
+  }
+  if (currency.kesHint) notes.push(`The sheet states a KES rate of ${currency.kesHint.rate}.`);
+  if (nwKg > 0) notes.push(`Net weight from NW/GW carton marks is ${Math.round(nwKg * 10) / 10} kg.`);
   const summary = ready.length
     ? `${ready.length} regrouped lines · ${readyTotals.ctns} CTNS · ${readyTotals.cbm} CBM · ${readyTotals.kg} kg`
     : "No goods rows could be regrouped from this sheet.";
   return {
     file,
-    messy: inspected.messy || rawLineCount > ACD_LINE_CAP,
-    shouldPreview: inspected.messy || rawLineCount > ACD_LINE_CAP || !ready.some((line) => line.fob),
+    messy: inspected.messy || rawLineCount > ACD_LINE_CAP || currency.code !== "USD",
+    shouldPreview: inspected.messy || rawLineCount > ACD_LINE_CAP || !ready.some((line) => line.fob) || currency.code !== "USD",
     reasons: inspected.reasons,
     sheets: inspected.summaries,
     lines: ready,
@@ -691,7 +738,19 @@ export function deterministicRegroup(sheets: SheetGrid[], file = "packing-list.x
     maxAcdLines: ACD_LINE_CAP,
     originalLines: ready,
     previousValues: [],
+    currency,
+    nwKg: Math.round(nwKg * 10) / 10,
   };
+}
+
+function discussCurrency(input: { currency?: InvoiceCurrencyInfo | null; lines: RegroupLine[] }): InvoiceCurrencyInfo {
+  if (input.currency?.code) return input.currency;
+  return invoiceCurrencyInfo([], totalsOf(input.lines).fob);
+}
+
+function linesForPastValue(lines: RegroupLine[], currency: InvoiceCurrencyInfo, sourcePerUsd = 0): RegroupLine[] {
+  if (currency.code === "USD") return lines;
+  return lines.map((line) => ({ ...line, fob: usdFobForPastValue(line.fob, currency.code, sourcePerUsd) }));
 }
 
 function unwrapExcelValue(value: unknown): unknown {
@@ -722,7 +781,9 @@ export async function gridsFromWorkbook(buffer: Buffer): Promise<SheetGrid[]> {
         const slave = merged && master && master.address !== cell.address;
         // Slave cells stay empty so a merged description does not rename an unnamed carton,
         // and a merged block weight is not counted on every row.
-        row.push(slave ? null : unwrapExcelValue(cell.value));
+        const raw = slave ? null : cell.value;
+        const unwrapped = slave ? null : unwrapExcelValue(cell.value);
+        row.push(unwrapped == null && raw && typeof raw === "object" && "formula" in (raw as object) ? raw : unwrapped);
       }
       rows.push(row);
     }
@@ -1064,11 +1125,12 @@ export async function regroupPackingList(input: {
   const started = Date.now();
   try {
     const { raw, provider: name } = await callProvider(
-      "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. Reply JSON only: {\"lines\":[{\"id\":\"\",\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[],\"sourceRows\":[]}],\"summary\":\"short\"}.",
+      "You regroup messy packing lists for Kenya customs. Never invent or change CTNS, CBM or KG totals. Keep unnamed cartons. Strip repeated headers, subtotals and #REF!. You may merge related machines, keep Chinese/English names, and suggest HS codes. FOB may be 0. If currency.code is not USD, the FOB figures are in that currency, not USD — say so in the summary and never treat RMB/CNY as dollars. Reply JSON only: {\"lines\":[{\"id\":\"\",\"desc\":\"\",\"descCn\":\"\",\"hs\":\"\",\"ctns\":0,\"cbm\":0,\"kg\":0,\"fob\":0,\"members\":[],\"sourceRows\":[]}],\"summary\":\"short\"}.",
       JSON.stringify({
         file: base.file,
         totals: base.totals,
         printedTotals: base.printedTotals,
+        currency: base.currency,
         lines: compactPackingLines(base.lines),
         sheets: base.sheets.map((sheet) => ({ name: sheet.name, rowCount: sheet.rowCount, previewRows: sheet.previewRows.slice(0, 12) })),
       }),
@@ -1510,6 +1572,7 @@ Principles, not scripts:
 - Never claim the list changed unless the returned lines actually changed.
 - Keep the ACD list at 20 lines or fewer.
 - For rename, split, merge, HS code changes, or other direct edits, you may still return the full lines array.
+- If currency.code is not USD, say the invoice is in that currency, quote the original amount, and use converted USD for any $/kg or past-value comparison. Never treat RMB as dollars.
 
 Reply JSON only:
 {"reply":"your own natural prose","changed":false,"pendingRemoval":"","foldPlan":{"keep":[1,2,3,4,5,6,7,8],"folds":[{"remove":9,"into":1,"reason":"same category"}],"edits":[]},"lines":[]}
@@ -1528,6 +1591,9 @@ export async function discussRegroup(input: {
   previousValues?: PreviousValueHint[];
   pendingRemoval?: string;
   pendingPlan?: PendingFoldPlan<RegroupLine> | null;
+  currency?: InvoiceCurrencyInfo | null;
+  sourcePerUsd?: number;
+  kesPerUsd?: number;
 }): Promise<DiscussResult> {
   const env = input.env || process.env;
   const previous = input.previousValues || [];
@@ -1553,6 +1619,8 @@ export async function discussRegroup(input: {
     consolidationNote: consolidationNote(originalLines.length || currentLines.length, currentLines.length),
     canProceed: canProceedAcd(currentLines.length),
     maxAcdLines: ACD_LINE_CAP,
+    currency: discussCurrency({ currency: input.currency, lines: currentLines }),
+    nwKg: 0,
     history: input.history || [],
     pendingRemoval: input.pendingRemoval || "",
     pendingPlan: incomingPlan,
@@ -1619,6 +1687,12 @@ export async function discussRegroup(input: {
         originalLines: compactPackingLines(originalLines),
         totals: lockedTotals,
         originalTotals,
+        currency: discussCurrency({ currency: input.currency, lines: currentLines }),
+        sourcePerUsd: input.sourcePerUsd || 0,
+        kesPerUsd: input.kesPerUsd || 0,
+        usdFob: (input.currency?.code && input.currency.code !== "USD" && input.sourcePerUsd)
+          ? totalsOf(linesForPastValue(currentLines, input.currency, input.sourcePerUsd)).fob
+          : lockedTotals.fob,
         previousValues: compactPreviousHints(previous),
         maxAcdLines: ACD_LINE_CAP,
       }),

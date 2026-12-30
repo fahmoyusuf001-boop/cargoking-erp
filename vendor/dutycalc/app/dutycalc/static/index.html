@@ -39,7 +39,8 @@
     </div></div>
   <div class="box"><h3>Global parameters <small>(template cells B6–B11)</small></h3>
     <div class="form">
-      <label>B6 Exchange rate (KES per USD)<input data-p="fx" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label id="fxLabel">B6 Exchange rate (KES per USD)<input data-p="fx" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label id="fxUsdWrap" class="hidden">KES per USD (freight, MSS, specific duty)<input data-p="fx_usd" type="text" inputmode="decimal" autocomplete="off"></label>
       <label>B7 Total freight (USD)<input data-p="freight" type="text" inputmode="decimal" autocomplete="off"></label>
       <label>B8 VAT %<input data-p="vat" data-pct="1" type="text" inputmode="decimal" autocomplete="off"></label>
       <label>B9 IDF + RDL %<input data-p="idf" data-pct="1" type="text" inputmode="decimal" autocomplete="off"></label>
@@ -50,7 +51,9 @@
       <label>Default freight per 20ft (USD)<input id="rate20" type="text" inputmode="decimal" autocomplete="off"></label>
       <button id="ratesSave">Save freight rates</button></div>
     <p class="hint">The default rates only drive a check (e.g. 2x40 expects USD 6,000). B7 is never changed automatically. Rates are saved on the host PC (data folder) for everyone.</p>
-    <p class="hint">CIF = FOB + freight (no insurance). Freight is shared by gross weight. Specific duty applies only when Duty % &gt; 0; the higher of specific and ad valorem is charged.</p>
+    <p class="hint" id="cifFormula">CIF = FOB + freight (no insurance). Freight is shared by gross weight. Specific duty applies only when Duty % &gt; 0; the higher of specific and ad valorem is charged.</p>
+    <p id="fxWarn" class="cm warn hidden"></p>
+    <p id="fxConfirmRow" class="hidden"><button type="button" id="fxConfirmBtn" class="primary">Confirm B6 exchange rate</button> <span id="fxConfirmHint" class="hint">B6 must match the invoice currency before ACD.</span></p>
   </div>
 </section>
 
@@ -81,6 +84,7 @@
   <div id="importCheck" class="hidden"></div>
   <div id="regroupPanel" class="hidden">
     <h3>Proposed regrouped pattern list <small>check CTNS, CBM and kg before ACD</small></h3>
+    <div id="regroupCurrency" class="rg-currency hidden"></div>
     <div id="regroupCallout" class="rg-callout"></div>
     <div class="gridwrap rg-wrap"><table id="regroupTable" class="rg-table"></table></div>
     <p id="regroupNotes" class="hint"></p>
