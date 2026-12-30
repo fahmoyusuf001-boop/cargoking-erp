@@ -4,6 +4,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const f2 = (v) => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const f0 = (v) => Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const f1 = (v) => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const loose = document.body.classList.contains("loosepage");
   let lastFile = null;
   let result = null;
@@ -16,6 +17,58 @@
   let history = [];
   let chatOpen = false;
   let regroupBusy = false;
+  let rateConfirmed = false;
+  let sourcePerUsd = 0;
+  const calcKesUsd = () => {
+    const fxUsd = document.querySelector("[data-p=fx_usd]");
+    const fx = document.querySelector("[data-p=fx]");
+    const n = (el) => {
+      const v = parseFloat(String((el && el.value) || "").replace(/,/g, ""));
+      return Number.isFinite(v) ? v : 0;
+    };
+    return n(fxUsd) || n(fx) || 130;
+  };
+  const invoiceCurrency = () => (result && result.currency && result.currency.code) || "USD";
+  const needsRate = () => invoiceCurrency() !== "USD";
+  function quote() {
+    const amount = Number(result && result.totals && result.totals.fob) || 0;
+    const kesUsd = calcKesUsd();
+    const perUsd = sourcePerUsd;
+    if (!needsRate()) return { fobUsd: amount, fobKes: amount * kesUsd, kesPerSource: kesUsd, sourcePerUsd: 1 };
+    const fobUsd = perUsd > 0 ? amount / perUsd : 0;
+    const kesPerSource = perUsd > 0 ? kesUsd / perUsd : 0;
+    return { fobUsd, fobKes: amount * kesPerSource, kesPerSource, sourcePerUsd: perUsd };
+  }
+  function paintCurrency() {
+    const box = $("#regroupCurrency");
+    if (!box || !result) return;
+    const cur = result.currency || { code: "USD", label: "USD", originalAmount: result.totals.fob || 0 };
+    const kesUsd = calcKesUsd();
+    const q = quote();
+    const iso = cur.code === "CNY" ? "CNY" : cur.code;
+    const originalLabel = cur.code === "CNY" ? "RMB" : iso;
+    if (cur.code === "USD") {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    box.classList.remove("hidden");
+    box.classList.toggle("ok", rateConfirmed);
+    const kesHint = cur.kesHint && cur.kesHint.rate
+      ? `<p>The sheet states a KES rate of ${esc(cur.kesHint.rate)}. ${Math.abs(cur.kesHint.rate - (q.kesPerSource || kesUsd)) / (q.kesPerSource || kesUsd || 1) > 0.02 ? "<b>This differs by more than 2% from the calculator rate.</b>" : "This matches the calculator rate within 2%."}</p>`
+      : "";
+    const converted = rateConfirmed && q.sourcePerUsd
+      ? `<p><b>Invoice is in ${esc(cur.label)} – ${originalLabel} ${f2(cur.originalAmount || result.totals.fob)}.</b> Converted at 1 USD = ${esc(q.sourcePerUsd)} ${esc(iso)} → FOB USD ${f2(q.fobUsd)}. KES rate used: ${esc(kesUsd)}. KES equivalent: ${f2(q.fobKes)}. B6 will be KES per ${esc(iso)} (${q.kesPerSource.toFixed(4)}).</p>`
+      : `<p><b>Invoice is in ${esc(cur.label)} – ${originalLabel} ${f2(cur.originalAmount || result.totals.fob)}.</b> These amounts are not USD. Enter the conversion rate you used and confirm it before ACD. KES/USD on the calculator: ${esc(kesUsd)}.</p>`;
+    box.innerHTML = `<h4>${rateConfirmed ? "Currency confirmed" : "Currency alert"}</h4>${converted}${kesHint}
+      <p>CIF (KES) = FOB (${esc(iso)}) × B6 (KES per ${esc(iso)}) + freight share (USD) × KES/USD. B7 freight stays USD.</p>
+      <div class="rg-rate">
+        <label>1 USD = X ${esc(iso)}<input id="regroupSourceRate" type="text" inputmode="decimal" value="${sourcePerUsd || ""}" placeholder="e.g. 7.20"></label>
+        <label>KES per USD (freight)<input id="regroupKesUsd" type="text" inputmode="decimal" value="${kesUsd || ""}"></label>
+        <button type="button" id="regroupConfirmRate" class="primary">${rateConfirmed ? "Rate confirmed" : "Confirm conversion rate"}</button>
+      </div>
+      ${rateConfirmed ? "" : "<p><b>Proceed with this list for ACD is blocked until the conversion rate is confirmed.</b></p>"}`;
+  }
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const uniqueNote = (note) => [...new Set(String(note || "").split(/\s*·\s*/).map((part) => part.trim()).filter(Boolean))].join(" · ");
 
@@ -64,8 +117,8 @@
     const hiKg = result.highlights && result.highlights.biggestWeight;
     $("#regroupCallout").innerHTML = `
       <div class="rg-chip cbm"><b>Biggest CBM</b> ${esc(hiCbm ? hiCbm.desc : "—")} · ${hiCbm ? f2(hiCbm.cbm) : "—"} CBM</div>
-      <div class="rg-chip kg"><b>Biggest Weight</b> ${esc(hiKg ? hiKg.desc : "—")} · ${hiKg ? f0(hiKg.kg) : "—"} kg</div>
-      <div class="rg-chip tot"><b>Totals</b> ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f0(result.totals.kg)} kg${result.totals.fob ? " · FOB USD " + f2(result.totals.fob) : " · FOB blank"}</div>
+      <div class="rg-chip kg"><b>Biggest Weight</b> ${esc(hiKg ? hiKg.desc : "—")} · ${hiKg ? f1(hiKg.kg) : "—"} kg</div>
+      <div class="rg-chip tot"><b>Totals</b> ${f0(result.totals.ctns)} CTNS · ${f2(result.totals.cbm)} CBM · ${f1(result.totals.kg)} kg${result.nwKg ? " · NW " + f1(result.nwKg) : ""}${result.totals.fob ? " · FOB " + ((result.currency && result.currency.code && result.currency.code !== "USD") ? ((result.currency.code === "CNY" ? "RMB " : result.currency.code + " ") + f2(result.totals.fob) + (rateConfirmed && quote().fobUsd ? " → USD " + f2(quote().fobUsd) : " (not USD)")) : "USD " + f2(result.totals.fob)) : " · FOB blank"}</div>
       <div class="rg-chip cap"><b>ACD list</b> ${esc(result.consolidationNote || ((result.lines || []).length + " ACD lines (max 20)"))}</div>`;
     const rows = (result.lines || []).map((line, index) => {
       const badges = [];
@@ -78,19 +131,21 @@
         <td>${esc(line.hs || "")}<div class="hint">${esc(line.hsHint || "")}</div></td>
         <td class="n">${f0(line.ctns)}</td>
         <td class="n">${f2(line.cbm)}</td>
-        <td class="n">${f0(line.kg)}</td>
+        <td class="n">${f1(line.kg)}</td>
         <td class="n">${line.fob ? f2(line.fob) : "—"}</td>
       </tr>`;
     }).join("");
-    $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>FOB</th></tr>${rows}
-      <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f0(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
+    paintCurrency();
+    const fobHead = (result.currency && result.currency.code && result.currency.code !== "USD") ? ("FOB " + (result.currency.code === "CNY" ? "RMB" : result.currency.code)) : "FOB";
+    $("#regroupTable").innerHTML = `<tr><th>#</th><th>Description</th><th>HS hint</th><th>CTNS</th><th>CBM</th><th>KG</th><th>${fobHead}</th></tr>${rows}
+      <tr class="rg-total"><td></td><td>Total</td><td></td><td class="n">${f0(result.totals.ctns)}</td><td class="n">${f2(result.totals.cbm)}</td><td class="n">${f1(result.totals.kg)}</td><td class="n">${result.totals.fob ? f2(result.totals.fob) : "—"}</td></tr>`;
     $("#regroupNotes").textContent = [result.consolidationNote, result.canProceed === false ? "Proceed is blocked until the list is 20 lines or fewer. Ask Discuss First to merge compatible lines." : "", result.summary, result.fallbackReason || result.notice].filter(Boolean).join(" · ");
     const undoBtn = $("#regroupUndo");
     const resetBtn = $("#regroupReset");
     if (undoBtn) undoBtn.disabled = !undoStack.length;
     if (resetBtn) resetBtn.disabled = !originalLines.length;
     const proceedBtn = $("#regroupProceed");
-    if (proceedBtn) proceedBtn.disabled = result.canProceed === false;
+    if (proceedBtn) proceedBtn.disabled = result.canProceed === false || (needsRate() && !rateConfirmed);
     $("#regroupChat").classList.toggle("hidden", !chatOpen);
     const preview = pendingPlan && pendingPlan.items && pendingPlan.items.length ? renderPreviewTable(pendingPlan) : "";
     $("#regroupChatLog").innerHTML = history.map((turn, index) => {
@@ -171,6 +226,11 @@
       if (typeof toast === "function") toast("This ACD list has more than 20 lines. Regroup or merge down to 20 or fewer first.");
       return;
     }
+    if (needsRate() && !rateConfirmed) {
+      if (typeof toast === "function") toast("Confirm the invoice currency conversion rate before ACD.");
+      paint();
+      return;
+    }
     if (loose) {
       if (typeof readDom === "function") readDom();
       job.lines = result.lines.map(looseLine);
@@ -183,10 +243,29 @@
       job.lines = result.lines.map(dutyLine);
       job.pl_total_gw = result.totals.kg;
       job.confirmations = {};
+      const cur = invoiceCurrency();
+      const q = quote();
+      const kesUsd = calcKesUsd();
+      if (cur !== "USD") {
+        job.params.currency = cur;
+        job.params.source_per_usd = q.sourcePerUsd;
+        job.params.fx_usd = kesUsd;
+        job.params.fx = Math.round(q.kesPerSource * 10000) / 10000;
+        job.params.fx_confirmed = true;
+        job.invoice_currency = cur;
+        job.original_fob = result.totals.fob;
+        job.conversion_rate = q.sourcePerUsd;
+        const note = `Invoice ${cur} ${f2(result.totals.fob)}; 1 USD = ${q.sourcePerUsd} ${cur}; FOB USD ${f2(q.fobUsd)}; B6 KES/${cur} ${q.kesPerSource.toFixed(4)}; KES/USD ${kesUsd}.`;
+        job.note = [job.note, note].filter(Boolean).join(" ");
+      } else {
+        job.params.currency = "USD";
+        job.params.fx_usd = parseFloat(($("[data-p=fx]") && $("[data-p=fx]").value) || "130") || 130;
+      }
       loadForm();
       renderGrid();
       scheduleCalc(0);
-      if ($("#impStatus")) $("#impStatus").textContent = `${result.file}: ${result.lines.length} regrouped lines imported · GW ${f2(result.totals.kg)} kg · CBM ${f2(result.totals.cbm)} · FOB ${result.totals.fob ? "USD " + f2(result.totals.fob) : "blank — type or estimate for ACD"}`;
+      if (typeof window.syncFxCurrencyUi === "function") window.syncFxCurrencyUi();
+      if ($("#impStatus")) $("#impStatus").textContent = `${result.file}: ${result.lines.length} regrouped lines imported · GW ${f2(result.totals.kg)} kg · CBM ${f2(result.totals.cbm)} · FOB ${result.totals.fob ? ((cur !== "USD" ? (cur === "CNY" ? "RMB " : cur + " ") + f2(result.totals.fob) + " → USD " + f2(q.fobUsd) : "USD " + f2(result.totals.fob))) : "blank — type or estimate for ACD"}`;
     }
     if (typeof toast === "function") toast("Regrouped packing list imported. You can still edit every line.");
     $("#regroupPanel").classList.add("agreed");
@@ -222,6 +301,8 @@
       undoStack = [];
       history = [];
       chatOpen = false;
+      rateConfirmed = !(result.currency && result.currency.needsConfirm);
+      sourcePerUsd = 0;
       paint();
       const preview = forcePreview || result.shouldPreview || result.messy;
       if (statusEl()) {
@@ -278,6 +359,19 @@
     if (id === "regroupBtn" || id === "lRegroupBtn") {
       try { await window.PackingRegroup.regroupNow(); } catch (error) { if (statusEl()) statusEl().textContent = error.message; }
     }
+    if (id === "regroupConfirmRate") {
+      const src = $("#regroupSourceRate");
+      const kes = $("#regroupKesUsd");
+      sourcePerUsd = parseFloat(String((src && src.value) || "").replace(/,/g, "")) || 0;
+      const kesUsd = parseFloat(String((kes && kes.value) || "").replace(/,/g, "")) || 0;
+      if (!(sourcePerUsd > 0)) { if (typeof toast === "function") toast("Enter 1 USD = X in the invoice currency."); return; }
+      if (!(kesUsd > 0)) { if (typeof toast === "function") toast("Enter the KES per USD rate used for freight."); return; }
+      const fxUsd = document.querySelector("[data-p=fx_usd]");
+      if (fxUsd) fxUsd.value = String(kesUsd);
+      rateConfirmed = true;
+      paint();
+      return;
+    }
     if (id === "regroupProceed") proceed();
     if (id === "regroupDiscuss") {
       chatOpen = true;
@@ -329,6 +423,9 @@
           sheets: result.sheets,
           history,
           file: result.file,
+          currency: result.currency || null,
+          sourcePerUsd: sourcePerUsd || 0,
+          kesPerUsd: calcKesUsd(),
         });
         if (data.changed) undoStack.push(snapshot);
         result = Object.assign({}, result, data, { originalLines: data.originalLines || originalLines, previousValues: data.previousValues || previousValues });

@@ -34,6 +34,16 @@ SKIP_ROW = re.compile(r"\btotal\b|合\s*计|总\s*计|小\s*计|sub-?total|\babo
 META_ROW = re.compile(r"柜\s*号|封柜号|订单号|seal|container\s*no|箱号|marks?\s*&|唛头|入仓号:|^po\s*no", re.I)
 MT_RE = re.compile(r"\bmts?\b|\(mts?\)|吨|\btons?\b|tonne", re.I)
 RMB_RE = re.compile(r"rmb|cny|人民币|元|￥", re.I)
+CURRENCY_PATTERNS = [
+    ("CNY", re.compile(r"rmb|cny|人民币|￥|¥|(?<![A-Za-z])元", re.I)),
+    ("EUR", re.compile(r"\beur\b|€|欧元", re.I)),
+    ("GBP", re.compile(r"\bgbp\b|£", re.I)),
+    ("AED", re.compile(r"\baed\b", re.I)),
+    ("INR", re.compile(r"\binr\b|₹", re.I)),
+    ("KES", re.compile(r"\bkes\b|\bksh\b", re.I)),
+    ("USD", re.compile(r"\busd\b|us\$|美元|美金", re.I)),
+]
+NW_GW_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*(?:kgs?|公斤)?\s*$", re.I)
 NUM_FIELDS = ("qty", "pkgs", "nw", "gw", "cbm", "unit_price", "amount")
 
 
@@ -45,6 +55,31 @@ def _s(v):
     return str(v).replace("\n", " ").replace("\u3000", " ").strip()
 
 
+def parse_nw_gw(v):
+    if v is None or v == "":
+        return None
+    s = str(v).strip().replace(",", "")
+    m = NW_GW_RE.match(s)
+    if not m:
+        return None
+    a, b = float(m.group(1)), float(m.group(2))
+    return {"nw": min(a, b), "gw": max(a, b), "per_carton": True}
+
+
+def detect_currency_text(text):
+    blob = text or ""
+    found = []
+    for code, pat in CURRENCY_PATTERNS:
+        if pat.search(blob):
+            found.append(code)
+    for code in found:
+        if code not in ("USD", "KES"):
+            return code
+    if "KES" in found:
+        return "KES"
+    return "USD" if "USD" in found or not found else found[0]
+
+
 def _num(v):
     if v is None or v == "":
         return None
@@ -52,6 +87,9 @@ def _num(v):
         return None
     if isinstance(v, (int, float)):
         return float(v)
+    pair = parse_nw_gw(v)
+    if pair:
+        return pair["gw"]
     s = str(v).strip().replace(",", "").replace("，", "")
     m = re.match(r"^(?:usd|us\$|\$|rmb|cny|¥|￥)?\s*(-?\d+(?:\.\d+)?)\s*(kgs?|pcs|sets?|ctns?|m3|cbm|mts?|件|箱|卷|托|个|台|套|包|木箱|纸箱|条|张|米|吨|公斤)?\.?$", s, re.I)
     if m:
@@ -89,6 +127,57 @@ def read_workbook(path):
     raise ValueError("Could not read this file as a spreadsheet. " + " | ".join(errors[:3]))
 
 
+def _eval_simple_formula(formula, fws, cached_ws):
+    """Evaluate +, -, *, / and SUM for packing-list amount/CBM formulas when Excel has no cached value."""
+    expr = formula[1:].strip()
+    m = re.fullmatch(r"SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)", expr, re.I)
+    def colnum(letters):
+        n = 0
+        for ch in letters.upper():
+            n = n * 26 + (ord(ch) - 64)
+        return n
+    def cell_value(ref):
+        mm = re.fullmatch(r"\$?([A-Z]+)\$?(\d+)", ref, re.I)
+        if not mm:
+            return None
+        r, c = int(mm.group(2)), colnum(mm.group(1))
+        cached = cached_ws.cell(r, c).value
+        if isinstance(cached, (int, float)):
+            return float(cached)
+        raw = fws.cell(r, c).value
+        if isinstance(raw, (int, float)):
+            return float(raw)
+        if isinstance(raw, str) and raw.startswith("="):
+            return _eval_simple_formula(raw, fws, cached_ws)
+        try:
+            return float(str(raw).replace(",", ""))
+        except Exception:
+            return None
+    if m:
+        total = 0.0
+        c1, r1, c2, r2 = colnum(m.group(1)), int(m.group(2)), colnum(m.group(3)), int(m.group(4))
+        for r in range(min(r1, r2), max(r1, r2) + 1):
+            for c in range(min(c1, c2), max(c1, c2) + 1):
+                cached = cached_ws.cell(r, c).value
+                raw = fws.cell(r, c).value
+                if isinstance(cached, (int, float)):
+                    total += float(cached)
+                elif isinstance(raw, (int, float)):
+                    total += float(raw)
+                elif isinstance(raw, str) and raw.startswith("="):
+                    v = _eval_simple_formula(raw, fws, cached_ws)
+                    if v is not None:
+                        total += v
+        return total
+    replaced = re.sub(r"\$?[A-Z]+\$?\d+", lambda mm: str(cell_value(mm.group(0)) if cell_value(mm.group(0)) is not None else "None"), expr)
+    if "None" in replaced or not re.fullmatch(r"[\d\.\+\-\*/\(\) ]+", replaced):
+        return None
+    try:
+        return float(eval(replaced, {"__builtins__": {}}, {}))
+    except Exception:
+        return None
+
+
 def _fill_merge(grid, r0, r1, c0, c1, v, maxr, maxc):
     """Copy a merged cell's value into the whole merge (r1/c1 exclusive). Numbers are NOT copied
     (a merged amount covering two items must not be counted twice); long text only fills small merges."""
@@ -104,12 +193,26 @@ def _fill_merge(grid, r0, r1, c0, c1, v, maxr, maxc):
 def _read_openpyxl(path):
     import openpyxl
     wb = openpyxl.load_workbook(path, data_only=True, read_only=False)
+    formulas = openpyxl.load_workbook(path, data_only=False, read_only=False)
     out = []
     for ws in wb.worksheets:
         if ws.sheet_state != "visible":
             continue
         maxr, maxc = min(ws.max_row, 3000), min(ws.max_column, 60)
-        grid = [[ws.cell(r, c).value for c in range(1, maxc + 1)] for r in range(1, maxr + 1)]
+        fws = formulas[ws.title] if ws.title in formulas.sheetnames else None
+        grid = []
+        for r in range(1, maxr + 1):
+            row = []
+            for c in range(1, maxc + 1):
+                value = ws.cell(r, c).value
+                if value is None and fws is not None:
+                    raw = fws.cell(r, c).value
+                    if isinstance(raw, str) and raw.startswith("="):
+                        value = _eval_simple_formula(raw, fws, ws)
+                    elif value is None:
+                        value = raw if not (isinstance(raw, str) and raw.startswith("=")) else None
+                row.append(value)
+            grid.append(row)
         for mr in ws.merged_cells.ranges:
             v = ws.cell(mr.min_row, mr.min_col).value
             _fill_merge(grid, mr.min_row - 1, mr.max_row, mr.min_col - 1, mr.max_col, v, maxr, maxc)
@@ -301,7 +404,10 @@ def extract_items(grid, hdr, cols):
     nw_t = texts[cols["nw"]] if "nw" in cols and cols["nw"] < len(texts) else ""
     amt_t = (texts[cols["amount"]] if "amount" in cols else "") + " " + (texts[cols["unit_price"]] if "unit_price" in cols else "")
     wmult = 1000.0 if MT_RE.search(gw_t or nw_t) else 1.0
-    currency = "RMB" if RMB_RE.search(amt_t) else "USD"
+    header_blob = " ".join(texts) + " " + amt_t
+    currency = detect_currency_text(header_blob)
+    if currency == "CNY":
+        currency = "RMB"
     items, warnings, skipped, unparsed = [], [], 0, []
     block_w = 0.0; block_n = 0
     containers = set()
@@ -324,6 +430,11 @@ def extract_items(grid, hdr, cols):
         desc = desc_en or desc_cn
         hs = re.sub(r"\D", "", _s(g(row, "hs")).split(".")[0]) if g(row, "hs") is not None else ""
         vals = {f: _num(g(row, f)) for f in NUM_FIELDS}
+        pair = parse_nw_gw(g(row, "gw")) or parse_nw_gw(g(row, "nw"))
+        pkgs = vals.get("pkgs") or 0
+        if pair and pkgs:
+            vals["gw"] = pair["gw"] * pkgs
+            vals["nw"] = pair["nw"] * pkgs
         w = vals["gw"] if vals["gw"] is not None else vals["nw"]
         if is_summary_footer_row(desc, hs) or is_summary_footer_row(desc_cn, hs) or (not desc and is_summary_footer_row(rowtxt, hs)):
             skipped += 1

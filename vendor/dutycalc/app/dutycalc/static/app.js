@@ -263,7 +263,62 @@ function loadForm() {
   for (const [k, f] of Object.entries(job.header_f || {})) { const el = $(`[data-h="${k}"]`); if (el) { el.dataset.formula = f; showComputed(el); } }
   $$(NUMF).forEach(markFormula);
   $("#note").value = job.note || "";
+  syncFxCurrencyUi();
 }
+function invoiceCurrencyCode() {
+  const raw = String((job && job.params && job.params.currency) || (job && job.invoice_currency) || "USD").toUpperCase();
+  return raw === "RMB" ? "CNY" : raw;
+}
+function fxPlausibility(currency, b6, kesUsd) {
+  const rate = Number(b6) || 0;
+  if (!(rate > 0)) return "";
+  const derived = (currency === "CNY" || currency === "RMB") && job && job.params && job.params.source_per_usd
+    ? (kesUsd / Number(job.params.source_per_usd)) : 0;
+  if ((currency === "CNY" || currency === "RMB") && rate >= 80 && rate <= 180)
+    return `B6 is ${rate}, which looks like a KES/USD rate. This invoice is in RMB (CNY), so B6 should be KES per CNY (about ${derived ? derived.toFixed(2) : "18–19"}).`;
+  if (currency === "USD" && rate >= 12 && rate <= 28)
+    return `B6 is ${rate}, which looks like a KES/CNY rate. This invoice is in USD, so B6 should be KES per USD (about ${kesUsd || 130}).`;
+  const ranges = {USD: [80, 180], CNY: [12, 28], EUR: [90, 210], AED: [20, 50], INR: [0.8, 3.2], KES: [0.9, 1.1]};
+  const range = ranges[currency];
+  if (range && (rate < range[0] || rate > range[1]))
+    return `B6 ${rate} is outside the plausible KES per ${currency} range (${range[0]}–${range[1]}).`;
+  return "";
+}
+function syncFxCurrencyUi() {
+  if (!job) return;
+  const currency = invoiceCurrencyCode();
+  const iso = currency === "CNY" ? "CNY" : currency;
+  const label = $("#fxLabel");
+  if (label) label.childNodes[0].textContent = `B6 Exchange rate (KES per ${iso})`;
+  const wrap = $("#fxUsdWrap");
+  if (wrap) wrap.classList.toggle("hidden", currency === "USD");
+  const formula = $("#cifFormula");
+  if (formula) formula.textContent = currency === "USD"
+    ? "CIF (KES) = (FOB USD + freight share USD) × B6 (KES per USD). Freight in B7 stays USD. Freight is shared by gross weight."
+    : `CIF (KES) = FOB (${iso}) × B6 (KES per ${iso}) + freight share (USD) × KES/USD. B7 freight stays USD. MSS and specific duty stay USD × KES/USD.`;
+  const b6 = parseNum(($("[data-p=fx]") || {}).value);
+  const kesUsd = parseNum(($("[data-p=fx_usd]") || {}).value) || (currency === "USD" ? b6 : 130);
+  const warn = fxPlausibility(currency, b6, kesUsd);
+  const box = $("#fxWarn");
+  if (box) { box.textContent = warn; box.classList.toggle("hidden", !warn); }
+  const confirmRow = $("#fxConfirmRow");
+  const needs = currency !== "USD" && !job.params.fx_confirmed;
+  if (confirmRow) confirmRow.classList.toggle("hidden", !needs);
+  const fobHead = $$("#grid th").find(th => /FOB/.test(th.textContent || ""));
+  if (fobHead) fobHead.childNodes[0].textContent = currency === "USD" ? "FOB (USD)" : `FOB (${iso})`;
+}
+window.syncFxCurrencyUi = syncFxCurrencyUi;
+if ($("#fxConfirmBtn")) $("#fxConfirmBtn").onclick = () => {
+  if (!job) return;
+  readDom();
+  const currency = invoiceCurrencyCode();
+  const warn = fxPlausibility(currency, job.params.fx, job.params.fx_usd || 130);
+  if (warn && !confirm(warn + "\n\nConfirm this B6 rate anyway?")) return;
+  job.params.fx_confirmed = true;
+  persist();
+  syncFxCurrencyUi();
+  toast("B6 exchange rate confirmed for " + currency);
+};
 // Live recalculation: any typing, pick from a list, paste, Tab, Enter or leaving a cell recalculates.
 const LIVE = "[data-p],[data-h],#note,#grid [data-i][data-k]";
 ["input", "change", "paste", "focusout"].forEach(ev => document.addEventListener(ev, e => {
@@ -275,7 +330,7 @@ function persist() { localStorage.setItem("dutycalc.job", JSON.stringify(job)); 
 // ---------- grid
 const COLS = [
   ["sel", "", ""], ["n", "A", "No."], ["desc", "B", "Description"], ["hs", "C", "HS Code"], ["qty", "D", "Qty"], ["gw", "E", "GW (kg)"], ["cbm", "F", "Vol (CBM)"], ["sqm", "", "SQM (m²)"],
-  ["fob", "G", "FOB (USD)"], ["freight", "H", "Freight share", 1], ["cv_usd", "I", "CV (USD)", 1], ["cv_kes", "J", "CV (KES)", 1], ["tonnes", "K", "Tonnes", 1],
+  ["fob", "G", "FOB (USD)"], ["freight", "H", "Freight share USD", 1], ["cv_usd", "I", "CV (USD)", 1], ["cv_kes", "J", "CV (KES)", 1], ["tonnes", "K", "Tonnes", 1],
   ["duty", "L", "Duty %"], ["spec", "M", "Spec duty USD/t"], ["spec_kes", "N", "Spec duty KES", 1], ["adval", "O", "Ad valorem KES", 1], ["duty_kes", "P", "Import duty KES", 1],
   ["exc_rate", "Q", "Excise %"], ["exc_amt", "R", "Excise spec. amt"], ["basis", "S", "Basis"], ["excise", "T", "Excise KES", 1], ["vat", "U", "VAT KES", 1],
   ["idf", "V", "IDF/RDL KES", 1], ["mss", "W", "MSS KES", 1], ["eip", "X", "EIP levy %"], ["eip_kes", "Y", "EIP amount", 1], ["total", "Z", "Total taxes KES"]];
@@ -387,7 +442,7 @@ function paint(r) {
   if (r.freight_missing) {                      // AYG: freight must always be specified before any duty calculation
     $$("#grid td.calc, [id^=t_], [id^=duty_kes], [id^=eip_kes], [id^=fob]").forEach(el => { if (el.id && !/^t_(qty|gw|cbm|sqm|fob)$/.test(el.id) && !/^fob\d/.test(el.id)) el.textContent = ""; });
     $("#summary").innerHTML = `<tr><td colspan="2"><div class="frblock" id="frBlocked">⚠ ${FR_MSG}</div></td></tr>`;
-    paintComments(r.comments); return;
+    paintComments(r.comments); syncFxCurrencyUi(); return;
   }
   r.res.lines.forEach((L, i) => {
     for (const k of ["freight", "cv_usd", "cv_kes", "spec_kes", "adval", "excise", "vat", "idf", "mss", "total"]) { const el = $("#" + k + i); if (el) el.textContent = f2(L[k]); }
@@ -406,6 +461,7 @@ function paint(r) {
     ["GRAND TOTAL PAYABLE", "KES " + f2(T.total), "grand"], ["No. of Containers (D47)", cnt ? cnt : "— enter in Shipment details"], ["Payable per Container (D48)", cnt ? "KES " + f2(T.total / cnt) : "—"]];
   $("#summary").innerHTML = rows.map(([a, b, c]) => `<tr class="${c || ""}"><td>${a}</td><td>${b}</td></tr>`).join("");
   paintComments(r.comments);
+  syncFxCurrencyUi();
 }
 let priceAdviceTimer = 0;
 function advisePrices(kind) {
@@ -663,6 +719,7 @@ function idfFreightHint() {
 $("#idfFr").addEventListener("input", () => { const el = $("[data-p=freight]"); el.value = $("#idfFr").value; scheduleCalc(350); idfFreightHint(); });
 $("#idfCnt").addEventListener("input", () => { const el = $("[data-h=containers]"); el.value = $("#idfCnt").value; scheduleCalc(350); setTimeout(idfFreightHint, 400); });
 document.addEventListener("input", e => { if (e.target.matches && e.target.matches("[data-p=freight],[data-h=containers]")) idfFreightHint(); }, true);
+document.addEventListener("input", e => { if (e.target.matches && e.target.matches("[data-p=fx],[data-p=fx_usd]")) syncFxCurrencyUi(); }, true);
 $("#ccBtn").onclick = () => $("#ccSection").scrollIntoView({behavior: "smooth"});
 const CC_ORIGINALS_REQUIRED = "Either Original Packing List or Original Invoice must be provided — both cannot be Not provided.";
 function ccFileChosen(id) { const f = $(id).files[0]; return !!(f && f.size); }
@@ -705,6 +762,11 @@ $("#ccRun").onclick = async () => {
   if (invoice) fd.append("invoice", invoice);
   if (!packing) fd.append("plReason", $("#ccPlReason").value.trim() || "Not provided");
   if (!invoice) fd.append("invoiceReason", $("#ccInvoiceReason").value.trim() || "Not provided");
+  readDom();
+  fd.append("calcFx", String((job && job.params && job.params.fx) || ""));
+  fd.append("calcCurrency", invoiceCurrencyCode());
+  fd.append("calcFxUsd", String((job && job.params && (job.params.fx_usd || job.params.fx)) || ""));
+  fd.append("sourcePerUsd", String((job && job.params && job.params.source_per_usd) || ""));
   try { cc = await post("/api/crosscheck", fd); paintCC(); advisePrices("cross"); $("#ccStatus").textContent = "Checked " + cc.file + " (" + cc.source.toUpperCase() + ")."; }
   catch (e) { $("#ccStatus").textContent = e.message; }
 };
@@ -718,10 +780,11 @@ function paintCC() {
     scan.classList.toggle("hidden", !items.length && !notes.length);
     scan.innerHTML = (items.length || notes.length) ? `<div class="verdict warn"><b>Cross Check notes</b>${notes.length ? `<ul>${notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${items.length ? `<p><b>SCANNER RISK</b> These scanner-sensitive items are on the Original PL or Invoice and are not on the ACD sheet. A customs scanner check can pick out this kind of item.</p><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : "";
   }
-  const lv = r.headline_level || (r.all_match ? "ok" : "bad");
+  const lv = (r.fx_flags || []).some(f => f.level === "error") ? "bad" : (r.headline_level || (r.all_match ? "ok" : "bad"));
   const v = $("#ccVerdict"); v.className = "verdict " + lv;
   const icon = {ok: "✔", warn: "⚠", bad: "✖", info: "ℹ"}[lv] || "";
-  const hl = r.headline || r.verdict, cut = hl.indexOf(". ");
+  const fxBad = (r.fx_flags || []).some(f => f.level === "error");
+  const hl = fxBad ? ((r.fx_flags[0] && r.fx_flags[0].msg) || r.headline || r.verdict) : (r.headline || r.verdict), cut = hl.indexOf(". ");
   const hHead = cut > 0 && hl.length > 110 ? hl.slice(0, cut + 1) : hl, hRest = cut > 0 && hl.length > 110 ? hl.slice(cut + 2) : "";
   v.innerHTML = `${icon} ${esc(hHead)}${hRest ? `<div class="vdetail">${esc(hRest)}</div>` : ""}<small>Arithmetic check: ${esc(r.verdict)} · sheet total KES ${f2(r.sheet_total || 0)} · recalculated with the sheet's own rates KES ${f2(r.app_total)}` +
     (r.rates ? ` · <b>corrected with the expected rates KES ${f2(r.rates.corrected_total)} (difference ${r.rates.difference > 0 ? "+" : ""}${f2(r.rates.difference)})</b>` : "") + "</small>";
@@ -738,7 +801,9 @@ function paintCC() {
     ...r.typed_other.map(t => `<p class="cm warn"><span class="lvl">TYPED OVER</span>${esc(t)} is a typed number, not the template formula.</p>`),
     ...r.notes_rows.map(n => `<p class="cm info"><span class="lvl">NOTE</span>${n.no ? "Row " + n.no + ": " : ""}${esc(n.text)}</p>`)];
   $("#ccRows").innerHTML = rows.length ? "<h4>Rows and notes</h4>" + rows.join("") : "";
-  $("#ccFlags").innerHTML = r.flags.length ? r.flags.map(f => `<div class="cm ${f.level === "ok" ? "ok" : f.level}"><span class="lvl">${LVL[f.level] || f.level}</span>${esc(f.msg)}${f.suggestion ? `<div class="hint">${esc(f.suggestion)}</div>` : ""}</div>`).join("") : "<p class='hint'>No HS, rate or freight issues found.</p>";
+  const fxFlags = r.fx_flags || [];
+  $("#ccFlags").innerHTML = (fxFlags.length ? `<div id="ccFxFlags">${fxFlags.map(f => `<div class="cm ${f.level === "error" ? "error" : "warn"}"><span class="lvl">FX</span>${esc(f.msg)}</div>`).join("")}</div>` : "") +
+    (r.flags.length ? r.flags.map(f => `<div class="cm ${f.level === "ok" ? "ok" : f.level}"><span class="lvl">${LVL[f.level] || f.level}</span>${esc(f.msg)}${f.suggestion ? `<div class="hint">${esc(f.suggestion)}</div>` : ""}</div>`).join("") : (fxFlags.length ? "" : "<p class='hint'>No HS, rate or freight issues found.</p>"));
 }
 function paintCCRates() {
   const R = cc.rates, el = $("#ccRates");

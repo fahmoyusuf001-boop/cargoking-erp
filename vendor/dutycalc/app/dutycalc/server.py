@@ -427,8 +427,9 @@ def create_app(data_dir, port=8765):
         if cur and cur.get("has_exc"):
             line["exc_rate"], line["exc_amt"], line["basis"] = cur.get("exc_rate") or 0, cur.get("exc_amt") or 0, cur.get("basis") or "kg"
             line["rate_source"] = "current rate"
-        if it.get("currency") == "RMB":
-            line["fob_mode"], line["note"] = "perkg", "Invoice amount is in RMB - not used as USD FOB."
+        if it.get("currency") and it.get("currency") != "USD":
+            line["currency"] = it.get("currency")
+            line["note"] = f"Invoice amount is in {it.get('currency')} – confirm the conversion rate before using it as USD FOB."
         return line
 
     def idf_response(path, orig):

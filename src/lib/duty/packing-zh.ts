@@ -111,8 +111,8 @@ export function moneyAmount(value: unknown): number | null {
   if (!text) return null;
   if (CJK.test(text) && !/^-?\d/.test(text)) return null;
   const cleaned = text
-    .replace(/^(?:usd|us\$|\$|rmb|cny|¥|￥)\s*/i, "")
-    .replace(/\s*(?:usd|us\$|\$)$/i, "")
+    .replace(/^(?:usd|us\$|\$|rmb|cny|¥|￥|eur|€|aed|inr|kes|ksh)\s*/i, "")
+    .replace(/\s*(?:usd|us\$|\$|rmb|cny|¥|￥|eur|€|元)$/i, "")
     .trim();
   if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null;
   const n = Number(cleaned);

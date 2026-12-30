@@ -75,6 +75,44 @@ async function proxy(req: Request, path: string[]) {
         }
         report.check_notes = [...compared.notes, ...valueNotes];
         report.scanner_risk = compared.scanner;
+        try {
+          const { crossCheckFxFlags, detectSheetCurrency, normalizeCurrency } = await import("@/lib/duty/invoice-currency");
+          const { gridsFromWorkbook } = await import("@/lib/duty/packing-regroup");
+          const original = (invoice instanceof File && invoice.size ? invoice : packing instanceof File && packing.size ? packing : null);
+          let invoiceCurrency = "USD";
+          let invoiceAmount = 0;
+          if (original && /\.(xlsx|xlsm)$/i.test(original.name || "")) {
+            const sheets = await gridsFromWorkbook(Buffer.from(await original.arrayBuffer()));
+            const detected = detectSheetCurrency(sheets.flatMap((sheet) => sheet.rows));
+            invoiceCurrency = detected.code;
+            invoiceAmount = (invoiceLines.length ? invoiceLines : packingLines).reduce((sum, line) => sum + (Number(line.invoice_fob ?? line.fob) || 0), 0);
+          } else if (invoiceLines.length || packingLines.length) {
+            invoiceAmount = (invoiceLines.length ? invoiceLines : packingLines).reduce((sum, line) => sum + (Number(line.invoice_fob ?? line.fob) || 0), 0);
+          }
+          const sheetFob = (report.lines || []).reduce((sum: number, line: { inputs?: { fob?: number }; fob?: number }) => sum + (Number(line.inputs?.fob ?? line.fob) || 0), 0);
+          const fxFlags = crossCheckFxFlags({
+            sheetFx: Number(report.params?.fx) || 0,
+            sheetCurrency: report.currency || report.params?.currency || "USD",
+            sheetFob,
+            sheetDutyKes: Number(report.sheet_total || report.app_total) || 0,
+            calculatorFx: Number(crossForm?.get("calcFx")) || 0,
+            calculatorCurrency: String(crossForm?.get("calcCurrency") || "USD"),
+            invoiceCurrency: normalizeCurrency(invoiceCurrency),
+            invoiceAmount,
+            sourcePerUsd: Number(crossForm?.get("sourcePerUsd")) || 0,
+            kesPerUsd: Number(crossForm?.get("calcFxUsd")) || Number(crossForm?.get("calcFx")) || 130,
+          });
+          report.fx_flags = fxFlags;
+          if (fxFlags.length) {
+            report.check_notes = [...(report.check_notes || []), ...fxFlags.map((flag) => flag.msg)];
+            if (fxFlags.some((flag) => flag.level === "error")) {
+              report.headline_level = "bad";
+              report.headline = `${fxFlags[0].msg} ${report.headline || ""}`.trim();
+            }
+          }
+        } catch (error) {
+          console.warn("Cross Check FX comparison failed.", error instanceof Error ? error.message : error);
+        }
         const comparison = comparisonFromCrossCheck({ ...report, file: report.file || (crossForm?.get("file") instanceof File ? (crossForm.get("file") as File).name : "") }, {
           header: report.header,
           lines: invoiceMissing ? acdLines.map((line: { desc?: string; hs?: string; gw?: number; qty?: number; fob?: number }) => ({ desc: line.desc, hs: line.hs, gw: line.gw, qty: line.qty, fob: line.fob })) : invoiceLines.map((line) => ({ ...line, invoice_fob: line.fob })),
