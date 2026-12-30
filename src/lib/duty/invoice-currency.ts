@@ -293,7 +293,7 @@ export function crossCheckFxFlags(input: CrossCheckFxInput): CrossCheckFxFlag[] 
     const treatedAsUsd = Math.abs(sheetFob - invoiceAmount) / invoiceAmount <= 0.02;
     const convertedUsd = sourcePerUsd > 0 ? invoiceAmount / sourcePerUsd : 0;
     const looksConverted = convertedUsd > 0 && Math.abs(sheetFob - convertedUsd) / convertedUsd <= 0.05;
-    const looksOriginalWithKesCny = invoiceCurrency !== "USD" && Math.abs(sheetFob - invoiceAmount) / invoiceAmount <= 0.02 && rateLooksLikeCnyKes(sheetFx);
+    const looksOriginalWithKesCny = Math.abs(sheetFob - invoiceAmount) / invoiceAmount <= 0.02 && rateLooksLikeCnyKes(sheetFx);
     if (treatedAsUsd && !looksOriginalWithKesCny && (rateLooksLikeUsdKes(sheetFx) || sheetCurrency === "USD")) {
       const expectedUsd = convertedUsd || invoiceAmount;
       const ratio = expectedUsd > 0 ? sheetFob / expectedUsd : sourcePerUsd || 7;
