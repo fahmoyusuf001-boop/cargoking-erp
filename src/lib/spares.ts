@@ -47,6 +47,32 @@ export function normalizeSparePlate(plate: string): string {
   return plate.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 }
 
+export function sparePlateQueryReady(query: string): boolean {
+  return normalizeSparePlate(query).length >= 2;
+}
+
+export function spareTruckMatchesQuery(registration: string, query: string): boolean {
+  const needle = normalizeSparePlate(query);
+  if (needle.length < 2) return false;
+  return normalizeSparePlate(registration).includes(needle);
+}
+
+export function spareBillToName(ownerName: string): string {
+  const key = spareOwnerKey(ownerName);
+  if (key === "CARGOKING EXPRESS LTD" || key === "YUSUF ABDULLAHI NEXUS") return key;
+  return (ownerName || "").trim();
+}
+
+export function spareCustomerMatchesOwner(customerName: string, ownerName: string): boolean {
+  const customer = spareOwnerKey(customerName);
+  const owner = spareBillToName(ownerName);
+  if (!customer || !owner) return false;
+  if (customer === owner) return true;
+  if (owner === "CARGOKING EXPRESS LTD") return customer.includes("CARGOKING");
+  if (owner === "YUSUF ABDULLAHI NEXUS") return customer.includes("NEXUS");
+  return false;
+}
+
 export const SPARES_SETTINGS_KEY = "spares";
 export const DEFAULT_SPARE_DUPLICATE_DAYS = 14;
 export const DEFAULT_SPARE_WARNING_DAYS = 60;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SpareTruckSearch } from "@/components/spare-truck-search";
 
 const DRAFT_KEY = "spare-job-open";
 
@@ -65,17 +66,16 @@ export function SpareJobOpenForm({
       <input type="hidden" name="back" value="/spares/jobs/new" />
       <p className="spare-job-next">Next: Driver signs</p>
       <p className="muted">Who acts now: Job card clerk</p>
-      <label className="field">CK / NEXUS truck
-        <select name="truckId" required value={truckId} onChange={(event) => {
-          const next = event.target.value;
-          setTruckId(next);
-          const truck = trucks.find((row) => row.id === next);
-          if (truck?.trailerNo) setTrailerNo(truck.trailerNo);
-        }}>
-          <option value="">Choose truck</option>
-          {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}</option>)}
-        </select>
-      </label>
+      <SpareTruckSearch
+        trucks={trucks}
+        onPick={(truck) => {
+          setTruckId(truck?.id || "");
+          if (truck) {
+            const full = trucks.find((row) => row.id === truck.id);
+            if (full?.trailerNo) setTrailerNo(full.trailerNo);
+          }
+        }}
+      />
       {selected ? <p>Owner / company: {selected.ownerName}</p> : null}
       {existing ? (
         <p className="flash bad">

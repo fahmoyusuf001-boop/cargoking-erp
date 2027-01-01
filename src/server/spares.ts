@@ -21,6 +21,8 @@ import {
   DEFAULT_SPARE_DUPLICATE_DAYS,
   DEFAULT_SPARE_WARNING_DAYS,
   normalizeSparePlate,
+  spareBillToName,
+  spareCustomerMatchesOwner,
   spareDueDate,
   spareDaysAgo,
   spareDuplicateDays,
@@ -470,8 +472,37 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
   return { needPriceCount };
 }
 
-export async function requestSpareIssue(user: Principal, input: {
+async function resolveSpareBillTo(input: {
   customerId: string;
+  ownerName: string;
+  contactName: string;
+  contactPhone: string;
+  outside: boolean;
+}) {
+  if (input.customerId) {
+    const chosen = await prisma.spareCustomer.findUnique({ where: { id: input.customerId } });
+    if (!chosen || chosen.deletedAt) throw new OfficeError("Choose who pays");
+    return chosen;
+  }
+  const customers = await prisma.spareCustomer.findMany({ where: { deletedAt: null } });
+  if (!input.outside) {
+    const billName = spareBillToName(input.ownerName);
+    const matched = customers.find((customer) => spareCustomerMatchesOwner(customer.name, input.ownerName));
+    if (matched) return matched;
+    if (!billName) throw new OfficeError("Choose who pays");
+    return prisma.spareCustomer.create({ data: { name: billName } });
+  }
+  const phone = input.contactPhone.trim();
+  const names = [input.ownerName, input.contactName].map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const matched = customers.find((customer) => (phone && (customer.phone || "").trim() === phone) || names.includes(customer.name.trim().toLowerCase()));
+  if (matched) return matched;
+  const createdName = input.ownerName.trim() || input.contactName.trim();
+  if (!createdName) throw new OfficeError("Choose who pays");
+  return prisma.spareCustomer.create({ data: { name: createdName, phone: phone || null } });
+}
+
+export async function requestSpareIssue(user: Principal, input: {
+  customerId?: string;
   truckId?: string;
   plate: string;
   jobCardNo?: string;
@@ -489,8 +520,6 @@ export async function requestSpareIssue(user: Principal, input: {
     throw new OfficeError("You cannot raise an issue or sale", 403);
   }
   const store = await ensureSparesStore();
-  const customer = await prisma.spareCustomer.findUnique({ where: { id: input.customerId } });
-  if (!customer || customer.deletedAt) throw new OfficeError("Choose a customer");
   let plate = normalizeSparePlate(input.plate);
   let truckId = (input.truckId || "").trim() || null;
   let ownerName = (input.ownerName || "").trim();
@@ -507,6 +536,13 @@ export async function requestSpareIssue(user: Principal, input: {
     if (!contactPhone) throw new OfficeError("Enter the phone number");
   }
   if (!plate) throw new OfficeError("Enter the truck plate");
+  const customer = await resolveSpareBillTo({
+    customerId: input.customerId || "",
+    ownerName,
+    contactName,
+    contactPhone,
+    outside: spareIsOutsideTruck({ typedPlate: !truckId, ownerName }),
+  });
   const outsideTruck = spareIsOutsideTruck({ typedPlate: !truckId, ownerName });
   let jobCardId = (input.jobCardId || "").trim() || null;
   let jobCardNo = (input.jobCardNo || "").trim() || null;
