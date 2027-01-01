@@ -35,6 +35,7 @@ import {
   ownFleetStageLabel,
   parseOwnFleetSettings,
   normalizeDestinationRules,
+  normalizeAllowedTruckOwners,
   alertEmailIssue,
   normalizeAlertEmail,
   sortOwnFleetMatches,
@@ -94,7 +95,8 @@ export async function saveOwnFleetSettings(actor: Principal, input: { destinatio
       throw new OfficeError(`Enter a weight threshold in kg for ${rule.name}, or tick Any weight`);
     }
   }
-  const value = { destinations };
+  const current = await readOwnFleetSettings();
+  const value = { destinations, allowedTruckOwners: current.allowedTruckOwners };
   await prisma.setting.upsert({
     where: { key: OWN_FLEET_SETTINGS_KEY },
     create: { key: OWN_FLEET_SETTINGS_KEY, value },
@@ -107,6 +109,29 @@ export async function saveOwnFleetSettings(actor: Principal, input: { destinatio
     entityId: OWN_FLEET_SETTINGS_KEY,
     module: "ADMIN",
     summary: `Own-fleet loads: ${destinations.map((rule) => `${rule.name} ${rule.anyWeight ? "any weight" : `under ${rule.weightThresholdKg} kg`}`).join("; ")}. By ${actor.name}.`,
+    after: value,
+  });
+  return value;
+}
+
+export async function saveOwnFleetTruckOwners(actor: Principal, input: unknown): Promise<OwnFleetSettings> {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change own-fleet load settings", 403);
+  const allowedTruckOwners = normalizeAllowedTruckOwners(input);
+  if (!allowedTruckOwners.length) throw new OfficeError("Enter at least one allowed truck owner");
+  const current = await readOwnFleetSettings();
+  const value = { destinations: current.destinations, allowedTruckOwners };
+  await prisma.setting.upsert({
+    where: { key: OWN_FLEET_SETTINGS_KEY },
+    create: { key: OWN_FLEET_SETTINGS_KEY, value },
+    update: { value },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "Setting",
+    entityId: OWN_FLEET_SETTINGS_KEY,
+    module: "ADMIN",
+    summary: `Own-fleet reserved truck owners: ${allowedTruckOwners.join("; ")}. By ${actor.name}.`,
     after: value,
   });
   return value;

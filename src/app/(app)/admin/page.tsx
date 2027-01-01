@@ -67,6 +67,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             <button className="btn" type="submit">Save destinations</button>
           </div>
         </form>
+        <form action="/api/admin/own-fleet" method="post" style={{ marginTop: 16 }}>
+          <input type="hidden" name="action" value="truck-owners" />
+          <label className="field">Allowed truck owners for reserved containers
+            <textarea name="allowedTruckOwners" rows={6} defaultValue={ownFleet.allowedTruckOwners.join("\n")} />
+          </label>
+          <p className="muted">One Truck.ownerName per line. Matching is exact after trim and case. A reserved container can only be assigned a registered truck with one of these owner names. Release the reservation first to use any other truck.</p>
+          <button className="btn" type="submit">Save truck owners</button>
+        </form>
       </section>
       <section className="section">
         <h2>AI Assistant daily limit</h2>

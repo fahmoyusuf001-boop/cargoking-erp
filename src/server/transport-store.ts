@@ -276,6 +276,7 @@ async function syncLinkedTruckRecords(
 async function containerCatalog() {
   const rows = await prisma.container.findMany({
     include: {
+      ownFleetReservation: { include: { reservedBy: { select: { name: true } } } },
       bl: { include: { consignee: true, containers: true, trips: { where: ACTIVE_TRIP, select: { containerId: true } } } },
     },
   });
@@ -293,6 +294,7 @@ async function containerCatalog() {
       client: clientLabel(container.bl.officeClient, container.bl.officeClientOther),
       total: container.bl.containers.length,
       loaded: container.bl.containers.filter((item) => loaded.has(item.id)).length,
+      reservedByName: container.ownFleetReservation?.reservedBy.name || "",
     };
   });
 }
@@ -403,6 +405,8 @@ export async function recordTrip(actor: Principal, input: Record<string, string>
   const truck = await prisma.truck.findFirst({ where: { registration: { equals: plate, mode: "insensitive" } }, include: { trips: { where: { open: true, ...ACTIVE_TRIP }, select: { id: true } } } });
   if (!truck) throw new OfficeError(TRUCK_MISSING);
   if (truck.trips.length) throw new OfficeError(TRUCK_OPEN);
+  const { assertReservedContainerTruck } = await import("@/server/own-fleet-reserve-truck");
+  await assertReservedContainerTruck({ containerId: container.id, truckId: truck.id });
   const destination = displayCity(text(input, "destination"));
   if (!destination) throw new OfficeError("Destination is required");
   const base = num(input.baseRate);

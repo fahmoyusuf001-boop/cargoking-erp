@@ -21,6 +21,10 @@ import {
   ownFleetReadyMail,
   ownFleetStageLabel,
   ownFleetStationBadge,
+  reservedTruckIssue,
+  truckOwnerNameAllowed,
+  trucksForReservedContainer,
+  DEFAULT_OWN_FLEET_TRUCK_OWNERS,
   ownFleetStationChips,
   parseOwnFleetSettings,
   sortOwnFleetMatches,
@@ -105,6 +109,29 @@ describe("own-fleet per-destination weight", () => {
     const legacy = parseOwnFleetSettings({ destinations: ["ATHI RIVER", "NAIROBI"], weightThresholdKg: 24000 });
     expect(legacy.destinations.find((rule) => rule.name === "ATHI RIVER")?.anyWeight).toBe(true);
     expect(legacy.destinations.find((rule) => rule.name === "NAIROBI")?.weightThresholdKg).toBe(24000);
+    expect(legacy.allowedTruckOwners).toEqual(DEFAULT_OWN_FLEET_TRUCK_OWNERS);
+  });
+});
+
+describe("reserved container truck owners", () => {
+  it("matches Truck.ownerName exactly after trim and case, and hides other trucks", () => {
+    expect(truckOwnerNameAllowed(" cargoking express ltd ")).toBe(true);
+    expect(truckOwnerNameAllowed("ANZAL(CKING)")).toBe(true);
+    expect(truckOwnerNameAllowed("BULLE/CKING")).toBe(true);
+    expect(truckOwnerNameAllowed("BULLE CKING")).toBe(false);
+    expect(truckOwnerNameAllowed("YUSSUF J. ABDI")).toBe(false);
+    expect(truckOwnerNameAllowed("NEXUS")).toBe(false);
+    const trucks = [
+      { plate: "KDA200B", ownerName: "CARGOKING EXPRESS LTD" },
+      { plate: "KDA100A", ownerName: "BULLE CKING" },
+      { plate: "KDA700G", ownerName: "YUSSUF J. ABDI" },
+    ];
+    expect(trucksForReservedContainer(trucks, true, DEFAULT_OWN_FLEET_TRUCK_OWNERS).map((truck) => truck.plate)).toEqual(["KDA200B"]);
+    expect(trucksForReservedContainer(trucks, false, DEFAULT_OWN_FLEET_TRUCK_OWNERS)).toHaveLength(3);
+    expect(reservedTruckIssue({ reservedByName: null, ownerName: "BULLE CKING" })).toBeNull();
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", ownerName: "CARGOKING EXPRESS LTD" })).toBeNull();
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", ownerName: "BULLE CKING" })).toMatch(/reserved for CK trucks by Reene Wanjiku/);
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", otherTruck: true })).toMatch(/Release the reservation first/);
   });
 });
 

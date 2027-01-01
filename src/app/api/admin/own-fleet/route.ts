@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { isAdmin } from "@/lib/permissions";
 import { OfficeError } from "@/server/office-store";
-import { saveOwnFleetSettings, setOwnFleetAlertEmail, setOwnFleetAllocator } from "@/server/own-fleet-loads";
+import { saveOwnFleetSettings, saveOwnFleetTruckOwners, setOwnFleetAlertEmail, setOwnFleetAllocator } from "@/server/own-fleet-loads";
 
 function destinationRulesFromForm(form: FormData) {
   const names = form.getAll("destName").map((value) => String(value));
@@ -34,6 +34,10 @@ export async function POST(req: Request) {
       if (extra) destinations.push({ name: extra, anyWeight: String(form.get("newAnyWeight") || "") === "1", weightThresholdKg: String(form.get("newWeightKg") || "25000") });
       await saveOwnFleetSettings(user, { destinations });
       return respond(req, 200, "Own-fleet destinations saved", "/admin");
+    }
+    if (action === "truck-owners") {
+      await saveOwnFleetTruckOwners(user, String(form.get("allowedTruckOwners") || ""));
+      return respond(req, 200, "Reserved truck owners saved", "/admin");
     }
     return respond(req, 400, "Unknown action", "/admin");
   } catch (error) {

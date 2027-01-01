@@ -19,6 +19,7 @@ import { compactCode } from "@/lib/module-search";
 import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { fieldStaff, fieldTruckChoices, listFieldLoading, lookupFieldLoadingFiles, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
+import { readOwnFleetSettings } from "@/server/own-fleet-loads";
 
 export const dynamic = "force-dynamic";
 
@@ -42,11 +43,12 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const client = (query.client || "").trim();
   const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
   const yard = (query.yard || "").trim();
-  const [{ awaiting, pending, gateOut, gateDone, delivered }, staff, trucks, searchHits] = await Promise.all([
+  const [{ awaiting, pending, gateOut, gateDone, delivered }, staff, trucks, searchHits, ownFleet] = await Promise.all([
     listFieldLoading(),
     canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
     canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
     q ? lookupFieldLoadingFiles(q) : Promise.resolve([]),
+    readOwnFleetSettings(),
   ]);
   const queue = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const passSource = tab === "gateout" ? gateOut : [];
@@ -148,6 +150,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
             destination: row.destination,
             containers: row.containers,
             containerLabels: row.containerLabels,
+            containerReservations: row.containerReservations,
             containerBadge: row.containerBadge,
             doDate: row.doDate ? formatDisplayDate(row.doDate) : null,
             daysWaiting: row.daysWaiting,
@@ -158,13 +161,14 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           }))}
           staff={staff}
           trucks={trucks}
+          allowedOwners={ownFleet.allowedTruckOwners}
           today={today}
           back={back}
           canConfirm={canConfirm}
           printQuery={printParams.toString()}
         />
       ) : tab === "gateout" ? (
-        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} canEdit={canEdit} staff={staff} trucks={trucks} back={back} printQuery={printParams.toString()} />
+        <GateOutBoard passes={shownPasses} canConfirm={canConfirm} canDecideTruck={canDecideTruck} canEdit={canEdit} staff={staff} trucks={trucks} allowedOwners={ownFleet.allowedTruckOwners} back={back} printQuery={printParams.toString()} />
       ) : (
         <div className="table-scroll">
           {tab === "awaiting" ? (
@@ -197,7 +201,10 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                       <td>{row.consignee}</td>
                       <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
                       <td className="destination-cell">{row.destination}</td>
-                      <td><ContainerSummaryText text={row.containerText} /></td>
+                      <td>
+                        <ContainerSummaryText text={row.containerText} />
+                        {Object.entries(row.containerReservations).map(([number, name]) => <div key={number}><span className="pill amber">Reserved · {number} · {name}</span></div>)}
+                      </td>
                       <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
                       <td>{row.entryNumber || "—"}</td>
                       <td>{row.missing === "entry" ? <span className="pill red">Entry</span> : <span className="pill amber">D.O.</span>}</td>
@@ -311,7 +318,10 @@ function DeliveredTable({ rows, canUndo, canEdit, staff, trucks, back, done }: {
               <td>{row.consignee}</td>
               <td>{row.locationKey === "unassigned" ? "—" : row.location}</td>
               <td className="destination-cell">{row.destination}</td>
-              <td><ContainerSummaryText text={row.containerText} /></td>
+              <td>
+                <ContainerSummaryText text={row.containerText} />
+                {Object.entries(row.containerReservations).map(([number, name]) => <div key={number}><span className="pill amber">Reserved · {number} · {name}</span></div>)}
+              </td>
               <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
               <td>{formatDisplayDate(row.loadedOn)}</td>
               <td>{row.loadedByName || "—"}</td>

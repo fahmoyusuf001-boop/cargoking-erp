@@ -16,6 +16,7 @@ export function GateOutBoard({
   canEdit,
   staff,
   trucks,
+  allowedOwners,
   back,
   printQuery,
 }: {
@@ -24,7 +25,8 @@ export function GateOutBoard({
   canDecideTruck: boolean;
   canEdit: boolean;
   staff: { id: string; name: string }[];
-  trucks: { id: string; plate: string; label: string }[];
+  trucks: { id: string; plate: string; label: string; ownerName?: string }[];
+  allowedOwners: string[];
   back: string;
   printQuery: string;
 }) {
@@ -86,7 +88,10 @@ export function GateOutBoard({
                     </td>
                     <td>{line.blNumber}</td>
                     <td>{line.entryNumber || "—"}</td>
-                    <td>{line.container || "Loose cargo"}</td>
+                    <td>
+                      {line.container || "Loose cargo"}
+                      {line.reservedByName ? <div><span className="pill amber">Reserved · {line.reservedByName}</span></div> : null}
+                    </td>
                     <td className="consignee-cell">{line.consignee}</td>
                     <td className="destination-cell">{line.destination}</td>
                     <td>
@@ -120,6 +125,8 @@ export function GateOutBoard({
                           back={back}
                           staff={staff}
                           trucks={trucks}
+                          reservedBy={line.reservedByName}
+                          allowedOwners={allowedOwners}
                           missingPhone={!line.driverPhone || line.driverPhone === "—"}
                         />
                       ) : null}
@@ -133,6 +140,9 @@ export function GateOutBoard({
                           currentTruck={line.truck}
                           pending={Boolean(line.pendingTruckChange)}
                           trucks={trucks}
+                          reservedBy={line.reservedByName}
+                          allowedOwners={allowedOwners}
+                          containerNumber={line.container}
                         />
                       ) : line.gatedOut ? <span className="muted">Out</span> : line.pendingTruckChange ? <span className="muted">Waiting for Admin</span> : <span className="muted">View only</span>}
                     </td>
@@ -149,12 +159,15 @@ export function GateOutBoard({
               label={pass.reference}
               currentTruck=""
               trucks={trucks}
+              allowedOwners={allowedOwners}
               slipPending={pass.lines.some((line) => !line.gatedOut && line.pendingTruckChange)}
               slipLines={pass.lines.filter((line) => !line.gatedOut).map((line) => ({
                 lineId: line.lineId,
                 label: `${line.blNumber} · ${line.container || "Loose cargo"}`,
                 truck: line.truck,
                 pending: Boolean(line.pendingTruckChange),
+                reservedByName: line.reservedByName,
+                container: line.container,
               }))}
             />
           ) : null}

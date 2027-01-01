@@ -14,6 +14,9 @@ vi.mock("@/lib/prisma", () => ({
     truck: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     fuelCompany: { findMany: vi.fn(async () => []) },
     fuelRecord: { findMany: vi.fn(async () => []) },
+    container: { findMany: vi.fn(async () => []) },
+    ownFleetReservation: { findUnique: vi.fn(async () => null) },
+    setting: { findUnique: vi.fn(async () => null) },
   },
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: vi.fn() }));
@@ -344,6 +347,12 @@ describe("confirm and undo", () => {
         lines: { create: [expect.objectContaining({ plate: "KBA1", truckId: "t1", source: "REGISTERED", ownerName: "" })] },
       }),
     });
+    vi.mocked(prisma.container.findMany).mockResolvedValue([{ id: "c1", number: "TEMU1", ownFleetReservation: { reservedBy: { name: "Reene Wanjiku" } } }] as never);
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue({ ownerName: "BULLE CKING" } as never);
+    await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truck_0: "KBA1", truckId_0: "t1", container_0: "TEMU1" })).rejects.toThrow(/reserved for CK trucks by Reene Wanjiku/);
+    vi.mocked(prisma.truck.findUnique).mockResolvedValue({ ownerName: "CARGOKING EXPRESS LTD" } as never);
+    await confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truck_0: "KBA1", truckId_0: "t1", container_0: "TEMU1" });
+    vi.mocked(prisma.container.findMany).mockResolvedValue([] as never);
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "registered", truck_0: "KZZ999Z", container_0: "TEMU1" })).rejects.toThrow(/not on the fleet/);
     vi.mocked(prisma.officeAlert.create).mockResolvedValue({} as never);
     await expect(confirmFieldLoading(actor, { blId: "bl1", loadedOn: "2020-01-02", loadedById: "u1", load_0: "yes", truckMode_0: "other", truck_0: "KDTA71R", owner_0: "Ali Hauliers", container_0: "TEMU1" })).rejects.toThrow(/KDT 071R/);

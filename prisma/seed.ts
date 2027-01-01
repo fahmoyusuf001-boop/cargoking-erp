@@ -72,6 +72,10 @@ async function main() {
       { registration: "KDA100A", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "BULLE CKING", ownerOther: "BULLE CKING", truckCompany: "BULLE CKING", transporterName: "BULLE CKING", ownerPhone: "0700000001", status: "AVAILABLE", demo: true },
       { registration: "KDA200B", truckType: "Skeleton", ownFleet: true, ownerCompany: "CARGOKING", ownerName: "CARGOKING EXPRESS LTD", truckCompany: "CARGOKING EXPRESS LTD", transporterName: "CARGOKING EXPRESS LTD", ownerPhone: "0700000002", status: "AVAILABLE", demo: true },
       { registration: "KDA300C", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "ANZAL(CKING)", ownerOther: "ANZAL(CKING)", truckCompany: "ANZAL(CKING)", transporterName: "ANZAL(CKING)", ownerPhone: "0700000003", status: "AVAILABLE", demo: true },
+      { registration: "KDA400D", truckType: "Skeleton", ownFleet: false, ownerCompany: "OTHER", ownerName: "YUSUF ABDULLAHI NEXUS", ownerOther: "YUSUF ABDULLAHI NEXUS", truckCompany: "YUSUF ABDULLAHI NEXUS", transporterName: "YUSUF ABDULLAHI NEXUS", ownerPhone: "0700000004", status: "AVAILABLE", demo: true },
+      { registration: "KDA500E", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "MERYAM/CKING", ownerOther: "MERYAM/CKING", truckCompany: "MERYAM/CKING", transporterName: "MERYAM/CKING", ownerPhone: "0700000005", status: "AVAILABLE", demo: true },
+      { registration: "KDA600F", truckType: "Skeleton", ownFleet: false, ownerCompany: "OTHER", ownerName: "BULLE/CKING", ownerOther: "BULLE/CKING", truckCompany: "BULLE/CKING", transporterName: "BULLE/CKING", ownerPhone: "0700000006", status: "AVAILABLE", demo: true },
+      { registration: "KDA700G", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "YUSSUF J. ABDI", ownerOther: "YUSSUF J. ABDI", truckCompany: "YUSSUF J. ABDI", transporterName: "YUSSUF J. ABDI", ownerPhone: "0700000007", status: "AVAILABLE", demo: true },
     ],
   });
 
