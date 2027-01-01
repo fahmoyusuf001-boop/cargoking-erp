@@ -416,17 +416,18 @@ export async function saveSpareJobWork(user: Principal, input: {
   await audit(user, "UPDATE", card.id, `Saved findings on ${card.number}`);
 }
 
-export async function markSpareJobNoParts(user: Principal, id: string) {
+export async function markSpareJobNoParts(user: Principal, id: string, form?: FormData) {
   if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot update this job card", 403);
   const card = await loadCard(id);
   assertOpen(card);
   if (card.issues.some((issue) => issue.status !== "REJECTED")) throw new OfficeError("Parts are already on this job card");
+  if (form) await saveJobCardTyreAnswer(user, card, form);
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: true, partsDone: true } });
   await recordStep(user, card.id, "No parts needed");
   await audit(user, "UPDATE", card.id, `No parts needed on ${card.number}`);
 }
 
-export async function confirmSpareJobParts(user: Principal, id: string) {
+export async function confirmSpareJobParts(user: Principal, id: string, form?: FormData) {
   if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot update this job card", 403);
   const card = await loadCard(id);
   assertOpen(card);
@@ -434,38 +435,54 @@ export async function confirmSpareJobParts(user: Principal, id: string) {
   if (!live.length) throw new OfficeError("Request a part, or tap No parts needed");
   const waiting = live.find((line) => !line.oldPartReturned && !(line.noOldPart && (line.noOldPartReason || "").trim()));
   if (waiting) throw new OfficeError("Record the old part, or say why there is no old part, before continuing");
+  if (form) await saveJobCardTyreAnswer(user, card, form);
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { partsDone: true, noPartsNeeded: false } });
   await recordStep(user, card.id, "Parts done");
   await audit(user, "UPDATE", card.id, `Parts step finished on ${card.number}`);
 }
 
-export async function requestSpareJobPart(user: Principal, input: { jobCardId: string; partId: string; qty: string; customerId?: string; tyres?: { serial: string; position: string; condition: string }[] }) {
+export async function requestSpareJobPart(user: Principal, input: { jobCardId: string; partId: string; qty: string; customerId?: string; newTyresFitted?: string; tyres?: { serial: string; position: string; condition: string; oldSerial?: string }[] }) {
   if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot request parts for this job card", 403);
   const card = await loadCard(input.jobCardId);
   assertOpen(card);
   const part = await prisma.sparePart.findUnique({ where: { id: input.partId } });
   if (!part || part.deletedAt) throw new OfficeError("Choose a part");
-  if (!spareHasApprovedPrice(part.sellPriceKes)) throw new OfficeError(`${part.code} has ${SPARE_NO_PRICE_YET}. Set a selling price before Issue or Sale.`);
+  if (!spareHasApprovedPrice(part.sellPriceKes)) throw new OfficeError("No selling price yet, the manager must set a price");
   const qty = Math.round(Number(input.qty) || 0);
   if (qty <= 0) throw new OfficeError("Enter the quantity");
-  let customer = input.customerId
-    ? await prisma.spareCustomer.findUnique({ where: { id: input.customerId } })
-    : await prisma.spareCustomer.findFirst({ where: { deletedAt: null, name: { contains: "Cargoking", mode: "insensitive" } } });
-  if (!customer) customer = await prisma.spareCustomer.findFirst({ where: { deletedAt: null }, orderBy: { name: "asc" } });
-  if (!customer) throw new OfficeError("Add a customer before requesting parts");
+  const store = await ensureSparesStore();
+  const stock = await prisma.spareStock.findUnique({ where: { storeId_partId: { storeId: store.id, partId: part.id } } });
+  const { spareJobCardBillToOwner, spareJobPartRequestNote } = await import("@/lib/spares-jobs");
+  const stockNote = spareJobPartRequestNote({ qty: stock?.qty ?? 0, sellPriceKes: part.sellPriceKes });
+  if (stockNote) throw new OfficeError(stockNote);
+  const ownerName = spareJobCardBillToOwner(card.ownerName);
+  if (!ownerName) throw new OfficeError("This job card has no truck owner, so the bill-to cannot be set");
   const { requestSpareIssue } = await import("@/server/spares");
   const result = await requestSpareIssue(user, {
-    customerId: customer.id,
+    customerId: input.customerId || "",
     truckId: card.truckId,
     plate: card.plate,
     jobCardId: card.id,
     jobCardNo: card.number,
-    ownerName: card.ownerName,
+    ownerName,
     kind: "ISSUE",
     payMode: "CREDIT",
     lines: [{ partId: part.id, qty: String(qty), tyres: input.tyres }],
+    newTyresFitted: input.newTyresFitted,
     allowJobCardClerk: true,
   });
+  if (!spareNeedsTyreSerial(part)) {
+    const fitted = (input.newTyresFitted || "").trim().toUpperCase();
+    if (fitted !== "YES" && fitted !== "NO") throw new OfficeError("Answer New tyres fitted? with YES or NO");
+    if (fitted === "YES") {
+      const { parseTyreIssueDrafts, tyreIssueDraftIssue } = await import("@/lib/tyres");
+      const drafts = parseTyreIssueDrafts((input.tyres || []).length, (input.tyres || []).map((row) => row.serial), (input.tyres || []).map((row) => row.position), (input.tyres || []).map((row) => row.condition), (input.tyres || []).map((row) => row.oldSerial || ""));
+      const draftIssue = tyreIssueDraftIssue(drafts);
+      if (draftIssue) throw new OfficeError(draftIssue);
+      const { applyTyreFitmentDrafts } = await import("@/server/tyres");
+      await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts });
+    }
+  }
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false, partsDone: false } });
   await recordStep(user, card.id, `Requested ${part.code}`);
   await audit(user, "CREATE", card.id, `Requested ${part.code} x${qty} on ${card.number}`);
@@ -501,7 +518,6 @@ export async function recordSpareOldPart(user: Principal, input: {
   if (!input.photo) throw new OfficeError("Add a photo of the old part");
   const { normalizeTyreSerial } = await import("@/lib/tyres");
   const oldTyreSerial = spareNeedsTyreSerial(line.part) ? normalizeTyreSerial(input.oldTyreSerial || "") : "";
-  if (spareNeedsTyreSerial(line.part) && !oldTyreSerial) throw new OfficeError("Enter the old tyre serial");
   await prisma.spareIssueLine.update({
     where: { id: line.id },
     data: {
@@ -654,18 +670,42 @@ export async function approveSpareJobParts(user: Principal, jobCardId: string) {
   await audit(user, "APPROVE", card.id, `Approved parts on ${card.number}`);
 }
 
-export async function saveSpareJobInspectionReport(user: Principal, jobCardId: string, report: string) {
+export async function saveSpareJobInspectionReport(user: Principal, jobCardId: string, report: string, form?: FormData) {
   if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can write the close inspection report", 403);
   const card = await loadCard(jobCardId);
   assertOpen(card);
   const inspectionReport = text(report);
   if (inspectionReport.length < 20) throw new OfficeError("Write the inspection report, at least 20 characters");
+  if (form) {
+    const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
+    const answer = readTyreFitForm(form);
+    const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
+    if (answerIssue) throw new OfficeError(answerIssue);
+    if (answer.fitted === "YES") {
+      const draftIssue = tyreIssueDraftIssue(answer.drafts);
+      if (draftIssue) throw new OfficeError(draftIssue);
+      const { applyTyreFitmentDrafts } = await import("@/server/tyres");
+      await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts: answer.drafts });
+    }
+  }
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { inspectionReport } });
   await recordStep(user, card.id, "Inspection report");
   await audit(user, "UPDATE", card.id, `Saved inspection report on ${card.number}`);
 }
 
-export async function closeSpareJobCard(user: Principal, jobCardId: string) {
+async function saveJobCardTyreAnswer(user: Principal, card: { id: string; truckId: string; plate: string; odometerKm: number }, form: FormData) {
+  const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
+  const answer = readTyreFitForm(form);
+  const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
+  if (answerIssue) throw new OfficeError(answerIssue);
+  if (answer.fitted !== "YES") return;
+  const draftIssue = tyreIssueDraftIssue(answer.drafts);
+  if (draftIssue) throw new OfficeError(draftIssue);
+  const { applyTyreFitmentDrafts } = await import("@/server/tyres");
+  await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts: answer.drafts });
+}
+
+export async function closeSpareJobCard(user: Principal, jobCardId: string, form?: FormData) {
   if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can close a job card", 403);
   const card = await loadCard(jobCardId);
   assertOpen(card);
@@ -685,6 +725,7 @@ export async function closeSpareJobCard(user: Principal, jobCardId: string) {
   if (!card.timeOut) throw new OfficeError("Record driver collection before closing");
   const after = await prisma.spareJobPhoto.count({ where: { jobCardId: card.id, kind: "AFTER" } });
   if (!after) throw new OfficeError("Add after photos before closing");
+  if (form) await saveJobCardTyreAnswer(user, card, form);
   if ((card.inspectionReport || "").trim().length < 20) throw new OfficeError("Write the inspection report before closing");
   await prisma.spareJobCard.update({
     where: { id: card.id },

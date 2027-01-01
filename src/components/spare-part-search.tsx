@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { spareFitsLabel } from "@/lib/spares-catalog";
 import { SPARE_NO_PRICE_YET, spareHasApprovedPrice } from "@/lib/spares";
+import { spareJobPartRequestNote } from "@/lib/spares-jobs";
 import { SparePartLabel } from "@/components/spare-part-label";
 
 type Hit = {
@@ -30,12 +31,14 @@ export function SparePartSearch({
   pickPart = false,
   filterReceive = false,
   requirePrice = false,
+  jobCardHints = false,
   onPick,
 }: {
   initialQuery?: string;
   pickPart?: boolean;
   filterReceive?: boolean;
   requirePrice?: boolean;
+  jobCardHints?: boolean;
   onPick?: (part: { id: string; code: string; name: string; category?: string; partType?: string } | null) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -72,8 +75,9 @@ export function SparePartSearch({
     setPicked(part);
     setQuery(`${part.name} · ${part.code}`);
     setOpen(false);
-    const blocked = requirePrice && !spareHasApprovedPrice(part.sellPriceKes);
-    setPriceBlock(blocked ? `${part.name} ${part.code} has ${SPARE_NO_PRICE_YET}. It cannot be added to an Issue or Sale.` : "");
+    const jobNote = jobCardHints ? spareJobPartRequestNote({ qty: part.qty, sellPriceKes: part.sellPriceKes }) : null;
+    const blocked = Boolean(jobNote) || (requirePrice && !spareHasApprovedPrice(part.sellPriceKes));
+    setPriceBlock(jobNote || (blocked ? `${part.name} ${part.code} has ${SPARE_NO_PRICE_YET}. It cannot be added to an Issue or Sale.` : ""));
     const select = document.querySelector<HTMLSelectElement>("select[name=partId]");
     if (select) {
       select.value = blocked ? "" : part.id;
@@ -119,6 +123,7 @@ export function SparePartSearch({
             <button key={part.id} className="spare-search-hit" type="button" onClick={() => choose(part)}>
               <SparePartLabel name={part.name} code={part.code} /> · {part.qty} {part.unit}
               {!spareHasApprovedPrice(part.sellPriceKes) ? ` · ${SPARE_NO_PRICE_YET}` : ""}
+              {jobCardHints && spareJobPartRequestNote({ qty: part.qty, sellPriceKes: part.sellPriceKes }) ? ` · ${spareJobPartRequestNote({ qty: part.qty, sellPriceKes: part.sellPriceKes })}` : ""}
             </button>
           ))}
         </div>
@@ -127,9 +132,9 @@ export function SparePartSearch({
         <article className="field-card" style={{ marginTop: 10 }}>
           <p><SparePartLabel name={picked.name} code={picked.code} /></p>
           <p>Qty {picked.qty} {picked.unit} · Price {priceLabel(picked)} · Shelf {picked.shelfLocation || "—"} · Fits {spareFitsLabel(picked.fits)}</p>
-          {!spareHasApprovedPrice(picked.sellPriceKes) ? <p className="flash bad">{SPARE_NO_PRICE_YET}</p> : null}
-          {priceBlock ? <p className="flash bad">{priceBlock}</p> : null}
-          {!picked.inStock ? <p className="flash bad">Not in stock</p> : null}
+          {!spareHasApprovedPrice(picked.sellPriceKes) ? <p className="flash bad">{jobCardHints ? "No selling price yet, the manager must set a price" : SPARE_NO_PRICE_YET}</p> : null}
+          {priceBlock && priceBlock !== "No selling price yet, the manager must set a price" ? <p className="flash bad">{priceBlock}</p> : null}
+          {!picked.inStock ? <p className="flash bad">{jobCardHints ? "Out of stock, receive it first" : "Not in stock"}</p> : null}
           {!picked.inStock && picked.similar.length ? (
             <div>
               <p className="muted">Similar in-stock parts</p>

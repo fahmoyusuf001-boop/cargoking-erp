@@ -56,8 +56,57 @@ export async function saveIssueLineTyres(lineId: string, drafts: TyreIssueDraft[
   await prisma.spareIssueLineTyre.deleteMany({ where: { lineId } });
   if (!drafts.length) return;
   await prisma.spareIssueLineTyre.createMany({
-    data: drafts.map((draft) => ({ lineId, serial: draft.serial, position: draft.position, condition: draft.condition })),
+    data: drafts.map((draft) => ({ lineId, serial: draft.serial, position: draft.position, condition: draft.condition, oldSerial: draft.oldSerial || "" })),
   });
+}
+
+export async function applyTyreFitmentDrafts(user: Principal, input: {
+  truckId: string | null;
+  plate: string;
+  jobCardId?: string | null;
+  odometerKm?: number | null;
+  drafts: TyreIssueDraft[];
+}) {
+  for (const tyre of input.drafts) {
+    if (tyre.oldSerial) {
+      const old = await findActiveTyreBySerial(tyre.oldSerial);
+      if (old) {
+        await prisma.tyreFitment.update({
+          where: { id: old.id },
+          data: { removedAt: new Date(), removedReason: `Replaced by ${tyre.serial}`, removedById: user.id },
+        });
+      }
+    }
+    const current = await prisma.tyreFitment.findFirst({
+      where: {
+        removedAt: null,
+        position: tyre.position,
+        ...(input.truckId ? { truckId: input.truckId } : { plate: input.plate }),
+      },
+    });
+    if (current && current.serial !== tyre.serial) {
+      await prisma.tyreFitment.update({
+        where: { id: current.id },
+        data: { removedAt: new Date(), removedReason: tyre.oldSerial ? `Replaced by ${tyre.serial}` : "Position refitted", removedById: user.id },
+      });
+    }
+    const already = await findActiveTyreBySerial(tyre.serial);
+    if (already && ((input.truckId && already.truckId === input.truckId) || already.plate === input.plate) && already.position === tyre.position) {
+      continue;
+    }
+    await prisma.tyreFitment.create({
+      data: {
+        truckId: input.truckId,
+        plate: input.plate,
+        position: tyre.position,
+        serial: tyre.serial,
+        condition: tyre.condition,
+        odometerKm: input.odometerKm ?? null,
+        jobCardId: input.jobCardId || null,
+        fittedById: user.id,
+      },
+    });
+  }
 }
 
 export async function applyApprovedTyreFitments(user: Principal, issue: {
@@ -69,7 +118,7 @@ export async function applyApprovedTyreFitments(user: Principal, issue: {
   lines: {
     id: string;
     part: { code: string; category: string; partType: string; name: string };
-    tyres: { serial: string; position: string; condition: string }[];
+    tyres: { serial: string; position: string; condition: string; oldSerial?: string | null }[];
     oldTyreSerial: string | null;
   }[];
 }) {
@@ -86,37 +135,22 @@ export async function applyApprovedTyreFitments(user: Principal, issue: {
         });
       }
     }
-    for (const tyre of line.tyres) {
-      const current = await prisma.tyreFitment.findFirst({
-        where: {
-          removedAt: null,
-          position: tyre.position,
-          ...(issue.truckId ? { truckId: issue.truckId } : { plate: issue.plate }),
-        },
-      });
-      if (current && current.serial !== tyre.serial) {
-        await prisma.tyreFitment.update({
-          where: { id: current.id },
-          data: { removedAt: new Date(), removedReason: line.oldTyreSerial ? `Replaced by ${tyre.serial}` : "Position refitted", removedById: user.id },
-        });
-      }
-      const already = await findActiveTyreBySerial(tyre.serial);
-      if (already && ((issue.truckId && already.truckId === issue.truckId) || already.plate === issue.plate) && already.position === tyre.position) {
-        continue;
-      }
-      await prisma.tyreFitment.create({
-        data: {
-          truckId: issue.truckId,
-          plate: issue.plate,
-          position: tyre.position,
-          serial: tyre.serial,
-          condition: tyre.condition,
-          odometerKm: job?.odometerKm ?? null,
-          issueId: issue.id,
-          issueLineId: line.id,
-          jobCardId: issue.jobCardId,
-          fittedById: user.id,
-        },
+    await applyTyreFitmentDrafts(user, {
+      truckId: issue.truckId,
+      plate: issue.plate,
+      jobCardId: issue.jobCardId,
+      odometerKm: job?.odometerKm ?? null,
+      drafts: line.tyres.map((tyre) => ({
+        serial: tyre.serial,
+        position: tyre.position,
+        condition: tyre.condition,
+        oldSerial: tyre.oldSerial || line.oldTyreSerial || "",
+      })),
+    });
+    if (line.tyres.length) {
+      await prisma.tyreFitment.updateMany({
+        where: { serial: { in: line.tyres.map((tyre) => tyre.serial) }, removedAt: null, issueId: null },
+        data: { issueId: issue.id, issueLineId: line.id },
       });
     }
   }

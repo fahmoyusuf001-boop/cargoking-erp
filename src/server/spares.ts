@@ -514,7 +514,8 @@ export async function requestSpareIssue(user: Principal, input: {
   dueDate?: string;
   kind: string;
   payMode: string;
-  lines: { partId: string; qty: string; tyres?: { serial: string; position: string; condition: string }[] }[];
+  lines: { partId: string; qty: string; tyres?: { serial: string; position: string; condition: string; oldSerial?: string }[] }[];
+  newTyresFitted?: string;
 }) {
   if (!canReceiveSpares(user) && !(input.allowJobCardClerk && canWorkSpareJobCard(user))) {
     throw new OfficeError("You cannot raise an issue or sale", 403);
@@ -571,16 +572,22 @@ export async function requestSpareIssue(user: Principal, input: {
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
   const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, name: true, category: true, partType: true, sellPriceKes: true, deletedAt: true } });
-  const { spareNeedsTyreSerial, parseTyreIssueDrafts } = await import("@/lib/tyres");
-  const { assertTyreDrafts, tyreSerialHoldForDrafts, saveIssueLineTyres } = await import("@/server/tyres");
+  const { spareNeedsTyreSerial, parseTyreIssueDrafts, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
+  const { tyreSerialHoldForDrafts, saveIssueLineTyres } = await import("@/server/tyres");
   const tyreDraftsByPart = new Map<string, ReturnType<typeof parseTyreIssueDrafts>>();
   if (kind !== "RETURN") {
     for (const line of input.lines) {
       const part = parts.find((row) => row.id === line.partId);
       if (!part || !spareNeedsTyreSerial(part)) continue;
+      const fitted = (input.newTyresFitted || "").trim().toUpperCase();
+      const answerIssue = tyreFitAnswerIssue(fitted, (line.tyres || []).length);
+      if (answerIssue) throw new OfficeError(answerIssue);
+      if (fitted === "NO") continue;
       const qty = lines.find((row) => row.partId === line.partId)?.qty || 0;
-      const drafts = parseTyreIssueDrafts(qty, (line.tyres || []).map((row) => row.serial), (line.tyres || []).map((row) => row.position), (line.tyres || []).map((row) => row.condition));
-      assertTyreDrafts(part, qty, drafts);
+      const drafts = parseTyreIssueDrafts(qty, (line.tyres || []).map((row) => row.serial), (line.tyres || []).map((row) => row.position), (line.tyres || []).map((row) => row.condition), (line.tyres || []).map((row) => row.oldSerial || ""));
+      const draftIssue = tyreIssueDraftIssue(drafts);
+      if (draftIssue) throw new OfficeError(draftIssue);
+      if (drafts.length !== qty) throw new OfficeError("Enter a serial, position, and condition for each tyre");
       tyreDraftsByPart.set(part.id, drafts);
     }
   }

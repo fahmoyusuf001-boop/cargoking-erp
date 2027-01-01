@@ -71,11 +71,11 @@ export async function POST(req: Request) {
       return respond(req, 200, "Findings and work saved", dest);
     }
     if (action === "no-parts") {
-      await markSpareJobNoParts(user, jobCardId);
+      await markSpareJobNoParts(user, jobCardId, form);
       return respond(req, 200, "No parts needed on this job card", dest);
     }
     if (action === "parts-done") {
-      await confirmSpareJobParts(user, jobCardId);
+      await confirmSpareJobParts(user, jobCardId, form);
       return respond(req, 200, "Parts step saved", dest);
     }
     if (action === "request-part") {
@@ -83,10 +83,12 @@ export async function POST(req: Request) {
         jobCardId,
         partId: String(form.get("partId") || ""),
         qty: String(form.get("qty") || ""),
+        newTyresFitted: String(form.get("newTyresFitted") || ""),
         tyres: form.getAll("tyreSerial").map((serial, tyreIndex) => ({
           serial: String(serial),
           position: String(form.getAll("tyrePosition")[tyreIndex] || ""),
           condition: String(form.getAll("tyreCondition")[tyreIndex] || ""),
+          oldSerial: String(form.getAll("tyreOldSerial")[tyreIndex] || ""),
         })),
       });
       return respond(req, 200, "Part requested. Record the old part before approval.", dest);
@@ -144,11 +146,11 @@ export async function POST(req: Request) {
     }
     if (action === "inspection-report") {
       const { saveSpareJobInspectionReport } = await import("@/server/spares-jobs");
-      await saveSpareJobInspectionReport(user, jobCardId, String(form.get("inspectionReport") || ""));
+      await saveSpareJobInspectionReport(user, jobCardId, String(form.get("inspectionReport") || ""), form);
       return respond(req, 200, "Inspection report saved", dest);
     }
     if (action === "close") {
-      await closeSpareJobCard(user, jobCardId);
+      await closeSpareJobCard(user, jobCardId, form);
       return respond(req, 200, "Job card closed", dest);
     }
     if (action === "change-request") {

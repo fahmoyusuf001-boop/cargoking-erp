@@ -94,18 +94,51 @@ export function tyreInspectionMismatch(input: {
   return (input.expectedCondition || "") === "NEW" && input.conditionSeen === "RE-TREAD";
 }
 
-export type TyreIssueDraft = { serial: string; position: string; condition: string };
+export const TYRE_FIT_COUNT_MIN = 1;
+export const TYRE_FIT_COUNT_MAX = 22;
 
-export function parseTyreIssueDrafts(qty: number, serials: string[], positions: string[], conditions: string[]): TyreIssueDraft[] {
+export type TyreIssueDraft = { serial: string; position: string; condition: string; oldSerial?: string };
+
+export function clampTyreFitCount(value: number): number {
+  const count = Math.round(Number(value) || 0);
+  if (count < TYRE_FIT_COUNT_MIN) return TYRE_FIT_COUNT_MIN;
+  if (count > TYRE_FIT_COUNT_MAX) return TYRE_FIT_COUNT_MAX;
+  return count;
+}
+
+export function parseTyreIssueDrafts(qty: number, serials: string[], positions: string[], conditions: string[], oldSerials: string[] = []): TyreIssueDraft[] {
   const rows: TyreIssueDraft[] = [];
   for (let index = 0; index < qty; index += 1) {
     rows.push({
       serial: normalizeTyreSerial(serials[index] || ""),
       position: (positions[index] || "").trim(),
-      condition: (conditions[index] || "").trim().toUpperCase(),
+      condition: (conditions[index] || "").trim().toUpperCase() || "NEW",
+      oldSerial: normalizeTyreSerial(oldSerials[index] || ""),
     });
   }
   return rows;
+}
+
+export function readTyreFitForm(form: { get: (name: string) => FormDataEntryValue | null; getAll: (name: string) => FormDataEntryValue[] }) {
+  const fitted = String(form.get("newTyresFitted") || "").trim().toUpperCase();
+  const count = Math.round(Number(String(form.get("tyreCount") || "0")) || 0);
+  const drafts = fitted === "YES"
+    ? parseTyreIssueDrafts(
+      count,
+      form.getAll("tyreSerial").map((value) => String(value)),
+      form.getAll("tyrePosition").map((value) => String(value)),
+      form.getAll("tyreCondition").map((value) => String(value)),
+      form.getAll("tyreOldSerial").map((value) => String(value)),
+    )
+    : [];
+  return { fitted, count, drafts };
+}
+
+export function tyreFitAnswerIssue(fitted: string, count: number): string | null {
+  if (fitted !== "YES" && fitted !== "NO") return "Answer New tyres fitted? with YES or NO";
+  if (fitted === "NO") return null;
+  if (count < TYRE_FIT_COUNT_MIN || count > TYRE_FIT_COUNT_MAX) return "Enter how many tyres, from 1 to 22";
+  return null;
 }
 
 export function tyreIssueDraftIssue(rows: TyreIssueDraft[]): string | null {
@@ -117,8 +150,10 @@ export function tyreIssueDraftIssue(rows: TyreIssueDraft[]): string | null {
     if (!tyrePositionOk(row.position)) return `Choose the position for tyre ${index + 1}`;
     if (!tyreConditionOk(row.condition)) return `Choose NEW or RE-TREAD for tyre ${index + 1}`;
     if (serials.has(row.serial)) return `Serial ${row.serial} is entered twice`;
+    if (row.oldSerial && serials.has(row.oldSerial)) return `Serial ${row.oldSerial} is entered twice`;
     if (positions.has(row.position)) return `${tyrePositionLabel(row.position)} is entered twice`;
     serials.add(row.serial);
+    if (row.oldSerial) serials.add(row.oldSerial);
     positions.add(row.position);
   }
   return null;

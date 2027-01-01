@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { SpareDriverSearch } from "@/components/spare-driver-search";
 import { SpareSignPad } from "@/components/spare-sign-pad";
 import { SpareTruckSearch } from "@/components/spare-truck-search";
+import { SpareTyreFields } from "@/components/spare-tyre-fields";
 import { TRUCK_INSPECTION_ITEMS, inspectionTyrePosition } from "@/lib/truck-inspection";
 import { TYRE_CONDITIONS } from "@/lib/tyres";
 
@@ -47,6 +48,7 @@ export function TruckInspectionForm({
       <label className="field">Odometer km
         <input name="odometerKm" inputMode="numeric" required />
       </label>
+      <SpareTyreFields />
       {TRUCK_INSPECTION_ITEMS.map((item) => {
         const position = inspectionTyrePosition(item.key);
         const expected = position ? fitted.find((row) => row.position === position) : null;

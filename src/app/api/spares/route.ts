@@ -133,6 +133,7 @@ export async function POST(req: Request) {
         dueDate: String(form.get("dueDate") || ""),
         kind: String(form.get("kind") || "ISSUE"),
         payMode: String(form.get("payMode") || ""),
+        newTyresFitted: String(form.get("newTyresFitted") || ""),
         lines: partIds.map((partId, index) => ({
           partId,
           qty: String(form.getAll("qty")[index] || ""),
@@ -140,6 +141,7 @@ export async function POST(req: Request) {
             serial: String(serial),
             position: String(form.getAll("tyrePosition")[tyreIndex] || ""),
             condition: String(form.getAll("tyreCondition")[tyreIndex] || ""),
+            oldSerial: String(form.getAll("tyreOldSerial")[tyreIndex] || ""),
           })),
         })),
       });

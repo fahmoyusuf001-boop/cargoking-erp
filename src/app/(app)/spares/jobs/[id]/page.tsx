@@ -10,6 +10,7 @@ import { SpareSignPad } from "@/components/spare-sign-pad";
 import { SparePrintButton } from "@/components/spare-print-button";
 import { DocLink } from "@/components/file-link";
 import { SpareJobPartRequest } from "@/components/spare-job-part-request";
+import { SpareTyreFields } from "@/components/spare-tyre-fields";
 import { SpareJobDraftClear } from "@/components/spare-job-draft-clear";
 
 function oldPartWaiting(line: { oldPartReturned: boolean; noOldPart: boolean; noOldPartReason: string | null }) {
@@ -103,8 +104,8 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                       <input name="qty" inputMode="numeric" defaultValue={String(waitingLine.qty)} />
                     </label>
                     {waitingLine.tyre ? (
-                      <label className="field">Old tyre serial
-                        <input name="oldTyreSerial" required autoCapitalize="characters" />
+                      <label className="field">Old tyre serial removed
+                        <input name="oldTyreSerial" autoCapitalize="characters" />
                       </label>
                     ) : null}
                     <label className="field">Old part photo
@@ -138,17 +139,19 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <>
                   <SpareJobPartRequest jobCardId={card.id} back={back} />
                   {card.lines.length === 0 ? (
-                    <form action="/api/spares/jobs" method="post">
+                    <form className="spares-form" action="/api/spares/jobs" method="post">
                       <input type="hidden" name="action" value="no-parts" />
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="jobCardId" value={card.id} />
+                      <SpareTyreFields />
                       <button className="btn secondary spares-big" type="submit">No parts needed</button>
                     </form>
                   ) : (
-                    <form action="/api/spares/jobs" method="post">
+                    <form className="spares-form" action="/api/spares/jobs" method="post">
                       <input type="hidden" name="action" value="parts-done" />
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="jobCardId" value={card.id} />
+                      <SpareTyreFields />
                       <button className="btn secondary spares-big" type="submit">Parts done</button>
                     </form>
                   )}
@@ -257,15 +260,17 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <label className="field">Inspection report
                   <textarea name="inspectionReport" required minLength={20} rows={4} defaultValue={card.inspectionReport} />
                 </label>
+                <SpareTyreFields />
                 <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Spares manager writes the inspection report and closes this job card.</p>
           ) : card.canClose ? (
-            <form action="/api/spares/jobs" method="post">
+            <form className="spares-form" action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="close" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
               <p>{card.inspectionReport}</p>
+              <SpareTyreFields />
               <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </form>
           ) : <p className="muted">Spares manager closes this job card.</p>}
