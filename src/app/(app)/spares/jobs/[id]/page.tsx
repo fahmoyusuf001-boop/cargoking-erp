@@ -252,11 +252,24 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Driver signs on the job card clerk phone.</p>
+          ) : (card.inspectionReport || "").trim().length < 20 ? (
+            card.canClose ? (
+              <form className="spares-form" action="/api/spares/jobs" method="post">
+                <input type="hidden" name="action" value="inspection-report" />
+                <input type="hidden" name="back" value={back} />
+                <input type="hidden" name="jobCardId" value={card.id} />
+                <label className="field">Inspection report
+                  <textarea name="inspectionReport" required minLength={20} rows={4} defaultValue={card.inspectionReport} />
+                </label>
+                <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
+              </form>
+            ) : <p className="muted">Spares manager writes the inspection report and closes this job card.</p>
           ) : card.canClose ? (
             <form action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="close" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
+              <p>{card.inspectionReport}</p>
               <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </form>
           ) : <p className="muted">Spares manager closes this job card.</p>}

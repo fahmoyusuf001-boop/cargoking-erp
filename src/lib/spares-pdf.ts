@@ -241,6 +241,7 @@ export function spareJobCardPdf(input: {
     approvedAt: Date | null;
     closedByName: string;
     closedAt: Date | null;
+    inspectionReport?: string;
     lines: { name: string; code: string; qty: number; unitPriceKes: number; oldPartReturned: boolean; oldPartQty: number; noOldPart: boolean; noOldPartReason: string | null }[];
   };
   photos: { kind: string; bytes: Buffer | Uint8Array }[];
@@ -263,6 +264,7 @@ export function spareJobCardPdf(input: {
   if (card.approvedByName) line(`Approved by ${card.approvedByName}${card.approvedAt ? ` · ${formatNairobiDateTime(card.approvedAt)}` : ""}`);
   if (card.closedByName) line(`Closed by ${card.closedByName}${card.closedAt ? ` · ${formatNairobiDateTime(card.closedAt)}` : ""}`);
   if (card.timeOut) line(`Time out: ${formatNairobiDateTime(card.timeOut)}`);
+  if (!input.blank) line(`Inspection report: ${card.inspectionReport || "—"}`);
   y += 6;
   doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text("Findings and work", 40, y);
   y += 16;

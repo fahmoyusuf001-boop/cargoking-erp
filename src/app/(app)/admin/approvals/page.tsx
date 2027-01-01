@@ -12,6 +12,7 @@ import { listPendingTripTruckChanges } from "@/server/trip-truck-change";
 import { listPendingTripDeletes } from "@/server/trip-delete";
 import { listPendingSpareDeletes } from "@/server/spares-delete";
 import { listPendingSpareJobChanges } from "@/server/spares-jobs";
+import { listPendingInspectionChanges } from "@/server/truck-inspection";
 import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -24,6 +25,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const tripDeletes = await listPendingTripDeletes();
   const spareDeletes = await listPendingSpareDeletes();
   const jobChanges = await listPendingSpareJobChanges(user);
+  const inspectionChanges = await listPendingInspectionChanges(user);
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "JOB_CARD_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
@@ -194,6 +196,31 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           </article>
         ))}
         {jobChanges.length === 0 ? <p className="muted">No job card change requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Inspection change requests</h2>
+        <p className="muted">A saved inspection stays locked until Super Admin approves an edit or delete.</p>
+        {inspectionChanges.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.inspection.plate}</b> · {row.kind}</p>
+            <p>{row.reason}</p>
+            {superAdmin ? (
+              <div className="row">
+                <form action="/api/inspection" method="post">
+                  <input type="hidden" name="action" value="decide-change" />
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+                </form>
+                <form action="/api/inspection" method="post">
+                  <input type="hidden" name="action" value="decide-change" />
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+                </form>
+              </div>
+            ) : <p className="muted">Only Super Admin can approve this change.</p>}
+          </article>
+        ))}
+        {inspectionChanges.length === 0 ? <p className="muted">No inspection change requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Waiting accounts</h2>

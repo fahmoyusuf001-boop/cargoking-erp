@@ -136,6 +136,11 @@ export async function POST(req: Request) {
       await approveSpareJobParts(user, jobCardId);
       return respond(req, 200, "Parts approved", dest);
     }
+    if (action === "inspection-report") {
+      const { saveSpareJobInspectionReport } = await import("@/server/spares-jobs");
+      await saveSpareJobInspectionReport(user, jobCardId, String(form.get("inspectionReport") || ""));
+      return respond(req, 200, "Inspection report saved", dest);
+    }
     if (action === "close") {
       await closeSpareJobCard(user, jobCardId);
       return respond(req, 200, "Job card closed", dest);
