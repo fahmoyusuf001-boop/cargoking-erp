@@ -282,12 +282,61 @@ async function main() {
   const store = await prisma.spareStore.create({ data: { name: "AYG AUTO SPARES", location: "Mazeras" } });
   const filter = await prisma.sparePart.create({ data: { code: "FLT-0012", name: "DEMO Oil filter", category: "Filters", unit: "pcs", reorderLevel: 4, costKes: 850, sellPriceKes: 1400 } });
   const brake = await prisma.sparePart.create({ data: { code: "BRK-0040", name: "DEMO Brake pad set", category: "Brakes", unit: "set", reorderLevel: 2, costKes: 4200, sellPriceKes: 6800, pendingSellPriceKes: 7200, pendingPriceById: sparesManager.id, pendingPriceAt: new Date() } });
-  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: brake.id, qty: 4 }] });
+  const tyre = await prisma.sparePart.create({ data: { code: "TYR-0001", name: "DEMO Slow tyre", category: "Tyres", unit: "pcs", reorderLevel: 1, costKes: 9500, sellPriceKes: 14000 } });
+  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: brake.id, qty: 4 }, { storeId: store.id, partId: tyre.id, qty: 3 }] });
   const ckCustomer = await prisma.spareCustomer.create({ data: { name: "DEMO Cargoking Express", balanceKes: 1400 } });
   const outside = await prisma.spareCustomer.create({ data: { name: "DEMO Outside Hauliers", balanceKes: 6800 } });
   const supplier = await prisma.spareSupplier.create({ data: { name: "DEMO Mazeras Parts Ltd", balanceKes: 8500 } });
   const order = await prisma.sparePurchaseOrder.create({
     data: { storeId: store.id, supplierId: supplier.id, createdById: sparesManager.id, status: "ORDERED", lines: { create: { partId: filter.id, qtyOrdered: 10, unitCostKes: 850 } } },
+  });
+  const receivedOrder = await prisma.sparePurchaseOrder.create({
+    data: {
+      storeId: store.id,
+      supplierId: supplier.id,
+      createdById: sparesManager.id,
+      status: "RECEIVED",
+      createdAt: new Date("2026-09-10T08:00:00.000Z"),
+      lines: { create: [
+        { partId: filter.id, qtyOrdered: 20, qtyReceived: 20, unitCostKes: 850 },
+        { partId: brake.id, qtyOrdered: 8, qtyReceived: 8, unitCostKes: 4200 },
+        { partId: tyre.id, qtyOrdered: 3, qtyReceived: 3, unitCostKes: 9500 },
+      ] },
+    },
+  });
+  await prisma.spareReceipt.create({
+    data: {
+      orderId: receivedOrder.id,
+      storeId: store.id,
+      invoiceNumber: "DEMO-INV-SEP",
+      receivedById: sparesClerk.id,
+      receivedAt: new Date("2026-09-12T08:00:00.000Z"),
+      lines: { create: [
+        { partId: filter.id, qty: 20, unitCostKes: 850 },
+        { partId: brake.id, qty: 8, unitCostKes: 4200 },
+        { partId: tyre.id, qty: 3, unitCostKes: 9500 },
+      ] },
+    },
+  });
+  const lastMonthOrder = await prisma.sparePurchaseOrder.create({
+    data: {
+      storeId: store.id,
+      supplierId: supplier.id,
+      createdById: sparesManager.id,
+      status: "RECEIVED",
+      createdAt: new Date("2026-12-04T08:00:00.000Z"),
+      lines: { create: { partId: filter.id, qtyOrdered: 6, qtyReceived: 6, unitCostKes: 850 } },
+    },
+  });
+  await prisma.spareReceipt.create({
+    data: {
+      orderId: lastMonthOrder.id,
+      storeId: store.id,
+      invoiceNumber: "DEMO-INV-DEC",
+      receivedById: sparesClerk.id,
+      receivedAt: new Date("2026-12-05T08:00:00.000Z"),
+      lines: { create: { partId: filter.id, qty: 6, unitCostKes: 850 } },
+    },
   });
   const truck = await prisma.truck.findFirst({ where: { registration: "KDA200B" } });
   await prisma.spareIssue.create({
@@ -300,11 +349,103 @@ async function main() {
       kind: "ISSUE",
       status: "APPROVED",
       payMode: "CREDIT",
+      invoiceNo: "AYG-DEMO-ISSUE",
       requestedById: sparesClerk.id,
       decidedById: sparesManager.id,
       decidedAt: new Date(),
+      invoicedAt: new Date(),
+      dueDate: new Date(`${addDays(today, 7)}T12:00:00.000Z`),
       lines: { create: { partId: filter.id, qty: 1, unitCostKes: 850, unitPriceKes: 1400 } },
     },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: outside.id,
+      plate: "KDG441M",
+      jobCardNo: "DEMO-JC-CASH",
+      kind: "SALE",
+      status: "APPROVED",
+      payMode: "CASH",
+      invoiceStatus: "INVOICED",
+      invoiceNo: "AYG-DEMO-CASH",
+      paidKes: 1400,
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date(),
+      invoicedAt: new Date(),
+      lines: { create: { partId: filter.id, qty: 1, unitCostKes: 850, unitPriceKes: 1400 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: outside.id,
+      plate: "KDG441M",
+      jobCardNo: "DEMO-JC-MPESA",
+      kind: "SALE",
+      status: "APPROVED",
+      payMode: "MPESA",
+      invoiceStatus: "INVOICED",
+      invoiceNo: "AYG-DEMO-MPESA",
+      mpesaCode: "DEMOMPESA1",
+      paidKes: 6800,
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date("2026-12-15T09:00:00.000Z"),
+      invoicedAt: new Date("2026-12-15T09:10:00.000Z"),
+      lines: { create: { partId: brake.id, qty: 1, unitCostKes: 4200, unitPriceKes: 6800 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: outside.id,
+      plate: "KDG441M",
+      jobCardNo: "DEMO-JC-AGE7",
+      kind: "SALE",
+      status: "APPROVED",
+      payMode: "CREDIT",
+      invoiceStatus: "INVOICED",
+      invoiceNo: "AYG-DEMO-AGE7",
+      creditTerm: "2D",
+      dueDate: new Date("2026-12-28T12:00:00.000Z"),
+      creditRequestedById: sparesClerk.id,
+      creditApprovedById: sparesManager.id,
+      creditApprovedAt: new Date("2026-12-26T09:00:00.000Z"),
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date("2026-12-26T08:00:00.000Z"),
+      invoicedAt: new Date("2026-12-26T09:00:00.000Z"),
+      lines: { create: { partId: filter.id, qty: 1, unitCostKes: 850, unitPriceKes: 1400 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: ckCustomer.id,
+      truckId: truck?.id,
+      plate: "KDA200B",
+      jobCardNo: "DEMO-JC-AGE30",
+      kind: "SALE",
+      status: "APPROVED",
+      payMode: "CREDIT",
+      invoiceStatus: "INVOICED",
+      invoiceNo: "AYG-DEMO-AGE30",
+      creditTerm: "1M",
+      dueDate: new Date("2026-11-20T12:00:00.000Z"),
+      creditRequestedById: sparesClerk.id,
+      creditApprovedById: sparesManager.id,
+      creditApprovedAt: new Date("2026-10-20T09:00:00.000Z"),
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date("2026-10-20T08:00:00.000Z"),
+      invoicedAt: new Date("2026-10-20T09:00:00.000Z"),
+      lines: { create: { partId: brake.id, qty: 1, unitCostKes: 4200, unitPriceKes: 6800 } },
+    },
+  });
+  await prisma.sparePayment.create({
+    data: { customerId: outside.id, amountKes: 1000, method: "MPESA", reference: "DEMO-PAY", recordedById: sparesManager.id, recordedAt: new Date("2026-12-30T10:00:00.000Z") },
   });
   await prisma.spareIssue.create({
     data: {
@@ -391,6 +532,56 @@ async function main() {
       duplicateHold: true,
       requestedById: sparesClerk.id,
       lines: { create: { partId: filter.id, qty: 1 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: outside.id,
+      plate: "KDB351M",
+      jobCardNo: "DEMO-JC-WARN",
+      kind: "SALE",
+      status: "APPROVED",
+      payMode: "CASH",
+      invoiceStatus: "INVOICED",
+      invoiceNo: "AYG-DEMO-WARN",
+      paidKes: 6800,
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date("2026-12-02T09:00:00.000Z"),
+      invoicedAt: new Date("2026-12-02T09:10:00.000Z"),
+      lines: { create: { partId: brake.id, qty: 1, unitCostKes: 4200, unitPriceKes: 6800 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: outside.id,
+      plate: "KDB351M",
+      jobCardNo: "DEMO-JC-WARN2",
+      kind: "SALE",
+      status: "PENDING",
+      payMode: "UNSET",
+      requestedById: sparesClerk.id,
+      lines: { create: { partId: brake.id, qty: 1 } },
+    },
+  });
+  await prisma.spareIssue.create({
+    data: {
+      storeId: store.id,
+      customerId: ckCustomer.id,
+      truckId: truck?.id,
+      plate: "KDA200B",
+      jobCardNo: "DEMO-JC-REPEAT",
+      kind: "ISSUE",
+      status: "APPROVED",
+      payMode: "CREDIT",
+      invoiceNo: "AYG-DEMO-REPEAT",
+      requestedById: sparesClerk.id,
+      decidedById: sparesManager.id,
+      decidedAt: new Date("2026-12-12T09:00:00.000Z"),
+      invoicedAt: new Date("2026-12-12T09:00:00.000Z"),
+      lines: { create: { partId: filter.id, qty: 1, unitCostKes: 850, unitPriceKes: 1400 } },
     },
   });
   void order;

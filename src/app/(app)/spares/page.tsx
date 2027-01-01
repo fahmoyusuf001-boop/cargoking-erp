@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares, canSeeSpares } from "@/lib/permissions";
+import { canReceiveSpares, canSeeSpares, canSeeSparesSummary } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
@@ -14,6 +14,11 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
     <>
       <SparesNav user={user} title="Clerk home" />
       <SparesFlash ok={query.ok} error={query.error} />
+      {canSeeSparesSummary(user) ? (
+        <div className="spares-actions">
+          <a className="btn spares-big" href="/spares/summary">Summary</a>
+        </div>
+      ) : null}
       {canReceiveSpares(user) ? (
         <div className="spares-actions">
           <a className="btn spares-big" href="/spares/receive">Receive</a>

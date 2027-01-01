@@ -42,20 +42,129 @@ export function normalizeSparePlate(plate: string): string {
   return plate.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 }
 
-export function spareIssueIsDuplicate(
-  previous: { plate: string; partId: string; at: Date | string; status: string }[],
+export const SPARES_SETTINGS_KEY = "spares";
+export const DEFAULT_SPARE_DUPLICATE_DAYS = 14;
+export const DEFAULT_SPARE_WARNING_DAYS = 60;
+
+export type SpareIssueHistory = {
+  plate: string;
+  partId: string;
+  partCode?: string;
+  at: Date | string;
+  status: string;
+  invoiceNo?: string | null;
+  jobCardNo?: string | null;
+};
+
+export function spareDuplicateDays(value: unknown): number {
+  const days = Math.round(Number(value));
+  if (!Number.isFinite(days) || days < 1) return DEFAULT_SPARE_DUPLICATE_DAYS;
+  return Math.min(days, 365);
+}
+
+export function spareWarningDays(value: unknown, blockDays = DEFAULT_SPARE_DUPLICATE_DAYS): number {
+  const days = Math.round(Number(value));
+  const floor = Math.max(1, spareDuplicateDays(blockDays));
+  if (!Number.isFinite(days) || days < 1) return Math.max(DEFAULT_SPARE_WARNING_DAYS, floor);
+  return Math.min(Math.max(days, floor), 730);
+}
+
+function spareDay(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function spareDaysAgo(previousAt: Date | string, now = new Date()): number {
+  const from = spareDay(previousAt);
+  const to = spareDay(now);
+  if (!from || !to) return 0;
+  return Math.max(0, Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000));
+}
+
+export function spareDisplayDate(value: Date | string): string {
+  const iso = spareDay(value);
+  if (!iso) return "—";
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function sameSparePart(row: SpareIssueHistory, partId: string, partCode = ""): boolean {
+  if (partCode && row.partCode) return row.partCode.trim().toUpperCase() === partCode.trim().toUpperCase();
+  return row.partId === partId;
+}
+
+/** Most recent approved issue of the same part code to the same plate inside the window. */
+export function sparePreviousIssue(
+  previous: SpareIssueHistory[],
   plate: string,
   partId: string,
   now = new Date(),
-): boolean {
+  days = DEFAULT_SPARE_DUPLICATE_DAYS,
+  partCode = "",
+): SpareIssueHistory | null {
   const key = normalizeSparePlate(plate);
-  const since = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-  return previous.some((row) => {
-    if (row.status !== "APPROVED" || row.partId !== partId) return false;
-    if (normalizeSparePlate(row.plate) !== key) return false;
+  const windowDays = spareDuplicateDays(days);
+  const since = now.getTime() - windowDays * 24 * 60 * 60 * 1000;
+  let found: SpareIssueHistory | null = null;
+  let foundAt = 0;
+  for (const row of previous) {
+    if (row.status !== "APPROVED" || !sameSparePart(row, partId, partCode)) continue;
+    if (normalizeSparePlate(row.plate) !== key) continue;
     const at = row.at instanceof Date ? row.at : new Date(row.at);
-    return !Number.isNaN(at.getTime()) && at.getTime() >= since;
-  });
+    if (Number.isNaN(at.getTime()) || at.getTime() < since) continue;
+    if (!found || at.getTime() >= foundAt) {
+      found = row;
+      foundAt = at.getTime();
+    }
+  }
+  return found;
+}
+
+export function spareIssueIsDuplicate(
+  previous: SpareIssueHistory[],
+  plate: string,
+  partId: string,
+  now = new Date(),
+  days = DEFAULT_SPARE_DUPLICATE_DAYS,
+  partCode = "",
+): boolean {
+  return Boolean(sparePreviousIssue(previous, plate, partId, now, days, partCode));
+}
+
+export function spareDuplicateWarning(input: {
+  days: number;
+  plate: string;
+  partCode: string;
+  previousAt: Date | string;
+  invoiceNo?: string | null;
+  jobCardNo?: string | null;
+}): string {
+  const invoice = (input.invoiceNo || "").trim() || "—";
+  const job = (input.jobCardNo || "").trim() || "—";
+  return `Same part ${input.partCode} went to ${input.plate} within ${spareDuplicateDays(input.days)} days. Previous issue ${spareDisplayDate(input.previousAt)} · invoice ${invoice} · job card ${job}. A Spares manager or admin must approve the repeat.`;
+}
+
+/** Soft warning: same part on the same plate after the block window and inside the warning window. */
+export function spareSoftRepeatWarning(input: {
+  plate: string;
+  previousAt: Date | string;
+  invoiceNo?: string | null;
+  jobCardNo?: string | null;
+  now?: Date;
+}): string {
+  const days = spareDaysAgo(input.previousAt, input.now || new Date());
+  const invoice = (input.invoiceNo || "").trim() || "—";
+  const job = (input.jobCardNo || "").trim() || "—";
+  return `${input.plate} got this same part ${days} days ago (${spareDisplayDate(input.previousAt)}, invoice ${invoice}, job card ${job})`;
+}
+
+export function spareRepeatLevel(daysAgo: number, blockDays: number, warningDays: number): "block" | "warn" | null {
+  if (daysAgo <= spareDuplicateDays(blockDays)) return "block";
+  if (daysAgo <= spareWarningDays(warningDays, blockDays)) return "warn";
+  return null;
 }
 
 export function weightedSpareCost(oldQty: number, oldCost: number, receivedQty: number, unitCost: number): number {

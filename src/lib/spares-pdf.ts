@@ -24,7 +24,7 @@ function drawHead(doc: PDFKit.PDFDocument, title: string, subtitle: string) {
   headerLines.slice(1).forEach((line, index) => {
     doc.text(line, left, 50 + index * 11);
   });
-  doc.moveTo(40, 104).lineTo(555, 104).strokeColor(LINE).stroke();
+  doc.moveTo(40, 104).lineTo(doc.page.width - 40, 104).strokeColor(LINE).stroke();
   doc.font("Helvetica-Bold").fontSize(13).fillColor(NAVY).text(title, 40, 114);
   doc.font("Helvetica").fontSize(9).fillColor(INK).text(subtitle, 40, 132);
 }
@@ -101,6 +101,112 @@ export function spareIssueReceiptPdf(input: {
   }
   doc.font("Helvetica-Bold").fontSize(12).fillColor(NAVY).text(`Total KES ${total.toLocaleString("en-KE")}`, 40, y + 12);
   doc.font("Helvetica").fontSize(8).fillColor(MUTED).text(`${SPARES_STORE_NAME}. This receipt does not deduct transport or owner payments.`, 40, 760);
+  doc.end();
+  return done;
+}
+
+function money(value: number | undefined): string {
+  return (value ?? 0).toLocaleString("en-KE");
+}
+
+export function spareSummaryPdf(input: {
+  periodLabel: string;
+  seeCost: boolean;
+  seeProfit: boolean;
+  seeStockValue: boolean;
+  salesKes: number;
+  costKes?: number;
+  profitKes?: number;
+  marginPct?: number;
+  purchasesKes?: number;
+  stockValueKes?: number;
+  payments: { cashKes: number; mpesaKes: number; creditKes: number };
+  months: { month: string; salesKes: number; costKes?: number; profitKes?: number; purchasesKes?: number; cashKes: number; mpesaKes: number; creditKes: number }[];
+  aging: { notDue: number; d1to7: number; d8to30: number; d30plus: number };
+  slowMoving: { code: string; name: string; qty: number; lastSold: string | null }[];
+  topBySales: { code: string; name: string; qty: number; salesKes: number; profitKes?: number }[];
+  topByQty?: { code: string; name: string; qty: number; salesKes: number }[];
+  topByProfit: { code: string; name: string; profitKes: number }[];
+}): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 40, info: { Title: `${SPARES_STORE_NAME} Summary`, Author: SPARES_STORE_NAME } });
+  const done = collect(doc);
+  drawHead(doc, "Summary", input.periodLabel);
+  let y = 156;
+  const line = (text: string, bold = false) => {
+    if (y > 520) {
+      doc.addPage();
+      y = 48;
+    }
+    doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(10).fillColor(INK).text(text, 40, y, { width: 760 });
+    y += 16;
+  };
+  line(`Total sales KES ${money(input.salesKes)}`, true);
+  if (input.seeCost) line(`Total cost (COGS) KES ${money(input.costKes)}`);
+  if (input.seeProfit) line(`Total profit KES ${money(input.profitKes)} · Margin ${input.marginPct ?? 0}%`);
+  if (input.seeCost) line(`Purchases / supplier spend KES ${money(input.purchasesKes)}`);
+  if (input.seeStockValue) line(`Stock value at period end KES ${money(input.stockValueKes)}`);
+  line(`Cash KES ${money(input.payments.cashKes)} · M-PESA KES ${money(input.payments.mpesaKes)} · Credit KES ${money(input.payments.creditKes)}`);
+  y += 8;
+  line("Top-selling parts · by quantity", true);
+  for (const row of input.topByQty || []) line(`${row.code} · ${row.name} · qty ${row.qty} · KES ${money(row.salesKes)}`);
+  y += 4;
+  line("Top-selling parts · by sales value", true);
+  for (const row of input.topBySales) line(`${row.code} · ${row.name} · KES ${money(row.salesKes)} · qty ${row.qty}${input.seeProfit ? ` · profit ${money(row.profitKes)}` : ""}`);
+  y += 8;
+  line("Month by month", true);
+  for (const row of input.months) {
+    const extra = [
+      input.seeCost ? `cost ${money(row.costKes)}` : "",
+      input.seeProfit ? `profit ${money(row.profitKes)}` : "",
+      input.seeCost ? `purchases ${money(row.purchasesKes)}` : "",
+    ].filter(Boolean).join(" · ");
+    line(`${row.month} · sales ${money(row.salesKes)}${extra ? ` · ${extra}` : ""} · Cash ${money(row.cashKes)} · M-PESA ${money(row.mpesaKes)} · Credit ${money(row.creditKes)}`);
+  }
+  y += 8;
+  line("Credit aging", true);
+  line(`Not due ${money(input.aging.notDue)} · 1-7 days ${money(input.aging.d1to7)} · 8-30 days ${money(input.aging.d8to30)} · 30+ days ${money(input.aging.d30plus)}`);
+  y += 8;
+  line("Slow-moving stock (no sale 60+ days)", true);
+  if (!input.slowMoving.length) line("None.");
+  for (const row of input.slowMoving) line(`${row.code} · ${row.name} · ${row.qty} · last sale ${row.lastSold || "never"}`);
+  if (input.seeProfit) {
+    y += 8;
+    line("Top 10 parts by profit", true);
+    for (const row of input.topByProfit) line(`${row.code} · ${row.name} · KES ${money(row.profitKes)}`);
+  }
+  doc.fontSize(8).fillColor(MUTED).text(`${SPARES_STORE_NAME} · Sales use the invoice date. Purchases use the received date.`, 40, 540);
+  doc.end();
+  return done;
+}
+
+export function spareFrequentRepeatsPdf(input: { from: string; to: string; rows: { plate: string; code: string; name: string; count: number; shortestDays: number; lastDate: string; invoiceNo: string; jobCardNo: string }[] }): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 40, info: { Title: `${SPARES_STORE_NAME} Frequent repeats`, Author: SPARES_STORE_NAME } });
+  const done = collect(doc);
+  drawHead(doc, "Frequent repeats", `${input.from} to ${input.to}`);
+  let y = 156;
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(NAVY);
+  doc.text("Truck", 40, y);
+  doc.text("Part", 140, y);
+  doc.text("Count", 420, y, { width: 50, align: "right" });
+  doc.text("Shortest days", 480, y, { width: 80, align: "right" });
+  doc.text("Last", 570, y);
+  doc.text("Invoice / job", 640, y);
+  y += 16;
+  doc.font("Helvetica").fontSize(9).fillColor(INK);
+  for (const row of input.rows) {
+    if (y > 520) {
+      doc.addPage();
+      y = 48;
+    }
+    doc.text(row.plate, 40, y, { width: 90 });
+    doc.text(`${row.code} · ${row.name}`, 140, y, { width: 270 });
+    doc.text(String(row.count), 420, y, { width: 50, align: "right" });
+    doc.text(String(row.shortestDays), 480, y, { width: 80, align: "right" });
+    doc.text(row.lastDate, 570, y, { width: 64 });
+    doc.text(`${row.invoiceNo} · ${row.jobCardNo}`, 640, y, { width: 150 });
+    y += 16;
+  }
+  if (!input.rows.length) doc.text("No truck and part was repeated in this period.", 40, y);
   doc.end();
   return done;
 }

@@ -6,6 +6,7 @@ import {
   canProposeSparePrice,
   canReceiveSpares,
   canSeeSpares,
+  canSeeSparesSummary,
   canUseSparesAccounts,
   type Principal,
 } from "@/lib/permissions";
@@ -13,6 +14,7 @@ import {
 export function SparesNav({ user, title }: { user: Principal; title: string }) {
   const links = [
     { href: "/spares", label: "Home", show: canSeeSpares(user) },
+    { href: "/spares/summary", label: "Summary", show: canSeeSparesSummary(user) },
     { href: "/spares/receive", label: "Receive", show: canReceiveSpares(user) },
     { href: "/spares/issue", label: "Issue / Sale", show: canReceiveSpares(user) },
     { href: "/spares/sales", label: "Invoices", show: canReceiveSpares(user) || canApproveSpares(user) },
@@ -23,6 +25,7 @@ export function SparesNav({ user, title }: { user: Principal; title: string }) {
     { href: "/spares/prices", label: "Prices", show: canProposeSparePrice(user) || canApproveSparePrice(user) },
     { href: "/spares/accounts", label: "Accounts", show: canUseSparesAccounts(user) },
     { href: "/spares/reports", label: "Reports", show: canSeeSpares(user) },
+    { href: "/spares/repeats", label: "Frequent repeats", show: canSeeSparesSummary(user) },
   ].filter((link) => link.show);
   return (
     <div className="page-head">

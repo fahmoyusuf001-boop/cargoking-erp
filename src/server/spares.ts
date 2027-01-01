@@ -8,24 +8,46 @@ import {
   canSeeSpareCost,
   canSeeSpareProfit,
   canSeeSpareStockValue,
+  canSeeSpareSummaryCost,
   canSeeSpares,
+  canSeeSparesSummary,
   canUseSparesAccounts,
   isAdmin,
   type Principal,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
+  DEFAULT_SPARE_DUPLICATE_DAYS,
+  DEFAULT_SPARE_WARNING_DAYS,
   nextSpareCode,
   normalizeSparePlate,
   SPARE_CATEGORIES,
   spareDueDate,
+  spareDaysAgo,
+  spareDuplicateDays,
+  spareDuplicateWarning,
   spareInvoiceOverdue,
-  spareIssueIsDuplicate,
+  sparePreviousIssue,
+  spareRepeatLevel,
+  spareSoftRepeatWarning,
+  spareWarningDays,
+  SPARES_SETTINGS_KEY,
   SPARES_STORE_LOCATION,
   SPARES_STORE_NAME,
   weightedSpareCost,
+  type SpareIssueHistory,
 } from "@/lib/spares";
-import { nairobiToday } from "@/lib/dates";
+import { addDays, nairobiToday } from "@/lib/dates";
+import {
+  spareCreditAgingBucket,
+  spareDateInRange,
+  spareIsSlowMoving,
+  spareLastTwelveMonths,
+  spareMarginPct,
+  spareMonthKey,
+  sparePeriodRange,
+  spareSoldAt,
+} from "@/lib/spares-summary";
 import { OfficeError } from "@/server/office-store";
 
 function money(value: unknown): number {
@@ -40,8 +62,86 @@ function qty(value: unknown): number {
   return amount;
 }
 
+/** Cost at the time of sale. Approval stores a provisional cost; the invoice locks the current unit cost. */
+async function stampSaleCost(tx: { spareIssueLine: typeof prisma.spareIssueLine; sparePart: typeof prisma.sparePart }, issueId: string) {
+  const lines = await tx.spareIssueLine.findMany({ where: { issueId }, include: { part: true } });
+  for (const line of lines) {
+    await tx.spareIssueLine.update({ where: { id: line.id }, data: { unitCostKes: line.part.costKes } });
+  }
+}
+
 async function audit(user: Principal, action: string, entity: string, entityId: string, summary: string, before?: unknown, after?: unknown) {
   await writeAudit({ userId: user.id, action, entity, entityId, summary, before, after, moneyRecord: true });
+}
+
+export async function readSpareRepeatSettings(): Promise<{ duplicateDays: number; warningDays: number }> {
+  const row = await prisma.setting.findUnique({ where: { key: SPARES_SETTINGS_KEY } });
+  const raw = row?.value && typeof row.value === "object" ? row.value as { duplicateDays?: unknown; warningDays?: unknown } : {};
+  const duplicateDays = raw.duplicateDays == null ? DEFAULT_SPARE_DUPLICATE_DAYS : spareDuplicateDays(raw.duplicateDays);
+  const warningDays = raw.warningDays == null ? Math.max(DEFAULT_SPARE_WARNING_DAYS, duplicateDays) : spareWarningDays(raw.warningDays, duplicateDays);
+  return { duplicateDays, warningDays };
+}
+
+export async function readSpareDuplicateDays(): Promise<number> {
+  return (await readSpareRepeatSettings()).duplicateDays;
+}
+
+export async function saveSpareDuplicateDays(user: Principal, days: string, warningDaysInput = "") {
+  if (!isAdmin(user) && !isSuperAdmin(user)) throw new OfficeError("Only an admin can change the repeat-issue window", 403);
+  const duplicateDays = spareDuplicateDays(days);
+  if (Math.round(Number(days)) !== duplicateDays) throw new OfficeError("Enter the repeat-issue window in days");
+  const warningRaw = warningDaysInput.trim() || String(DEFAULT_SPARE_WARNING_DAYS);
+  const warningDays = spareWarningDays(warningRaw, duplicateDays);
+  if (Math.round(Number(warningRaw)) !== warningDays) throw new OfficeError("Enter the warning window in days, at least as long as the block window");
+  const value = { duplicateDays, warningDays };
+  await prisma.setting.upsert({
+    where: { key: SPARES_SETTINGS_KEY },
+    create: { key: SPARES_SETTINGS_KEY, value },
+    update: { value },
+  });
+  await writeAudit({ userId: user.id, action: "UPDATE", entity: "Setting", entityId: SPARES_SETTINGS_KEY, module: "ADMIN", summary: `AYG AUTO SPARES repeat windows: block ${duplicateDays} days, warning ${warningDays} days`, after: value });
+  return value;
+}
+
+export async function spareRepeatCheck(user: Principal, plateInput: string, partId: string, truckId = "") {
+  if (!canReceiveSpares(user) && !canApproveSpares(user)) throw new OfficeError("You cannot check a repeat issue", 403);
+  let plate = normalizeSparePlate(plateInput);
+  if (truckId) {
+    const truck = await prisma.truck.findUnique({ where: { id: truckId } });
+    if (truck) plate = normalizeSparePlate(truck.registration);
+  }
+  const part = partId ? await prisma.sparePart.findUnique({ where: { id: partId } }) : null;
+  if (!plate || !part) return { level: null, message: "" };
+  const settings = await readSpareRepeatSettings();
+  const history = await spareIssueHistory();
+  const match = sparePreviousIssue(history, plate, part.id, new Date(), settings.warningDays, part.code);
+  if (!match) return { level: null, message: "" };
+  const level = spareRepeatLevel(spareDaysAgo(match.at), settings.duplicateDays, settings.warningDays);
+  if (level === "block") {
+    return { level, message: spareDuplicateWarning({ days: settings.duplicateDays, plate, partCode: part.code, previousAt: match.at, invoiceNo: match.invoiceNo, jobCardNo: match.jobCardNo }) };
+  }
+  if (level === "warn") {
+    return { level, message: spareSoftRepeatWarning({ plate, previousAt: match.at, invoiceNo: match.invoiceNo, jobCardNo: match.jobCardNo }) };
+  }
+  return { level: null, message: "" };
+}
+
+async function spareIssueHistory(): Promise<SpareIssueHistory[]> {
+  const recent = await prisma.spareIssue.findMany({
+    where: { status: "APPROVED", kind: { in: ["ISSUE", "SALE"] } },
+    include: { lines: { include: { part: true } } },
+    orderBy: { decidedAt: "desc" },
+    take: 500,
+  });
+  return recent.filter((issue) => issue.kind !== "SALE" || issue.invoiceStatus === "INVOICED").flatMap((issue) => issue.lines.map((line) => ({
+    plate: issue.plate,
+    partId: line.partId,
+    partCode: line.part.code,
+    at: issue.invoicedAt || issue.decidedAt || issue.createdAt,
+    status: issue.status,
+    invoiceNo: issue.invoiceNo,
+    jobCardNo: issue.jobCardNo,
+  })));
 }
 
 export async function ensureSparesStore() {
@@ -256,14 +356,20 @@ export async function requestSpareIssue(user: Principal, input: {
   const payMode = kind === "SALE" ? "UNSET" : input.payMode === "CASH" || input.payMode === "MPESA" ? input.payMode : "CREDIT";
   const lines = input.lines.map((line) => ({ partId: line.partId, qty: qty(line.qty) })).filter((line) => line.partId);
   if (!lines.length) throw new OfficeError("Add at least one part");
-  const recent = await prisma.spareIssue.findMany({
-    where: { status: "APPROVED", kind: { in: ["ISSUE", "SALE"] } },
-    include: { lines: true },
-    orderBy: { decidedAt: "desc" },
-    take: 200,
+  const settings = await readSpareRepeatSettings();
+  const days = settings.duplicateDays;
+  const history = await spareIssueHistory();
+  const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true } });
+  const previous = kind === "RETURN" ? [] : lines.flatMap((line) => {
+    const code = parts.find((part) => part.id === line.partId)?.code || "";
+    const match = sparePreviousIssue(history, plate, line.partId, new Date(), settings.warningDays, code);
+    if (!match) return [];
+    const level = spareRepeatLevel(spareDaysAgo(match.at), settings.duplicateDays, settings.warningDays);
+    return level ? [{ ...match, partCode: code, level }] : [];
   });
-  const history = recent.flatMap((issue) => issue.lines.map((line) => ({ plate: issue.plate, partId: line.partId, at: issue.decidedAt || issue.createdAt, status: issue.status })));
-  const duplicateHold = kind !== "RETURN" && lines.some((line) => spareIssueIsDuplicate(history, plate, line.partId));
+  const blocked = previous.filter((row) => row.level === "block");
+  const warned = previous.filter((row) => row.level === "warn");
+  const duplicateHold = blocked.length > 0;
   const issue = await prisma.spareIssue.create({
     data: {
       storeId: store.id,
@@ -278,8 +384,20 @@ export async function requestSpareIssue(user: Principal, input: {
       lines: { create: lines.map((line) => ({ partId: line.partId, qty: line.qty })) },
     },
   });
-  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${duplicateHold ? " · repeat within 7 days" : ""}`);
-  return { issue, duplicateHold };
+  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
+  const warning = blocked[0]
+    ? spareDuplicateWarning({
+        days,
+        plate,
+        partCode: blocked[0].partCode || "",
+        previousAt: blocked[0].at,
+        invoiceNo: blocked[0].invoiceNo,
+        jobCardNo: blocked[0].jobCardNo,
+      })
+    : warned[0]
+      ? spareSoftRepeatWarning({ plate, previousAt: warned[0].at, invoiceNo: warned[0].invoiceNo, jobCardNo: warned[0].jobCardNo })
+      : "";
+  return { issue, duplicateHold, warning, softWarning: !duplicateHold && Boolean(warned[0]), days };
 }
 
 export async function decideSpareIssue(user: Principal, issueId: string, decision: "approve" | "reject", duplicateOk: boolean, note = "") {
@@ -291,7 +409,10 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
     await audit(user, "REJECT", "SpareIssue", issue.id, `Rejected ${issue.kind} for ${issue.plate}`);
     return;
   }
-  if (issue.duplicateHold && !duplicateOk) throw new OfficeError("This part was issued to the same truck within 7 days. A manager must confirm the repeat.");
+  if (issue.duplicateHold && !duplicateOk) {
+    const days = await readSpareDuplicateDays();
+    throw new OfficeError(`This part was issued to the same truck within ${days} days. A Spares manager or admin must confirm the repeat.`);
+  }
   await prisma.$transaction(async (tx) => {
     let total = 0;
     for (const line of issue.lines) {
@@ -311,15 +432,18 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
       const delta = issue.kind === "RETURN" ? -total : total;
       await tx.spareCustomer.update({ where: { id: issue.customerId }, data: { balanceKes: { increment: delta } } });
     }
+    const decidedAt = new Date();
     await tx.spareIssue.update({
       where: { id: issue.id },
       data: {
         status: "APPROVED",
         decidedById: user.id,
-        decidedAt: new Date(),
+        decidedAt,
         duplicateOk: issue.duplicateHold ? true : issue.duplicateOk,
         decisionNote: note.trim() || null,
         invoiceStatus: issue.kind === "SALE" ? "AWAITING_PAYMENT" : issue.invoiceStatus,
+        invoicedAt: issue.kind === "SALE" ? issue.invoicedAt : decidedAt,
+        dueDate: issue.kind !== "SALE" && issue.payMode === "CREDIT" && !issue.dueDate ? new Date(`${addDays(nairobiToday(decidedAt), 7)}T12:00:00.000Z`) : issue.dueDate,
       },
     });
     await writeAudit({ userId: user.id, action: "APPROVE", entity: "SpareIssue", entityId: issue.id, summary: `Approved ${issue.kind} for ${issue.plate}`, moneyRecord: true }, tx);
@@ -428,6 +552,7 @@ export async function listSaleInvoices(user: Principal) {
     take: 40,
   });
   const today = nairobiToday();
+  const notes = await spareRepeatNotes(rows.map((row) => row.id));
   return rows.map((row) => {
     const totalKes = issueTotal(row.lines);
     return {
@@ -440,15 +565,40 @@ export async function listSaleInvoices(user: Principal) {
       totalKes,
       dueDate: row.dueDate,
       overdue: spareInvoiceOverdue({ payMode: row.payMode, invoiceStatus: row.invoiceStatus, dueDate: row.dueDate, paidKes: row.paidKes, totalKes }, today),
+      repeatNote: notes.get(row.id) || "",
     };
   });
+}
+
+async function spareRepeatNotes(issueIds: string[]): Promise<Map<string, string>> {
+  const notes = new Map<string, string>();
+  if (!issueIds.length) return notes;
+  const settings = await readSpareRepeatSettings();
+  const history = await spareIssueHistory();
+  const issues = await prisma.spareIssue.findMany({ where: { id: { in: issueIds } }, include: { lines: { include: { part: true } } } });
+  for (const issue of issues) {
+    const earlier = history.filter((row) => {
+      const at = row.at instanceof Date ? row.at : new Date(row.at);
+      const sold = issue.invoicedAt || issue.decidedAt || issue.createdAt;
+      return at.getTime() < sold.getTime();
+    });
+    for (const line of issue.lines) {
+      const match = sparePreviousIssue(earlier, issue.plate, line.partId, issue.createdAt, settings.warningDays, line.part.code);
+      if (!match) continue;
+      const level = spareRepeatLevel(spareDaysAgo(match.at, issue.createdAt), settings.duplicateDays, settings.warningDays);
+      if (level === "warn") notes.set(issue.id, spareSoftRepeatWarning({ plate: issue.plate, previousAt: match.at, invoiceNo: match.invoiceNo, jobCardNo: match.jobCardNo, now: issue.createdAt }));
+      if (level === "block") notes.set(issue.id, spareDuplicateWarning({ days: settings.duplicateDays, plate: issue.plate, partCode: line.part.code, previousAt: match.at, invoiceNo: match.invoiceNo, jobCardNo: match.jobCardNo }));
+    }
+  }
+  return notes;
 }
 
 export async function saleInvoiceDraft(user: Principal, id: string) {
   if (!canReceiveSpares(user) && !canApproveSpares(user)) throw new OfficeError("You cannot open this sale", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id }, include: { customer: true, lines: { include: { part: true } } } });
   if (!issue || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("This sale is not approved yet", 404);
-  return issue;
+  const notes = await spareRepeatNotes([issue.id]);
+  return { ...issue, repeatNote: notes.get(issue.id) || "" };
 }
 
 export async function chooseSalePayment(user: Principal, input: { issueId: string; payMode: string; mpesaCode?: string; creditTerm?: string; customDate?: string }) {
@@ -481,17 +631,20 @@ export async function chooseSalePayment(user: Principal, input: { issueId: strin
     return { creditPending: true };
   }
   const invoiceNo = `AYG-${nairobiToday().replace(/-/g, "")}-${issue.id.slice(-4).toUpperCase()}`;
-  await prisma.spareIssue.update({
-    where: { id: issue.id },
-    data: {
-      payMode,
-      invoiceStatus: "INVOICED",
-      invoiceNo,
-      mpesaCode: payMode === "MPESA" ? (input.mpesaCode || "").trim() || null : null,
-      paidKes: total,
-      invoicedAt: new Date(),
-      invoicedById: user.id,
-    },
+  await prisma.$transaction(async (tx) => {
+    await stampSaleCost(tx, issue.id);
+    await tx.spareIssue.update({
+      where: { id: issue.id },
+      data: {
+        payMode,
+        invoiceStatus: "INVOICED",
+        invoiceNo,
+        mpesaCode: payMode === "MPESA" ? (input.mpesaCode || "").trim() || null : null,
+        paidKes: total,
+        invoicedAt: new Date(),
+        invoicedById: user.id,
+      },
+    });
   });
   await audit(user, "UPDATE", "SpareIssue", issue.id, `Invoice ${invoiceNo} ${payMode} for ${issue.plate}`);
   return { creditPending: false };
@@ -519,6 +672,7 @@ export async function decideSaleCredit(user: Principal, issueId: string, decisio
   const total = issueTotal(issue.lines);
   const invoiceNo = issue.invoiceNo || `AYG-${nairobiToday().replace(/-/g, "")}-${issue.id.slice(-4).toUpperCase()}`;
   await prisma.$transaction(async (tx) => {
+    await stampSaleCost(tx, issue.id);
     await tx.spareCustomer.update({ where: { id: issue.customerId }, data: { balanceKes: { increment: total } } });
     await tx.spareIssue.update({
       where: { id: issue.id },
@@ -667,9 +821,8 @@ export async function sparesReports(user: Principal) {
   const store = await ensureSparesStore();
   const stock = await prisma.sparePart.findMany({ include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } });
   const stockValue = stock.reduce((sum, part) => sum + (part.stock[0]?.qty ?? 0) * part.costKes, 0);
-  const month = new Date();
-  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-  const monthIssues = issues.filter((issue) => (issue.decidedAt || issue.createdAt) >= monthStart);
+  const monthStart = `${nairobiToday().slice(0, 7)}-01`;
+  const monthIssues = issues.filter((issue) => spareDateInRange(spareSoldAt(issue), monthStart, nairobiToday()));
   const profitByPart = new Map<string, { code: string; name: string; profitKes: number }>();
   for (const issue of monthIssues) {
     const sign = issue.kind === "RETURN" ? -1 : 1;
@@ -753,19 +906,36 @@ export async function spareStatement(user: Principal, customerId: string) {
 export async function listSpareApprovals(user: Principal) {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve", 403);
   const seeCost = canSeeSpareCost(user);
+  const settings = await readSpareRepeatSettings();
+  const days = settings.duplicateDays;
+  const history = await spareIssueHistory();
   const [issues, counts] = await Promise.all([
     prisma.spareIssue.findMany({ where: { status: "PENDING" }, include: { customer: true, lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
     prisma.spareStockCount.findMany({ where: { status: "PENDING" }, include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
-    issues: issues.map((issue) => ({
+    duplicateDays: days,
+    warningDays: settings.warningDays,
+    issues: issues.map((issue) => {
+      const previous = issue.lines.flatMap((line) => {
+        const match = sparePreviousIssue(history, issue.plate, line.partId, new Date(), settings.warningDays, line.part.code);
+        if (!match) return [];
+        const level = spareRepeatLevel(spareDaysAgo(match.at), settings.duplicateDays, settings.warningDays);
+        return level ? [{ partCode: line.part.code, at: match.at, invoiceNo: match.invoiceNo || null, jobCardNo: match.jobCardNo || null, level }] : [];
+      });
+      const blocked = previous.find((row) => row.level === "block");
+      const warned = previous.find((row) => row.level === "warn");
+      return {
       id: issue.id,
       kind: issue.kind,
       plate: issue.plate,
       customer: issue.customer.name,
       jobCardNo: issue.jobCardNo,
       payMode: issue.payMode,
-      duplicateHold: issue.duplicateHold,
+      duplicateHold: issue.duplicateHold || Boolean(blocked),
+      duplicateWarning: blocked ? spareDuplicateWarning({ days, plate: issue.plate, partCode: blocked.partCode, previousAt: blocked.at, invoiceNo: blocked.invoiceNo, jobCardNo: blocked.jobCardNo }) : "",
+      softWarning: !blocked && warned ? spareSoftRepeatWarning({ plate: issue.plate, previousAt: warned.at, invoiceNo: warned.invoiceNo, jobCardNo: warned.jobCardNo }) : "",
+      previous,
       lines: issue.lines.map((line) => ({
         code: line.part.code,
         name: line.part.name,
@@ -773,7 +943,8 @@ export async function listSpareApprovals(user: Principal) {
         sellPriceKes: line.part.sellPriceKes,
         ...(seeCost ? { costKes: line.part.costKes } : {}),
       })),
-    })),
+    };
+    }),
     counts: counts.map((count) => ({
       id: count.id,
       lines: count.lines.map((line) => ({ code: line.part.code, name: line.part.name, systemQty: line.systemQty, countedQty: line.countedQty, gap: line.countedQty - line.systemQty })),
@@ -825,3 +996,277 @@ export async function spareIssueReceipt(user: Principal, id: string) {
   if (issue.kind === "SALE" && issue.invoiceStatus !== "INVOICED") throw new OfficeError("Generate the invoice after payment or credit approval", 404);
   return issue;
 }
+
+type SummaryLine = { partId: string; qty: number; unitCostKes: number; unitPriceKes: number; part: { code: string; name: string } };
+type SummaryIssue = {
+  kind: string;
+  status: string;
+  payMode: string;
+  invoiceStatus: string;
+  invoicedAt: Date | null;
+  decidedAt: Date | null;
+  dueDate: Date | null;
+  paidKes: number;
+  invoiceNo: string | null;
+  plate: string;
+  customer: { name: string };
+  lines: SummaryLine[];
+};
+
+function lineSales(lines: { qty: number; unitPriceKes: number }[]): number {
+  return lines.reduce((sum, line) => sum + line.qty * line.unitPriceKes, 0);
+}
+
+function lineCost(lines: { qty: number; unitCostKes: number }[]): number {
+  return lines.reduce((sum, line) => sum + line.qty * line.unitCostKes, 0);
+}
+
+function emptyMonth(month: string) {
+  return { month, salesKes: 0, costKes: 0, profitKes: 0, purchasesKes: 0, cashKes: 0, mpesaKes: 0, creditKes: 0 };
+}
+
+export async function sparesSummary(user: Principal, query: { period?: string; from?: string; to?: string } = {}) {
+  if (!canSeeSparesSummary(user)) throw new OfficeError("The Summary dashboard is not on your account", 403);
+  const today = nairobiToday();
+  const period = sparePeriodRange({ ...query, today });
+  const seeCost = canSeeSpareSummaryCost(user);
+  const seeStockValue = canSeeSpareStockValue(user);
+  const seeProfit = canSeeSpareProfit(user);
+  const seePurchases = seeCost;
+  const store = await ensureSparesStore();
+  const [issues, receipts, parts, counts] = await Promise.all([
+    prisma.spareIssue.findMany({
+      where: { status: "APPROVED" },
+      include: { lines: { include: { part: true } }, customer: true },
+    }),
+    prisma.spareReceipt.findMany({ include: { lines: true, order: { include: { supplier: true } } } }),
+    prisma.sparePart.findMany({ where: { active: true }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
+    prisma.spareStockCount.findMany({ where: { status: "APPROVED" }, include: { lines: true } }),
+  ]);
+
+  const months = spareLastTwelveMonths(today).map(emptyMonth);
+  const monthMap = new Map(months.map((row) => [row.month, row]));
+  const pay = { cashKes: 0, mpesaKes: 0, creditKes: 0 };
+  const partsSales = new Map<string, { code: string; name: string; qty: number; salesKes: number; profitKes: number }>();
+  let salesKes = 0;
+  let costKes = 0;
+
+  const soldIssues = issues as SummaryIssue[];
+  for (const issue of soldIssues) {
+    const soldAt = spareSoldAt(issue);
+    if (!soldAt) continue;
+    const sign = issue.kind === "RETURN" ? -1 : 1;
+    const sale = sign * lineSales(issue.lines);
+    const cost = sign * lineCost(issue.lines);
+    const month = spareMonthKey(soldAt);
+    const bucket = month ? monthMap.get(month) : undefined;
+    if (bucket) {
+      bucket.salesKes += sale;
+      bucket.costKes += cost;
+      bucket.profitKes += sale - cost;
+      if (issue.kind !== "RETURN") {
+        if (issue.payMode === "CASH") bucket.cashKes += sale;
+        else if (issue.payMode === "MPESA") bucket.mpesaKes += sale;
+        else bucket.creditKes += sale;
+      }
+    }
+    if (!spareDateInRange(soldAt, period.from, period.to)) continue;
+    salesKes += sale;
+    costKes += cost;
+    if (issue.kind !== "RETURN") {
+      if (issue.payMode === "CASH") pay.cashKes += sale;
+      else if (issue.payMode === "MPESA") pay.mpesaKes += sale;
+      else pay.creditKes += sale;
+    }
+    for (const line of issue.lines) {
+      const row = partsSales.get(line.partId) || { code: line.part.code, name: line.part.name, qty: 0, salesKes: 0, profitKes: 0 };
+      row.qty += sign * line.qty;
+      row.salesKes += sign * line.qty * line.unitPriceKes;
+      row.profitKes += sign * line.qty * (line.unitPriceKes - line.unitCostKes);
+      partsSales.set(line.partId, row);
+    }
+  }
+
+  let purchasesKes = 0;
+  const purchaseRows: { receivedAt: Date; supplier: string; invoiceNumber: string; amountKes: number }[] = [];
+  for (const receipt of receipts) {
+    const amount = receipt.lines.reduce((sum, line) => sum + line.qty * line.unitCostKes, 0);
+    const month = spareMonthKey(receipt.receivedAt);
+    const bucket = month ? monthMap.get(month) : undefined;
+    if (bucket) bucket.purchasesKes += amount;
+    if (!spareDateInRange(receipt.receivedAt, period.from, period.to)) continue;
+    purchasesKes += amount;
+    purchaseRows.push({ receivedAt: receipt.receivedAt, supplier: receipt.order.supplier.name, invoiceNumber: receipt.invoiceNumber, amountKes: amount });
+  }
+
+  const lastSold = new Map<string, string>();
+  for (const issue of soldIssues) {
+    const soldAt = spareSoldAt(issue);
+    if (!soldAt || issue.kind === "RETURN") continue;
+    const day = nairobiToday(soldAt);
+    for (const line of issue.lines) {
+      const prev = lastSold.get(line.partId);
+      if (!prev || day > prev) lastSold.set(line.partId, day);
+    }
+  }
+
+  const stockAtEnd = parts.map((part) => {
+    let qtyOnHand = part.stock[0]?.qty ?? 0;
+    const later: { at: Date; apply: () => void }[] = [];
+    for (const receipt of receipts) {
+      if (nairobiToday(receipt.receivedAt) <= period.to) continue;
+      const lineQty = receipt.lines.filter((line) => line.partId === part.id).reduce((sum, line) => sum + line.qty, 0);
+      if (lineQty) later.push({ at: receipt.receivedAt, apply: () => { qtyOnHand -= lineQty; } });
+    }
+    for (const issue of soldIssues) {
+      if (!issue.decidedAt || nairobiToday(issue.decidedAt) <= period.to) continue;
+      const lineQty = issue.lines.filter((line) => line.partId === part.id).reduce((sum, line) => sum + line.qty, 0);
+      if (!lineQty) continue;
+      later.push({
+        at: issue.decidedAt,
+        apply: () => { qtyOnHand += issue.kind === "RETURN" ? -lineQty : lineQty; },
+      });
+    }
+    for (const count of counts) {
+      if (!count.decidedAt || nairobiToday(count.decidedAt) <= period.to) continue;
+      const line = count.lines.find((item) => item.partId === part.id);
+      if (!line) continue;
+      later.push({ at: count.decidedAt, apply: () => { qtyOnHand = line.systemQty; } });
+    }
+    later.sort((a, b) => b.at.getTime() - a.at.getTime());
+    for (const event of later) event.apply();
+    const receiptsToEnd = receipts
+      .filter((receipt) => nairobiToday(receipt.receivedAt) <= period.to)
+      .flatMap((receipt) => receipt.lines.filter((line) => line.partId === part.id).map((line) => ({ qty: line.qty, unitCostKes: line.unitCostKes })));
+    let histQty = 0;
+    let histCost = part.costKes;
+    for (const line of receiptsToEnd) {
+      histCost = histQty + line.qty <= 0 ? line.unitCostKes : Math.round((histQty * histCost + line.qty * line.unitCostKes) / (histQty + line.qty));
+      histQty += line.qty;
+    }
+    const unitCost = receiptsToEnd.length ? histCost : part.costKes;
+    return { code: part.code, name: part.name, qty: Math.max(0, qtyOnHand), unitCostKes: unitCost, valueKes: Math.max(0, qtyOnHand) * unitCost };
+  });
+  const stockValueKes = stockAtEnd.reduce((sum, row) => sum + row.valueKes, 0);
+
+  const aging = { notDue: 0, d1to7: 0, d8to30: 0, d30plus: 0 };
+  const agingRows: { invoiceNo: string; customer: string; dueDate: string; balanceKes: number; bucket: string }[] = [];
+  for (const issue of soldIssues) {
+    if (issue.payMode !== "CREDIT" || issue.kind === "RETURN") continue;
+    if (issue.kind === "SALE" && issue.invoiceStatus !== "INVOICED") continue;
+    const total = lineSales(issue.lines);
+    const balance = total - issue.paidKes;
+    if (balance <= 0) continue;
+    const due = issue.dueDate ? issue.dueDate.toISOString().slice(0, 10) : nairobiToday(spareSoldAt(issue) || new Date());
+    const bucket = spareCreditAgingBucket(due, today);
+    aging[bucket] += balance;
+    agingRows.push({ invoiceNo: issue.invoiceNo || issue.plate, customer: issue.customer.name, dueDate: due, balanceKes: balance, bucket });
+  }
+
+  const slowMoving = parts.flatMap((part) => {
+    const qtyOnHand = part.stock[0]?.qty ?? 0;
+    const sold = lastSold.get(part.id) || null;
+    if (!spareIsSlowMoving(sold, today, qtyOnHand)) return [];
+    return [{ code: part.code, name: part.name, qty: qtyOnHand, lastSold: sold, ...(seeCost ? { costKes: part.costKes } : {}) }];
+  });
+
+  const topBySales = [...partsSales.values()].sort((a, b) => b.salesKes - a.salesKes).slice(0, 10);
+  const topByQty = [...partsSales.values()].sort((a, b) => b.qty - a.qty || b.salesKes - a.salesKes).slice(0, 10);
+  const profitKes = salesKes - costKes;
+
+  return {
+    period,
+    seeCost,
+    seeStockValue,
+    seeProfit,
+    seePurchases,
+    salesKes,
+    ...(seeCost ? { costKes, purchasesKes } : {}),
+    ...(seeProfit ? { profitKes, marginPct: spareMarginPct(salesKes, profitKes) } : {}),
+    ...(seeStockValue ? { stockValueKes } : {}),
+    payments: pay,
+    months: months.map((row) => ({
+      month: row.month,
+      salesKes: row.salesKes,
+      ...(seeCost ? { costKes: row.costKes, purchasesKes: row.purchasesKes } : {}),
+      ...(seeProfit ? { profitKes: row.profitKes, marginPct: spareMarginPct(row.salesKes, row.profitKes) } : {}),
+      cashKes: row.cashKes,
+      mpesaKes: row.mpesaKes,
+      creditKes: row.creditKes,
+    })),
+    purchases: seePurchases ? purchaseRows : [],
+    aging,
+    agingRows,
+    slowMoving,
+    topBySales: topBySales.map((row) => ({
+      code: row.code,
+      name: row.name,
+      qty: row.qty,
+      salesKes: row.salesKes,
+      ...(seeProfit ? { profitKes: row.profitKes } : {}),
+    })),
+    topByQty: topByQty.map((row) => ({
+      code: row.code,
+      name: row.name,
+      qty: row.qty,
+      salesKes: row.salesKes,
+    })),
+    topByProfit: seeProfit ? [...partsSales.values()].sort((a, b) => b.profitKes - a.profitKes).slice(0, 10) : [],
+  };
+}
+
+export type SparesSummary = Awaited<ReturnType<typeof sparesSummary>>;
+
+export async function spareFrequentRepeats(user: Principal, query: { from?: string; to?: string } = {}) {
+  if (!canSeeSparesSummary(user)) throw new OfficeError("Frequent repeats is not on your account", 403);
+  const settings = await readSpareRepeatSettings();
+  const today = nairobiToday();
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(query.to || "") ? String(query.to) : today;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(query.from || "") ? String(query.from) : addDays(to, -(settings.warningDays - 1));
+  const start = from <= to ? from : to;
+  const end = from <= to ? to : from;
+  const issues = await prisma.spareIssue.findMany({
+    where: { status: "APPROVED", kind: { in: ["ISSUE", "SALE"] } },
+    include: { lines: { include: { part: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const groups = new Map<string, { plate: string; code: string; name: string; dates: string[]; invoices: string[]; jobs: string[] }>();
+  for (const issue of issues) {
+    const sold = issue.invoicedAt || issue.decidedAt || issue.createdAt;
+    const day = nairobiToday(sold);
+    if (day < start || day > end) continue;
+    if (issue.kind === "SALE" && issue.invoiceStatus !== "INVOICED") continue;
+    for (const line of issue.lines) {
+      const key = `${issue.plate}|${line.part.code}`;
+      const row = groups.get(key) || { plate: issue.plate, code: line.part.code, name: line.part.name, dates: [], invoices: [], jobs: [] };
+      row.dates.push(day);
+      row.invoices.push(issue.invoiceNo || "—");
+      row.jobs.push(issue.jobCardNo || "—");
+      groups.set(key, row);
+    }
+  }
+  const rows = [...groups.values()].flatMap((row) => {
+    if (row.dates.length < 2) return [];
+    const order = row.dates.map((day, index) => ({ day, invoice: row.invoices[index], job: row.jobs[index] })).sort((a, b) => a.day.localeCompare(b.day));
+    let shortest = Number.POSITIVE_INFINITY;
+    for (let i = 1; i < order.length; i += 1) {
+      const gap = Math.round((Date.parse(`${order[i].day}T00:00:00.000Z`) - Date.parse(`${order[i - 1].day}T00:00:00.000Z`)) / 86_400_000);
+      shortest = Math.min(shortest, Math.max(0, gap));
+    }
+    const last = order[order.length - 1];
+    return [{
+      plate: row.plate,
+      code: row.code,
+      name: row.name,
+      count: row.dates.length,
+      shortestDays: Number.isFinite(shortest) ? shortest : 0,
+      lastDate: last.day,
+      invoiceNo: last.invoice,
+      jobCardNo: last.job,
+    }];
+  }).sort((a, b) => b.count - a.count || a.shortestDays - b.shortestDays || a.plate.localeCompare(b.plate));
+  return { from: start, to: end, warningDays: settings.warningDays, rows };
+}
+
+export type SpareFrequentRepeats = Awaited<ReturnType<typeof spareFrequentRepeats>>;
+

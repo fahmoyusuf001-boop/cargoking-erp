@@ -1968,6 +1968,7 @@ model SpareIssue {
 
   @@index([plate, createdAt])
   @@index([status, createdAt])
+  @@index([invoicedAt])
 }
 
 model SpareIssueLine {

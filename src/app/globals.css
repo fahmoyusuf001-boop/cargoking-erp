@@ -265,6 +265,14 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spares-pay { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
 .spares-pay input { width: 22px; height: 22px; }
 .spares-overdue { color: #b42318; background: #fdecec; border-radius: 10px; padding: 8px 10px; font-weight: 700; }
+.spares-repeat-warn { color: #8a5a00; background: #fff4d6; border-radius: 10px; padding: 8px 10px; font-weight: 700; }
+.spares-period, .spares-export { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.spares-top-parts h2 { font-size: 22px; }
+.spares-top-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 769px) {
+  .spares-top-grid { grid-template-columns: 1fr 1fr; }
+}
+.spares-period .btn, .spares-export .btn { min-height: 44px; }
 .spares-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .spares-big { min-height: 52px; justify-content: center; font-size: 18px; width: 100%; }
 .spares-form { display: flex; flex-direction: column; gap: 12px; }

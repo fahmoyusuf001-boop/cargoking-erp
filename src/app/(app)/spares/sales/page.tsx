@@ -28,6 +28,7 @@ export default async function SparesSalesPage({ searchParams }: { searchParams: 
         <article key={sale.id} className={`section ${sale.overdue ? "spares-overdue" : ""}`}>
           <h2>{sale.plate} · {sale.customer}</h2>
           <p>{sale.invoiceStatus === "AWAITING_PAYMENT" ? "Approved — choose payment and generate the invoice" : sale.invoiceStatus === "CREDIT_PENDING" ? "Credit waiting for manager approval" : `${sale.invoiceNo || "Invoice"} · ${sale.payMode}`} · KES {sale.totalKes.toLocaleString("en-KE")}</p>
+          {sale.repeatNote ? <p className="spares-repeat-warn">{sale.repeatNote}</p> : null}
           {sale.invoiceStatus === "AWAITING_PAYMENT" && canReceiveSpares(user) ? <Link className="btn spares-big" href={`/spares/sales/${sale.id}`}>Choose payment</Link> : null}
           {sale.invoiceStatus === "INVOICED" ? <Link className="btn secondary" href={`/spares/sales/${sale.id}`}>Open invoice</Link> : null}
         </article>

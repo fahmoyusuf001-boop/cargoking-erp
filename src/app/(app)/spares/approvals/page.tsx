@@ -19,7 +19,8 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
         <article key={issue.id} className="section">
           <h2>{issue.kind} · {issue.plate}</h2>
           <p>{issue.customer} · {issue.payMode}{issue.jobCardNo ? ` · Job ${issue.jobCardNo}` : ""}</p>
-          {issue.duplicateHold ? <p className="flash bad">Same part to this truck within 7 days. Tick manager OK to approve.</p> : null}
+          {issue.duplicateHold ? <p className="flash bad">{issue.duplicateWarning || `Same part to this truck within ${board.duplicateDays} days.`} Tick manager OK to approve.</p> : null}
+          {!issue.duplicateHold && issue.softWarning ? <p className="spares-repeat-warn">{issue.softWarning}</p> : null}
           <ul>
             {issue.lines.map((line) => (
               <li key={`${issue.id}-${line.code}`}>{line.code} · {line.name} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}</li>

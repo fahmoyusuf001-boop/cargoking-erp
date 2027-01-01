@@ -390,6 +390,19 @@ export function canUseSparesAccounts(user: Principal | null | undefined): boolea
   return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
 }
 
+/** Summary dashboard. Clerks cannot open it. Managers see sales. Admins also see cost and stock value. */
+export function canSeeSparesSummary(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSparesClerk(user) && !isSparesManager(user) && !canUseSparesAccounts(user)) return false;
+  return isSparesManager(user) || canUseSparesAccounts(user);
+}
+
+/** Dashboard cost and purchases. Managers see sales only. */
+export function canSeeSpareSummaryCost(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
+}
+
 /** Spares clerk or manager with no other office module. */
 export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; email?: string | null } | null | undefined): boolean {
   if (!user) return false;

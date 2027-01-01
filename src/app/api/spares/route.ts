@@ -14,6 +14,7 @@ import {
   receiveSpareOrder,
   recordSparePayment,
   requestSpareIssue,
+  saveSpareDuplicateDays,
   saveSparePart,
   setSparesManager,
   submitSpareCount,
@@ -86,7 +87,12 @@ export async function POST(req: Request) {
         payMode: String(form.get("payMode") || "CREDIT"),
         lines: partIds.map((partId, index) => ({ partId, qty: String(form.getAll("qty")[index] || "") })),
       });
-      return respond(req, 200, result.duplicateHold ? "Request saved. The same part went to this truck within 7 days, so a manager must confirm it." : "Request sent for approval", dest);
+      const message = result.duplicateHold || result.softWarning ? result.warning : "Request sent for approval";
+      return respond(req, 200, message, dest);
+    }
+    if (action === "duplicate-days") {
+      const saved = await saveSpareDuplicateDays(user, String(form.get("duplicateDays") || ""), String(form.get("warningDays") || ""));
+      return respond(req, 200, `Repeat windows saved: block ${saved.duplicateDays} days, warning ${saved.warningDays} days`, dest);
     }
     if (action === "decide-issue") {
       await decideSpareIssue(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("duplicateOk") || "") === "1", String(form.get("note") || ""));

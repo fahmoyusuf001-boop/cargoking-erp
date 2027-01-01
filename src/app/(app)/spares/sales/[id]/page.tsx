@@ -22,6 +22,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
       <section className="section">
         <h2>{sale.customer.name} · {sale.plate}</h2>
         <p>Job {sale.jobCardNo || "—"} · KES {total.toLocaleString("en-KE")}</p>
+        {sale.repeatNote ? <p className="spares-repeat-warn">{sale.repeatNote}</p> : null}
         <ul>
           {sale.lines.map((line) => <li key={line.id}>{line.part.code} · {line.part.name} · {line.qty}</li>)}
         </ul>

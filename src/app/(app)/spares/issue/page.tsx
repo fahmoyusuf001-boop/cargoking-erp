@@ -3,6 +3,7 @@ import { canReceiveSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { spareLookups } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { SpareRepeatWatch } from "@/components/spare-repeat-watch";
 
 export default async function SparesIssuePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -14,7 +15,8 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
     <>
       <SparesNav user={user} title="Issue / Sale request" />
       <SparesFlash ok={query.ok} error={query.error} />
-      <form className="section spares-form" action="/api/spares" method="post">
+      <form className="section spares-form" action="/api/spares" method="post" data-spare-issue="">
+        <SpareRepeatWatch />
         <input type="hidden" name="action" value="issue" />
         <input type="hidden" name="back" value="/spares/issue" />
         <label className="field">Customer
@@ -42,7 +44,7 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
             <option value="RETURN">Return</option>
           </select>
         </label>
-        <p className="muted">A sale is approved first. The clerk then chooses CASH, MPESA, or CREDIT on the invoice.</p>
+        <p className="muted">A sale is approved first. The clerk then chooses CASH, MPESA, or CREDIT on the invoice. The same part to the same truck inside the repeat window is held for a Spares manager or admin.</p>
         <label className="field">Payment for an issue or return
           <select name="payMode" defaultValue="CREDIT">
             <option value="CREDIT">Credit — stays on the customer balance</option>
