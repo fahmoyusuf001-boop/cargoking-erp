@@ -30,6 +30,8 @@ import {
   ownFleetStageLabel,
   parseOwnFleetSettings,
   normalizeDestinationRules,
+  alertEmailIssue,
+  normalizeAlertEmail,
   sortOwnFleetMatches,
   weightFitsOwnFleetRule,
   type OwnFleetMatchRow,
@@ -120,6 +122,29 @@ export async function setOwnFleetAllocator(actor: Principal, userId: string, ena
     summary: `${enabled ? "Granted" : "Removed"} Own-fleet allocator for ${target.email}. By ${actor.name}.`,
     before: { ownFleetAllocator: target.ownFleetAllocator },
     after: { ownFleetAllocator: enabled },
+  });
+}
+
+export async function setOwnFleetAlertEmail(actor: Principal, userId: string, alertEmail: string) {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can set an extra alert email", 403);
+  const target = await prisma.user.findUnique({ where: { id: userId } });
+  if (!target) throw new OfficeError("Account not found", 404);
+  const issue = alertEmailIssue(alertEmail);
+  if (issue) throw new OfficeError(issue);
+  const next = normalizeAlertEmail(alertEmail);
+  if ((target.alertEmail || null) === next) return;
+  await prisma.user.update({ where: { id: userId }, data: { alertEmail: next } });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "User",
+    entityId: userId,
+    module: "ADMIN",
+    summary: next
+      ? `Set extra alert email for ${target.email} to ${next}. By ${actor.name}.`
+      : `Cleared extra alert email for ${target.email}. By ${actor.name}.`,
+    before: { alertEmail: target.alertEmail },
+    after: { alertEmail: next },
   });
 }
 
@@ -265,7 +290,7 @@ export async function releaseOwnFleetLoad(actor: Principal, containerId: string)
 async function flaggedRecipients(): Promise<string[]> {
   const users = await prisma.user.findMany({
     where: { ownFleetAllocator: true, active: true, deletedAt: null },
-    select: { email: true, ownFleetAllocator: true, active: true, deletedAt: true },
+    select: { email: true, alertEmail: true, ownFleetAllocator: true, active: true, deletedAt: true },
   });
   return ownFleetMailRecipients(users);
 }

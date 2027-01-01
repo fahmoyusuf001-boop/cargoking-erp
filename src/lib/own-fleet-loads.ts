@@ -238,19 +238,48 @@ export function ownFleetDigestDue(now: Date, lastDayKey: string | null | undefin
   return Boolean(today) && lastDayKey !== today;
 }
 
-export function ownFleetMailRecipients(users: { email?: string | null; ownFleetAllocator?: boolean | null; active?: boolean | null; deletedAt?: Date | string | null }[]): string[] {
+export function alertEmailIssue(value: string | null | undefined): string | null {
+  const email = (value || "").trim();
+  if (!email) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.includes(",")) return "Enter a valid extra alert email";
+  return null;
+}
+
+export function normalizeAlertEmail(value: string | null | undefined): string | null {
+  const email = (value || "").trim();
+  if (!email) return null;
+  if (alertEmailIssue(email)) return null;
+  return email;
+}
+
+/** Login email plus the extra alert email when set. Identical addresses are sent once. */
+export function ownFleetRecipientEmails(user: { email?: string | null; alertEmail?: string | null }): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [user.email, user.alertEmail]) {
+    const email = (raw || "").trim();
+    if (!email.includes("@")) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(email);
+  }
+  return out;
+}
+
+export function ownFleetMailRecipients(users: { email?: string | null; alertEmail?: string | null; ownFleetAllocator?: boolean | null; active?: boolean | null; deletedAt?: Date | string | null }[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const user of users) {
     if (!user.ownFleetAllocator) continue;
     if (user.active === false) continue;
     if (user.deletedAt) continue;
-    const email = (user.email || "").trim();
-    if (!email.includes("@")) continue;
-    const key = email.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(email);
+    for (const email of ownFleetRecipientEmails(user)) {
+      const key = email.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(email);
+    }
   }
   return out;
 }

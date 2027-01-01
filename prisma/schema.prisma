@@ -131,6 +131,7 @@ model User {
   entryAlertSeenAt   DateTime?
   updatesEditor      Boolean        @default(false)
   ownFleetAllocator  Boolean        @default(false)
+  alertEmail         String?
   signupRejectReason String?
   deletedAt          DateTime?
   createdAt          DateTime       @default(now())

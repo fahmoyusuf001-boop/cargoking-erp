@@ -132,6 +132,16 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <button className="btn secondary tiny" type="submit">{person.ownFleetAllocator ? "Remove Own-fleet allocator" : "Make Own-fleet allocator"}</button>
                     </form>
                   ) : null}
+                  {person.active && person.ownFleetAllocator ? (
+                    <form className="own-fleet-alert-email" action="/api/admin/own-fleet" method="post">
+                      <input type="hidden" name="action" value="alert-email" />
+                      <input type="hidden" name="userId" value={person.id} />
+                      <label className="field">Extra alert email
+                        <input name="alertEmail" type="email" defaultValue={person.alertEmail || ""} placeholder="Optional extra inbox" />
+                      </label>
+                      <button className="btn secondary tiny" type="submit">Save extra alert email</button>
+                    </form>
+                  ) : null}
                   {isOwnerEmail(person.email) || !superAdmin ? null : (
                     <>
                       {isWaitingSignup(person) ? (

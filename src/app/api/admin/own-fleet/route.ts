@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { isAdmin } from "@/lib/permissions";
 import { OfficeError } from "@/server/office-store";
-import { saveOwnFleetSettings, setOwnFleetAllocator } from "@/server/own-fleet-loads";
+import { saveOwnFleetSettings, setOwnFleetAlertEmail, setOwnFleetAllocator } from "@/server/own-fleet-loads";
 
 function destinationRulesFromForm(form: FormData) {
   const names = form.getAll("destName").map((value) => String(value));
@@ -23,6 +23,10 @@ export async function POST(req: Request) {
     if (action === "allocator") {
       await setOwnFleetAllocator(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
       return respond(req, 200, "Own-fleet allocator updated", "/admin");
+    }
+    if (action === "alert-email") {
+      await setOwnFleetAlertEmail(user, String(form.get("userId") || ""), String(form.get("alertEmail") || ""));
+      return respond(req, 200, "Extra alert email saved", "/admin");
     }
     if (action === "settings") {
       const extra = String(form.get("newDestination") || "").trim();

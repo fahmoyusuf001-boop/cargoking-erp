@@ -11,7 +11,9 @@ import {
   ownFleetDigestDue,
   ownFleetDigestMail,
   ownFleetEntryPendingMail,
+  alertEmailIssue,
   ownFleetMailRecipients,
+  ownFleetRecipientEmails,
   ownFleetNoticeStage,
   ownFleetReadyMail,
   ownFleetStageLabel,
@@ -133,6 +135,19 @@ describe("own-fleet stages, sort and mail dedupe", () => {
       { email: "admin@cargokingexp.co.ke", ownFleetAllocator: false, active: true },
       { email: "", ownFleetAllocator: true, active: true },
     ])).toEqual(["reene@cargokingexp.co.ke"]);
+    expect(ownFleetRecipientEmails({ email: "reene@cargokingexp.co.ke" })).toEqual(["reene@cargokingexp.co.ke"]);
+    expect(ownFleetRecipientEmails({ email: "reene@cargokingexp.co.ke", alertEmail: "fleet.alerts@cargokingexp.co.ke" })).toEqual([
+      "reene@cargokingexp.co.ke",
+      "fleet.alerts@cargokingexp.co.ke",
+    ]);
+    expect(ownFleetRecipientEmails({ email: "reene@cargokingexp.co.ke", alertEmail: "Reene@Cargokingexp.co.ke" })).toEqual(["reene@cargokingexp.co.ke"]);
+    expect(ownFleetMailRecipients([
+      { email: "reene@cargokingexp.co.ke", alertEmail: "fleet.alerts@cargokingexp.co.ke", ownFleetAllocator: true, active: true },
+      { email: "irene@cargokingexp.co.ke", alertEmail: "fleet.alerts@cargokingexp.co.ke", ownFleetAllocator: true, active: true },
+    ])).toEqual(["reene@cargokingexp.co.ke", "fleet.alerts@cargokingexp.co.ke", "irene@cargokingexp.co.ke"]);
+    expect(alertEmailIssue("")).toBeNull();
+    expect(alertEmailIssue("not-an-email")).toMatch(/valid extra alert email/);
+    expect(alertEmailIssue("ok@cargokingexp.co.ke")).toBeNull();
     const groups = groupOwnFleetDigest([
       row({ containerId: "1", containerNumber: "R1", stage: "pending" }),
       row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do" }),

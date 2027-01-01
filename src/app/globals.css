@@ -238,6 +238,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .own-fleet-card .btn { width: 100%; justify-content: center; min-height: 44px; }
 .own-fleet-table table { min-width: 980px; }
 .own-fleet-any { color: var(--muted); font-weight: 650; }
+.own-fleet-alert-email { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 19rem; }
+.own-fleet-alert-email input { min-height: 44px; width: 100%; font-size: 16px; }
 @media (max-width: 768px) {
   .own-fleet-cards { display: flex; flex-direction: column; gap: 10px; }
   .own-fleet-table { display: none; }
