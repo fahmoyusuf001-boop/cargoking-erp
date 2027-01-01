@@ -35,6 +35,8 @@ export function spareJobNeedsCard(input: { typedPlate?: boolean; ownerName?: str
   return !spareIsOutsideTruck(input);
 }
 
+export const SPARE_CK_NEXUS_USE_JOB_CARD = "Cargoking/Nexus trucks: request parts on the job card.";
+
 export function spareJobCardBillToOwner(ownerName: string | null | undefined): string {
   return (ownerName || "").trim();
 }
@@ -43,6 +45,69 @@ export function spareJobPartRequestNote(input: { qty: number; sellPriceKes: numb
   if (Math.round(Number(input.qty) || 0) <= 0) return "Out of stock, receive it first";
   if (!Number(input.sellPriceKes)) return "No selling price yet, the manager must set a price";
   return null;
+}
+
+export const SPARE_JOB_PART_ALREADY_PENDING = "This part is already requested and waiting for approval.";
+
+export type SpareJobPartLine = {
+  id?: string;
+  partId?: string;
+  status?: string;
+  oldPartReturned?: boolean;
+  oldPartQty?: number;
+  noOldPart?: boolean;
+  noOldPartReason?: string | null;
+  noOldPartApproved?: boolean;
+};
+
+export function spareJobOldPartRecorded(line: SpareJobPartLine): boolean {
+  if (line.oldPartReturned) return true;
+  return Boolean(line.noOldPart && (line.noOldPartReason || "").trim());
+}
+
+export function spareJobOldPartStatus(line: SpareJobPartLine): string {
+  if (line.oldPartReturned) return "Old part recorded ✓";
+  if (line.noOldPart && (line.noOldPartReason || "").trim()) {
+    return line.noOldPartApproved ? "No old part approved" : `No old part: ${line.noOldPartReason}`;
+  }
+  return "Old part not recorded yet";
+}
+
+export function spareJobCardOldPartLabel(line: SpareJobPartLine): "recorded ✓" | "No old part pending" | "missing" {
+  if (line.oldPartReturned) return "recorded ✓";
+  if (line.noOldPart && (line.noOldPartReason || "").trim() && !line.noOldPartApproved) return "No old part pending";
+  if (line.noOldPart && line.noOldPartApproved) return "recorded ✓";
+  return "missing";
+}
+
+export function spareJobCardRequestStatus(input: { status: string; handedOver?: boolean }): "Waiting approval" | "Approved, ready to hand over" | "Handed over" {
+  if (input.handedOver) return "Handed over";
+  if (input.status === "APPROVED") return "Approved, ready to hand over";
+  return "Waiting approval";
+}
+
+export function spareJobCardReadyToHandOver(input: { status: string; handedOverAt?: Date | string | null }): boolean {
+  return input.status === "APPROVED" && !input.handedOverAt;
+}
+
+export function spareAlreadyRequestedOnJobCard(jobCardNo: string): string {
+  return `Already requested on ${jobCardNo}`;
+}
+
+export function spareJobPendingPartLine<T extends SpareJobPartLine>(lines: T[], partId: string): T | null {
+  const id = (partId || "").trim();
+  if (!id) return null;
+  return lines.find((line) => line.status === "PENDING" && line.partId === id) || null;
+}
+
+/** Prefer a pending line that already has the old part recorded over a later empty duplicate. */
+export function spareJobOldPartWaitingLine<T extends SpareJobPartLine>(lines: T[]): T | null {
+  const live = lines.filter((line) => line.status !== "REJECTED");
+  return live.find((line) => {
+    if (spareJobOldPartRecorded(line)) return false;
+    const recordedSibling = live.some((other) => other !== line && other.partId && other.partId === line.partId && other.status === "PENDING" && spareJobOldPartRecorded(other));
+    return !recordedSibling;
+  }) || null;
 }
 
 export function spareJobOdometerIssue(odometerKm: number, lastKm: number | null): string | null {

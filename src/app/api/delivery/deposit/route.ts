@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { applyContainerDeposit, editContainerDeposit, markDepositRefunded } from "@/server/deposits";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function backTo(value: string | undefined, fallback: string) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
@@ -10,6 +11,10 @@ function backTo(value: string | undefined, fallback: string) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   const fields = await readFields(req);
   const back = backTo(fields.returnTo, "/delivery?tab=deposits");

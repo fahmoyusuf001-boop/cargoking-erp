@@ -3,8 +3,13 @@ import { readFields } from "@/lib/http";
 import { canManageFuelRecords } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { saveEpraPrice } from "@/server/fuel-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user || !canManageFuelRecords(user)) return NextResponse.json({ error: "Only Admin can update the EPRA pump price." }, { status: 403 });
   try {

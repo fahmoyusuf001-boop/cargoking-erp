@@ -6,6 +6,7 @@ import { browserImportOriginAllowed, isValidPreviousValuesSyncKey } from "@/lib/
 import { getCurrentUser } from "@/lib/session";
 import { rowsFromJson } from "@/lib/previous-capture";
 import { rowsFromCsv, savePreviousRows } from "@/server/previous-values";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 async function authorize(req: Request) {
   if (isValidPreviousValuesSyncKey(req)) return { sync: true as const, user: null };
@@ -31,6 +32,10 @@ async function noteImport(sync: boolean, userId: string | null, saved: number) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const auth = await authorize(req);
   if (!auth) {
     const user = await getCurrentUser();

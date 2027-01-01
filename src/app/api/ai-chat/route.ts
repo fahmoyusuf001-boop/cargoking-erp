@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { canUseAiChat, type ChatTurn } from "@/lib/ai-chat";
 import { getCurrentUser } from "@/lib/session";
 import { answerChat, chatStatus } from "@/server/ai-chat";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -11,6 +12,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!canUseAiChat(user)) return NextResponse.json({ error: "The AI Assistant is for office staff dashboards." }, { status: 403 });

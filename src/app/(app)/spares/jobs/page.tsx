@@ -5,6 +5,7 @@ import { SPARE_JOB_LIST_TABS, SPARE_JOB_STEPS, spareJobListTab } from "@/lib/spa
 import { getCurrentUser } from "@/lib/session";
 import { listSpareJobCards } from "@/server/spares-jobs";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { SpareEmpty } from "@/components/spare-empty";
 
 export default async function SpareJobsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; tab?: string }> }) {
   const user = await getCurrentUser();
@@ -24,7 +25,7 @@ export default async function SpareJobsPage({ searchParams }: { searchParams: Pr
         ))}
       </nav>
       <p className="spare-job-links"><a href="/spares/jobs/theft">Anti-theft report</a></p>
-      {cards.length === 0 ? <p className="muted">No job cards in this list.</p> : null}
+      {cards.length === 0 ? <SpareEmpty>No job cards in this list. Open a job card when a Cargoking or Nexus truck comes in.</SpareEmpty> : null}
       {cards.map((card) => (
         <a key={card.id} className={`spare-job-list-card ${card.overdue ? "spares-overdue" : ""}`} href={`/spares/jobs/${card.id}`}>
           <b>{card.plate}</b>

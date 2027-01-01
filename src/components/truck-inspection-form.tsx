@@ -7,6 +7,7 @@ import { SpareTruckSearch } from "@/components/spare-truck-search";
 import { SpareTyreFields } from "@/components/spare-tyre-fields";
 import { TRUCK_INSPECTION_ITEMS, inspectionTyrePosition } from "@/lib/truck-inspection";
 import { TYRE_CONDITIONS } from "@/lib/tyres";
+import { SubmitButton } from "@/components/submit-button";
 
 type TruckOption = {
   id: string;
@@ -115,7 +116,7 @@ export function TruckInspectionForm({
       <p>Driver signs</p>
       <SpareSignPad />
       <div className="spare-job-sticky">
-        <button className="btn spares-big" type="submit">Save</button>
+        <SubmitButton className="btn spares-big">Save</SubmitButton>
       </div>
     </form>
   );

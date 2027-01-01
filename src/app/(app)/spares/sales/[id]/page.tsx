@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares, canRequestSpareDelete } from "@/lib/permissions";
+import { canReceiveSpares, canRequestSpareDelete, canShareSparePendingInvoice } from "@/lib/permissions";
+import { sparePendingUnpaid } from "@/lib/spares";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SPARE_CREDIT_TERMS, SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
@@ -9,6 +10,7 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { DocLink } from "@/components/file-link";
 import { SparePrintButton } from "@/components/spare-print-button";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function SpareSaleInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -17,6 +19,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
   const query = await searchParams;
   const sale = await saleInvoiceDraft(user, id);
   const total = sale.lines.reduce((sum, line) => sum + line.qty * line.unitPriceKes, 0);
+  const pendingShare = canShareSparePendingInvoice(user) && sparePendingUnpaid({ kind: sale.kind, status: sale.status, payMode: sale.payMode, invoiceStatus: sale.invoiceStatus, paidKes: sale.paidKes, totalKes: total });
   const pdf = `/api/spares/receipt?id=${sale.id}`;
   const canDelete = canRequestSpareDelete(user);
   const deleteEntity = sale.invoiceStatus === "INVOICED" ? "INVOICE" : "ISSUE";
@@ -66,10 +69,13 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
           <label className="field">Custom due date
             <input type="date" name="customDate" />
           </label>
-          <button className="btn spares-big" type="submit">Generate invoice</button>
+          <SubmitButton className="btn spares-big">Generate invoice</SubmitButton>
         </form>
       ) : null}
       {sale.invoiceStatus === "CREDIT_PENDING" ? <p className="flash bad">{sale.outsideTruck ? "Credit is waiting for Admin approval. The clerk cannot approve it." : "Credit is waiting for a Spares manager or admin. The clerk cannot approve it."}</p> : null}
+      {pendingShare ? (
+        <p className="spare-job-links"><DocLink className="btn" href={`/api/spares/pending?id=${sale.id}`} name={`PENDING UNPAID ${sale.plate}.pdf`}>Share PDF</DocLink></p>
+      ) : null}
       {sale.invoiceStatus === "INVOICED" ? (
         <div className="row">
           <SparePrintButton href={pdf} />

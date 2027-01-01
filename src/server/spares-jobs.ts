@@ -5,6 +5,8 @@ import {
   canCloseSpareJobCard,
   canOpenSpareJobCard,
   canSeeSpareCost,
+  canHandOverSpareJobPart,
+  canSeeSpareJobCardRequests,
   canSeeSpares,
   canWorkSpareJobCard,
   isAdmin,
@@ -17,6 +19,8 @@ import { spareNeedsTyreSerial } from "@/lib/tyres";
 import {
   spareIsConsumablePart,
   spareJobCardNumber,
+  spareJobCardOldPartLabel,
+  spareJobCardRequestStatus,
   spareJobCurrentStep,
   spareJobOdometerIssue,
   spareJobOdometerJumpWarn,
@@ -312,7 +316,7 @@ function assertOpen(card: { status: string }) {
 }
 
 export async function spareJobCardDetail(user: Principal, id: string) {
-  if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
+  if (!canSeeSpares(user) && !canSeeSpareJobCardRequests(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const card = await loadCard(id);
   const stepUserIds = [...new Set(card.stepEvents.map((event) => event.userId))];
   const [openedBy, approvedBy, closedBy, stepUsers] = await Promise.all([
@@ -326,6 +330,7 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     id: line.id,
     issueId: issue.id,
     status: issue.status,
+    partId: line.partId,
     code: line.part.code,
     name: line.part.name,
     qty: line.qty,
@@ -340,6 +345,7 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     tyre: spareNeedsTyreSerial(line.part),
     tyres: line.tyres,
     oldTyreSerial: line.oldTyreSerial,
+    handedOverAt: line.handedOverAt,
     ...(seeCost ? { costKes: line.unitCostKes || line.part.costKes } : {}),
   })));
   const step = spareJobCurrentStep({
@@ -457,6 +463,12 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
   if (stockNote) throw new OfficeError(stockNote);
   const ownerName = spareJobCardBillToOwner(card.ownerName);
   if (!ownerName) throw new OfficeError("This job card has no truck owner, so the bill-to cannot be set");
+  const { SPARE_JOB_PART_ALREADY_PENDING, spareJobPendingPartLine } = await import("@/lib/spares-jobs");
+  const pendingSame = spareJobPendingPartLine(
+    card.issues.flatMap((issue) => issue.lines.map((line) => ({ ...line, status: issue.status }))),
+    part.id,
+  );
+  if (pendingSame) throw new OfficeError(SPARE_JOB_PART_ALREADY_PENDING);
   const { requestSpareIssue } = await import("@/server/spares");
   const result = await requestSpareIssue(user, {
     customerId: input.customerId || "",
@@ -865,4 +877,101 @@ export async function spareJobAntiTheftReport(user: Principal) {
 
 export function isJobSignatureRole(value: string): value is SpareJobSignatureRole {
   return SPARE_JOB_SIGNATURES.some((row) => row.role === value);
+}
+
+export type SpareJobCardPartRequestRow = {
+  lineId: string;
+  jobCardId: string;
+  jobCardNo: string;
+  truckId: string;
+  plate: string;
+  ownerName: string;
+  partId: string;
+  code: string;
+  name: string;
+  qty: number;
+  oldPartLabel: "recorded ✓" | "No old part pending" | "missing";
+  requestStatus: "Waiting approval" | "Approved, ready to hand over" | "Handed over";
+  handedOverAt: Date | null;
+  href: string;
+};
+
+export async function listSpareJobCardPartRequests(user: Principal): Promise<SpareJobCardPartRequestRow[]> {
+  if (!canSeeSpareJobCardRequests(user)) throw new OfficeError("Not allowed", 403);
+  const cards = await prisma.spareJobCard.findMany({
+    where: { status: "OPEN", deletedAt: null },
+    include: {
+      issues: {
+        where: { deletedAt: null, status: { not: "REJECTED" } },
+        include: { lines: { include: { part: { select: { id: true, code: true, name: true } } } } },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+    orderBy: { openedAt: "desc" },
+  });
+  const rows: SpareJobCardPartRequestRow[] = [];
+  for (const card of cards) {
+    for (const issue of card.issues) {
+      for (const line of issue.lines) {
+        rows.push({
+          lineId: line.id,
+          jobCardId: card.id,
+          jobCardNo: card.number,
+          truckId: card.truckId,
+          plate: card.plate,
+          ownerName: card.ownerName,
+          partId: line.partId,
+          code: line.part.code,
+          name: line.part.name,
+          qty: line.qty,
+          oldPartLabel: spareJobCardOldPartLabel(line),
+          requestStatus: spareJobCardRequestStatus({ status: issue.status, handedOver: Boolean(line.handedOverAt) }),
+          handedOverAt: line.handedOverAt,
+          href: `/spares/jobs/${card.id}?parts=1#parts`,
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+export async function listSpareJobCardHandoverRequests(user: Principal): Promise<SpareJobCardPartRequestRow[]> {
+  const rows = await listSpareJobCardPartRequests(user);
+  return rows.filter((row) => row.requestStatus === "Approved, ready to hand over");
+}
+
+export async function markSpareJobPartHandedOver(user: Principal, lineId: string) {
+  if (!canHandOverSpareJobPart(user)) throw new OfficeError("You cannot mark this part handed over", 403);
+  const line = await prisma.spareIssueLine.findUnique({
+    where: { id: lineId },
+    include: { issue: true, part: true },
+  });
+  if (!line || !line.issue.jobCardId || line.issue.deletedAt) throw new OfficeError("That job card part was not found", 404);
+  if (line.issue.status !== "APPROVED") throw new OfficeError("Approve the part before handing it over");
+  if (line.handedOverAt) throw new OfficeError("This part is already handed over");
+  const card = await loadCard(line.issue.jobCardId);
+  await prisma.spareIssueLine.update({
+    where: { id: line.id },
+    data: { handedOverAt: new Date(), handedOverById: user.id },
+  });
+  await recordStep(user, card.id, `Handed over ${line.part.code}`);
+  await audit(user, "UPDATE", card.id, `Handed over ${line.part.code} on ${card.number}`);
+  return card;
+}
+
+export async function findOpenJobCardPartRequest(input: { truckId?: string | null; plate?: string; partId: string }) {
+  const truckId = (input.truckId || "").trim();
+  const plate = (input.plate || "").trim();
+  if (!input.partId || (!truckId && !plate)) return null;
+  const card = await prisma.spareJobCard.findFirst({
+    where: {
+      status: "OPEN",
+      deletedAt: null,
+      ...(truckId ? { truckId } : { plate }),
+      issues: { some: { deletedAt: null, status: { not: "REJECTED" }, lines: { some: { partId: input.partId } } } },
+    },
+    select: { id: true, number: true },
+    orderBy: { openedAt: "desc" },
+  });
+  return card;
 }

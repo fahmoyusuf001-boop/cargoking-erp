@@ -4,8 +4,13 @@ import { readFields, relativeLocation } from "@/lib/http";
 import { rulesFromFields } from "@/lib/do-performance";
 import { saveDoPerformanceRules } from "@/server/do-performance";
 import { NextResponse } from "next/server";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!isAdmin(user)) return NextResponse.json({ error: "Only an admin can change this" }, { status: 403 });

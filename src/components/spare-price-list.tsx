@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { SPARE_NO_PRICE_YET, SPARE_PRICE_OVER_FIVE, spareBelowCostMessage, spareCurrentPriceLabel, spareHasApprovedPrice, sparePendingPriceLabel, sparePriceBelowCost, sparePriceOverFiveTimesCost } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SubmitButton } from "@/components/submit-button";
 
 export type SparePriceListRow = {
   id: string;
@@ -58,7 +59,7 @@ export function SparePriceList({
                 <input type="hidden" name="back" value="/spares/prices" />
                 <input type="hidden" name="partId" value={part.id} />
                 <input className="input" name="sellPriceKes" inputMode="numeric" placeholder="New selling price" value={draft} onChange={(event) => setDrafts((current) => ({ ...current, [part.id]: event.target.value }))} />
-                <button className="btn" type="submit">Propose price</button>
+                <SubmitButton className="btn">Propose price</SubmitButton>
                 {typed && sparePriceBelowCost(price, cost) ? <p className="flash bad">{spareBelowCostMessage(cost)}</p> : null}
                 {typed && !sparePriceBelowCost(price, cost) && sparePriceOverFiveTimesCost(price, cost) ? <p className="spares-repeat-warn">{SPARE_PRICE_OVER_FIVE}</p> : null}
               </form>

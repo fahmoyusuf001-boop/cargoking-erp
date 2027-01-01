@@ -3,6 +3,7 @@ import { readFields } from "@/lib/http";
 import { canSeeFuelRecords } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { confirmPendingFuel, createFuelRecord, deleteFuelRecord, fuelDeskData, updateFuelRecord } from "@/server/fuel-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function fail(error: unknown) {
   const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) || 400 : 400;
@@ -17,6 +18,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user || !canSeeFuelRecords(user)) return NextResponse.json({ error: "Fuel Records is not on your account." }, { status: 403 });
   try {

@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { canRequestSpareDelete, canUseSparesAccounts } from "@/lib/permissions";
+import { canRequestSpareDelete, canShareSparePendingInvoice, canUseSparesAccounts } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listOverdueSpareInvoices, sparesAccounts } from "@/server/spares";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { DocLink } from "@/components/file-link";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function SparesAccountsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -30,14 +31,14 @@ export default async function SparesAccountsPage({ searchParams }: { searchParam
         <h2>Overdue credit invoices</h2>
         {overdue.length === 0 ? <p className="muted">None overdue.</p> : null}
         {overdue.map((row) => (
-          <p key={row.id} className="spares-overdue">{row.invoiceNo} · {row.customer} · {row.plate} · due {row.dueDate?.toISOString().slice(0, 10)} · KES {row.balanceKes.toLocaleString("en-KE")}</p>
+          <p key={row.id} className="spares-overdue">{row.invoiceNo} · {row.customer} · {row.plate} · due {row.dueDate?.toISOString().slice(0, 10)} · KES {row.balanceKes.toLocaleString("en-KE")}{canShareSparePendingInvoice(user) ? <> · <DocLink href={`/api/spares/pending?id=${row.id}`} name={`PENDING UNPAID ${row.plate}.pdf`}>Share PDF</DocLink></> : null}</p>
         ))}
       </section>
       <section className="section">
         <h2>Customer balances</h2>
         {board.customers.map((customer) => (
           <div key={customer.id}>
-            <p>{customer.name} · KES {customer.balanceKes.toLocaleString("en-KE")} · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Statement PDF</DocLink></p>
+            <p>{customer.name} · KES {customer.balanceKes.toLocaleString("en-KE")} · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Statement PDF</DocLink> · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Share PDF</DocLink></p>
             {canDelete ? <SpareDeleteRequest entity="CUSTOMER" entityId={customer.id} back="/spares/accounts" waiting={waitingCustomers.has(customer.id)} canRequest /> : null}
           </div>
         ))}
@@ -99,7 +100,7 @@ export default async function SparesAccountsPage({ searchParams }: { searchParam
         <label className="field">Reference
           <input name="reference" />
         </label>
-        <button className="btn" type="submit">Record payment</button>
+        <SubmitButton className="btn">Record payment</SubmitButton>
       </form>
     </>
   );

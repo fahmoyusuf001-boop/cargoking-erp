@@ -24,6 +24,7 @@ import {
 } from "@/server/spares";
 import { requestSpareDelete } from "@/server/spares-delete";
 import { addSparePartAlias, addSparePartType, saveSpareCategory } from "@/server/spares-catalog";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function back(form: FormData, fallback: string) {
   const next = String(form.get("back") || "").trim();
@@ -31,6 +32,10 @@ function back(form: FormData, fallback: string) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const form = await req.formData();

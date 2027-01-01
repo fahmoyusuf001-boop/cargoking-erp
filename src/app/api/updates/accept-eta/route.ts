@@ -2,8 +2,13 @@ import { can, isAdmin } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError, acceptPortEta } from "@/server/office-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   if (!can(user, "CLEARING", "edit") && !isAdmin(user)) return respond(req, 403, "You do not have access to this module", "/");

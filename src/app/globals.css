@@ -277,6 +277,15 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spares-period .btn, .spares-export .btn { min-height: 44px; }
 .spares-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .spares-big { min-height: 52px; justify-content: center; font-size: 18px; width: 100%; }
+.spare-job-request-list { display: flex; flex-direction: column; gap: 10px; }
+.spare-job-request-row { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: white; }
+.spare-job-request-row a { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; min-height: 44px; }
+.spare-job-request-row a:hover { text-decoration: none; }
+.spare-job-request-row span { overflow-wrap: anywhere; }
+.spare-job-request-row .btn { width: 100%; }
+.spare-job-card-gate { display: flex; flex-direction: column; gap: 12px; }
+.spare-job-card-gate .btn { width: 100%; }
+.spare-empty p { margin: 0; }
 .spares-form { display: flex; flex-direction: column; gap: 12px; }
 .spares-form input, .spares-form select { min-height: 44px; font-size: 16px; }
 .spare-search { position: relative; }

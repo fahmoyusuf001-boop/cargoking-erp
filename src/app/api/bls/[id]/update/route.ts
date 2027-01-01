@@ -2,8 +2,13 @@ import { readFields, respond } from "@/lib/http";
 import { bodyTouchesMoney, can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { AppError, updateBl } from "@/server/mutations";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  return guardFormPost(req, () => guardedPost(req, ctx));
+}
+
+async function guardedPost(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   const { id } = await ctx.params;
   if (!user) return respond(req, 401, "Sign in required", "/login");

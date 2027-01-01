@@ -3,8 +3,13 @@ import { denyUnless } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
 import { setDeliveryShippingLine } from "@/server/flow-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   const denied = denyUnless(user, "DELIVERY", "edit");
   if (denied) return NextResponse.json(denied.body, { status: denied.status });

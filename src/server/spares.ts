@@ -548,6 +548,8 @@ export async function requestSpareIssue(user: Principal, input: {
   let jobCardId = (input.jobCardId || "").trim() || null;
   let jobCardNo = (input.jobCardNo || "").trim() || null;
   if (!outsideTruck) {
+    const { SPARE_CK_NEXUS_USE_JOB_CARD } = await import("@/lib/spares-jobs");
+    if (!input.allowJobCardClerk) throw new OfficeError(SPARE_CK_NEXUS_USE_JOB_CARD);
     if (!jobCardId) throw new OfficeError("Pick an open job card for this CK or NEXUS truck");
     const card = await prisma.spareJobCard.findUnique({ where: { id: jobCardId } });
     if (!card || card.deletedAt || card.status !== "OPEN") throw new OfficeError("Pick an open job card for this truck");
@@ -568,6 +570,14 @@ export async function requestSpareIssue(user: Principal, input: {
   }
   const lines = input.lines.map((line) => ({ partId: line.partId, qty: qty(line.qty) })).filter((line) => line.partId);
   if (!lines.length) throw new OfficeError("Add at least one part");
+  if (!input.allowJobCardClerk && kind !== "RETURN") {
+    const { findOpenJobCardPartRequest } = await import("@/server/spares-jobs");
+    const { spareAlreadyRequestedOnJobCard } = await import("@/lib/spares-jobs");
+    for (const line of lines) {
+      const existing = await findOpenJobCardPartRequest({ truckId, plate, partId: line.partId });
+      if (existing) throw new OfficeError(spareAlreadyRequestedOnJobCard(existing.number));
+    }
+  }
   const settings = await readSpareRepeatSettings();
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
@@ -940,6 +950,7 @@ export async function listSaleInvoices(user: Principal) {
       payMode: row.payMode,
       invoiceNo: row.invoiceNo,
       totalKes,
+      paidKes: row.paidKes,
       dueDate: row.dueDate,
       overdue: spareInvoiceOverdue({ payMode: row.payMode, invoiceStatus: row.invoiceStatus, dueDate: row.dueDate, paidKes: row.paidKes, totalKes }, today),
       repeatNote: notes.get(row.id) || "",
@@ -1105,6 +1116,39 @@ export async function listOverdueSpareInvoices(user: Principal) {
   });
 }
 
+export async function listSpareCreditCustomerBalances(user: Principal) {
+  if (!canApproveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("Only a Spares manager or Accounts can see customer balances", 403);
+  const customers = await prisma.spareCustomer.findMany({
+    where: { deletedAt: null },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, balanceKes: true },
+  });
+  return customers;
+}
+
+export async function listRecentCreditIssues(user: Principal) {
+  if (!canApproveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("Only a Spares manager or Accounts can see credit issues", 403);
+  const rows = await prisma.spareIssue.findMany({
+    where: { kind: "ISSUE", status: "APPROVED", payMode: "CREDIT", deletedAt: null },
+    include: { lines: { include: { part: { select: { code: true, name: true } } } } },
+    orderBy: { decidedAt: "desc" },
+    take: 20,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    at: row.decidedAt || row.createdAt,
+    jobCardNo: row.jobCardNo || "—",
+    plate: row.plate,
+    parts: row.lines.map((line) => `${line.part.code} ${line.part.name} x${line.qty}`).join(", "),
+    totalKes: row.lines.reduce((sum, line) => sum + line.qty * (line.unitPriceKes || 0), 0),
+    paidKes: row.paidKes,
+    payMode: row.payMode,
+    invoiceStatus: row.invoiceStatus,
+    status: row.status,
+    kind: row.kind,
+  }));
+}
+
 export async function listPendingSaleCredit(user: Principal) {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve credit", 403);
   const rows = await prisma.spareIssue.findMany({
@@ -1128,7 +1172,7 @@ export async function listPendingSaleCredit(user: Principal) {
 }
 
 export async function recordSparePayment(user: Principal, input: { customerId?: string; supplierId?: string; invoiceId?: string; amountKes: string; method: string; reference?: string }) {
-  if (!canUseSparesAccounts(user)) throw new OfficeError("Only Accounts or an admin can record a payment", 403);
+  if (!canUseSparesAccounts(user)) throw new OfficeError("Only Accounts, a Spares manager, or an admin can record a payment", 403);
   const amount = money(input.amountKes);
   if (amount <= 0) throw new OfficeError("Enter a payment amount");
   const method = input.method === "MPESA" || input.method === "BANK" ? input.method : "CASH";
@@ -1466,6 +1510,19 @@ export async function spareReceiptPhoto(user: Principal, id: string) {
   const receipt = await prisma.spareReceipt.findUnique({ where: { id } });
   if (!receipt || receipt.deletedAt || !receipt.invoiceBytes) throw new OfficeError("No invoice photo", 404);
   return receipt;
+}
+
+export async function sparePendingInvoice(user: Principal, id: string) {
+  const { canShareSparePendingInvoice } = await import("@/lib/permissions");
+  const { sparePendingUnpaid } = await import("@/lib/spares");
+  if (!canShareSparePendingInvoice(user)) throw new OfficeError("Only a Spares manager or admin can open a pending invoice", 403);
+  const issue = await prisma.spareIssue.findUnique({ where: { id }, include: { customer: true, lines: { include: { part: true } } } });
+  if (!issue || issue.deletedAt) throw new OfficeError("That invoice was not found", 404);
+  const totalKes = issueTotal(issue.lines);
+  if (!sparePendingUnpaid({ kind: issue.kind, status: issue.status, payMode: issue.payMode, invoiceStatus: issue.invoiceStatus, paidKes: issue.paidKes, totalKes })) {
+    throw new OfficeError("This invoice is not pending unpaid", 404);
+  }
+  return { ...issue, totalKes, balanceKes: Math.max(0, totalKes - issue.paidKes) };
 }
 
 export async function spareIssueReceipt(user: Principal, id: string) {

@@ -5,6 +5,7 @@ import { listOpenSpareOrders } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareNeedPriceMessage, spareQtyLabel, spareReceiveLineLabel } from "@/lib/spares";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function SparesReceivePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; needPrice?: string }> }) {
   const user = await getCurrentUser();
@@ -52,7 +53,7 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
           <label className="field">Invoice photo
             <input name="photo" type="file" accept="image/*" />
           </label>
-          <button className="btn spares-big" type="submit">Receive stock</button>
+          <SubmitButton className="btn spares-big">Receive stock</SubmitButton>
         </form>
       ))}
     </>

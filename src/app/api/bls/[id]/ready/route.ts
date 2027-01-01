@@ -4,8 +4,13 @@ import { assertReadyAction } from "@/lib/ready-gate";
 import { getCurrentUser } from "@/lib/session";
 import { AppError, readyAction } from "@/server/mutations";
 import { loadRecord } from "@/server/queries";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  return guardFormPost(req, () => guardedPost(req, ctx));
+}
+
+async function guardedPost(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const { id } = await ctx.params;

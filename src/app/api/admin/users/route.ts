@@ -5,8 +5,13 @@ import { OfficeError } from "@/server/office-store";
 import { setDepositRefundGrant } from "@/server/deposits";
 import { setTransportPayGrant } from "@/server/transport-store";
 import { addUserRole, approveAccount, changeAccountEmail, deactivateAccount, reassignClients, rejectAccount, removeUserRole, setClientAssignments, setUpdatesEditor } from "@/server/flow-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const form = await req.formData();

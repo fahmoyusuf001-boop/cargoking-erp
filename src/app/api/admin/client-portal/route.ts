@@ -2,6 +2,7 @@ import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { addPortalMainClient, approveClientPortal, deleteClientPortalAccount, rejectClientPortal, setClientPortalSuspended, updateClientPortalScope } from "@/server/client-portal";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function mainClients(fields: Record<string, string>): string[] {
   return Object.entries(fields)
@@ -10,6 +11,10 @@ function mainClients(fields: Record<string, string>): string[] {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in", "/login");
   if (!user.roleKeys.includes("OWNER") && !user.roleKeys.includes("SUPER_ADMIN") && !user.permissions.ADMIN?.edit) {

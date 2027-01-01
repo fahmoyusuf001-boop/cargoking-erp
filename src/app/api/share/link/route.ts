@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { safeViewSrc } from "@/lib/file-download";
 import { getCurrentUser } from "@/lib/session";
 import { signShareToken } from "@/lib/session-token";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const body = await req.json().catch(() => ({})) as { src?: string; name?: string };

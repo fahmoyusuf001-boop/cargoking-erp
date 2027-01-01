@@ -4,8 +4,13 @@ import { isAdmin } from "@/lib/permissions";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { undoDoPaid } from "@/server/flow-store";
 import { OfficeError } from "@/server/office-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user || (!isAdmin(user) && !isSuperAdmin(user))) return respond(req, 403, "Only an admin can undo DO Paid", "/accounting/shipping-due?view=paid");
   const form = await req.formData();

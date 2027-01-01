@@ -1,5 +1,6 @@
 import { SPARE_NO_PRICE_YET, spareBelowCostMessage, spareCurrentPriceLabel, spareHasApprovedPrice, sparePendingPriceLabel, sparePriceBelowCost } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SubmitButton } from "@/components/submit-button";
 
 export type SparePendingPriceRow = {
   id: string;
@@ -38,7 +39,7 @@ export function SparePendingPrices({ rows, seeProfit }: { rows: SparePendingPric
               <input type="hidden" name="back" value="/spares/prices#pending-prices" />
               <input type="hidden" name="partId" value={part.id} />
               <input type="hidden" name="decision" value="reject" />
-              <button className="btn secondary" type="submit">Reject</button>
+              <SubmitButton className="btn secondary">Reject</SubmitButton>
             </form>
           </article>
         );
@@ -46,7 +47,7 @@ export function SparePendingPrices({ rows, seeProfit }: { rows: SparePendingPric
       <form id="spare-approve-prices" action="/api/spares" method="post">
         <input type="hidden" name="action" value="decide-prices" />
         <input type="hidden" name="back" value="/spares/prices#pending-prices" />
-        <button className="btn spares-big" type="submit">Approve selected</button>
+        <SubmitButton className="btn spares-big">Approve selected</SubmitButton>
       </form>
     </div>
   );
