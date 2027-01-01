@@ -289,6 +289,10 @@ async function main() {
   await prisma.userRole.deleteMany({ where: { userId: jobClerk.id } });
   await prisma.userRole.create({ data: { userId: jobClerk.id, roleId: jobClerkRole.id } });
   await prisma.user.update({ where: { id: jobClerk.id }, data: { jobCardClerk: true } });
+  const jobClerkTwo = await user("jobcard.clerk2@demo.cargoking.test", "DEMO AYG Job Card Clerk 2", "OTHER");
+  await prisma.userRole.deleteMany({ where: { userId: jobClerkTwo.id } });
+  await prisma.userRole.create({ data: { userId: jobClerkTwo.id, roleId: jobClerkRole.id } });
+  await prisma.user.update({ where: { id: jobClerkTwo.id }, data: { jobCardClerk: true } });
   await prisma.driver.create({ data: { name: "DEMO Job Driver", phone: "0711000001", demo: true } });
   const store = await prisma.spareStore.create({ data: { name: "AYG AUTO SPARES", location: "Mazeras" } });
   for (const category of SPARE_CATEGORY_SEED) {

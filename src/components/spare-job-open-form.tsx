@@ -7,17 +7,22 @@ const DRAFT_KEY = "spare-job-open";
 type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string };
 type DriverOption = { id: string; name: string; phone: string | null };
 type PersonOption = { kind: string; name: string; phone: string };
+type OpenCard = { id: string; number: string; truckId: string; plate: string };
 
 export function SpareJobOpenForm({
   trucks,
   drivers,
   people,
+  openCards,
+  initialTruckId = "",
 }: {
   trucks: TruckOption[];
   drivers: DriverOption[];
   people: PersonOption[];
+  openCards: OpenCard[];
+  initialTruckId?: string;
 }) {
-  const [truckId, setTruckId] = useState("");
+  const [truckId, setTruckId] = useState(initialTruckId);
   const [trailerNo, setTrailerNo] = useState("");
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -25,6 +30,7 @@ export function SpareJobOpenForm({
   const [complaint, setComplaint] = useState("");
   const [draftReady, setDraftReady] = useState(false);
   const selected = trucks.find((truck) => truck.id === truckId) || null;
+  const existing = openCards.find((card) => card.truckId === truckId) || null;
   const remembered = useMemo(() => people.filter((row) => row.kind === "DRIVER"), [people]);
 
   useEffect(() => {
@@ -32,8 +38,11 @@ export function SpareJobOpenForm({
       const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null") as null | {
         truckId?: string; trailerNo?: string; driverName?: string; driverPhone?: string; odometerKm?: string; complaint?: string;
       };
-      if (!saved) return;
-      if (saved.truckId) setTruckId(saved.truckId);
+      if (!saved) {
+        setDraftReady(true);
+        return;
+      }
+      if (saved.truckId && !initialTruckId) setTruckId(saved.truckId);
       if (saved.trailerNo) setTrailerNo(saved.trailerNo);
       if (saved.driverName) setDriverName(saved.driverName);
       if (saved.driverPhone) setDriverPhone(saved.driverPhone);
@@ -68,6 +77,12 @@ export function SpareJobOpenForm({
         </select>
       </label>
       {selected ? <p>Owner / company: {selected.ownerName}</p> : null}
+      {existing ? (
+        <p className="flash bad">
+          {existing.plate} already has an open job card.{" "}
+          <a href={`/spares/jobs/${existing.id}`}>Open {existing.number}</a>
+        </p>
+      ) : null}
       <label className="field">Trailer no.
         <input name="trailerNo" value={trailerNo} onChange={(event) => setTrailerNo(event.target.value)} />
       </label>
@@ -104,9 +119,11 @@ export function SpareJobOpenForm({
         <textarea name="complaint" required rows={3} value={complaint} onChange={(event) => setComplaint(event.target.value)} />
       </label>
       <label className="field">Before photos
-        <input name="photos" type="file" accept="image/*" capture="environment" multiple required />
+        <input className="spare-job-camera" name="photos" type="file" accept="image/*" capture="environment" multiple required />
       </label>
-      <button className="btn spares-big" type="submit">Open job card</button>
+      <div className="spare-job-sticky">
+        <button className="btn spares-big" type="submit" disabled={Boolean(existing)}>Next</button>
+      </div>
     </form>
   );
 }

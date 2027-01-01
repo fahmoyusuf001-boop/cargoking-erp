@@ -19,8 +19,11 @@ import {
   spareJobCurrentStep,
   spareJobOdometerIssue,
   spareJobOdometerJumpWarn,
+  spareJobOpenFor,
   spareJobOverdue,
   spareJobSameOpenerCloser,
+  spareJobWaitingForAli,
+  type SpareJobListTab,
   spareOldPartReady,
   sparePartsPerTenThousandKm,
   spareSignatureDone,
@@ -34,6 +37,18 @@ const PHOTO_LIMIT = 2_000_000;
 
 async function audit(user: Principal, action: string, entityId: string, summary: string) {
   await writeAudit({ userId: user.id, action, entity: "SpareJobCard", entityId, summary, moneyRecord: true });
+}
+
+async function recordStep(user: Principal, jobCardId: string, action: string) {
+  await prisma.spareJobStepEvent.create({ data: { jobCardId, userId: user.id, action } });
+}
+
+export async function findOpenJobCardForTruck(truckId: string) {
+  return prisma.spareJobCard.findFirst({
+    where: { truckId, status: "OPEN", deletedAt: null },
+    select: { id: true, number: true, plate: true },
+    orderBy: { openedAt: "desc" },
+  });
 }
 
 export async function setJobCardClerk(actor: Principal, userId: string, enabled: boolean) {
@@ -100,6 +115,10 @@ export async function jobCardLookups() {
     prisma.driver.findMany({ where: { active: true }, select: { id: true, name: true, phone: true }, orderBy: { name: "asc" }, take: 300 }),
     prisma.spareJobPerson.findMany({ orderBy: { name: "asc" }, take: 300 }),
   ]);
+  const openCards = await prisma.spareJobCard.findMany({
+    where: { status: "OPEN", deletedAt: null },
+    select: { id: true, number: true, truckId: true, plate: true },
+  });
   return {
     trucks: trucks
       .map((truck) => ({
@@ -111,7 +130,12 @@ export async function jobCardLookups() {
       .filter((truck) => !spareIsOutsideTruck({ ownerName: truck.ownerName })),
     drivers,
     people,
+    openCards,
   };
+}
+
+export async function jobCardPeople() {
+  return prisma.spareJobPerson.findMany({ orderBy: { name: "asc" }, take: 300 });
 }
 
 export async function listOpenJobCardsForTruck(truckId: string) {
@@ -122,23 +146,44 @@ export async function listOpenJobCardsForTruck(truckId: string) {
   });
 }
 
-export async function listSpareJobCards(user: Principal) {
+export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = "all") {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const dayStart = new Date(`${today}T00:00:00+03:00`);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
   const rows = await prisma.spareJobCard.findMany({
-    where: { deletedAt: null },
+    where: {
+      deletedAt: null,
+      ...(tab === "closed"
+        ? { status: "CLOSED", closedAt: { gte: dayStart, lt: dayEnd } }
+        : { status: "OPEN" }),
+      ...(tab === "mine" ? { openedById: user.id } : {}),
+    },
     orderBy: { openedAt: "desc" },
     take: 80,
-    include: { signatures: true, issues: { include: { lines: true } } },
+    select: {
+      id: true,
+      number: true,
+      plate: true,
+      ownerName: true,
+      status: true,
+      openedAt: true,
+      openedById: true,
+      findings: true,
+      workDone: true,
+      noPartsNeeded: true,
+      partsDone: true,
+      timeOut: true,
+      signatures: { select: { role: true, paper: true, paperConfirmed: true } },
+      issues: { select: { status: true, lines: { select: { oldPartReturned: true, oldPartQty: true, noOldPart: true, noOldPartReason: true, noOldPartApproved: true } } } },
+    },
   });
-  return rows.map((row) => ({
-    id: row.id,
-    number: row.number,
-    plate: row.plate,
-    ownerName: row.ownerName,
-    status: row.status,
-    openedAt: row.openedAt,
-    overdue: spareJobOverdue(row.openedAt, row.status),
-    step: spareJobCurrentStep({
+  const openers = await prisma.user.findMany({
+    where: { id: { in: [...new Set(rows.map((row) => row.openedById))] } },
+    select: { id: true, name: true },
+  });
+  const cards = rows.map((row) => {
+    const step = spareJobCurrentStep({
       status: row.status,
       findings: row.findings,
       workDone: row.workDone,
@@ -147,8 +192,24 @@ export async function listSpareJobCards(user: Principal) {
       timeOut: row.timeOut,
       signatures: row.signatures,
       lines: row.issues.flatMap((issue) => issue.lines.map((line) => ({ ...line, status: issue.status }))),
-    }),
-  }));
+    });
+    const driverCollected = row.signatures.some((sig) => sig.role === "DRIVER_COLLECTION" && (!sig.paper || sig.paperConfirmed));
+    const paperWaiting = row.signatures.some((sig) => sig.paper && !sig.paperConfirmed);
+    return {
+      id: row.id,
+      number: row.number,
+      plate: row.plate,
+      ownerName: row.ownerName,
+      status: row.status,
+      openedAt: row.openedAt,
+      openedByName: openers.find((person) => person.id === row.openedById)?.name || "Unknown",
+      openFor: spareJobOpenFor(row.openedAt),
+      overdue: spareJobOverdue(row.openedAt, row.status),
+      step,
+      waitingForAli: spareJobWaitingForAli({ status: row.status, step, driverCollected, paperWaiting }),
+    };
+  });
+  return tab === "ali" ? cards.filter((card) => card.waitingForAli) : cards;
 }
 
 export async function countOverdueJobCards(): Promise<number> {
@@ -174,6 +235,8 @@ export async function openSpareJobCard(user: Principal, input: {
   if (!truck) throw new OfficeError("Choose a CK or NEXUS truck");
   const ownerName = (truck.ownerName || truck.truckCompany || truck.transporterName || "").trim();
   if (spareIsOutsideTruck({ ownerName })) throw new OfficeError("Job cards are only for CARGOKING EXPRESS LTD or YUSUF ABDULLAHI NEXUS trucks");
+  const existing = await findOpenJobCardForTruck(truck.id);
+  if (existing) throw new OfficeError(`${truck.registration} already has open job card ${existing.number}. Open that card to continue.`);
   const driverName = text(input.driverName);
   const driverPhone = text(input.driverPhone);
   const complaint = text(input.complaint);
@@ -187,28 +250,35 @@ export async function openSpareJobCard(user: Principal, input: {
   if (!input.photos.length) throw new OfficeError("Add at least one before photo");
   const year = new Date().getFullYear();
   const numbered = await nextJobNumber(year);
-  const card = await prisma.spareJobCard.create({
-    data: {
-      storeId: store.id,
-      number: numbered.number,
-      year,
-      seq: numbered.seq,
-      truckId: truck.id,
-      plate: truck.registration,
-      ownerName,
-      trailerNo: text(input.trailerNo) || truck.trailerPlate || "",
-      driverName,
-      driverPhone,
-      odometerKm,
-      odometerWarn: spareJobOdometerJumpWarn(odometerKm, lastKm),
-      complaint,
-      openedById: user.id,
-      photos: { create: input.photos.map((photo) => ({ kind: "BEFORE", mime: photo.mime, name: photo.name, bytes: Uint8Array.from(photo.bytes) })) },
-    },
-  });
-  await rememberPerson("DRIVER", driverName, driverPhone);
-  await audit(user, "CREATE", card.id, `Opened ${card.number} for ${card.plate}`);
-  return card;
+  try {
+    const card = await prisma.spareJobCard.create({
+      data: {
+        storeId: store.id,
+        number: numbered.number,
+        year,
+        seq: numbered.seq,
+        truckId: truck.id,
+        plate: truck.registration,
+        ownerName,
+        trailerNo: text(input.trailerNo) || truck.trailerPlate || "",
+        driverName,
+        driverPhone,
+        odometerKm,
+        odometerWarn: spareJobOdometerJumpWarn(odometerKm, lastKm),
+        complaint,
+        openedById: user.id,
+        photos: { create: input.photos.map((photo) => ({ kind: "BEFORE", mime: photo.mime, name: photo.name, bytes: Uint8Array.from(photo.bytes) })) },
+      },
+    });
+    await rememberPerson("DRIVER", driverName, driverPhone);
+    await recordStep(user, card.id, "Truck in");
+    await audit(user, "CREATE", card.id, `Opened ${card.number} for ${card.plate}`);
+    return card;
+  } catch (error) {
+    const again = await findOpenJobCardForTruck(truck.id);
+    if (again) throw new OfficeError(`${truck.registration} already has open job card ${again.number}. Open that card to continue.`);
+    throw error;
+  }
 }
 
 async function loadCard(id: string) {
@@ -219,6 +289,7 @@ async function loadCard(id: string) {
       signatures: true,
       issues: { include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } },
       changeRequests: { where: { status: "PENDING" } },
+      stepEvents: { orderBy: { createdAt: "asc" }, take: 40 },
     },
   });
   if (!card || card.deletedAt) throw new OfficeError("Job card not found", 404);
@@ -232,10 +303,12 @@ function assertOpen(card: { status: string }) {
 export async function spareJobCardDetail(user: Principal, id: string) {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const card = await loadCard(id);
-  const [openedBy, approvedBy, closedBy] = await Promise.all([
+  const stepUserIds = [...new Set(card.stepEvents.map((event) => event.userId))];
+  const [openedBy, approvedBy, closedBy, stepUsers] = await Promise.all([
     prisma.user.findUnique({ where: { id: card.openedById }, select: { name: true } }),
     card.approvedById ? prisma.user.findUnique({ where: { id: card.approvedById }, select: { name: true } }) : null,
     card.closedById ? prisma.user.findUnique({ where: { id: card.closedById }, select: { name: true } }) : null,
+    stepUserIds.length ? prisma.user.findMany({ where: { id: { in: stepUserIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
   ]);
   const seeCost = canSeeSpareCost(user);
   const lines = card.issues.flatMap((issue) => issue.lines.map((line) => ({
@@ -287,6 +360,12 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     closedByName: closedBy?.name || "",
     sameOpenerCloser: spareJobSameOpenerCloser(card.openedById, card.closedById),
     pendingChange: card.changeRequests[0] || null,
+    stepEvents: card.stepEvents.map((event) => ({
+      id: event.id,
+      action: event.action,
+      at: event.createdAt,
+      userName: stepUsers.find((person) => person.id === event.userId)?.name || "Unknown",
+    })),
     canOpen: canOpenSpareJobCard(user),
     canWork: canWorkSpareJobCard(user),
     canApprove: canApproveSpares(user),
@@ -318,6 +397,7 @@ export async function saveSpareJobWork(user: Principal, input: {
     data: { mechanicName, mechanicPhone, findings, workDone },
   });
   await rememberPerson("MECHANIC", mechanicName, mechanicPhone);
+  await recordStep(user, card.id, "Mechanic findings and work");
   await audit(user, "UPDATE", card.id, `Saved findings on ${card.number}`);
 }
 
@@ -327,6 +407,7 @@ export async function markSpareJobNoParts(user: Principal, id: string) {
   assertOpen(card);
   if (card.issues.some((issue) => issue.status !== "REJECTED")) throw new OfficeError("Parts are already on this job card");
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: true, partsDone: true } });
+  await recordStep(user, card.id, "No parts needed");
   await audit(user, "UPDATE", card.id, `No parts needed on ${card.number}`);
 }
 
@@ -339,6 +420,7 @@ export async function confirmSpareJobParts(user: Principal, id: string) {
   const waiting = live.find((line) => !line.oldPartReturned && !(line.noOldPart && (line.noOldPartReason || "").trim()));
   if (waiting) throw new OfficeError("Record the old part, or say why there is no old part, before continuing");
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { partsDone: true, noPartsNeeded: false } });
+  await recordStep(user, card.id, "Parts done");
   await audit(user, "UPDATE", card.id, `Parts step finished on ${card.number}`);
 }
 
@@ -370,6 +452,7 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
     allowJobCardClerk: true,
   });
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false, partsDone: false } });
+  await recordStep(user, card.id, `Requested ${part.code}`);
   await audit(user, "CREATE", card.id, `Requested ${part.code} x${qty} on ${card.number}`);
   return result.issue;
 }
@@ -393,6 +476,7 @@ export async function recordSpareOldPart(user: Principal, input: {
       where: { id: line.id },
       data: { noOldPart: true, noOldPartReason: reason, noOldPartApproved: false, oldPartReturned: false, oldPartQty: 0 },
     });
+    await recordStep(user, card.id, `No old part ${line.part.code}`);
     await audit(user, "UPDATE", card.id, `No old part for ${line.part.code} on ${card.number}: ${reason}`);
     return;
   }
@@ -412,6 +496,7 @@ export async function recordSpareOldPart(user: Principal, input: {
       oldPartPhotoBytes: Uint8Array.from(input.photo.bytes),
     },
   });
+  await recordStep(user, card.id, `Old part back ${line.part.code}`);
   await audit(user, "UPDATE", card.id, `Old part returned for ${line.part.code} x${qty} on ${card.number}`);
 }
 
@@ -478,6 +563,7 @@ export async function saveSpareJobSignature(user: Principal, input: {
       imageBytes: input.image ? Uint8Array.from(input.image.bytes) : null,
     },
   });
+  await recordStep(user, card.id, `${input.paper ? "Paper" : "Signed"} ${role}`);
   await audit(user, "UPDATE", card.id, `${input.paper ? "Paper signature" : "Signature"} ${role} on ${card.number} by ${signerName}`);
 }
 
@@ -525,6 +611,7 @@ export async function addSpareJobAfterPhotos(user: Principal, jobCardId: string,
   await prisma.spareJobPhoto.createMany({
     data: photos.map((photo) => ({ jobCardId: card.id, kind: "AFTER", mime: photo.mime, name: photo.name, bytes: Uint8Array.from(photo.bytes) })),
   });
+  await recordStep(user, card.id, "After photos");
   await audit(user, "UPDATE", card.id, `Added after photos on ${card.number}`);
 }
 
@@ -543,6 +630,7 @@ export async function approveSpareJobParts(user: Principal, jobCardId: string) {
     where: { id: card.id },
     data: { approvedById: user.id, approvedAt: new Date() },
   });
+  await recordStep(user, card.id, "Approved parts");
   await audit(user, "APPROVE", card.id, `Approved parts on ${card.number}`);
 }
 
@@ -570,6 +658,7 @@ export async function closeSpareJobCard(user: Principal, jobCardId: string) {
     where: { id: card.id },
     data: { status: "CLOSED", closedById: user.id, closedAt: new Date() },
   });
+  await recordStep(user, card.id, "Closed");
   await audit(user, "UPDATE", card.id, `Closed ${card.number}`);
 }
 

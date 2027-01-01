@@ -62,7 +62,7 @@ export function SpareSignPad({ name = "signatureData" }: { name?: string }) {
       />
       <input ref={inputRef} type="hidden" name={name} />
       <button
-        className="btn secondary"
+        className="btn secondary spares-big"
         type="button"
         onClick={() => {
           const canvas = canvasRef.current;

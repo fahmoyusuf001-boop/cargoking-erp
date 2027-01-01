@@ -3,7 +3,8 @@ import { canSeeSpares } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobActorLine, spareJobNextLine } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
-import { spareJobCardDetail } from "@/server/spares-jobs";
+import { jobCardPeople, spareJobCardDetail } from "@/server/spares-jobs";
+import { SpareJobPersonPick } from "@/components/spare-job-person-pick";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareSignPad } from "@/components/spare-sign-pad";
 import { SparePrintButton } from "@/components/spare-print-button";
@@ -22,6 +23,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
   const { id } = await params;
   const query = await searchParams;
   const card = await spareJobCardDetail(user, id);
+  const people = await jobCardPeople();
   const step = card.step;
   const title = SPARE_JOB_STEPS.find((row) => row.step === step)?.title || "Job card";
   const pdf = `/api/spares/jobs/pdf?id=${card.id}`;
@@ -61,7 +63,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           {card.canWork ? (
             <>
               <SpareSignPad />
-              <button className="btn spares-big" type="submit">Save driver signature</button>
+              <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </>
           ) : <p className="muted">Job card clerk collects this signature.</p>}
         </form>
@@ -73,19 +75,14 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
             <input type="hidden" name="action" value="work" />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="jobCardId" value={card.id} />
-            <label className="field">Mechanic name
-              <input name="mechanicName" required defaultValue={card.mechanicName} />
-            </label>
-            <label className="field">Mechanic phone
-              <input name="mechanicPhone" required defaultValue={card.mechanicPhone} />
-            </label>
+            <SpareJobPersonPick kind="MECHANIC" people={people} nameField="mechanicName" phoneField="mechanicPhone" defaultName={card.mechanicName} defaultPhone={card.mechanicPhone} nameLabel="Mechanic name" phoneLabel="Mechanic phone" phoneRequired />
             <label className="field">Findings
               <textarea name="findings" required rows={3} defaultValue={card.findings} />
             </label>
             <label className="field">Work done
               <textarea name="workDone" required rows={3} defaultValue={card.workDone} />
             </label>
-            <button className="btn spares-big" type="submit">Save and continue</button>
+            <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
           </form>
         ) : <p className="section muted">Job card clerk saves the mechanic findings and work.</p>
       ) : null}
@@ -106,9 +103,9 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                       <input name="qty" inputMode="numeric" defaultValue={String(waitingLine.qty)} />
                     </label>
                     <label className="field">Old part photo
-                      <input name="photo" type="file" accept="image/*" capture="environment" />
+                      <input className="spare-job-camera" name="photo" type="file" accept="image/*" capture="environment" required />
                     </label>
-                    <button className="btn spares-big" type="submit">Old part returned</button>
+                    <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
                   </form>
                   <details className="spare-more">
                     <summary>No old part</summary>
@@ -143,7 +140,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                     <label className="field">Quantity
                       <input name="qty" inputMode="numeric" required />
                     </label>
-                    <button className="btn spares-big" type="submit">Request part</button>
+                    <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
                   </form>
                   {card.lines.length === 0 ? (
                     <form action="/api/spares/jobs" method="post">
@@ -176,14 +173,9 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <input type="hidden" name="back" value={back} />
                 <input type="hidden" name="jobCardId" value={card.id} />
                 <input type="hidden" name="role" value="MECHANIC" />
-                <label className="field">Mechanic name
-                  <input name="signerName" required defaultValue={card.mechanicName} />
-                </label>
-                <label className="field">Mechanic phone
-                  <input name="signerPhone" defaultValue={card.mechanicPhone} />
-                </label>
+                <SpareJobPersonPick kind="MECHANIC" people={people} nameField="signerName" phoneField="signerPhone" defaultName={card.mechanicName} defaultPhone={card.mechanicPhone} nameLabel="Mechanic name" phoneLabel="Mechanic phone" />
                 <SpareSignPad />
-                <button className="btn spares-big" type="submit">Save mechanic signature</button>
+                <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Mechanic signs on the job card clerk phone.</p>
           ) : !supervisorSigned ? (
@@ -194,14 +186,9 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <input type="hidden" name="jobCardId" value={card.id} />
                 <input type="hidden" name="role" value="SUPERVISOR" />
                 <p>Mechanic signed.</p>
-                <label className="field">Supervisor name
-                  <input name="signerName" required defaultValue={card.supervisorName} />
-                </label>
-                <label className="field">Supervisor phone
-                  <input name="signerPhone" required defaultValue={card.supervisorPhone} />
-                </label>
+                <SpareJobPersonPick kind="SUPERVISOR" people={people} nameField="signerName" phoneField="signerPhone" defaultName={card.supervisorName} defaultPhone={card.supervisorPhone} nameLabel="Supervisor name" phoneLabel="Supervisor phone" phoneRequired />
                 <SpareSignPad />
-                <button className="btn spares-big" type="submit">Save supervisor signature</button>
+                <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Supervisor signs on the job card clerk phone.</p>
           ) : null}
@@ -218,7 +205,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
               <input type="hidden" name="action" value="approve-parts" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
-              <button className="btn spares-big" type="submit">Approve parts</button>
+              <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </form>
           ) : null}
           {card.canApprove && !partsWaiting && !managerSigned ? (
@@ -230,7 +217,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
               <input type="hidden" name="signerName" value={user.name} />
               <p>Sign that the parts were issued.</p>
               <SpareSignPad />
-              <button className="btn spares-big" type="submit">Save Ali signature</button>
+              <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </form>
           ) : null}
           {!card.canApprove ? <p className="flash bad">Spares manager must approve and sign.</p> : null}
@@ -246,9 +233,9 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <input type="hidden" name="back" value={back} />
                 <input type="hidden" name="jobCardId" value={card.id} />
                 <label className="field">After photos
-                  <input name="photos" type="file" accept="image/*" capture="environment" multiple required />
+                  <input className="spare-job-camera" name="photos" type="file" accept="image/*" capture="environment" multiple required />
                 </label>
-                <button className="btn spares-big" type="submit">Save after photos</button>
+                <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Job card clerk adds the after photos.</p>
           ) : !driverCollected ? (
@@ -262,7 +249,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                 <input type="hidden" name="signerPhone" value={card.driverPhone} />
                 <p>{card.driverName} confirms the work and that the truck was received.</p>
                 <SpareSignPad />
-                <button className="btn spares-big" type="submit">Save driver collection</button>
+                <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
               </form>
             ) : <p className="muted">Driver signs on the job card clerk phone.</p>
           ) : card.canClose ? (
@@ -270,7 +257,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
               <input type="hidden" name="action" value="close" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
-              <button className="btn spares-big" type="submit">Close job card</button>
+              <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
             </form>
           ) : <p className="muted">Spares manager closes this job card.</p>}
         </section>
@@ -306,6 +293,9 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           <p>{card.complaint}</p>
           <p>Opened by {card.openedByName} · {formatNairobiDateTime(card.openedAt)}</p>
           {card.approvedByName ? <p>Approved by {card.approvedByName} · {card.approvedAt ? formatNairobiDateTime(card.approvedAt) : ""}</p> : null}
+          {card.stepEvents.map((event) => (
+            <p key={event.id}>{event.action} · {event.userName} · {formatNairobiDateTime(event.at)}</p>
+          ))}
         </details>
       )}
 
@@ -322,7 +312,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="jobCardId" value={card.id} />
             <label className="field">Photo of signed paper
-              <input name="paper" type="file" accept="image/*" capture="environment" required />
+              <input className="spare-job-camera" name="paper" type="file" accept="image/*" capture="environment" required />
             </label>
             <button className="btn secondary" type="submit">Upload paper for missing signatures</button>
           </form>

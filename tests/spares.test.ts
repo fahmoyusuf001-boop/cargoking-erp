@@ -47,6 +47,7 @@ import {
   canRequestSpareDelete,
   canCloseSpareJobCard,
   canOpenSpareJobCard,
+  canWorkSpareJobCard,
   isJobCardClerk,
   isSparesOnlyUser,
   makePrincipal,
@@ -296,6 +297,16 @@ describe("AYG AUTO SPARES rules", () => {
       lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
     })).toBe(5);
     expect(spareJobSameOpenerCloser("a", "a")).toBe(true);
+    const { spareJobListTab, spareJobOpenFor, spareJobWaitingForAli } = await import("../src/lib/spares-jobs");
+    expect(spareJobListTab("ali")).toBe("ali");
+    expect(spareJobListTab("nope")).toBe("mine");
+    expect(spareJobOpenFor(new Date("2027-01-01T08:00:00.000Z"), new Date("2027-01-01T08:25:00.000Z"))).toBe("Open 25 min");
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 6 })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 7, driverCollected: true })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 4 })).toBe(false);
+    const clerkTwo = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
+    expect(canOpenSpareJobCard(clerkTwo)).toBe(true);
+    expect(canWorkSpareJobCard(clerkTwo)).toBe(true);
     expect(sparePartsPerTenThousandKm(4, 20000)).toBe(2);
     expect(isJobCardClerk(clerk)).toBe(true);
     expect(canOpenSpareJobCard(clerk)).toBe(true);

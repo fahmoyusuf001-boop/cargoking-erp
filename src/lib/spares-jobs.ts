@@ -121,6 +121,39 @@ export function spareJobActorLine(step: number): string {
   return SPARE_JOB_STEPS.find((row) => row.step === step)?.actor || "Job card clerk";
 }
 
+export const SPARE_JOB_LIST_TABS = [
+  { id: "mine", label: "My open" },
+  { id: "all", label: "All open" },
+  { id: "ali", label: "Waiting for Ali" },
+  { id: "closed", label: "Closed today" },
+] as const;
+
+export type SpareJobListTab = (typeof SPARE_JOB_LIST_TABS)[number]["id"];
+
+export function spareJobListTab(value: string | null | undefined): SpareJobListTab {
+  return SPARE_JOB_LIST_TABS.some((tab) => tab.id === value) ? (value as SpareJobListTab) : "mine";
+}
+
+export function spareJobOpenFor(openedAt: Date | string, now = new Date()): string {
+  const mins = Math.max(0, Math.round((now.getTime() - new Date(openedAt).getTime()) / 60000));
+  if (mins < 60) return `Open ${mins} min`;
+  const hours = Math.max(1, Math.round(mins / 60));
+  if (hours < 48) return `Open ${hours} h`;
+  return `Open ${Math.round(hours / 24)} days`;
+}
+
+export function spareJobWaitingForAli(input: {
+  status: string;
+  step: number;
+  driverCollected?: boolean;
+  paperWaiting?: boolean;
+}): boolean {
+  if (input.status !== "OPEN") return false;
+  if (input.paperWaiting) return true;
+  if (input.step === 6) return true;
+  return input.step === 7 && Boolean(input.driverCollected);
+}
+
 export function spareJobOverdue(openedAt: Date | string, status: string, now = new Date()): boolean {
   if (status === "CLOSED") return false;
   const opened = new Date(openedAt).getTime();

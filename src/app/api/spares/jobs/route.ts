@@ -3,6 +3,7 @@ import { respond } from "@/lib/http";
 import { canSeeSpares } from "@/lib/permissions";
 import { OfficeError } from "@/server/office-store";
 import {
+  findOpenJobCardForTruck,
   addSpareJobAfterPhotos,
   approveSpareJobParts,
   approveSpareNoOldPart,
@@ -149,7 +150,14 @@ export async function POST(req: Request) {
     }
     return respond(req, 400, "Unknown action", dest);
   } catch (error) {
-    if (error instanceof OfficeError) return respond(req, error.status, error.message, dest);
+    if (error instanceof OfficeError) {
+      if (action === "open" && error.message.includes("already has open job card")) {
+        const existing = await findOpenJobCardForTruck(String(form.get("truckId") || ""));
+        const open = existing ? `&open=${encodeURIComponent(existing.id)}` : "";
+        return respond(req, error.status, error.message, `/spares/jobs/new?truck=${encodeURIComponent(String(form.get("truckId") || ""))}${open}`);
+      }
+      return respond(req, error.status, error.message, dest);
+    }
     console.error("job card action failed", error instanceof Error ? error.message : error);
     return respond(req, 500, "Could not save that job card change", dest);
   }

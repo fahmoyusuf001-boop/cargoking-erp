@@ -2104,6 +2104,7 @@ model SpareJobCard {
   signatures       SpareJobSignature[]
   issues           SpareIssue[]
   changeRequests   SpareJobChangeRequest[]
+  stepEvents       SpareJobStepEvent[]
 
   @@unique([year, seq])
   @@index([status, openedAt])
@@ -2137,6 +2138,17 @@ model SpareJobSignature {
   jobCard            SpareJobCard @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
 
   @@unique([jobCardId, role])
+}
+
+model SpareJobStepEvent {
+  id        String   @id @default(cuid())
+  jobCardId String
+  action    String
+  userId    String
+  createdAt DateTime @default(now())
+  jobCard   SpareJobCard @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+
+  @@index([jobCardId, createdAt])
 }
 
 model SpareJobChangeRequest {
