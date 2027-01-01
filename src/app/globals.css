@@ -238,7 +238,13 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .own-fleet-card dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
 .own-fleet-reserved { color: var(--navy); font-weight: 650; }
 .own-fleet-card .btn { width: 100%; justify-content: center; min-height: 44px; }
-.own-fleet-table table { min-width: 980px; }
+.own-fleet-table table { min-width: 1040px; }
+.own-fleet-select-all, .own-fleet-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.own-fleet-select-all { margin: 8px 0; font-weight: 650; }
+.own-fleet-check input, .own-fleet-select-all input { width: 18px; height: 18px; }
+.own-fleet-print { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.own-fleet-print .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.own-fleet-print .btn { min-height: 44px; }
 .own-fleet-any { color: var(--muted); font-weight: 650; }
 .own-fleet-alert-email { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 19rem; }
 .own-fleet-alert-email input { min-height: 44px; width: 100%; font-size: 16px; }
