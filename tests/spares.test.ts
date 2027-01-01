@@ -23,10 +23,29 @@ import {
   canSeeSpareSummaryCost,
   canSeeSpares,
   canSeeSparesSummary,
+  canRequestSpareDelete,
   isSparesOnlyUser,
   makePrincipal,
   officeLinks,
+  sparesHomeTitle,
 } from "../src/lib/permissions";
+import {
+  nextSpareFitsCode,
+  spareDisplayName,
+  spareExactDisplayName,
+  spareFitsFromInput,
+  spareFitsOptionLabel,
+  spareNamesSimilar,
+  spareOemOverlap,
+  sparePartMatchesQuery,
+  sparePartTypeAliases,
+  spareTextMatches,
+  SPARE_CATEGORY_SEED,
+} from "../src/lib/spares-catalog";
+import {
+  spareInvoiceHasRecordedPayments,
+  spareStockAfterReceiptDelete,
+} from "../src/lib/spares-delete";
 import { spareStatementPdf, spareSummaryPdf } from "../src/lib/spares-pdf";
 import {
   spareCreditAgingBucket,
@@ -36,6 +55,8 @@ import {
   spareSummaryFileName,
 } from "../src/lib/spares-summary";
 import { spareSummaryWorkbook } from "../src/lib/spares-summary-xlsx";
+import { parseSpareImportAmount, spareImportHeaderKey } from "../src/lib/spares-import";
+import { readSpareImportWorkbook } from "../src/server/spares-import";
 import ExcelJS from "exceljs";
 import { execFileSync } from "child_process";
 import { mkdtempSync, writeFileSync } from "fs";
@@ -46,6 +67,33 @@ describe("AYG AUTO SPARES rules", () => {
   it("suggests the next category code and flags a repeat issue within 14 days", () => {
     expect(nextSpareCode("Filters", ["FLT-0012", "BRK-0040"])).toBe("FLT-0013");
     expect(nextSpareCode("Brakes", ["BRK-0040"])).toBe("BRK-0041");
+    expect(nextSpareFitsCode("BRK", "TRAILER", ["BRK-0040", "BRK-T-0012"])).toBe("BRK-T-0013");
+    expect(nextSpareFitsCode("FLT", "PRIME_MOVER", ["FLT-0012"])).toBe("FLT-P-0001");
+    expect(spareDisplayName({ partType: "Brake lining", position: "Rear", makeModel: "BPW axle", sizeSpec: "220 mm" })).toBe("Brake lining – Rear – BPW axle – 220 mm");
+    expect(spareFitsOptionLabel("PRIME_MOVER")).toBe("P (Prime mover)");
+    expect(spareFitsOptionLabel("TRAILER")).toBe("T (Trailer)");
+    expect(spareFitsOptionLabel("BOTH")).toBe("B (Both) – Prime mover & Trailer");
+    expect(spareFitsFromInput("")).toBe("BOTH");
+    expect(spareFitsFromInput("P")).toBe("PRIME_MOVER");
+    expect(spareFitsFromInput("t")).toBe("TRAILER");
+    expect(spareFitsFromInput("X")).toBeNull();
+    expect(spareImportHeaderKey("Amount (KES)")).toBe("amount");
+    expect(spareImportHeaderKey("Make/model")).toBe("makeModel");
+    expect(parseSpareImportAmount("1,800")).toBe(1800);
+    expect(SPARE_CATEGORY_SEED.map((item) => item.prefix)).toEqual(["FLT", "BRK", "ENG", "ELC", "TYR", "LUB", "GEN", "FST", "HOS", "AIR", "SUS", "BRG", "CON", "AXL", "CLT", "COL", "BAT", "CAB", "STR", "FUE", "TRL"]);
+    expect(sparePartTypeAliases("AXL", "Differential")).toEqual(["diff"]);
+    expect(sparePartTypeAliases("TRL", "Landing leg")).toEqual(["mguu"]);
+    expect(spareTextMatches("Oil filter A0001802609", "a000 180-2609")).toBe(true);
+    expect(spareTextMatches("kichujio", "kichujo")).toBe(true);
+    expect(sparePartMatchesQuery({
+      id: "p1", code: "FLT-0012", name: "Oil filter – Mercedes Actros", category: "Filters", partType: "Oil filter", fits: "PRIME_MOVER", brand: "", shelfLocation: "A1", oemNumbers: ["A0001802609"], aliases: ["kichujio"], compatibleModels: ["Mercedes Actros"], makeModel: "Mercedes Actros", qty: 6,
+    }, "KDA200B", "Mercedes Actros")).toBe(true);
+    expect(spareExactDisplayName("Oil filter – Mercedes Actros", "oil filter mercedes actros")).toBe(true);
+    expect(spareExactDisplayName("Oil filter – Mercedes Actros", "Diesel filter – Mercedes Actros")).toBe(false);
+    expect(spareNamesSimilar("Oil filter – Mercedes Actros", "Oil filter Mercedes Actros")).toBe(true);
+    expect(spareOemOverlap(["A0001802609"], ["a0001802609"])).toBe(true);
+    expect(spareStockAfterReceiptDelete(2, 3).ok).toBe(false);
+    expect(spareInvoiceHasRecordedPayments({ payMode: "CREDIT", invoiceStatus: "INVOICED", paidKes: 100 })).toBe(true);
     expect(normalizeSparePlate("kda 200b")).toBe("KDA200B");
     const now = new Date("2027-01-08T08:00:00.000Z");
     const recent = [{ plate: "KDA 200B", partId: "p1", partCode: "FLT-0012", at: "2026-12-28T08:00:00.000Z", status: "APPROVED", invoiceNo: "AYG-DEMO-ISSUE", jobCardNo: "DEMO-JC-100" }];
@@ -93,6 +141,14 @@ describe("AYG AUTO SPARES rules", () => {
     expect(canSeeSpareSummaryCost(manager)).toBe(false);
     expect(canSeeSpareSummaryCost(admin)).toBe(true);
     expect(canSeeSpareSummaryCost(lead)).toBe(true);
+    expect(sparesHomeTitle(lead)).toBe("Admin home");
+    expect(sparesHomeTitle(admin)).toBe("Admin home");
+    expect(sparesHomeTitle(manager)).toBe("Manager home");
+    expect(sparesHomeTitle(clerk)).toBe("Clerk home");
+    expect(sparesHomeTitle(accounts)).toBe("Accounts home");
+    expect(canRequestSpareDelete(clerk)).toBe(false);
+    expect(canRequestSpareDelete(manager)).toBe(true);
+    expect(canRequestSpareDelete(admin)).toBe(true);
     expect(isSparesOnlyUser(clerk)).toBe(true);
     expect(officeLinks(clerk).map((link) => link.label)).toEqual(["AYG AUTO SPARES"]);
     expect(hideSpareCost({ code: "FLT-0012", costKes: 850, marginKes: 550 }, false)).toEqual({ code: "FLT-0012" });
@@ -193,5 +249,22 @@ describe("AYG AUTO SPARES rules", () => {
     expect(text).toContain("by sales value");
     expect(text).not.toContain("Total profit");
     expect(spareSummaryFileName(adminSummary.period, "pdf")).toContain("AYG AUTO SPARES Summary");
+  });
+
+  it("reads spare part rows from an Excel import sheet", async () => {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Parts");
+    sheet.addRow(["Code", "Category", "Fits", "Part type", "Position", "Make/model", "Spec", "Unit", "Amount (KES)"]);
+    sheet.addRow(["", "FLT", "", "Air cleaner", "", "Isuzu FVZ", "", "pcs", 1800]);
+    const dir = mkdtempSync(join(tmpdir(), "spares-import-"));
+    const file = join(dir, "parts.xlsx");
+    writeFileSync(file, Buffer.from(await book.xlsx.writeBuffer()));
+    const { readFileSync } = await import("fs");
+    const rows = await readSpareImportWorkbook(readFileSync(file));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].category).toBe("FLT");
+    expect(rows[0].partType).toBe("Air cleaner");
+    expect(rows[0].makeModel).toBe("Isuzu FVZ");
+    expect(rows[0].amount).toBe("1800");
   });
 });

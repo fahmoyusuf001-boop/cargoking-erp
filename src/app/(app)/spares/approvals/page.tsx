@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
-import { canApproveSpares } from "@/lib/permissions";
+import { canApproveSpares, canRequestSpareDelete } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listSpareApprovals } from "@/server/spares";
+import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { SpareDeleteRequest } from "@/components/spare-delete-request";
 
 export default async function SparesApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -10,6 +12,10 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
   if (!canApproveSpares(user)) redirect("/spares");
   const query = await searchParams;
   const board = await listSpareApprovals(user);
+  const canDelete = canRequestSpareDelete(user);
+  const waitingIssues = canDelete ? await pendingSpareDeleteIds("ISSUE", board.issues.filter((row) => row.kind !== "RETURN").map((row) => row.id)) : new Set<string>();
+  const waitingReturns = canDelete ? await pendingSpareDeleteIds("RETURN", board.issues.filter((row) => row.kind === "RETURN").map((row) => row.id)) : new Set<string>();
+  const waitingCounts = canDelete ? await pendingSpareDeleteIds("COUNT", board.counts.map((row) => row.id)) : new Set<string>();
   return (
     <>
       <SparesNav user={user} title="Manager approvals" />
@@ -34,6 +40,15 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
             <button className="btn" name="decision" value="approve" type="submit">Approve</button>
             <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
           </form>
+          {canDelete ? (
+            <SpareDeleteRequest
+              entity={issue.kind === "RETURN" ? "RETURN" : "ISSUE"}
+              entityId={issue.id}
+              back="/spares/approvals"
+              waiting={issue.kind === "RETURN" ? waitingReturns.has(issue.id) : waitingIssues.has(issue.id)}
+              canRequest
+            />
+          ) : null}
         </article>
       ))}
       <h2>Stock counts</h2>
@@ -51,6 +66,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
             <button className="btn" name="decision" value="approve" type="submit">Approve adjustment</button>
             <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
           </form>
+          {canDelete ? <SpareDeleteRequest entity="COUNT" entityId={count.id} back="/spares/approvals" waiting={waitingCounts.has(count.id)} canRequest /> : null}
         </article>
       ))}
       <p className="muted">Approved issues get a receipt from Reports.</p>

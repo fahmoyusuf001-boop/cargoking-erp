@@ -18,6 +18,12 @@ export default async function SparesReportsPage({ searchParams }: { searchParams
       <SparesFlash ok={query.ok} error={query.error} />
       {report.seeStockValue ? <p>Stock value KES {report.stockValueKes?.toLocaleString("en-KE")}</p> : null}
       <section className="section">
+        <h2>Spend by fits</h2>
+        <p>Prime mover KES {report.spendByFits.primeMoverKes.toLocaleString("en-KE")}</p>
+        <p>Trailer KES {report.spendByFits.trailerKes.toLocaleString("en-KE")}</p>
+        <p>Both KES {report.spendByFits.bothKes.toLocaleString("en-KE")}</p>
+      </section>
+      <section className="section">
         <h2>Top-spending trucks</h2>
         {report.topTrucks.map((row) => (
           <p key={row.plate}>{row.plate} · spend KES {row.spendKes.toLocaleString("en-KE")}{"costKes" in row ? ` · parts cost ${row.costKes}` : ""}</p>

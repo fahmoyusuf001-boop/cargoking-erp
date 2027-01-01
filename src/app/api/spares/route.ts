@@ -19,6 +19,8 @@ import {
   setSparesManager,
   submitSpareCount,
 } from "@/server/spares";
+import { requestSpareDelete } from "@/server/spares-delete";
+import { addSparePartType, saveSpareCategory } from "@/server/spares-catalog";
 
 function back(form: FormData, fallback: string) {
   const next = String(form.get("back") || "").trim();
@@ -45,8 +47,32 @@ export async function POST(req: Request) {
         reorderLevel: String(form.get("reorderLevel") || "0"),
         barcode: String(form.get("barcode") || ""),
         code: String(form.get("code") || ""),
+        fits: String(form.get("fits") || ""),
+        partType: String(form.get("partType") || ""),
+        position: String(form.get("position") || ""),
+        makeModel: String(form.get("makeModel") || ""),
+        sizeSpec: String(form.get("sizeSpec") || ""),
+        oemNumbers: String(form.get("oemNumbers") || ""),
+        brand: String(form.get("brand") || ""),
+        compatibleModels: String(form.get("compatibleModels") || ""),
+        aliases: String(form.get("aliases") || ""),
+        shelfLocation: String(form.get("shelfLocation") || ""),
       });
       return respond(req, 200, "Part saved", dest);
+    }
+    if (action === "part-type") {
+      await addSparePartType(user, String(form.get("categoryId") || ""), String(form.get("partTypeName") || ""));
+      return respond(req, 200, "Part type saved", dest);
+    }
+    if (action === "category") {
+      await saveSpareCategory(user, {
+        id: String(form.get("id") || "") || undefined,
+        name: String(form.get("name") || ""),
+        prefix: String(form.get("prefix") || ""),
+        defaultFits: String(form.get("defaultFits") || "BOTH"),
+        active: String(form.get("active") || "1"),
+      });
+      return respond(req, 200, "Category saved", dest);
     }
     if (action === "order") {
       await createSpareOrder(user, {
@@ -136,6 +162,14 @@ export async function POST(req: Request) {
       });
       const issueId = String(form.get("issueId") || "");
       return respond(req, 200, result.creditPending ? "Credit sent for manager approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
+    }
+    if (action === "delete-request") {
+      await requestSpareDelete(user, {
+        entity: String(form.get("entity") || ""),
+        entityId: String(form.get("entityId") || ""),
+        reason: String(form.get("reason") || ""),
+      });
+      return respond(req, 200, "Delete requested, waiting for Super Admin", dest);
     }
     if (action === "decide-credit") {
       await decideSaleCredit(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("creditTerm") || ""), String(form.get("customDate") || ""));

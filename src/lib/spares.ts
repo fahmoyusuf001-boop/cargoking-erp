@@ -15,15 +15,20 @@ export const SPARE_CATEGORIES = [
   { name: "Filters", prefix: "FLT" },
   { name: "Brakes", prefix: "BRK" },
   { name: "Engine", prefix: "ENG" },
-  { name: "Electrical", prefix: "ELC" },
-  { name: "Tyres", prefix: "TYR" },
-  { name: "Lubricants", prefix: "LUB" },
+  { name: "Electrical & lights", prefix: "ELC" },
+  { name: "Tyres & wheels", prefix: "TYR" },
+  { name: "Lubricants & fluids", prefix: "LUB" },
   { name: "General", prefix: "GEN" },
 ] as const;
 
 export function spareCategoryPrefix(category: string): string {
-  const found = SPARE_CATEGORIES.find((item) => item.name.toLowerCase() === category.trim().toLowerCase());
-  return found?.prefix || "GEN";
+  const needle = category.trim().toLowerCase();
+  const found = SPARE_CATEGORIES.find((item) => item.name.toLowerCase() === needle || item.prefix.toLowerCase() === needle);
+  if (found) return found.prefix;
+  if (needle === "electrical" || needle === "tyres" || needle === "lubricants") {
+    return needle === "electrical" ? "ELC" : needle === "tyres" ? "TYR" : "LUB";
+  }
+  return "GEN";
 }
 
 /** Next code for a category, for example FLT-0013 after FLT-0012. */

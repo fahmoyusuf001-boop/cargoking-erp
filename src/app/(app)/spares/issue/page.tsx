@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { spareLookups } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareRepeatWatch } from "@/components/spare-repeat-watch";
+import { SparePartSearch } from "@/components/spare-part-search";
 
 export default async function SparesIssuePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -52,6 +53,7 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
             <option value="MPESA">M-PESA</option>
           </select>
         </label>
+        <SparePartSearch pickPart />
         <label className="field">Part
           <select name="partId" required>
             <option value="">Choose part</option>

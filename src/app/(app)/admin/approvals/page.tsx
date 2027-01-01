@@ -10,6 +10,7 @@ import { getCurrentUser } from "@/lib/session";
 import { listPeople } from "@/server/flow-store";
 import { listPendingTripTruckChanges } from "@/server/trip-truck-change";
 import { listPendingTripDeletes } from "@/server/trip-delete";
+import { listPendingSpareDeletes } from "@/server/spares-delete";
 import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -20,7 +21,8 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const waiting = (await listPeople()).filter((person) => isWaitingSignup(person) && person.requestedRoleKey !== "CLIENT");
   const truckChanges = await listPendingTripTruckChanges();
   const tripDeletes = await listPendingTripDeletes();
-  const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
+  const spareDeletes = await listPendingSpareDeletes();
+  const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
     <>
@@ -137,6 +139,34 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           </article>
         ))}
         {tripDeletes.length === 0 ? <p className="muted">No trip delete requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Spares delete requests</h2>
+        <p className="muted">A Spares manager or admin can ask to delete a spares record. Approving hides it and reverses stock where needed. Nothing is erased.</p>
+        {spareDeletes.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.label || row.entity}</b></p>
+            <p className="muted">{row.entity}</p>
+            <p>Requested by {row.requester} · {formatNairobiDateTime(row.requestedAt)}</p>
+            <p>Reason: {row.reason}</p>
+            {superAdmin ? (
+              <div className="row">
+                <form action="/api/admin/spare-delete" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="APPROVE" />
+                  <button className="btn" type="submit">Approve</button>
+                </form>
+                <form action="/api/admin/spare-delete" method="post">
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <input type="hidden" name="decision" value="REJECT" />
+                  <label className="field">Rejection note<input name="decisionNote" placeholder="Optional" /></label>
+                  <button className="btn secondary" type="submit">Reject</button>
+                </form>
+              </div>
+            ) : <p className="muted">Only a Super Admin can approve or reject this delete.</p>}
+          </article>
+        ))}
+        {spareDeletes.length === 0 ? <p className="muted">No spares delete requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Waiting accounts</h2>

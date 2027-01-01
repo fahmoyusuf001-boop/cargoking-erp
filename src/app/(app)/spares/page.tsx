@@ -1,8 +1,12 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares, canSeeSpares, canSeeSparesSummary } from "@/lib/permissions";
+import { canReceiveSpares, canRequestSpareDelete, canSeeSpares, canSeeSparesSummary, sparesHomeTitle } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
+import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { SpareDeleteRequest } from "@/components/spare-delete-request";
+import { SparePartSearch } from "@/components/spare-part-search";
+import { spareFitsLabel } from "@/lib/spares-catalog";
 
 export default async function SparesHomePage({ searchParams }: { searchParams: Promise<{ q?: string; ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -10,9 +14,11 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
   if (!canSeeSpares(user)) redirect("/");
   const query = await searchParams;
   const home = await sparesHome(user, query.q || "");
+  const canDelete = canRequestSpareDelete(user);
+  const waitingParts = canDelete ? await pendingSpareDeleteIds("PART", home.parts.map((part) => part.id)) : new Set<string>();
   return (
     <>
-      <SparesNav user={user} title="Clerk home" />
+      <SparesNav user={user} title={sparesHomeTitle(user)} />
       <SparesFlash ok={query.ok} error={query.error} />
       {canSeeSparesSummary(user) ? (
         <div className="spares-actions">
@@ -27,18 +33,16 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
           <a className="btn spares-big" href="/spares/sales">Sale invoices</a>
         </div>
       ) : null}
-      <form className="row" action="/spares" method="get">
-        <input className="input" name="q" defaultValue={query.q || ""} placeholder="Search code or name" />
-        <button className="btn" type="submit">Search</button>
-      </form>
+      <SparePartSearch initialQuery={query.q || ""} />
       <p className="muted">{home.lowStock} low-stock part{home.lowStock === 1 ? "" : "s"} · {home.pendingIssues} waiting approval</p>
       <div className="table-scroll">
         <table>
           <thead>
             <tr>
-              <th>Code</th><th>Name</th><th>Qty</th><th>Price</th>
+              <th>Code</th><th>Name</th><th>Fits</th><th>Shelf</th><th>Qty</th><th>Price</th>
               {home.seeCost ? <th>Cost</th> : null}
               {home.seeProfit ? <th>Margin</th> : null}
+              {canDelete ? <th>Delete</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -46,10 +50,17 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
               <tr key={part.id}>
                 <td>{part.code}</td>
                 <td>{part.name}</td>
-                <td>{part.qty} {part.unit}</td>
+                <td>{spareFitsLabel(part.fits)}</td>
+                <td>{part.shelfLocation || "—"}</td>
+                <td>{part.qty <= 0 ? "Not in stock" : `${part.qty} ${part.unit}`}</td>
                 <td>{part.sellPriceKes.toLocaleString("en-KE")}</td>
                 {home.seeCost ? <td>{"costKes" in part ? part.costKes : ""}</td> : null}
                 {home.seeProfit ? <td>{"marginKes" in part ? part.marginKes : ""}</td> : null}
+                {canDelete ? (
+                  <td>
+                    <SpareDeleteRequest entity="PART" entityId={part.id} back="/spares" waiting={waitingParts.has(part.id)} canRequest />
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>

@@ -277,6 +277,12 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spares-big { min-height: 52px; justify-content: center; font-size: 18px; width: 100%; }
 .spares-form { display: flex; flex-direction: column; gap: 12px; }
 .spares-form input, .spares-form select { min-height: 44px; font-size: 16px; }
+.spare-search { position: relative; }
+.spare-search-drop { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: white; padding: 6px; }
+.spare-search-hit { text-align: left; min-height: 44px; border: 0; background: transparent; padding: 8px 10px; font-size: 16px; }
+.spare-more { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.spare-more summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.spare-more .field { margin-top: 10px; }
 @media (min-width: 769px) {
   .spares-actions { grid-template-columns: repeat(3, 1fr); }
 }
