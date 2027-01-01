@@ -385,6 +385,19 @@ export function spareDueDate(term: string, today: string, customDate = ""): stri
   return start.toISOString().slice(0, 10);
 }
 
+export const SPARE_PENDING_UNPAID = "PENDING — UNPAID";
+
+/** Approved sale still waiting for payment or credit money, or an approved credit Issue with a balance. */
+export function sparePendingUnpaid(input: { kind: string; status: string; payMode: string; invoiceStatus: string; paidKes: number; totalKes: number }): boolean {
+  if (input.status !== "APPROVED") return false;
+  if (input.totalKes > 0 && input.paidKes >= input.totalKes) return false;
+  if (input.kind === "SALE") {
+    if (input.invoiceStatus === "AWAITING_PAYMENT" || input.invoiceStatus === "CREDIT_PENDING") return true;
+    return input.payMode === "CREDIT" && input.invoiceStatus === "INVOICED" && input.paidKes < input.totalKes;
+  }
+  return input.kind === "ISSUE" && input.payMode === "CREDIT" && input.paidKes < input.totalKes;
+}
+
 export function spareInvoiceOverdue(input: { payMode: string; invoiceStatus: string; dueDate: Date | string | null; paidKes: number; totalKes: number }, today: string): boolean {
   if (input.payMode !== "CREDIT" || input.invoiceStatus !== "INVOICED") return false;
   if (input.paidKes >= input.totalKes) return false;

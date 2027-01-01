@@ -2,7 +2,7 @@ import { existsSync } from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { formatNairobiDateTime } from "@/lib/dates";
-import { SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
+import { SPARE_PENDING_UNPAID, SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
 import { SPARE_JOB_SIGNATURES, SPARE_SIGNED_ON_PAPER } from "@/lib/spares-jobs";
 
 const NAVY = "#12315c";
@@ -69,6 +69,45 @@ export function spareStatementPdf(input: {
   }
   if (!input.rows.length) doc.text("No approved issues or payments yet.", 40, y);
   doc.fontSize(8).fillColor(MUTED).text(`${SPARES_STORE_NAME} · Balances stay until Accounts records a payment.`, 40, 760);
+  doc.end();
+  return done;
+}
+
+export function sparePendingInvoicePdf(input: {
+  kind: string;
+  plate: string;
+  ownerName?: string | null;
+  customer: string;
+  jobCardNo: string | null;
+  invoiceNo?: string | null;
+  dueDate?: string | null;
+  totalKes: number;
+  paidKes: number;
+  lines: { code: string; name: string; qty: number; unitPriceKes: number }[];
+}): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `${SPARES_STORE_NAME} pending invoice`, Author: SPARES_STORE_NAME } });
+  const done = collect(doc);
+  const balance = Math.max(0, input.totalKes - input.paidKes);
+  drawHead(doc, SPARE_PENDING_UNPAID, `${input.invoiceNo ? `${input.invoiceNo} · ` : ""}${input.customer} · ${input.plate}${input.jobCardNo ? ` · Job ${input.jobCardNo}` : ""}`);
+  doc.font("Helvetica-Bold").fontSize(14).fillColor("#b42318").text(SPARE_PENDING_UNPAID, 40, 148);
+  doc.font("Helvetica").fontSize(10).fillColor(INK).text(`Truck: ${input.plate}`, 40, 170);
+  doc.text(`Owner: ${(input.ownerName || "").trim() || "—"}`, 40, 184);
+  doc.text(`Job card: ${input.jobCardNo || "—"}`, 40, 198);
+  doc.text(`Customer: ${input.customer}`, 40, 212);
+  doc.text(`Due date: ${input.dueDate || "—"}`, 40, 226);
+  let y = 252;
+  for (const line of input.lines) {
+    const amount = line.qty * line.unitPriceKes;
+    doc.font("Helvetica").fontSize(10).fillColor(INK).text(`${line.name}  ${line.code}`, 40, y, { width: 320 });
+    doc.text(`${line.qty} × ${line.unitPriceKes.toLocaleString("en-KE")}`, 360, y, { width: 90, align: "right" });
+    doc.text(amount.toLocaleString("en-KE"), 460, y, { width: 90, align: "right" });
+    y += 20;
+  }
+  y += 12;
+  doc.font("Helvetica-Bold").fontSize(12).fillColor(NAVY).text(`Total KES ${input.totalKes.toLocaleString("en-KE")}`, 40, y);
+  doc.text(`Paid so far KES ${input.paidKes.toLocaleString("en-KE")}`, 40, y + 18);
+  doc.fillColor("#b42318").text(`Balance KES ${balance.toLocaleString("en-KE")}`, 40, y + 36);
+  doc.font("Helvetica").fontSize(8).fillColor(MUTED).text(`${SPARES_STORE_NAME}. ${SPARE_PENDING_UNPAID}. This is not a paid receipt.`, 40, 760);
   doc.end();
   return done;
 }

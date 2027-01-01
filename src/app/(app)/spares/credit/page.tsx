@@ -4,8 +4,11 @@ import { isSuperAdmin } from "@/lib/account-guards";
 import { SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
 import { SPARE_CREDIT_TERMS } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
-import { listOverdueSpareInvoices, listPendingSaleCredit } from "@/server/spares";
+import { listOverdueSpareInvoices, listPendingSaleCredit, listRecentCreditIssues, listSpareCreditCustomerBalances } from "@/server/spares";
+import { formatNairobiStamp } from "@/lib/dates";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { DocLink } from "@/components/file-link";
+import { sparePendingUnpaid } from "@/lib/spares";
 import { SubmitButton } from "@/components/submit-button";
 import { SpareEmpty } from "@/components/spare-empty";
 
@@ -16,6 +19,8 @@ export default async function SparesCreditPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const pending = await listPendingSaleCredit(user);
   const overdue = await listOverdueSpareInvoices(user);
+  const balances = await listSpareCreditCustomerBalances(user);
+  const recentIssues = await listRecentCreditIssues(user);
   const admin = isAdmin(user) || isSuperAdmin(user);
   return (
     <>
@@ -46,6 +51,24 @@ export default async function SparesCreditPage({ searchParams }: { searchParams:
           <SubmitButton className="btn secondary" name="decision" value="reject">Reject credit</SubmitButton>
         </form>
       ))}
+      <section className="section">
+        <h2>Customer balances</h2>
+        <p className="muted">Same balances as Accounts. Job card Issues on credit add to the customer balance when approved.</p>
+        {balances.length === 0 ? <SpareEmpty>No customer balances yet.</SpareEmpty> : null}
+        {balances.map((customer) => (
+          <p key={customer.id}>{customer.name} · KES {customer.balanceKes.toLocaleString("en-KE")} · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Share PDF</DocLink></p>
+        ))}
+      </section>
+      <section className="section">
+        <h2>Recent issues on credit</h2>
+        {recentIssues.length === 0 ? <SpareEmpty>No approved Issues on credit yet.</SpareEmpty> : null}
+        {recentIssues.map((row) => (
+          <p key={row.id}>
+            {formatNairobiStamp(row.at)} · {row.jobCardNo} · {row.plate} · {row.parts} · KES {row.totalKes.toLocaleString("en-KE")}
+            {sparePendingUnpaid({ kind: row.kind, status: row.status, payMode: row.payMode, invoiceStatus: row.invoiceStatus, paidKes: row.paidKes, totalKes: row.totalKes }) ? <> · <DocLink href={`/api/spares/pending?id=${row.id}`} name={`PENDING UNPAID ${row.plate}.pdf`}>Share PDF</DocLink></> : null}
+          </p>
+        ))}
+      </section>
       <section className="section">
         <h2>Overdue credit invoices</h2>
         {overdue.length === 0 ? <p className="muted">None overdue.</p> : null}

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { canSeeSpares, canSeeTruckInspection } from "@/lib/permissions";
+import { canSeeSpares, canSeeTruckInspection, canUseSparesAccounts } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listTyreTrucks, searchTyreSerial } from "@/server/tyres";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
@@ -15,7 +15,7 @@ export default async function SparesTyresPage({ searchParams }: { searchParams: 
   const hits = query.serial ? await searchTyreSerial(user, query.serial) : [];
   return (
     <>
-      {canSeeSpares(user) ? <SparesNav user={user} title="Tyres" /> : <div className="page-head"><div><p className="label">Fleet</p><h1>Tyres</h1></div></div>}
+      {canSeeSpares(user) || canUseSparesAccounts(user) ? <SparesNav user={user} title="Tyres" /> : <div className="page-head"><div><p className="label">Fleet</p><h1>Tyres</h1></div></div>}
       <SparesFlash ok={query.ok} error={query.error} />
       {trucks.length === 0 ? <SpareEmpty>No trucks to show yet. Tyre serials appear here after a tyre is fitted on a job card or Issue.</SpareEmpty> : <TyreTruckPick trucks={trucks} />}
       <form className="section spares-form" method="get">

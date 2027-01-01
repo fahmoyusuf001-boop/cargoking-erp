@@ -50,7 +50,7 @@ export default async function SparesReportsPage({ searchParams }: { searchParams
       <section className="section">
         <h2>Customer statements</h2>
         {lookups.customers.map((customer) => (
-          <p key={customer.id}>{customer.name} · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Statement PDF</DocLink></p>
+          <p key={customer.id}>{customer.name} · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Statement PDF</DocLink> · <DocLink href={`/api/spares/statement?customerId=${customer.id}`} name={`${customer.name} statement.pdf`}>Share PDF</DocLink></p>
         ))}
       </section>
     </>

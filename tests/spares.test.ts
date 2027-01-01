@@ -34,7 +34,9 @@ import {
   spareSoftRepeatWarning,
   spareDueDate,
   spareInvoiceOverdue,
+  sparePendingUnpaid,
   spareStatementFileName,
+  SPARE_PENDING_UNPAID,
   weightedSpareCost,
   SPARES_PDF_HEADER,
   SPARES_STORE_NAME,
@@ -48,6 +50,8 @@ import {
   canSeeSpares,
   canSeeSparesSummary,
   canRequestSpareDelete,
+  canShareSparePendingInvoice,
+  canUseSparesAccounts,
   canCloseSpareJobCard,
   canOpenSpareJobCard,
   canWorkSpareJobCard,
@@ -75,7 +79,7 @@ import {
   spareInvoiceHasRecordedPayments,
   spareStockAfterReceiptDelete,
 } from "../src/lib/spares-delete";
-import { spareStatementPdf, spareSummaryPdf } from "../src/lib/spares-pdf";
+import { sparePendingInvoicePdf, spareStatementPdf, spareSummaryPdf } from "../src/lib/spares-pdf";
 import {
   spareCreditAgingBucket,
   spareIsSlowMoving,
@@ -147,6 +151,13 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareDueDate("CUSTOM", "2027-01-01", "2027-01-20")).toBe("2027-01-20");
     expect(spareInvoiceOverdue({ payMode: "CREDIT", invoiceStatus: "INVOICED", dueDate: "2026-12-20", paidKes: 0, totalKes: 6800 }, "2027-01-01")).toBe(true);
     expect(spareInvoiceOverdue({ payMode: "CREDIT", invoiceStatus: "INVOICED", dueDate: "2026-12-20", paidKes: 6800, totalKes: 6800 }, "2027-01-01")).toBe(false);
+    expect(SPARE_PENDING_UNPAID).toBe("PENDING — UNPAID");
+    expect(sparePendingUnpaid({ kind: "SALE", status: "APPROVED", payMode: "UNSET", invoiceStatus: "AWAITING_PAYMENT", paidKes: 0, totalKes: 2000 })).toBe(true);
+    expect(sparePendingUnpaid({ kind: "SALE", status: "APPROVED", payMode: "CREDIT", invoiceStatus: "INVOICED", paidKes: 500, totalKes: 2000 })).toBe(true);
+    expect(sparePendingUnpaid({ kind: "SALE", status: "APPROVED", payMode: "CREDIT", invoiceStatus: "INVOICED", paidKes: 2000, totalKes: 2000 })).toBe(false);
+    expect(sparePendingUnpaid({ kind: "SALE", status: "APPROVED", payMode: "CASH", invoiceStatus: "INVOICED", paidKes: 2000, totalKes: 2000 })).toBe(false);
+    expect(sparePendingUnpaid({ kind: "ISSUE", status: "APPROVED", payMode: "CREDIT", invoiceStatus: "NONE", paidKes: 0, totalKes: 2000 })).toBe(true);
+    expect(sparePendingUnpaid({ kind: "ISSUE", status: "PENDING", payMode: "CREDIT", invoiceStatus: "NONE", paidKes: 0, totalKes: 2000 })).toBe(false);
   });
 
   it("hides cost from a clerk and keeps profit with Super Admin", () => {
@@ -155,6 +166,15 @@ describe("AYG AUTO SPARES rules", () => {
     const accounts = makePrincipal(["ACCOUNTANT"]);
     const admin = makePrincipal(["OWNER"]);
     const lead = makePrincipal(["SUPER_ADMIN"]);
+    expect(canUseSparesAccounts(manager)).toBe(true);
+    expect(canUseSparesAccounts(accounts)).toBe(true);
+    expect(canUseSparesAccounts(admin)).toBe(true);
+    expect(canUseSparesAccounts(clerk)).toBe(false);
+    expect(canShareSparePendingInvoice(manager)).toBe(true);
+    expect(canShareSparePendingInvoice(admin)).toBe(true);
+    expect(canShareSparePendingInvoice(lead)).toBe(true);
+    expect(canShareSparePendingInvoice(clerk)).toBe(false);
+    expect(canShareSparePendingInvoice(accounts)).toBe(false);
     expect(canSeeSpares(clerk)).toBe(true);
     expect(canSeeSpareCost(clerk)).toBe(false);
     expect(canSeeSpareCost(manager)).toBe(true);
@@ -305,6 +325,19 @@ describe("AYG AUTO SPARES rules", () => {
     const { readFileSync } = await import("fs");
     expect(readFileSync("src/app/(app)/spares/sales/page.tsx", "utf8")).toContain("No sales yet. Job card parts for Cargoking/Nexus trucks are Issues");
     expect(readFileSync("src/components/spare-issue-form.tsx", "utf8")).not.toContain("Open job card");
+    expect(readFileSync("src/app/(app)/spares/credit/page.tsx", "utf8")).toContain("Customer balances");
+    expect(readFileSync("src/app/(app)/spares/credit/page.tsx", "utf8")).toContain("Recent issues on credit");
+    expect(readFileSync("src/components/spares-nav.tsx", "utf8")).toContain('href: "/spares/accounts"');
+    expect(readFileSync("src/lib/permissions.ts", "utf8")).toContain("return isSparesManager(user) || can(user, \"ACCOUNTS\", \"view\")");
+    expect(readFileSync("src/app/(app)/spares/accounts/page.tsx", "utf8")).toContain("Share PDF");
+    expect(readFileSync("src/app/api/spares/pending/route.ts", "utf8")).toContain("sparePendingInvoicePdf");
+    expect(readFileSync("src/lib/spares-pdf.ts", "utf8")).toContain("SPARE_PENDING_UNPAID");
+    expect(readFileSync("src/server/spares-delete.ts", "utf8")).toContain("Only a Super Admin can decide a delete request");
+    const { readdirSync } = await import("fs");
+    const sparePages = readdirSync("src/app/(app)/spares", { recursive: true }).filter((name) => String(name).endsWith("page.tsx"));
+    for (const name of sparePages) {
+      expect(readFileSync(`src/app/(app)/spares/${name}`, "utf8")).toContain("SparesNav");
+    }
     expect(spareJobNeedsCard({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
     expect(spareJobNeedsCard({ ownerName: "YUSUF ABDULLAHI NEXUS" })).toBe(true);
     expect(spareJobNeedsCard({ ownerName: "OTHER HAULIER" })).toBe(false);
@@ -385,6 +418,33 @@ describe("AYG AUTO SPARES rules", () => {
     expect(text).toContain("DEMO Cargoking Express");
     expect(text).toContain("KDA200B");
     expect(spareStatementFileName("DEMO Cargoking Express", "2027-01-01")).toContain("AYG AUTO SPARES");
+  });
+
+  it("marks a pending invoice unpaid and prints the balance", async () => {
+    const pdf = await sparePendingInvoicePdf({
+      kind: "ISSUE",
+      plate: "KDA200B",
+      ownerName: "CARGOKING EXPRESS LTD",
+      customer: "CARGOKING EXPRESS LTD",
+      jobCardNo: "JC-2027-0001",
+      dueDate: "2027-01-08",
+      totalKes: 2000,
+      paidKes: 500,
+      lines: [{ code: "BRK-T-0001", name: "Brake pad", qty: 1, unitPriceKes: 2000 }],
+    });
+    const dir = mkdtempSync(join(tmpdir(), "spares-pending-"));
+    const file = join(dir, "pending.pdf");
+    writeFileSync(file, pdf);
+    const text = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
+    expect(text).toContain("PENDING");
+    expect(text).toContain("UNPAID");
+    expect(text).toContain("KDA200B");
+    expect(text).toContain("CARGOKING EXPRESS LTD");
+    expect(text).toContain("JC-2027-0001");
+    expect(text).toContain("Brake pad");
+    expect(text).toContain("Paid so far");
+    expect(text).toContain("Balance");
+    expect(text).toContain("2027-01-08");
   });
 
   it("builds summary periods, sold dates, aging buckets, and hides profit from admin exports", async () => {

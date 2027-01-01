@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { canSeeSpares, canSeeTruckInspection } from "@/lib/permissions";
+import { canSeeSpares, canSeeTruckInspection, canUseSparesAccounts } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
 import { truckTyrePage } from "@/server/tyres";
@@ -15,7 +15,7 @@ export default async function TruckTyresPage({ params, searchParams }: { params:
   const page = await truckTyrePage(user, id);
   return (
     <>
-      {canSeeSpares(user) ? <SparesNav user={user} title={`${page.truck.registration} tyres`} /> : <div className="page-head"><div><p className="label">Fleet</p><h1>{page.truck.registration} tyres</h1></div></div>}
+      {canSeeSpares(user) || canUseSparesAccounts(user) ? <SparesNav user={user} title={`${page.truck.registration} tyres`} /> : <div className="page-head"><div><p className="label">Fleet</p><h1>{page.truck.registration} tyres</h1></div></div>}
       <SparesFlash ok={query.ok} error={query.error} />
       <p>{page.truck.ownerName || "—"}</p>
       <p className="spare-job-links"><a href="/spares/tyres">Search another truck or serial</a></p>

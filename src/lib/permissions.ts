@@ -434,7 +434,12 @@ export function canSeeSpareProfit(user: Principal | null | undefined): boolean {
 
 export function canUseSparesAccounts(user: Principal | null | undefined): boolean {
   if (!user) return false;
-  return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
+  return isSparesManager(user) || can(user, "ACCOUNTS", "view");
+}
+
+/** Pending unpaid letterhead PDFs. Spares manager, Admin, and Super Admin. */
+export function canShareSparePendingInvoice(user: Principal | null | undefined): boolean {
+  return canApproveSpares(user);
 }
 
 /** Home title for AYG AUTO SPARES. Admin beats the manager flag, then clerk, then accounts. */
