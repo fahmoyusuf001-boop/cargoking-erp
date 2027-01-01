@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { formatDisplayDate, formatNairobiDateTime, isoDate } from "@/lib/dates";
+import { formatGatePassWeightKg, GATE_PASS_WEIGHT_COLOR, gatePassContainerNumber } from "@/lib/gate-pass-weight";
 
 export const GATE_PASS_TITLE = "CARGOKING DELIVERY GATE PASS";
 export const GATE_PASS_PAGE = { width: 595.28, height: 841.89, margin: 36 };
@@ -10,6 +11,7 @@ export type GatePassPdfLine = {
   blNumber: string;
   entryNumber?: string;
   container: string;
+  weightKg?: number | string | null;
   consignee: string;
   destination: string;
   truck: string;
@@ -32,15 +34,17 @@ const MUTED = "#5c6d80";
 const HEAD = "#e7eef6";
 const LINE = "#d5e1ee";
 const COLS = [
-  { key: "blNumber", label: "BL Number", weight: 0.95 },
-  { key: "entryNumber", label: "Entry Number", weight: 0.85 },
-  { key: "container", label: "Container", weight: 1.05 },
-  { key: "consignee", label: "Consignee", weight: 1.1 },
-  { key: "destination", label: "Destination", weight: 0.8 },
-  { key: "truck", label: "Truck / Trailer", weight: 0.85 },
-  { key: "driverPhone", label: "Driver Number", weight: 0.9 },
-  { key: "notes", label: "Notes", weight: 0.5 },
+  { key: "blNumber", label: "BL Number", weight: 72 },
+  { key: "entryNumber", label: "Entry Number", weight: 61 },
+  { key: "container", label: "Container", weight: 114 },
+  { key: "consignee", label: "Consignee", weight: 69 },
+  { key: "destination", label: "Destination", weight: 52 },
+  { key: "truck", label: "Truck / Trailer", weight: 61 },
+  { key: "driverPhone", label: "Driver Number", weight: 64 },
+  { key: "notes", label: "Notes", weight: 30.28 },
 ] as const;
+
+type PdfPiece = { text: string; color: string; bold?: boolean };
 
 function logoPath(): string | null {
   const file = path.join(process.cwd(), "public", "brand", "logo.png");
@@ -53,6 +57,14 @@ function columnWidths(contentWidth: number): number[] {
   const used = widths.reduce((total, width) => total + width, 0);
   widths[widths.length - 1] = Math.round((widths[widths.length - 1] + (contentWidth - used)) * 100) / 100;
   return widths;
+}
+
+function containerPieces(line: GatePassPdfLine): PdfPiece[] {
+  return [
+    { text: gatePassContainerNumber(line.container), color: INK },
+    { text: " — ", color: INK },
+    { text: formatGatePassWeightKg(line.weightKg), color: GATE_PASS_WEIGHT_COLOR, bold: true },
+  ];
 }
 
 /** Portrait gate pass styled like the fuel slip: logo, title, reference, table, signatures. */
@@ -70,7 +82,61 @@ export function gatePassPdf(input: GatePassPdfInput): Promise<Buffer> {
   const prepared = formatNairobiDateTime(input.preparedAt);
   const day = formatDisplayDate(isoDate(input.preparedAt));
   const notes = (input.notes || "").trim() || "Load in the order listed. Ground team to sign after loading.";
+  const fontSize = 8;
+  const lineGap = 10;
   let y = left;
+
+  function measure(text: string, bold?: boolean) {
+    doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(fontSize);
+    return doc.widthOfString(text);
+  }
+
+  function wrapPieces(pieces: PdfPiece[], width: number): PdfPiece[][] {
+    const lines: PdfPiece[][] = [[]];
+    let used = 0;
+    const place = (piece: PdfPiece) => {
+      const size = measure(piece.text, piece.bold);
+      if (used > 0 && used + size > width) {
+        lines.push([]);
+        used = 0;
+      }
+      lines[lines.length - 1].push(piece);
+      used += size;
+    };
+    for (let index = 0; index < pieces.length; index += 1) {
+      const piece = pieces[index];
+      const next = pieces[index + 1];
+      if (next?.bold && !piece.bold) {
+        const group = measure(piece.text, piece.bold) + measure(next.text, next.bold);
+        if (used > 0 && used + group > width && group <= width) {
+          lines.push([]);
+          used = 0;
+        }
+        place(piece);
+        place(next);
+        index += 1;
+        continue;
+      }
+      place(piece);
+    }
+    return lines.filter((line) => line.length);
+  }
+
+  function containerHeight(line: GatePassPdfLine, width: number): number {
+    return Math.max(fontSize, wrapPieces(containerPieces(line), width).length * lineGap);
+  }
+
+  function drawContainerCell(line: GatePassPdfLine, x: number, top: number, width: number) {
+    const wrapped = wrapPieces(containerPieces(line), width);
+    wrapped.forEach((row, rowIndex) => {
+      let cursor = x;
+      row.forEach((piece) => {
+        doc.font(piece.bold ? "Helvetica-Bold" : "Helvetica").fontSize(fontSize).fillColor(piece.color);
+        doc.text(piece.text, cursor, top + rowIndex * lineGap, { lineBreak: false });
+        cursor += doc.widthOfString(piece.text);
+      });
+    });
+  }
 
   function drawHeader() {
     const top = left;
@@ -126,14 +192,18 @@ export function gatePassPdf(input: GatePassPdfInput): Promise<Buffer> {
   drawColumns();
 
   for (const line of input.lines) {
-    doc.font("Helvetica").fontSize(8.5);
-    const heights = COLS.map((col, index) => doc.heightOfString(cellText(line, col.key), { width: widths[index] - 8 }));
+    doc.font("Helvetica").fontSize(fontSize);
+    const heights = COLS.map((col, index) => {
+      if (col.key === "container") return containerHeight(line, widths[index] - 8);
+      return doc.heightOfString(cellText(line, col.key), { width: widths[index] - 8 });
+    });
     const rowHeight = Math.max(18, ...heights) + 8;
     if (y + rowHeight > bottom - 150) nextPage();
     let x = left;
-    doc.font("Helvetica").fontSize(8.5).fillColor(INK);
+    doc.font("Helvetica").fontSize(fontSize).fillColor(INK);
     COLS.forEach((col, index) => {
-      doc.text(cellText(line, col.key), x + 4, y + 4, { width: widths[index] - 8 });
+      if (col.key === "container") drawContainerCell(line, x + 4, y + 4, widths[index] - 8);
+      else doc.text(cellText(line, col.key), x + 4, y + 4, { width: widths[index] - 8 });
       x += widths[index];
     });
     doc.moveTo(left, y + rowHeight).lineTo(left + contentWidth, y + rowHeight).strokeColor(LINE).lineWidth(0.6).stroke();

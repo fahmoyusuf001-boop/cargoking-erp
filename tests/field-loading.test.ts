@@ -457,14 +457,14 @@ describe("delivery gate pass", () => {
       preparedBy: "Screen Admin",
       notes: "Load in the order listed. Ground team to sign after loading.",
       lines: [
-        { blNumber: "280409351", entryNumber: "26NBO1", container: "MRKU2462735", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", driverPhone: "0712000351", notes: "" },
-        { blNumber: "280409351", container: "MRKU6910423", consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
-        { blNumber: "280409862", container: "TGHU1602906", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 201C", notes: "" },
-        { blNumber: "280409862", container: "SUDU7434184", consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 202D", notes: "" },
-        { blNumber: "280409047", container: "OOLU0531940", consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 301E", notes: "" },
-        { blNumber: "280409047", container: "CSLU1842639", consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 302F", notes: "" },
-        { blNumber: "280409193", container: "TEMU8013389", consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 401G", notes: "" },
-        { blNumber: "280409193", container: "MSKU7327238", consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 402H", notes: "" },
+        { blNumber: "280409351", entryNumber: "26NBO1", container: "MRKU2462735", weightKg: 24500, consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 101A", driverPhone: "0712000351", notes: "" },
+        { blNumber: "280409351", container: "MRKU6910423", weightKg: 25100, consignee: "RONGTAI 351", destination: "NAIROBI", truck: "KDA 102B", notes: "" },
+        { blNumber: "280409862", container: "TGHU1602906", weightKg: 26800, consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 201C", notes: "" },
+        { blNumber: "280409862", container: "SUDU7434184", weightKg: 27250, consignee: "MILKY 862", destination: "ELDORET", truck: "KDB 202D", notes: "" },
+        { blNumber: "280409047", container: "OOLU0531940", weightKg: 23900, consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 301E", notes: "" },
+        { blNumber: "280409047", container: "CSLU1842639", weightKg: 22100, consignee: "FULLZE 047", destination: "NAKURU", truck: "KDC 302F", notes: "" },
+        { blNumber: "280409193", container: "TEMU8013389", weightKg: 19800, consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 401G", notes: "" },
+        { blNumber: "280409193", container: "MSKU7327238", weightKg: 30500, consignee: "NORTHLINE 193", destination: "MOMBASA", truck: "KDD 402H", notes: "" },
       ],
     });
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
@@ -487,6 +487,8 @@ describe("delivery gate pass", () => {
     expect(text).toContain("Entry Number");
     expect(text).toContain("26NBO1");
     expect(text).toContain("FULLZE 047");
+    expect(text).toContain("24,500 kg");
+    expect(text).toContain("30,500 kg");
     const longPdf = await gatePassPdf({
       reference: "CGP-20261226-003",
       location: "FOCUS CFS",
