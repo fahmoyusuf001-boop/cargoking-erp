@@ -38,7 +38,7 @@ Open http://localhost:3000. Password for every demo login: `Demo#2026`
 
 `npm test` covers the duty and ready-gate maths from the first build, and the new rules: 3×40FT lines, duplicate BLs, priority awaiting discharge, loose port/CFS, extra transport outside Nairobi, and USD × 135.
 
-Own-fleet allocation: an admin opens Users, ticks Own-fleet allocator on the fleet manager, and can change the destination weight rules there. Athi River defaults to any weight. Nairobi defaults to under 25,000 kg. The dashboard panel **Light loads for CK trucks** lists matching containers, including Entry registered — D.O. pending. Flagged users get one email when entry is registered and the D.O. is still missing, one email when the container is ready to load, and an 8:00 AM Africa/Nairobi digest.
+Own-fleet allocation: an admin opens Users, ticks Own-fleet allocator on the fleet manager, and can change the destination weight rules there. Athi River defaults to any weight. Nairobi defaults to under 25,000 kg. The dashboard panel **Light loads for CK trucks** lists matching containers, including Entry registered — D.O. pending. Flagged users get one email when entry is registered and the D.O. is still missing, one email when the container is ready to load, and an 8:00 AM Africa/Nairobi digest. Those emails go to the login email and, when set, the Extra alert email on that user. Login and sign-in stay on the login email.
 
 ## How a file moves
 
