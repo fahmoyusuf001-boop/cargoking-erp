@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { SpareSignPad } from "@/components/spare-sign-pad";
+import { SpareTruckSearch } from "@/components/spare-truck-search";
 import { TRUCK_INSPECTION_ITEMS } from "@/lib/truck-inspection";
 
 type TruckOption = { id: string; registration: string; ownerName: string | null };
@@ -15,12 +16,7 @@ export function TruckInspectionForm({ trucks, drivers }: { trucks: TruckOption[]
   return (
     <form className="section spares-form inspection-form" action="/api/inspection" method="post" encType="multipart/form-data">
       <input type="hidden" name="action" value="save" />
-      <label className="field">Truck
-        <select name="truckId" required defaultValue="">
-          <option value="">Choose truck</option>
-          {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}{truck.ownerName ? ` · ${truck.ownerName}` : ""}</option>)}
-        </select>
-      </label>
+      <SpareTruckSearch trucks={trucks} />
       <label className="field">Driver
         <select
           defaultValue=""

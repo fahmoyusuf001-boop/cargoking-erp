@@ -312,6 +312,10 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .inspection-status { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .inspection-status label { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 700; }
 .inspection-status input { width: 22px; height: 22px; }
+.spare-truck-search { display: flex; flex-direction: column; gap: 8px; }
+.spare-truck-hits { display: flex; flex-direction: column; gap: 8px; }
+.spare-truck-hit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 52px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: white; text-align: left; font-size: 16px; }
+.spare-truck-hit span { color: var(--muted); font-size: 14px; }
 .spare-job-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; }
 .spare-job-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 13px; }
 .spare-job-links a, .spare-job-links button { font-size: 13px; }

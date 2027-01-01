@@ -1,13 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { SPARE_OUTSIDE_TRUCK, spareIsOutsideTruck } from "@/lib/spares";
+import { SPARE_OUTSIDE_TRUCK, spareCustomerMatchesOwner, spareIsOutsideTruck } from "@/lib/spares";
 import { SpareRepeatWatch } from "@/components/spare-repeat-watch";
 import { SparePartSearch } from "@/components/spare-part-search";
+import { SpareTruckSearch, type SpareTruckChoice } from "@/components/spare-truck-search";
+import { SpareBillToSearch, type SpareBillToChoice } from "@/components/spare-bill-to-search";
 
-type TruckOption = { id: string; registration: string; ownerName?: string | null };
 type PartOption = { id: string; name: string; code: string; qty: number; unit: string; hasApprovedPrice: boolean };
-type CustomerOption = { id: string; name: string };
 type JobCardOption = { id: string; number: string; truckId: string; plate: string };
 
 export function SpareIssueForm({
@@ -16,64 +16,70 @@ export function SpareIssueForm({
   parts,
   jobCards = [],
 }: {
-  customers: CustomerOption[];
-  trucks: TruckOption[];
+  customers: SpareBillToChoice[];
+  trucks: SpareTruckChoice[];
   parts: PartOption[];
   jobCards?: JobCardOption[];
 }) {
-  const [truckId, setTruckId] = useState("");
-  const [plate, setPlate] = useState("");
+  const [truck, setTruck] = useState<SpareTruckChoice | null>(null);
+  const [outsidePlate, setOutsidePlate] = useState("");
   const [ownerName, setOwnerName] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [billTo, setBillTo] = useState<SpareBillToChoice | null>(null);
   const [kind, setKind] = useState("ISSUE");
-  const selected = trucks.find((truck) => truck.id === truckId) || null;
-  const typedPlate = !truckId;
-  const shownOwner = typedPlate ? ownerName : (selected?.ownerName || "");
-  const outside = spareIsOutsideTruck({ typedPlate, ownerName: shownOwner });
+  const typedPlate = !truck;
+  const shownOwner = typedPlate ? ownerName : (truck?.ownerName || "");
+  const outside = Boolean(truck || outsidePlate) && spareIsOutsideTruck({ typedPlate: Boolean(outsidePlate), ownerName: shownOwner });
   const defaultPay = outside ? "CASH" : "CREDIT";
-  const payKey = useMemo(() => `${truckId}-${outside ? "out" : "in"}`, [truckId, outside]);
+  const payKey = useMemo(() => `${truck?.id || outsidePlate}-${outside ? "out" : "in"}`, [truck, outsidePlate, outside]);
+
+  function fillBillTo(owner: string, phone = "", name = "") {
+    const match = customers.find((customer) => spareCustomerMatchesOwner(customer.name, owner) || customer.name.trim().toLowerCase() === owner.trim().toLowerCase())
+      || customers.find((customer) => phone && (customer.phone || "").trim() === phone.trim())
+      || customers.find((customer) => [owner, name].some((value) => value && customer.name.trim().toLowerCase() === value.trim().toLowerCase()));
+    setBillTo(match || null);
+  }
 
   return (
     <form className="section spares-form" action="/api/spares" method="post" data-spare-issue="">
       <SpareRepeatWatch />
       <input type="hidden" name="action" value="issue" />
       <input type="hidden" name="back" value="/spares/issue" />
-      <label className="field">Customer
-        <select name="customerId" required>
-          <option value="">Choose customer</option>
-          {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
-        </select>
-      </label>
-      <label className="field">Registered truck
-        <select name="truckId" value={truckId} onChange={(event) => setTruckId(event.target.value)}>
-          <option value="">Outside truck — type the plate</option>
-          {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}</option>)}
-        </select>
-      </label>
-      {selected ? <p>Owner / company: {selected.ownerName || "—"}</p> : null}
+      <SpareTruckSearch
+        trucks={trucks}
+        allowOutside
+        onPick={(next, plate) => {
+          setTruck(next);
+          setOutsidePlate(plate);
+          if (next) fillBillTo(next.ownerName || "");
+          else setBillTo(null);
+        }}
+      />
+      {truck ? <p>Owner / company: {truck.ownerName || "—"}</p> : null}
       {outside ? <p className="flash bad">{SPARE_OUTSIDE_TRUCK}</p> : null}
-      <label className="field">Truck plate
-        <input name="plate" value={plate} onChange={(event) => setPlate(event.target.value)} placeholder="Required for an outside truck" required={typedPlate} />
-      </label>
-      {typedPlate ? (
+      {truck ? <input type="hidden" name="plate" value={truck.registration} /> : null}
+      {outsidePlate ? (
         <>
           <label className="field">Owner / company
-            <input name="ownerName" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} required />
+            <input name="ownerName" value={ownerName} onChange={(event) => { setOwnerName(event.target.value); fillBillTo(event.target.value, contactPhone, contactName); }} required />
           </label>
           <label className="field">Driver / owner name
-            <input name="contactName" required />
+            <input name="contactName" value={contactName} onChange={(event) => { setContactName(event.target.value); fillBillTo(ownerName, contactPhone, event.target.value); }} required />
           </label>
           <label className="field">Phone
-            <input name="contactPhone" required />
+            <input name="contactPhone" value={contactPhone} onChange={(event) => { setContactPhone(event.target.value); fillBillTo(ownerName, event.target.value, contactName); }} required />
           </label>
         </>
       ) : (
-        <input type="hidden" name="ownerName" value={selected?.ownerName || ""} />
+        <input type="hidden" name="ownerName" value={truck?.ownerName || ""} />
       )}
-      {!outside ? (
+      <SpareBillToSearch customers={customers} value={billTo} onChange={setBillTo} />
+      {!outside && truck ? (
         <label className="field">Open job card
           <select name="jobCardId" required>
             <option value="">Choose open job card</option>
-            {jobCards.filter((card) => !truckId || card.truckId === truckId).map((card) => (
+            {jobCards.filter((card) => card.truckId === truck.id).map((card) => (
               <option key={card.id} value={card.id}>{card.number} · {card.plate}</option>
             ))}
           </select>
@@ -96,7 +102,7 @@ export function SpareIssueForm({
           </select>
         </label>
       ) : null}
-      {kind !== "SALE" && outside && !typedPlate ? (
+      {kind !== "SALE" && outside && truck ? (
         <>
           <label className="field">Contact name for credit
             <input name="contactName" />

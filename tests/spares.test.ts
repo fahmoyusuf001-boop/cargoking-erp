@@ -15,6 +15,9 @@ import {
   spareNotYetStocked,
   spareOwnerKey,
   spareTruckOwnerLine,
+  spareTruckMatchesQuery,
+  spareCustomerMatchesOwner,
+  spareBillToName,
   spareMarginPercent,
   sparePendingPriceLabel,
   spareNeedsSellingPrice,
@@ -241,6 +244,11 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareIsOutsideTruck({ ownerName: "OTHER HAULIER" })).toBe(true);
     expect(spareIsOutsideTruck({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
     expect(spareTruckOwnerLine("KDT071R", "CARGOKING EXPRESS LTD")).toBe("Truck: KDT071R · Owner: CARGOKING EXPRESS LTD");
+    expect(spareTruckMatchesQuery("KDE 873R", "kde8")).toBe(true);
+    expect(spareTruckMatchesQuery("KDE 873R", "k")).toBe(false);
+    expect(spareBillToName("cargoking express ltd")).toBe("CARGOKING EXPRESS LTD");
+    expect(spareCustomerMatchesOwner("DEMO Cargoking Express", "CARGOKING EXPRESS LTD")).toBe(true);
+    expect(spareCustomerMatchesOwner("DEMO Outside Hauliers", "OTHER HAULIER")).toBe(false);
   });
 
   it("runs job cards as a guided CK/NEXUS flow", async () => {
