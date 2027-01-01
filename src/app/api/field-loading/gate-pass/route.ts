@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": contentDisposition("application/pdf", gatePassFileName(pass.reference), downloadRequested(req.url)),
+      "Content-Disposition": contentDisposition("application/pdf", gatePassFileName(pass.reference, pass.lines), downloadRequested(req.url)),
     },
   });
 }

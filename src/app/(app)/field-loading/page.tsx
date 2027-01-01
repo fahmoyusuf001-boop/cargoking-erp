@@ -276,7 +276,7 @@ function DeliveredTable({ rows, canUndo, canEdit, staff, trucks, back, done }: {
               <p className="label">{pass.reference}</p>
               <h2>{pass.location}</h2>
               <p className="muted">{pass.preparedByName} · {formatNairobiDateTime(pass.preparedAt)} · {pass.lines.length} {pass.lines.length === 1 ? "line" : "lines"}</p>
-              <GatePassActions id={pass.id} reference={pass.reference} />
+              <GatePassActions id={pass.id} reference={pass.reference} fileName={pass.fileName} />
             </section>
           ))}
         </div>
@@ -321,7 +321,7 @@ function DeliveredTable({ rows, canUndo, canEdit, staff, trucks, back, done }: {
               <td>{row.notes || "—"}</td>
               <td>{row.confirmedByName || "—"}</td>
               <td>{row.confirmedAt ? formatNairobiDateTime(row.confirmedAt) : "—"}</td>
-              <td>{row.gatePassId ? <GatePassActions id={row.gatePassId} reference={row.gatePassReference} /> : "—"}</td>
+              <td>{row.gatePassId ? <GatePassActions id={row.gatePassId} reference={row.gatePassReference} fileName={row.gatePassFileName} /> : "—"}</td>
               {canUndo || canEdit ? (
                 <td>
                   {canEdit ? row.editLines.map((line) => (
