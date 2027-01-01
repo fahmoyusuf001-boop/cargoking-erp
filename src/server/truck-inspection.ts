@@ -187,6 +187,16 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
       });
     }
   }
+  const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
+  const answer = readTyreFitForm(form);
+  const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
+  if (answerIssue) throw new OfficeError(answerIssue);
+  if (answer.fitted === "YES") {
+    const draftIssue = tyreIssueDraftIssue(answer.drafts);
+    if (draftIssue) throw new OfficeError(draftIssue);
+    const { applyTyreFitmentDrafts } = await import("@/server/tyres");
+    await applyTyreFitmentDrafts(user, { truckId: truck.id, plate: truck.registration, odometerKm, drafts: answer.drafts });
+  }
   await writeAudit({ userId: user.id, action: "CREATE", entity: "TruckInspection", entityId: inspection.id, summary: `Inspected ${inspection.plate}` });
   return inspection;
 }

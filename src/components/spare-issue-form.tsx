@@ -137,7 +137,7 @@ export function SpareIssueForm({
       <label className="field">Quantity
         <input name="qty" inputMode="numeric" required value={qty} onChange={(event) => setQty(event.target.value)} />
       </label>
-      {tyre ? <SpareTyreFields qty={Number(qty) || 0} /> : null}
+      {tyre ? <SpareTyreFields qty={Number(qty) || 1} syncQty /> : null}
       <button className="btn spares-big" type="submit">Send for approval</button>
     </form>
   );

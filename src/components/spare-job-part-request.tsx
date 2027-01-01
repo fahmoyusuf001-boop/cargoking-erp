@@ -19,7 +19,7 @@ export function SpareJobPartRequest({ jobCardId, back }: { jobCardId: string; ba
       <label className="field">Quantity
         <input name="qty" inputMode="numeric" required value={qty} onChange={(event) => setQty(event.target.value)} />
       </label>
-      {tyre ? <SpareTyreFields qty={Number(qty) || 0} /> : null}
+      <SpareTyreFields qty={tyre ? Number(qty) || 1 : 1} syncQty={tyre} />
       <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
     </form>
   );

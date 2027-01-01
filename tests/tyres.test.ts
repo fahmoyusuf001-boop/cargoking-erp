@@ -5,6 +5,7 @@ import {
   normalizeTyreSerial,
   spareNeedsTyreSerial,
   tyreInspectionMismatch,
+  tyreFitAnswerIssue,
   tyreIssueDraftIssue,
   tyreMismatchAlert,
   tyreSerialConflictMessage,
@@ -18,6 +19,14 @@ describe("tyre serials and driver search", () => {
     expect(spareNeedsTyreSerial({ code: "FLT-0012", partType: "Oil filter" })).toBe(false);
     expect(tyreIssueDraftIssue([{ serial: "12345", position: "drive-1-outer-left", condition: "NEW" }])).toBeNull();
     expect(tyreIssueDraftIssue([{ serial: "", position: "spare", condition: "NEW" }])).toContain("serial");
+    expect(tyreIssueDraftIssue([
+      { serial: "12345", position: "steer-left", condition: "NEW" },
+      { serial: "12345", position: "steer-right", condition: "NEW" },
+    ])).toContain("twice");
+    expect(tyreFitAnswerIssue("", 2)).toContain("YES or NO");
+    expect(tyreFitAnswerIssue("NO", 0)).toBeNull();
+    expect(tyreFitAnswerIssue("YES", 2)).toBeNull();
+    expect(tyreFitAnswerIssue("YES", 0)).toContain("1 to 22");
   });
 
   it("flags a serial already on another truck and a retread mismatch", () => {

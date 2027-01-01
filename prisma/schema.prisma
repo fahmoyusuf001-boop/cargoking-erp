@@ -2311,6 +2311,7 @@ model SpareIssueLineTyre {
   serial    String
   position  String
   condition String
+  oldSerial String @default("")
   line      SpareIssueLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
 
   @@index([serial])
