@@ -22,7 +22,6 @@ import {
   spareJobCardOldPartLabel,
   spareJobCardRequestStatus,
   spareJobCurrentStep,
-  spareJobOdometerIssue,
   spareJobOdometerJumpWarn,
   spareJobOpenFor,
   spareJobOverdue,
@@ -256,13 +255,9 @@ export async function openSpareJobCard(user: Principal, input: {
   const driverPhone = text(input.driverPhone);
   const complaint = text(input.complaint);
   if (!driverName) throw new OfficeError("Enter the driver name");
-  if (!driverPhone) throw new OfficeError("Enter the driver phone");
-  if (!complaint) throw new OfficeError("Enter the driver complaint");
-  const odometerKm = Math.round(Number(input.odometerKm) || 0);
+  if (!complaint) throw new OfficeError("Enter the work description");
   const lastKm = await lastOdometer(truck.id);
-  const odoIssue = spareJobOdometerIssue(odometerKm, lastKm);
-  if (odoIssue) throw new OfficeError(odoIssue);
-  if (!input.photos.length) throw new OfficeError("Add at least one before photo");
+  const odometerKm = Math.round(Number(input.odometerKm) || 0) || lastKm || 0;
   const year = new Date().getFullYear();
   const numbered = await nextJobNumber(year);
   try {
@@ -281,6 +276,8 @@ export async function openSpareJobCard(user: Principal, input: {
         odometerKm,
         odometerWarn: spareJobOdometerJumpWarn(odometerKm, lastKm),
         complaint,
+        findings: complaint,
+        workDone: complaint,
         openedById: user.id,
         photos: { create: input.photos.map((photo) => ({ kind: "BEFORE", mime: photo.mime, name: photo.name, bytes: Uint8Array.from(photo.bytes) })) },
       },
@@ -409,13 +406,11 @@ export async function saveSpareJobWork(user: Principal, input: {
   const mechanicPhone = text(input.mechanicPhone);
   const findings = text(input.findings);
   const workDone = text(input.workDone);
-  if (!mechanicName) throw new OfficeError("Enter the mechanic name");
-  if (!mechanicPhone) throw new OfficeError("Enter the mechanic phone");
-  if (!findings) throw new OfficeError("Enter the mechanic findings");
-  if (!workDone) throw new OfficeError("Enter the work done");
+  const description = workDone || findings;
+  if (!description) throw new OfficeError("Enter the work description");
   await prisma.spareJobCard.update({
     where: { id: card.id },
-    data: { mechanicName, mechanicPhone, findings, workDone },
+    data: { mechanicName: mechanicName || card.mechanicName, mechanicPhone: mechanicPhone || card.mechanicPhone, findings: description, workDone: description, complaint: description },
   });
   await rememberPerson("MECHANIC", mechanicName, mechanicPhone);
   await recordStep(user, card.id, "Mechanic findings and work");
@@ -427,7 +422,6 @@ export async function markSpareJobNoParts(user: Principal, id: string, form?: Fo
   const card = await loadCard(id);
   assertOpen(card);
   if (card.issues.some((issue) => issue.status !== "REJECTED")) throw new OfficeError("Parts are already on this job card");
-  if (form) await saveJobCardTyreAnswer(user, card, form);
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: true, partsDone: true } });
   await recordStep(user, card.id, "No parts needed");
   await audit(user, "UPDATE", card.id, `No parts needed on ${card.number}`);
@@ -441,7 +435,6 @@ export async function confirmSpareJobParts(user: Principal, id: string, form?: F
   if (!live.length) throw new OfficeError("Request a part, or tap No parts needed");
   const waiting = live.find((line) => !line.oldPartReturned && !(line.noOldPart && (line.noOldPartReason || "").trim()));
   if (waiting) throw new OfficeError("Record the old part, or say why there is no old part, before continuing");
-  if (form) await saveJobCardTyreAnswer(user, card, form);
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { partsDone: true, noPartsNeeded: false } });
   await recordStep(user, card.id, "Parts done");
   await audit(user, "UPDATE", card.id, `Parts step finished on ${card.number}`);
@@ -483,18 +476,6 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
     newTyresFitted: input.newTyresFitted,
     allowJobCardClerk: true,
   });
-  if (!spareNeedsTyreSerial(part)) {
-    const fitted = (input.newTyresFitted || "").trim().toUpperCase();
-    if (fitted !== "YES" && fitted !== "NO") throw new OfficeError("Answer New tyres fitted? with YES or NO");
-    if (fitted === "YES") {
-      const { parseTyreIssueDrafts, tyreIssueDraftIssue } = await import("@/lib/tyres");
-      const drafts = parseTyreIssueDrafts((input.tyres || []).length, (input.tyres || []).map((row) => row.serial), (input.tyres || []).map((row) => row.position), (input.tyres || []).map((row) => row.condition), (input.tyres || []).map((row) => row.oldSerial || ""));
-      const draftIssue = tyreIssueDraftIssue(drafts);
-      if (draftIssue) throw new OfficeError(draftIssue);
-      const { applyTyreFitmentDrafts } = await import("@/server/tyres");
-      await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts });
-    }
-  }
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false, partsDone: false } });
   await recordStep(user, card.id, `Requested ${part.code}`);
   await audit(user, "CREATE", card.id, `Requested ${part.code} x${qty} on ${card.number}`);
@@ -581,12 +562,12 @@ export async function saveSpareJobSignature(user: Principal, input: {
   if (role === "SUPERVISOR") {
     const supervisorName = signerName;
     const supervisorPhone = text(input.signerPhone);
-    if (!supervisorPhone) throw new OfficeError("Enter the supervisor phone");
     await prisma.spareJobCard.update({ where: { id: card.id }, data: { supervisorName, supervisorPhone } });
     await rememberPerson("SUPERVISOR", supervisorName, supervisorPhone);
   }
-  if (role === "DRIVER_COLLECTION") {
-    await prisma.spareJobCard.update({ where: { id: card.id }, data: { timeOut: new Date() } });
+  if (role === "MECHANIC") {
+    await prisma.spareJobCard.update({ where: { id: card.id }, data: { mechanicName: signerName, mechanicPhone: text(input.signerPhone) } });
+    await rememberPerson("MECHANIC", signerName, text(input.signerPhone));
   }
   await prisma.spareJobSignature.upsert({
     where: { jobCardId_role: { jobCardId: card.id, role } },
@@ -626,7 +607,7 @@ export async function saveSpareJobPaperAll(user: Principal, jobCardId: string, i
       data: {
         jobCardId: card.id,
         role: row.role,
-        signerName: row.role === "DRIVER_HANDOVER" || row.role === "DRIVER_COLLECTION" ? card.driverName : row.role === "MECHANIC" ? (card.mechanicName || "Mechanic") : row.role === "SUPERVISOR" ? (card.supervisorName || "Supervisor") : user.name,
+        signerName: row.role === "DRIVER_HANDOVER" ? card.driverName : row.role === "MECHANIC" ? (card.mechanicName || "Mechanic") : row.role === "SUPERVISOR" ? (card.supervisorName || "Supervisor") : user.name,
         paper: true,
         imageMime: image.mime,
         imageBytes: Uint8Array.from(image.bytes),
@@ -688,33 +669,14 @@ export async function saveSpareJobInspectionReport(user: Principal, jobCardId: s
   assertOpen(card);
   const inspectionReport = text(report);
   if (inspectionReport.length < 20) throw new OfficeError("Write the inspection report, at least 20 characters");
-  if (form) {
-    const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
-    const answer = readTyreFitForm(form);
-    const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
-    if (answerIssue) throw new OfficeError(answerIssue);
-    if (answer.fitted === "YES") {
-      const draftIssue = tyreIssueDraftIssue(answer.drafts);
-      if (draftIssue) throw new OfficeError(draftIssue);
-      const { applyTyreFitmentDrafts } = await import("@/server/tyres");
-      await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts: answer.drafts });
-    }
-  }
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { inspectionReport } });
   await recordStep(user, card.id, "Inspection report");
   await audit(user, "UPDATE", card.id, `Saved inspection report on ${card.number}`);
 }
 
-async function saveJobCardTyreAnswer(user: Principal, card: { id: string; truckId: string; plate: string; odometerKm: number }, form: FormData) {
-  const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
-  const answer = readTyreFitForm(form);
-  const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
-  if (answerIssue) throw new OfficeError(answerIssue);
-  if (answer.fitted !== "YES") return;
-  const draftIssue = tyreIssueDraftIssue(answer.drafts);
-  if (draftIssue) throw new OfficeError(draftIssue);
-  const { applyTyreFitmentDrafts } = await import("@/server/tyres");
-  await applyTyreFitmentDrafts(user, { truckId: card.truckId, plate: card.plate, jobCardId: card.id, odometerKm: card.odometerKm, drafts: answer.drafts });
+export async function finishSpareJobCard(user: Principal, jobCardId: string, report: string) {
+  if ((report || "").trim()) await saveSpareJobInspectionReport(user, jobCardId, report);
+  await closeSpareJobCard(user, jobCardId);
 }
 
 export async function closeSpareJobCard(user: Principal, jobCardId: string, form?: FormData) {
@@ -734,14 +696,10 @@ export async function closeSpareJobCard(user: Principal, jobCardId: string, form
   if (detail.lines.some((line) => line.status !== "REJECTED" && !spareOldPartReady(line))) {
     throw new OfficeError("Record the old part return, or approve No old part, before closing");
   }
-  if (!card.timeOut) throw new OfficeError("Record driver collection before closing");
-  const after = await prisma.spareJobPhoto.count({ where: { jobCardId: card.id, kind: "AFTER" } });
-  if (!after) throw new OfficeError("Add after photos before closing");
-  if (form) await saveJobCardTyreAnswer(user, card, form);
   if ((card.inspectionReport || "").trim().length < 20) throw new OfficeError("Write the inspection report before closing");
   await prisma.spareJobCard.update({
     where: { id: card.id },
-    data: { status: "CLOSED", closedById: user.id, closedAt: new Date() },
+    data: { status: "CLOSED", closedById: user.id, closedAt: new Date(), timeOut: card.timeOut || new Date() },
   });
   await recordStep(user, card.id, "Closed");
   await audit(user, "UPDATE", card.id, `Closed ${card.number}`);

@@ -14,7 +14,7 @@ export default async function NewSpareJobPage({ searchParams }: { searchParams: 
   const existing = lookups.openCards.find((card) => card.id === query.open) || null;
   return (
     <>
-      <SparesNav user={user} title="Truck in" />
+      <SparesNav user={user} title="Truck and work" />
       <SparesFlash ok={query.ok} error={existing ? undefined : query.error} />
       {existing ? (
         <p className="flash bad">
@@ -22,8 +22,8 @@ export default async function NewSpareJobPage({ searchParams }: { searchParams: 
           <a href={`/spares/jobs/${existing.id}`}>Open {existing.number}</a>
         </p>
       ) : null}
-      <div className="spare-job-progress" aria-label="Step 1 of 7"><span style={{ width: "14%" }} /></div>
-      <p className="spare-job-step">Step 1 of 7 · Truck in</p>
+      <div className="spare-job-progress" aria-label="Step 1 of 4"><span style={{ width: "25%" }} /></div>
+      <p className="spare-job-step">Step 1 of 4 · Truck and work</p>
       <SpareJobOpenForm trucks={lookups.trucks} drivers={lookups.drivers} people={lookups.people} openCards={lookups.openCards} initialTruckId={query.truck || ""} />
     </>
   );

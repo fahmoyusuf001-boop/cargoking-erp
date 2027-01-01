@@ -8,6 +8,7 @@ import {
   approveSpareJobParts,
   approveSpareNoOldPart,
   closeSpareJobCard,
+  finishSpareJobCard,
   confirmSpareJobPaper,
   decideSpareJobChange,
   confirmSpareJobParts,
@@ -117,6 +118,13 @@ async function guardedPost(req: Request) {
     if (action === "sign") {
       const drawn = dataUrlPhoto(String(form.get("signatureData") || ""));
       const uploaded = await readJobPhoto(form.get("paper"));
+      if (String(form.get("role") || "") === "SPARES_MANAGER") {
+        const { spareJobCardDetail } = await import("@/server/spares-jobs");
+        const detail = await spareJobCardDetail(user, jobCardId);
+        if (detail.lines.some((line) => line.status === "PENDING" || (line.noOldPart && !line.noOldPartApproved))) {
+          await approveSpareJobParts(user, jobCardId);
+        }
+      }
       await saveSpareJobSignature(user, {
         jobCardId,
         role: String(form.get("role") || ""),
@@ -158,6 +166,10 @@ async function guardedPost(req: Request) {
       const { saveSpareJobInspectionReport } = await import("@/server/spares-jobs");
       await saveSpareJobInspectionReport(user, jobCardId, String(form.get("inspectionReport") || ""), form);
       return respond(req, 200, "Inspection report saved", dest);
+    }
+    if (action === "finish") {
+      await finishSpareJobCard(user, jobCardId, String(form.get("inspectionReport") || ""));
+      return respond(req, 200, "Job card closed", dest);
     }
     if (action === "close") {
       await closeSpareJobCard(user, jobCardId, form);

@@ -5,6 +5,7 @@ import { listOpenSpareOrders } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareNeedPriceMessage, spareQtyLabel, spareReceiveLineLabel } from "@/lib/spares";
+import { spareNeedsTyreSerial } from "@/lib/tyres";
 import { SubmitButton } from "@/components/submit-button";
 
 export default async function SparesReceivePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; needPrice?: string }> }) {
@@ -45,6 +46,14 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
               <b className="spare-balance-come">Balance to come: {spareQtyLabel(line.qtyBalance)}</b>
               <input type="hidden" name="lineId" value={line.id} />
               <input name={`qty_${line.id}`} inputMode="numeric" placeholder="Qty received now" />
+              {spareNeedsTyreSerial(line) ? (
+                <>
+                  <textarea name={`serials_${line.id}`} rows={2} placeholder="One serial per tyre. No serial, no stock." />
+                  <input name={`brand_${line.id}`} placeholder="Brand" />
+                  <input name={`size_${line.id}`} placeholder="Size" />
+                  <select name={`kind_${line.id}`} defaultValue="NEW"><option>NEW</option><option>RE-TREAD</option></select>
+                </>
+              ) : null}
             </label>
           ))}
           <label className="field">Supplier invoice number

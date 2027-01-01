@@ -11,9 +11,9 @@ import { spareJobCurrentStep } from "../src/lib/spares-jobs";
 
 describe("truck inspection", () => {
   it("keeps the checklist, damage wording, and odometer rule", () => {
-    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-trailer-3-outer-left")).toBe(true);
-    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-spare")).toBe(true);
-    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-drive-1-outer-left")).toBe(true);
+    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyres-tab" && item.label === "Tyres: checked in the Tyres tab")).toBe(true);
+    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-spare")).toBe(false);
+    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "wheel-nuts")).toBe(true);
     expect(inspectionDamageMessage("KDE 873R", "Trailer left rear tyre")).toBe("KDE 873R: Trailer left rear tyre DAMAGED");
     expect(inspectionOdometerIssue(100, 120)).toContain("at least");
     expect(inspectionReportIssue("too short")).toContain(String(INSPECTION_REPORT_MIN));
@@ -45,7 +45,7 @@ describe("truck inspection", () => {
       ],
       lines: [],
     };
-    expect(spareJobCurrentStep({ ...ready, inspectionReport: "" })).toBe(7);
-    expect(spareJobCurrentStep({ ...ready, inspectionReport: "Truck checked and released to the driver." })).toBe(7);
+    expect(spareJobCurrentStep({ ...ready, inspectionReport: "" })).toBe(4);
+    expect(spareJobCurrentStep({ ...ready, inspectionReport: "Truck checked and released to the driver." })).toBe(4);
   });
 });
