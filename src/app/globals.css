@@ -319,8 +319,9 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-tyre-fields, .spare-tyre-expected { display: flex; flex-direction: column; gap: 8px; }
 .spare-tyre-question { margin: 8px 0 0; font-size: 22px; font-weight: 800; }
 .spare-tyre-yesno, .spare-tyre-stepper { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.spare-tyre-stepper { grid-template-columns: 64px 1fr 64px; align-items: center; }
-.spare-tyre-stepper input { min-height: 52px; text-align: center; font-size: 22px; font-weight: 800; }
+.spare-tyre-stepper { grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; }
+.spare-tyre-stepper input { width: 100%; min-height: 52px; text-align: center; font-size: 22px; font-weight: 800; }
+.spare-tyre-stepper .btn { min-width: 0; padding-left: 0; padding-right: 0; }
 .spare-job-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; }
 .spare-job-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 13px; }
 .spare-job-links a, .spare-job-links button { font-size: 13px; }
