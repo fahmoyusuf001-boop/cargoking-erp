@@ -35,6 +35,16 @@ export function spareJobNeedsCard(input: { typedPlate?: boolean; ownerName?: str
   return !spareIsOutsideTruck(input);
 }
 
+export function spareJobCardBillToOwner(ownerName: string | null | undefined): string {
+  return (ownerName || "").trim();
+}
+
+export function spareJobPartRequestNote(input: { qty: number; sellPriceKes: number | null | undefined }): string | null {
+  if (Math.round(Number(input.qty) || 0) <= 0) return "Out of stock, receive it first";
+  if (!Number(input.sellPriceKes)) return "No selling price yet, the manager must set a price";
+  return null;
+}
+
 export function spareJobOdometerIssue(odometerKm: number, lastKm: number | null): string | null {
   const km = Math.round(Number(odometerKm) || 0);
   if (km <= 0) return "Enter the odometer km";

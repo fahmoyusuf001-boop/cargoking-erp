@@ -15,7 +15,7 @@ export function SpareJobPartRequest({ jobCardId, back }: { jobCardId: string; ba
       <input type="hidden" name="back" value={back} />
       <input type="hidden" name="jobCardId" value={jobCardId} />
       <input type="hidden" name="partId" value={part?.id || ""} />
-      <SparePartSearch pickPart requirePrice onPick={setPart} />
+      <SparePartSearch pickPart requirePrice jobCardHints onPick={setPart} />
       <label className="field">Quantity
         <input name="qty" inputMode="numeric" required value={qty} onChange={(event) => setQty(event.target.value)} />
       </label>

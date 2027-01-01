@@ -447,22 +447,24 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
   assertOpen(card);
   const part = await prisma.sparePart.findUnique({ where: { id: input.partId } });
   if (!part || part.deletedAt) throw new OfficeError("Choose a part");
-  if (!spareHasApprovedPrice(part.sellPriceKes)) throw new OfficeError(`${part.code} has ${SPARE_NO_PRICE_YET}. Set a selling price before Issue or Sale.`);
+  if (!spareHasApprovedPrice(part.sellPriceKes)) throw new OfficeError("No selling price yet, the manager must set a price");
   const qty = Math.round(Number(input.qty) || 0);
   if (qty <= 0) throw new OfficeError("Enter the quantity");
-  let customer = input.customerId
-    ? await prisma.spareCustomer.findUnique({ where: { id: input.customerId } })
-    : await prisma.spareCustomer.findFirst({ where: { deletedAt: null, name: { contains: "Cargoking", mode: "insensitive" } } });
-  if (!customer) customer = await prisma.spareCustomer.findFirst({ where: { deletedAt: null }, orderBy: { name: "asc" } });
-  if (!customer) throw new OfficeError("Add a customer before requesting parts");
+  const store = await ensureSparesStore();
+  const stock = await prisma.spareStock.findUnique({ where: { storeId_partId: { storeId: store.id, partId: part.id } } });
+  const { spareJobCardBillToOwner, spareJobPartRequestNote } = await import("@/lib/spares-jobs");
+  const stockNote = spareJobPartRequestNote({ qty: stock?.qty ?? 0, sellPriceKes: part.sellPriceKes });
+  if (stockNote) throw new OfficeError(stockNote);
+  const ownerName = spareJobCardBillToOwner(card.ownerName);
+  if (!ownerName) throw new OfficeError("This job card has no truck owner, so the bill-to cannot be set");
   const { requestSpareIssue } = await import("@/server/spares");
   const result = await requestSpareIssue(user, {
-    customerId: customer.id,
+    customerId: input.customerId || "",
     truckId: card.truckId,
     plate: card.plate,
     jobCardId: card.id,
     jobCardNo: card.number,
-    ownerName: card.ownerName,
+    ownerName,
     kind: "ISSUE",
     payMode: "CREDIT",
     lines: [{ partId: part.id, qty: String(qty), tyres: input.tyres }],

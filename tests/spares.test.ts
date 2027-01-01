@@ -265,7 +265,16 @@ describe("AYG AUTO SPARES rules", () => {
     } = await import("../src/lib/spares-jobs");
     const clerk = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
     const manager = makePrincipal(["OTHER"], { sparesManager: true });
+    const { spareJobCardBillToOwner, spareJobPartRequestNote } = await import("../src/lib/spares-jobs");
+    const { spareBillToName, spareCustomerMatchesOwner } = await import("../src/lib/spares");
     expect(spareJobCardNumber(2027, 1)).toBe("JC-2027-0001");
+    expect(spareJobCardBillToOwner("CARGOKING EXPRESS LTD")).toBe("CARGOKING EXPRESS LTD");
+    expect(spareBillToName("CARGOKING EXPRESS LTD")).toBe("CARGOKING EXPRESS LTD");
+    expect(spareCustomerMatchesOwner("CARGOKING EXPRESS LTD", "CARGOKING EXPRESS LTD")).toBe(true);
+    expect(spareJobCardBillToOwner("")).toBe("");
+    expect(spareJobPartRequestNote({ qty: 0, sellPriceKes: 1400 })).toBe("Out of stock, receive it first");
+    expect(spareJobPartRequestNote({ qty: 3, sellPriceKes: 0 })).toBe("No selling price yet, the manager must set a price");
+    expect(spareJobPartRequestNote({ qty: 3, sellPriceKes: 1400 })).toBeNull();
     expect(spareJobNeedsCard({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
     expect(spareJobNeedsCard({ ownerName: "YUSUF ABDULLAHI NEXUS" })).toBe(true);
     expect(spareJobNeedsCard({ ownerName: "OTHER HAULIER" })).toBe(false);
