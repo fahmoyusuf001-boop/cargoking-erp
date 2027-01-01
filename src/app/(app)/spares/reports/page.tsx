@@ -36,6 +36,10 @@ export default async function SparesReportsPage({ searchParams }: { searchParams
       <section className="section">
         <h2>Low stock</h2>
         {report.lowStock.map((row) => <p key={row.code}>{row.code} · {row.name} · {row.qty} left · reorder {row.reorderLevel}</p>)}
+        {report.lowStock.length === 0 ? <p className="muted">No low-stock parts.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Not yet stocked: {report.notYetStocked}</h2>
       </section>
       {report.seeProfit ? (
         <section className="section">

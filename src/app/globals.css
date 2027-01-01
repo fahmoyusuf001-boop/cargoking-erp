@@ -288,6 +288,7 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-mobile-cards { display: none; }
 .spare-mobile-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: white; display: flex; flex-direction: column; gap: 8px; }
 .spare-price-fill { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.spare-balance-come { display: block; margin-top: 4px; color: var(--navy); font-size: 16px; font-weight: 800; }
 .spare-pending-check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 700; }
 .spare-pending-check input { width: 20px; height: 20px; }
 .waiting-role-list { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; }

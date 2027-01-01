@@ -3,10 +3,23 @@ import {
   hideSpareCost,
   nextSpareCode,
   normalizeSparePlate,
+  spareBalanceToCome,
+  spareBelowCostMessage,
+  spareFloorCostKes,
+  spareCurrentPriceLabel,
+  spareGrossMarginPercent,
   spareHasApprovedPrice,
+  spareIsLowStock,
+  spareNotYetStocked,
   spareMarginPercent,
+  sparePendingPriceLabel,
   spareNeedsSellingPrice,
+  sparePriceBelowCost,
   sparePriceFromMargin,
+  sparePriceOverFiveTimesCost,
+  spareQtyLabel,
+  spareReceiveLineLabel,
+  SPARE_PRICE_OVER_FIVE,
   spareDuplicateWarning,
   spareIssueIsDuplicate,
   sparePreviousIssue,
@@ -174,6 +187,44 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareNeedsSellingPrice({ receivedQty: 0, sellPriceKes: 0, pendingSellPriceKes: null })).toBe(false);
     expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 0, pendingSellPriceKes: 2500 })).toBe(false);
     expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 2500, pendingSellPriceKes: null })).toBe(false);
+    expect(spareBalanceToCome(10000, 500)).toBe(9500);
+    expect(spareQtyLabel(9500)).toBe("9,500");
+    expect(spareReceiveLineLabel({ name: "Bearing – Small", code: "BRG-B-0002", qtyOrdered: 10000, qtyReceived: 500 })).toBe("Bearing – Small · BRG-B-0002 · ordered 10,000 · received 500 · balance to come 9,500");
+  });
+
+  it("blocks selling at or below cost and flags a price more than 5x cost", () => {
+    const floor = spareFloorCostKes({
+      stockQty: 5,
+      receipts: [
+        { qty: 4, unitCostKes: 1800, receivedAt: "2026-12-01T08:00:00.000Z" },
+        { qty: 4, unitCostKes: 2200, receivedAt: "2026-11-01T08:00:00.000Z" },
+      ],
+      latestReceiptCostKes: 1800,
+      partCostKes: 2000,
+    });
+    expect(floor).toBe(2200);
+    expect(spareFloorCostKes({ stockQty: 0, receipts: [{ qty: 4, unitCostKes: 2200, receivedAt: "2026-11-01T08:00:00.000Z" }], latestReceiptCostKes: 1800 })).toBe(1800);
+    expect(sparePriceBelowCost(2200, 2200)).toBe(true);
+    expect(sparePriceBelowCost(2199, 2200)).toBe(true);
+    expect(sparePriceBelowCost(2201, 2200)).toBe(false);
+    expect(spareBelowCostMessage(1800)).toBe("Price is below cost (KES 1,800). Check for a typo.");
+    expect(sparePriceFromMargin(1800, 0)).toBe(1800);
+    expect(sparePriceBelowCost(sparePriceFromMargin(1800, 0), 1800)).toBe(true);
+    expect(sparePriceBelowCost(sparePriceFromMargin(1800, -5), 1800)).toBe(true);
+    expect(sparePriceOverFiveTimesCost(9001, 1800)).toBe(true);
+    expect(sparePriceOverFiveTimesCost(9000, 1800)).toBe(false);
+    expect(SPARE_PRICE_OVER_FIVE).toBe("Check: price is more than 5x cost");
+    expect(spareCurrentPriceLabel(0)).toBe("No price yet");
+    expect(spareCurrentPriceLabel(1400)).toBe("Current price KES 1,400");
+    expect(spareGrossMarginPercent(150, 100)).toBe(33);
+    expect(sparePendingPriceLabel(150, 100, true)).toBe("Pending 150 · margin 50 (33%)");
+    expect(sparePendingPriceLabel(150, 100, false)).toBe("Pending 150");
+    expect(spareIsLowStock({ qty: 0, reorderLevel: 0, receivedQty: 0 })).toBe(false);
+    expect(spareIsLowStock({ qty: 0, reorderLevel: 2, receivedQty: 0 })).toBe(true);
+    expect(spareIsLowStock({ qty: 1, reorderLevel: 2, receivedQty: 4 })).toBe(true);
+    expect(spareIsLowStock({ qty: 6, reorderLevel: 4, receivedQty: 20 })).toBe(false);
+    expect(spareNotYetStocked(0)).toBe(true);
+    expect(spareNotYetStocked(4)).toBe(false);
   });
 
   it("prints the store name on a customer statement", async () => {

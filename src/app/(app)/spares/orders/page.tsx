@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { canApproveSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { spareLookups } from "@/server/spares";
+import { listSpareOrders, spareLookups } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartSearch } from "@/components/spare-part-search";
+import { spareQtyLabel } from "@/lib/spares";
+import { SparePartLabel } from "@/components/spare-part-label";
 
 export default async function SparesOrdersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; category?: string }> }) {
   const user = await getCurrentUser();
@@ -11,6 +13,7 @@ export default async function SparesOrdersPage({ searchParams }: { searchParams:
   if (!canApproveSpares(user)) redirect("/spares");
   const query = await searchParams;
   const lookups = await spareLookups();
+  const orders = await listSpareOrders(user);
   return (
     <>
       <SparesNav user={user} title="Purchase orders" />
@@ -37,6 +40,23 @@ export default async function SparesOrdersPage({ searchParams }: { searchParams:
         </label>
         <button className="btn spares-big" type="submit">Save purchase order</button>
       </form>
+      <section className="section">
+        <h2>Orders</h2>
+        {orders.length === 0 ? <p className="muted">No purchase orders yet.</p> : null}
+        {orders.map((order) => (
+          <article key={order.id} className="spare-mobile-card">
+            <p><a href={`/spares/orders/${order.id}`}><b>{order.supplier}</b></a> · {order.status}</p>
+            {order.status === "PARTIAL" ? <p><b>Balance to come: {spareQtyLabel(order.qtyBalance)}</b></p> : null}
+            {order.lines.map((line) => (
+              <p key={line.id}>
+                <SparePartLabel name={line.name} code={line.code} />
+                {` · ordered ${spareQtyLabel(line.qtyOrdered)} · received ${spareQtyLabel(line.qtyReceived)} · balance to come ${spareQtyLabel(line.qtyBalance)}`}
+                {"unitCostKes" in line && line.unitCostKes != null ? ` · cost ${spareQtyLabel(line.unitCostKes)}` : ""}
+              </p>
+            ))}
+          </article>
+        ))}
+      </section>
     </>
   );
 }

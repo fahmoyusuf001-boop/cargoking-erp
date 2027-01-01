@@ -1,11 +1,9 @@
 import { redirect } from "next/navigation";
-import { canProposeSparePrice, canReceiveSpares, canRequestSpareDelete, canSeeSpares, canSeeSparesSummary, sparesHomeTitle } from "@/lib/permissions";
+import { canProposeSparePrice, canReceiveSpares, canSeeSpares, canSeeSparesSummary, sparesHomeTitle } from "@/lib/permissions";
 import { SPARE_NO_PRICE_YET, spareHasApprovedPrice } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
-import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
-import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareFitsLabel } from "@/lib/spares-catalog";
 import { SparePartLabel } from "@/components/spare-part-label";
@@ -16,8 +14,6 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
   if (!canSeeSpares(user)) redirect("/");
   const query = await searchParams;
   const home = await sparesHome(user, query.q || "");
-  const canDelete = canRequestSpareDelete(user);
-  const waitingParts = canDelete ? await pendingSpareDeleteIds("PART", home.parts.map((part) => part.id)) : new Set<string>();
   return (
     <>
       <SparesNav user={user} title={sparesHomeTitle(user)} />
@@ -39,15 +35,13 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
         <p><a href="/spares/prices#needs-selling-price">{home.needPriceCount} part{home.needPriceCount === 1 ? "" : "s"} need a selling price</a></p>
       ) : null}
       <SparePartSearch initialQuery={query.q || ""} />
-      <p className="muted">{home.lowStock} low-stock part{home.lowStock === 1 ? "" : "s"} · {home.pendingIssues} waiting approval</p>
+      <p className="muted">{home.lowStock} low-stock part{home.lowStock === 1 ? "" : "s"} · {home.notYetStocked} not yet stocked · {home.pendingIssues} waiting approval</p>
       <div className="spare-desktop-table table-scroll">
         <table>
           <thead>
             <tr>
               <th>Name</th><th>Code</th><th>Fits</th><th>Shelf</th><th>Qty</th><th>Price</th>
               {home.seeCost ? <th>Cost</th> : null}
-              {home.seeProfit ? <th>Margin</th> : null}
-              {canDelete ? <th>Delete</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -60,12 +54,6 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
                 <td>{part.qty <= 0 ? "Not in stock" : `${part.qty} ${part.unit}`}</td>
                 <td>{spareHasApprovedPrice(part.sellPriceKes) ? part.sellPriceKes.toLocaleString("en-KE") : SPARE_NO_PRICE_YET}</td>
                 {home.seeCost ? <td>{"costKes" in part ? part.costKes : ""}</td> : null}
-                {home.seeProfit ? <td>{"marginKes" in part ? part.marginKes : ""}</td> : null}
-                {canDelete ? (
-                  <td>
-                    <SpareDeleteRequest entity="PART" entityId={part.id} back="/spares" waiting={waitingParts.has(part.id)} canRequest />
-                  </td>
-                ) : null}
               </tr>
             ))}
           </tbody>
@@ -78,8 +66,6 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
             <p>Fits {spareFitsLabel(part.fits)} · Shelf {part.shelfLocation || "—"}</p>
             <p>Qty {part.qty <= 0 ? "Not in stock" : `${part.qty} ${part.unit}`} · Price {spareHasApprovedPrice(part.sellPriceKes) ? part.sellPriceKes.toLocaleString("en-KE") : SPARE_NO_PRICE_YET}</p>
             {home.seeCost && "costKes" in part ? <p>Cost {part.costKes}</p> : null}
-            {home.seeProfit && "marginKes" in part ? <p>Margin {part.marginKes}</p> : null}
-            {canDelete ? <SpareDeleteRequest entity="PART" entityId={part.id} back="/spares" waiting={waitingParts.has(part.id)} canRequest /> : null}
           </article>
         ))}
       </div>

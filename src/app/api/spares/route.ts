@@ -150,11 +150,19 @@ export async function POST(req: Request) {
     }
     if (action === "price-all") {
       const partIds = form.getAll("partId").map((value) => String(value));
-      const saved = await proposeSparePrices(user, partIds.map((partId) => ({
+      const result = await proposeSparePrices(user, partIds.map((partId) => ({
         partId,
         sellPriceKes: String(form.get(`sellPriceKes_${partId}`) || ""),
       })));
-      return respond(req, 200, `${saved} price${saved === 1 ? "" : "s"} sent for admin approval`, dest);
+      if (result.errors.length) {
+        const fail = result.errors.map((row) => `${row.partId}:${row.message}`).join("|");
+        const next = `${dest}${dest.includes("?") ? "&" : "?"}priceFail=${encodeURIComponent(fail)}`;
+        const message = result.saved
+          ? `${result.saved} price${result.saved === 1 ? "" : "s"} sent for admin approval. ${result.errors.length} row${result.errors.length === 1 ? "" : "s"} rejected.`
+          : result.errors[0]?.message || "Could not save those prices";
+        return respond(req, result.saved ? 200 : 400, message, next);
+      }
+      return respond(req, 200, `${result.saved} price${result.saved === 1 ? "" : "s"} sent for admin approval`, dest);
     }
     if (action === "decide-price") {
       await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
@@ -163,7 +171,13 @@ export async function POST(req: Request) {
     if (action === "decide-prices") {
       const partIds = form.getAll("partId").map((value) => String(value));
       const decided = await decideSparePrices(user, partIds, "approve");
-      return respond(req, 200, `${decided} price${decided === 1 ? "" : "s"} approved`, dest);
+      if (decided.errors.length) {
+        const message = decided.decided
+          ? `${decided.decided} price${decided.decided === 1 ? "" : "s"} approved. ${decided.errors[0]}`
+          : decided.errors[0];
+        return respond(req, decided.decided ? 200 : 400, message, dest);
+      }
+      return respond(req, 200, `${decided.decided} price${decided.decided === 1 ? "" : "s"} approved`, dest);
     }
     if (action === "pay") {
       await recordSparePayment(user, {

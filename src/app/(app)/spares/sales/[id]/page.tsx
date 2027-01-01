@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares } from "@/lib/permissions";
+import { canReceiveSpares, canRequestSpareDelete } from "@/lib/permissions";
+import { pendingSpareDeleteIds } from "@/server/spares-delete";
+import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SPARE_CREDIT_TERMS } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { saleInvoiceDraft } from "@/server/spares";
@@ -16,6 +18,9 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
   const sale = await saleInvoiceDraft(user, id);
   const total = sale.lines.reduce((sum, line) => sum + line.qty * line.unitPriceKes, 0);
   const pdf = `/api/spares/receipt?id=${sale.id}`;
+  const canDelete = canRequestSpareDelete(user);
+  const deleteEntity = sale.invoiceStatus === "INVOICED" ? "INVOICE" : "ISSUE";
+  const waiting = canDelete ? await pendingSpareDeleteIds(deleteEntity, [sale.id]) : new Set<string>();
   return (
     <>
       <SparesNav user={user} title="Invoice and payment" />
@@ -31,6 +36,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
       {sale.invoiceStatus === "AWAITING_PAYMENT" && canReceiveSpares(user) ? (
         <form className="section spares-form" action="/api/spares" method="post">
           <input type="hidden" name="action" value="sale-pay" />
+          <input type="hidden" name="back" value={`/spares/sales/${sale.id}`} />
           <input type="hidden" name="issueId" value={sale.id} />
           <p>Choose how this sale will be paid before the invoice is generated.</p>
           <label className="spares-pay"><input type="radio" name="payMode" value="CASH" required /> CASH</label>
@@ -57,6 +63,11 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
           <DocLink className="btn" href={pdf} name={`${sale.invoiceNo || "AYG invoice"}.pdf`}>Share PDF</DocLink>
           <p>Payment {sale.payMode}{sale.mpesaCode ? ` · ${sale.mpesaCode}` : ""}{sale.dueDate ? ` · Due ${sale.dueDate.toISOString().slice(0, 10)}` : ""}</p>
         </div>
+      ) : null}
+      {canDelete ? (
+        <section className="section">
+          <SpareDeleteRequest entity={deleteEntity} entityId={sale.id} back={`/spares/sales/${sale.id}`} waiting={waiting.has(sale.id)} canRequest />
+        </section>
       ) : null}
     </>
   );

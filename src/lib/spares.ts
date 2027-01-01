@@ -208,7 +208,100 @@ export function spareMarginPercent(sellPriceKes: number, costKes: number): numbe
   return Math.round(((sellPriceKes - costKes) / costKes) * 100);
 }
 
+/** Gross margin percent of the selling price, e.g. 50 on 150 is 33%. */
+export function spareGrossMarginPercent(sellPriceKes: number, costKes: number): number {
+  if (!Number.isFinite(sellPriceKes) || !Number.isFinite(costKes) || sellPriceKes <= 0) return 0;
+  return Math.round(((sellPriceKes - costKes) / sellPriceKes) * 100);
+}
+
+export function spareCurrentPriceLabel(sellPriceKes: number): string {
+  return spareHasApprovedPrice(sellPriceKes)
+    ? `Current price KES ${Math.round(sellPriceKes).toLocaleString("en-KE")}`
+    : SPARE_NO_PRICE_YET;
+}
+
+export function sparePendingPriceLabel(pendingKes: number, costKes?: number | null, seeMargin = false): string {
+  const pending = `Pending ${Math.round(pendingKes).toLocaleString("en-KE")}`;
+  if (!seeMargin || costKes == null) return pending;
+  const margin = Math.round(pendingKes) - Math.round(costKes);
+  return `${pending} · margin ${margin.toLocaleString("en-KE")} (${spareGrossMarginPercent(pendingKes, costKes)}%)`;
+}
+
 export const SPARE_NO_PRICE_YET = "No price yet";
+
+export function spareQtyLabel(qty: number): string {
+  return Math.round(Number(qty) || 0).toLocaleString("en-KE");
+}
+
+export function spareBalanceToCome(qtyOrdered: number, qtyReceived: number): number {
+  return Math.max(0, Math.round(Number(qtyOrdered) || 0) - Math.round(Number(qtyReceived) || 0));
+}
+
+/** Low stock only after a receipt, or when a reorder level is set, and qty is at or below that level. */
+export function spareIsLowStock(input: { qty: number; reorderLevel: number; receivedQty: number }): boolean {
+  const received = Math.max(0, Math.round(Number(input.receivedQty) || 0));
+  const reorder = Math.max(0, Math.round(Number(input.reorderLevel) || 0));
+  if (received <= 0 && reorder <= 0) return false;
+  return Math.round(Number(input.qty) || 0) <= reorder;
+}
+
+export function spareNotYetStocked(receivedQty: number): boolean {
+  return Math.max(0, Math.round(Number(receivedQty) || 0)) <= 0;
+}
+
+export type SpareReceiptCostLot = { qty: number; unitCostKes: number; receivedAt: Date | string };
+
+/** Highest unit cost among receipts that still make up stock on hand; otherwise latest receipt cost. */
+export function spareFloorCostKes(input: {
+  stockQty: number;
+  receipts: SpareReceiptCostLot[];
+  latestReceiptCostKes?: number;
+  partCostKes?: number;
+}): number {
+  const fallback = Math.max(0, Math.round(Number(input.latestReceiptCostKes ?? input.partCostKes) || 0));
+  const stockQty = Math.max(0, Math.round(Number(input.stockQty) || 0));
+  if (stockQty <= 0 || !input.receipts.length) return fallback;
+  const newest = [...input.receipts].sort((left, right) => +new Date(right.receivedAt) - +new Date(left.receivedAt));
+  let left = stockQty;
+  let highest = 0;
+  let found = false;
+  for (const row of newest) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, Math.round(Number(row.qty) || 0)));
+    if (take <= 0) continue;
+    highest = Math.max(highest, Math.round(Number(row.unitCostKes) || 0));
+    found = true;
+    left -= take;
+  }
+  return found ? highest : fallback;
+}
+
+export function sparePriceBelowCost(priceKes: number, costKes: number): boolean {
+  return costKes > 0 && Math.round(priceKes) <= Math.round(costKes);
+}
+
+export function spareBelowCostMessage(costKes: number): string {
+  return `Price is below cost (KES ${Math.round(costKes).toLocaleString("en-KE")}). Check for a typo.`;
+}
+
+export function sparePriceOverFiveTimesCost(priceKes: number, costKes: number): boolean {
+  return costKes > 0 && Math.round(priceKes) > Math.round(costKes) * 5;
+}
+
+export const SPARE_PRICE_OVER_FIVE = "Check: price is more than 5x cost";
+export const SPARE_SELL_BELOW_COST = "Cannot sell at or below cost.";
+
+export function spareReceiveLineLabel(input: {
+  name: string;
+  code: string;
+  qtyOrdered: number;
+  qtyReceived: number;
+  unitCostKes?: number;
+}): string {
+  const balance = spareBalanceToCome(input.qtyOrdered, input.qtyReceived);
+  const cost = input.unitCostKes == null ? "" : ` · cost ${spareQtyLabel(input.unitCostKes)}`;
+  return `${input.name} · ${input.code} · ordered ${spareQtyLabel(input.qtyOrdered)} · received ${spareQtyLabel(input.qtyReceived)} · balance to come ${spareQtyLabel(balance)}${cost}`;
+}
 
 export function hideSpareCost<T extends { costKes?: number; unitCostKes?: number; marginKes?: number }>(row: T, seeCost: boolean): T {
   if (seeCost) return row;
