@@ -1,0 +1,58 @@
+import { redirect } from "next/navigation";
+import { canApproveSpares } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/session";
+import { listSpareApprovals } from "@/server/spares";
+import { SparesFlash, SparesNav } from "@/components/spares-nav";
+
+export default async function SparesApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (!canApproveSpares(user)) redirect("/spares");
+  const query = await searchParams;
+  const board = await listSpareApprovals(user);
+  return (
+    <>
+      <SparesNav user={user} title="Manager approvals" />
+      <SparesFlash ok={query.ok} error={query.error} />
+      {board.issues.length === 0 ? <p className="muted">No issue or sale requests waiting.</p> : null}
+      {board.issues.map((issue) => (
+        <article key={issue.id} className="section">
+          <h2>{issue.kind} · {issue.plate}</h2>
+          <p>{issue.customer} · {issue.payMode}{issue.jobCardNo ? ` · Job ${issue.jobCardNo}` : ""}</p>
+          {issue.duplicateHold ? <p className="flash bad">Same part to this truck within 7 days. Tick manager OK to approve.</p> : null}
+          <ul>
+            {issue.lines.map((line) => (
+              <li key={`${issue.id}-${line.code}`}>{line.code} · {line.name} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}</li>
+            ))}
+          </ul>
+          <form className="row" action="/api/spares" method="post">
+            <input type="hidden" name="action" value="decide-issue" />
+            <input type="hidden" name="back" value="/spares/approvals" />
+            <input type="hidden" name="issueId" value={issue.id} />
+            {issue.duplicateHold ? <label className="own-fleet-check"><input type="checkbox" name="duplicateOk" value="1" /> Manager OK for repeat issue</label> : null}
+            <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+            <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+          </form>
+        </article>
+      ))}
+      <h2>Stock counts</h2>
+      {board.counts.map((count) => (
+        <article key={count.id} className="section">
+          <ul>
+            {count.lines.map((line) => (
+              <li key={`${count.id}-${line.code}`}>{line.code} · system {line.systemQty} · counted {line.countedQty} · gap {line.gap}</li>
+            ))}
+          </ul>
+          <form className="row" action="/api/spares" method="post">
+            <input type="hidden" name="action" value="decide-count" />
+            <input type="hidden" name="back" value="/spares/approvals" />
+            <input type="hidden" name="countId" value={count.id} />
+            <button className="btn" name="decision" value="approve" type="submit">Approve adjustment</button>
+            <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+          </form>
+        </article>
+      ))}
+      <p className="muted">Approved issues get a receipt from Reports.</p>
+    </>
+  );
+}

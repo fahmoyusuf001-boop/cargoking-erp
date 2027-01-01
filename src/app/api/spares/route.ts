@@ -1,0 +1,144 @@
+import { getCurrentUser } from "@/lib/session";
+import { respond } from "@/lib/http";
+import { canSeeSpares } from "@/lib/permissions";
+import { OfficeError } from "@/server/office-store";
+import {
+  addSpareCustomer,
+  chooseSalePayment,
+  createSpareOrder,
+  decideSaleCredit,
+  decideSpareCount,
+  decideSpareIssue,
+  decideSparePrice,
+  proposeSparePrice,
+  receiveSpareOrder,
+  recordSparePayment,
+  requestSpareIssue,
+  saveSparePart,
+  setSparesManager,
+  submitSpareCount,
+} from "@/server/spares";
+
+function back(form: FormData, fallback: string) {
+  const next = String(form.get("back") || "").trim();
+  return next.startsWith("/spares") || next === "/admin" ? next : fallback;
+}
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return respond(req, 401, "Sign in required", "/login");
+  const form = await req.formData();
+  const action = String(form.get("action") || "");
+  const dest = back(form, "/spares");
+  if (action !== "manager" && !canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
+  try {
+    if (action === "manager") {
+      await setSparesManager(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
+      return respond(req, 200, "Spares manager updated", "/admin");
+    }
+    if (action === "part") {
+      await saveSparePart(user, {
+        category: String(form.get("category") || ""),
+        name: String(form.get("name") || ""),
+        unit: String(form.get("unit") || ""),
+        reorderLevel: String(form.get("reorderLevel") || "0"),
+        barcode: String(form.get("barcode") || ""),
+        code: String(form.get("code") || ""),
+      });
+      return respond(req, 200, "Part saved", dest);
+    }
+    if (action === "order") {
+      await createSpareOrder(user, {
+        supplierName: String(form.get("supplierName") || ""),
+        partId: String(form.get("partId") || ""),
+        qty: String(form.get("qty") || ""),
+        unitCostKes: String(form.get("unitCostKes") || ""),
+        notes: String(form.get("notes") || ""),
+      });
+      return respond(req, 200, "Purchase order saved", dest);
+    }
+    if (action === "receive") {
+      const photo = form.get("photo");
+      const file = photo instanceof File && photo.size > 0
+        ? { bytes: Buffer.from(await photo.arrayBuffer()), mime: photo.type || "image/jpeg", name: photo.name || "invoice" }
+        : null;
+      const lineIds = form.getAll("lineId").map((value) => String(value));
+      await receiveSpareOrder(user, {
+        orderId: String(form.get("orderId") || ""),
+        invoiceNumber: String(form.get("invoiceNumber") || ""),
+        photo: file,
+        lines: lineIds.map((lineId) => ({ lineId, qty: String(form.get(`qty_${lineId}`) || "0") })),
+      });
+      return respond(req, 200, "Stock received", dest);
+    }
+    if (action === "customer") {
+      await addSpareCustomer(user, String(form.get("name") || ""), String(form.get("phone") || ""));
+      return respond(req, 200, "Customer saved", dest);
+    }
+    if (action === "issue") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      const result = await requestSpareIssue(user, {
+        customerId: String(form.get("customerId") || ""),
+        truckId: String(form.get("truckId") || ""),
+        plate: String(form.get("plate") || ""),
+        jobCardNo: String(form.get("jobCardNo") || ""),
+        kind: String(form.get("kind") || "ISSUE"),
+        payMode: String(form.get("payMode") || "CREDIT"),
+        lines: partIds.map((partId, index) => ({ partId, qty: String(form.getAll("qty")[index] || "") })),
+      });
+      return respond(req, 200, result.duplicateHold ? "Request saved. The same part went to this truck within 7 days, so a manager must confirm it." : "Request sent for approval", dest);
+    }
+    if (action === "decide-issue") {
+      await decideSpareIssue(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("duplicateOk") || "") === "1", String(form.get("note") || ""));
+      return respond(req, 200, "Request decided", dest);
+    }
+    if (action === "count") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      await submitSpareCount(user, partIds.map((partId) => ({ partId, countedQty: String(form.get(`counted_${partId}`) || "") })));
+      return respond(req, 200, "Stock count sent for approval", dest);
+    }
+    if (action === "decide-count") {
+      await decideSpareCount(user, String(form.get("countId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
+      return respond(req, 200, "Stock count decided", dest);
+    }
+    if (action === "price") {
+      await proposeSparePrice(user, String(form.get("partId") || ""), String(form.get("sellPriceKes") || ""));
+      return respond(req, 200, "Price sent for admin approval", dest);
+    }
+    if (action === "decide-price") {
+      await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
+      return respond(req, 200, "Price decided", dest);
+    }
+    if (action === "pay") {
+      await recordSparePayment(user, {
+        customerId: String(form.get("customerId") || "") || undefined,
+        supplierId: String(form.get("supplierId") || "") || undefined,
+        invoiceId: String(form.get("invoiceId") || "") || undefined,
+        amountKes: String(form.get("amountKes") || ""),
+        method: String(form.get("method") || "CASH"),
+        reference: String(form.get("reference") || ""),
+      });
+      return respond(req, 200, "Payment recorded", dest);
+    }
+    if (action === "sale-pay") {
+      const result = await chooseSalePayment(user, {
+        issueId: String(form.get("issueId") || ""),
+        payMode: String(form.get("payMode") || ""),
+        mpesaCode: String(form.get("mpesaCode") || ""),
+        creditTerm: String(form.get("creditTerm") || ""),
+        customDate: String(form.get("customDate") || ""),
+      });
+      const issueId = String(form.get("issueId") || "");
+      return respond(req, 200, result.creditPending ? "Credit sent for manager approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
+    }
+    if (action === "decide-credit") {
+      await decideSaleCredit(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("creditTerm") || ""), String(form.get("customDate") || ""));
+      return respond(req, 200, "Credit decided", "/spares/credit");
+    }
+    return respond(req, 400, "Unknown action", dest);
+  } catch (error) {
+    if (error instanceof OfficeError) return respond(req, error.status, error.message, dest);
+    console.error("spares action failed", error instanceof Error ? error.message : error);
+    return respond(req, 500, "Could not save that spares change", dest);
+  }
+}

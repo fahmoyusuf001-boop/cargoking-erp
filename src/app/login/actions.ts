@@ -9,7 +9,7 @@ import { CLIENT_PENDING_MESSAGE, CLIENT_SIGNUP_ROLE, CLIENT_SUSPENDED_MESSAGE } 
 import { sessionCookie, signSession } from "@/lib/session";
 import { findUserByEmail } from "@/lib/users";
 import { prisma } from "@/lib/prisma";
-import { isFuelOnlyUser } from "@/lib/permissions";
+import { isFuelOnlyUser, isSparesOnlyUser } from "@/lib/permissions";
 
 export type LoginState = { error: string; email: string };
 
@@ -32,10 +32,11 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const client = user.requestedRoleKey === CLIENT_SIGNUP_ROLE;
   const roleKeys = (await prisma.userRole.findMany({ where: { userId: user.id }, include: { role: true } })).map((row) => row.role.key);
   const fuelOnly = !client && isFuelOnlyUser({ roleKeys });
-  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined, fuelOnly ? "fuel" : undefined);
+  const sparesOnly = !client && !fuelOnly && isSparesOnlyUser({ roleKeys, sparesManager: user.sparesManager });
+  const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined, fuelOnly ? "fuel" : sparesOnly ? "spares" : undefined);
   const cookie = sessionCookie(token);
   const jar = await cookies();
   jar.set(cookie.name, cookie.value, cookie.options);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });
-  redirect(client ? "/client" : fuelOnly ? "/transport/fuel" : "/");
+  redirect(client ? "/client" : fuelOnly ? "/transport/fuel" : sparesOnly ? "/spares" : "/");
 }

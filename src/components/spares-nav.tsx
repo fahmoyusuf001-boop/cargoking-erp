@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { SPARES_LOGO_SRC, SPARES_STORE_NAME } from "@/lib/spares";
+import {
+  canApproveSparePrice,
+  canApproveSpares,
+  canProposeSparePrice,
+  canReceiveSpares,
+  canSeeSpares,
+  canUseSparesAccounts,
+  type Principal,
+} from "@/lib/permissions";
+
+export function SparesNav({ user, title }: { user: Principal; title: string }) {
+  const links = [
+    { href: "/spares", label: "Home", show: canSeeSpares(user) },
+    { href: "/spares/receive", label: "Receive", show: canReceiveSpares(user) },
+    { href: "/spares/issue", label: "Issue / Sale", show: canReceiveSpares(user) },
+    { href: "/spares/sales", label: "Invoices", show: canReceiveSpares(user) || canApproveSpares(user) },
+    { href: "/spares/credit", label: "Credit", show: canApproveSpares(user) },
+    { href: "/spares/count", label: "Stock count", show: canReceiveSpares(user) },
+    { href: "/spares/approvals", label: "Approvals", show: canApproveSpares(user) },
+    { href: "/spares/orders", label: "Orders", show: canApproveSpares(user) },
+    { href: "/spares/prices", label: "Prices", show: canProposeSparePrice(user) || canApproveSparePrice(user) },
+    { href: "/spares/accounts", label: "Accounts", show: canUseSparesAccounts(user) },
+    { href: "/spares/reports", label: "Reports", show: canSeeSpares(user) },
+  ].filter((link) => link.show);
+  return (
+    <div className="page-head">
+      <div className="spares-brand">
+        <img className="spares-logo" src={SPARES_LOGO_SRC} alt="AYG AUTO SPARES" />
+        <div>
+        <p className="label">{SPARES_STORE_NAME}</p>
+        <h1>{title}</h1>
+        <p>Mazeras spares shop. Balances stay until Accounts records a payment.</p>
+        </div>
+      </div>
+      <nav className="spares-nav">
+        {links.map((link) => <Link key={link.href} className="btn secondary tiny" href={link.href}>{link.label}</Link>)}
+      </nav>
+    </div>
+  );
+}
+
+export function SparesFlash({ ok, error }: { ok?: string; error?: string }) {
+  return (
+    <>
+      {ok ? <p className="flash good">{ok}</p> : null}
+      {error ? <p className="flash bad">{error}</p> : null}
+    </>
+  );
+}

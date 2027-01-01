@@ -5,7 +5,7 @@ import { MobileMenu } from "@/components/mobile-menu";
 import { NavLink } from "@/components/nav-link";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { ModuleSearch } from "@/components/module-search";
-import { can, canConfirmFieldLoading, canDecideGateTruckChange, fuelOnlyPathAllowed, isAdmin, isFuelOnlyUser, officeLinks, seesDoEntryAlert } from "@/lib/permissions";
+import { can, canConfirmFieldLoading, canDecideGateTruckChange, fuelOnlyPathAllowed, isAdmin, isFuelOnlyUser, isSparesOnlyUser, officeLinks, seesDoEntryAlert, sparesOnlyPathAllowed } from "@/lib/permissions";
 import { roleLabel } from "@/lib/office";
 import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading, countPendingGateTruckChanges } from "@/server/field-loading";
@@ -31,6 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = session.user;
   if (isClientUser(user) && path && !path.startsWith("/client")) redirect("/client");
   if (isFuelOnlyUser(user) && path && !fuelOnlyPathAllowed(path)) redirect("/transport/fuel");
+  if (isSparesOnlyUser(user) && path && !sparesOnlyPathAllowed(path)) redirect("/spares");
   const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections, truckChanges, tripTruckChanges, tripDeletes] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
     isAdmin(user) ? countPendingClientRequests() : Promise.resolve(0),
@@ -62,7 +63,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span key={link.href} className="nav-item">
             {link.heading ? <span className="nav-heading">{link.heading}</span> : null}
             <NavLink href={link.href} exact={link.exact}>
-              <span>{link.label}</span>
+              <span className="nav-label">{link.icon ? <img className="nav-logo" src={link.icon} alt="" /> : null}{link.label}</span>
               {typeof link.count === "number" ? (
                 <span className={link.count > 0 ? "count alert" : "count"}>{link.count}</span>
               ) : null}

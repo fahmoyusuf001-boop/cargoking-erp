@@ -43,6 +43,8 @@ p { margin: 0; }
 .customs-frame iframe { flex: 1; width: 100%; min-height: 78vh; border: 0; background: white; }
 .nav-heading { display: block; margin: 14px 12px 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
 .nav a { color: var(--side-text); padding: 9px 12px; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nav-label { display: inline-flex; align-items: center; gap: 8px; }
+.nav-logo { width: 22px; height: 22px; object-fit: contain; }
 .nav a .count.alert { background: var(--amber-bg); color: var(--amber); }
 .nav a.active .count { background: var(--navy); color: white; }
 .nav a.active, .nav a:hover { background: var(--accent-soft); color: var(--navy); text-decoration: none; }
@@ -255,6 +257,20 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
   .own-fleet-card dl { grid-template-columns: 1fr; }
   .admin-users-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .admin-users-table .btn.tiny { white-space: normal; min-width: 9.5rem; min-height: 44px; }
+}
+.spares-brand { display: flex; gap: 12px; align-items: center; }
+.spares-logo { width: 52px; height: 52px; object-fit: contain; }
+.spares-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.spares-nav .btn { min-height: 44px; }
+.spares-pay { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
+.spares-pay input { width: 22px; height: 22px; }
+.spares-overdue { color: #b42318; background: #fdecec; border-radius: 10px; padding: 8px 10px; font-weight: 700; }
+.spares-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.spares-big { min-height: 52px; justify-content: center; font-size: 18px; width: 100%; }
+.spares-form { display: flex; flex-direction: column; gap: 12px; }
+.spares-form input, .spares-form select { min-height: 44px; font-size: 16px; }
+@media (min-width: 769px) {
+  .spares-actions { grid-template-columns: repeat(3, 1fr); }
 }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .field-error { color: var(--red); font-size: 13px; font-weight: 650; }

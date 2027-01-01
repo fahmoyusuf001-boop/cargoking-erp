@@ -14,7 +14,7 @@ function secret() {
   return new TextEncoder().encode(value);
 }
 
-export async function signSession(userId: string, sessionVersion?: number, portal?: "client", scope?: "fuel") {
+export async function signSession(userId: string, sessionVersion?: number, portal?: "client", scope?: "fuel" | "spares") {
   const version = sessionVersion ?? 0;
   const issued = Math.floor(Date.now() / 1000);
   return new SignJWT({ uid: userId, sv: version, ...(portal ? { portal } : {}), ...(scope ? { scope } : {}) })

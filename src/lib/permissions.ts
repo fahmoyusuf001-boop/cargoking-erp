@@ -25,6 +25,7 @@ export type Principal = {
   permissions: Record<ModuleKey, ModulePermission>;
   updatesEditor?: boolean;
   ownFleetAllocator?: boolean;
+  sparesManager?: boolean;
   grants?: string[];
 };
 
@@ -147,6 +148,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "Fuel Records only. Can view and add fuel records. Cannot edit, delete, or open any other module.",
     grants: {},
   },
+  {
+    key: "SPARES_CLERK",
+    name: "Spares Clerk",
+    description: "AYG AUTO SPARES. Receive stock, raise issue or sale requests, and count stock. No cost or margin.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -185,6 +192,7 @@ export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {
     permissions: permissionsFor(roleKeys),
     updatesEditor: extras.updatesEditor ?? false,
     ownFleetAllocator: extras.ownFleetAllocator ?? false,
+    sparesManager: extras.sparesManager ?? false,
     grants: extras.grants ?? [],
   };
 }
@@ -329,6 +337,66 @@ export function canSeeFuelProfit(user: Principal | null | undefined): boolean {
   return isSuperAdmin(user);
 }
 
+export function isSparesClerk(user: { roleKeys?: string[] } | null | undefined): boolean {
+  return Boolean(user?.roleKeys?.includes("SPARES_CLERK"));
+}
+
+export function isSparesManager(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return user.sparesManager === true;
+}
+
+export function canSeeSpares(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSparesManager(user) || isSparesClerk(user)) return true;
+  return can(user, "ACCOUNTS", "view");
+}
+
+export function canReceiveSpares(user: Principal | null | undefined): boolean {
+  return canSeeSpares(user) && (isSparesClerk(user) || isSparesManager(user));
+}
+
+export function canApproveSpares(user: Principal | null | undefined): boolean {
+  return isSparesManager(user);
+}
+
+export function canProposeSparePrice(user: Principal | null | undefined): boolean {
+  return isSparesManager(user);
+}
+
+export function canApproveSparePrice(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user);
+}
+
+export function canSeeSpareCost(user: Principal | null | undefined): boolean {
+  return isSparesManager(user);
+}
+
+/** Stock value and profit stay with Super Admin, the same rule as fuel profit. */
+export function canSeeSpareProfit(user: Principal | null | undefined): boolean {
+  return isSuperAdmin(user);
+}
+
+export function canUseSparesAccounts(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
+}
+
+/** Spares clerk or manager with no other office module. */
+export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; email?: string | null } | null | undefined): boolean {
+  if (!user) return false;
+  if (user.roleKeys?.includes("OWNER") || user.roleKeys?.includes("SUPER_ADMIN") || user.roleKeys?.includes("CLIENT") || user.roleKeys?.includes("PUMP_ATTENDANT")) return false;
+  const permissions = user.permissions ?? permissionsFor(user.roleKeys || []);
+  if (MODULES.some((moduleKey) => permissions[moduleKey]?.view)) return false;
+  return Boolean(user.roleKeys?.includes("SPARES_CLERK") || user.sparesManager);
+}
+
+export function sparesOnlyPathAllowed(path: string): boolean {
+  return path === "/spares" || path.startsWith("/spares/") || path.startsWith("/api/spares") || path.startsWith("/api/auth/") || path === "/login" || path === "/view" || path.startsWith("/brand/");
+}
+
 /** Admin and Transport office staff can register trucks. Pump Attendants cannot. */
 export function canRegisterFuelTruck(user: Principal | null | undefined): boolean {
   if (!user || isFuelOnlyUser(user)) return false;
@@ -417,7 +485,7 @@ export function canConfirmVesselArrival(user: { email?: string | null; roleKeys?
   return keys.includes("UPDATES") || keys.includes("CLEARING_OFFICER");
 }
 
-export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string };
+export type OfficeLink = { href: string; label: string; exact?: boolean; count?: number; heading?: string; icon?: string };
 
 export function officeLinks(user: Principal): OfficeLink[] {
   if (user.roleKeys.includes("CLIENT")) {
@@ -429,12 +497,16 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (isFuelOnlyUser(user)) {
     return [{ href: "/transport/fuel", label: "FUEL RECORDS", exact: true }];
   }
+  if (isSparesOnlyUser(user)) {
+    return [{ href: "/spares", label: "AYG AUTO SPARES", exact: true, icon: "/ayg-auto-spares-logo.png" }];
+  }
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
   if (can(user, "DELIVERY", "view")) links.push({ href: "/delivery", label: "Delivery Order" });
   if (can(user, "TRANSPORT", "view") || canSeeFuelRecords(user)) links.push({ href: "/transport", label: "Transport" });
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   links.push({ href: "/field-loading", label: "Field Loading" });
+  if (canSeeSpares(user)) links.push({ href: "/spares", label: "AYG AUTO SPARES", icon: "/ayg-auto-spares-logo.png" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
   if (canSeePreviousValues(user)) links.push({ href: "/customs/previous-values", label: "Previous Values", heading: canUseCustoms(user) ? undefined : "Customs Desk" });

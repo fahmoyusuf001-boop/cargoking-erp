@@ -14,6 +14,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (user.roleKeys.includes("CLIENT")) redirect("/client");
   const { isFuelOnlyUser } = await import("@/lib/permissions");
   if (isFuelOnlyUser(user)) redirect("/transport/fuel");
+  const { isSparesOnlyUser } = await import("@/lib/permissions");
+  if (isSparesOnlyUser(user)) redirect("/spares");
   const query = await searchParams;
   const alerts = await dashboardFor(user);
   const ownFleet = canSeeOwnFleetLoads(user) ? await listOwnFleetLoads() : null;

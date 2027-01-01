@@ -1359,6 +1359,7 @@ export async function listPeople() {
     roles: user.roles.map((row) => row.role.key),
     updatesEditor: user.updatesEditor,
     ownFleetAllocator: user.ownFleetAllocator,
+    sparesManager: user.sparesManager,
     alertEmail: user.alertEmail || "",
     requestedRoleOther: user.requestedRoleOther,
     requestedRoleKey: user.requestedRoleKey || "",
