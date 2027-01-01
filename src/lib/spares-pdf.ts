@@ -94,7 +94,7 @@ export function spareIssueReceiptPdf(input: {
   for (const line of input.lines) {
     const amount = line.qty * line.unitPriceKes;
     total += amount;
-    doc.font("Helvetica").fontSize(10).fillColor(INK).text(`${line.code}  ${line.name}`, 40, y, { width: 320 });
+    doc.font("Helvetica").fontSize(10).fillColor(INK).text(`${line.name}  ${line.code}`, 40, y, { width: 320 });
     doc.text(`${line.qty} × ${line.unitPriceKes.toLocaleString("en-KE")}`, 360, y, { width: 90, align: "right" });
     doc.text(amount.toLocaleString("en-KE"), 460, y, { width: 90, align: "right" });
     y += 20;

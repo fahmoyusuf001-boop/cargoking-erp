@@ -6,6 +6,7 @@ import { saleInvoiceDraft } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { DocLink } from "@/components/file-link";
 import { SparePrintButton } from "@/components/spare-print-button";
+import { SparePartLabel } from "@/components/spare-part-label";
 
 export default async function SpareSaleInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -24,7 +25,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
         <p>Job {sale.jobCardNo || "—"} · KES {total.toLocaleString("en-KE")}</p>
         {sale.repeatNote ? <p className="spares-repeat-warn">{sale.repeatNote}</p> : null}
         <ul>
-          {sale.lines.map((line) => <li key={line.id}>{line.part.code} · {line.part.name} · {line.qty}</li>)}
+          {sale.lines.map((line) => <li key={line.id}><SparePartLabel name={line.part.name} code={line.part.code} /> · {line.qty}</li>)}
         </ul>
       </section>
       {sale.invoiceStatus === "AWAITING_PAYMENT" && canReceiveSpares(user) ? (

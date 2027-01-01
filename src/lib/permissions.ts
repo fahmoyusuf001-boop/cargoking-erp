@@ -390,6 +390,23 @@ export function canUseSparesAccounts(user: Principal | null | undefined): boolea
   return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
 }
 
+/** Home title for AYG AUTO SPARES. Admin beats the manager flag, then clerk, then accounts. */
+export function sparesHomeTitle(user: Principal | null | undefined): string {
+  if (!user) return "Clerk home";
+  if (isSuperAdmin(user) || isAdmin(user)) return "Admin home";
+  if (user.sparesManager === true) return "Manager home";
+  if (isSparesClerk(user)) return "Clerk home";
+  if (canUseSparesAccounts(user)) return "Accounts home";
+  return "Clerk home";
+}
+
+/** Spares manager flag, Admin, or Super Admin. Clerks cannot request a delete. */
+export function canRequestSpareDelete(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return user.sparesManager === true;
+}
+
 /** Summary dashboard. Clerks cannot open it. Managers see sales. Admins also see cost and stock value. */
 export function canSeeSparesSummary(user: Principal | null | undefined): boolean {
   if (!user) return false;

@@ -19,9 +19,7 @@ import { prisma } from "@/lib/prisma";
 import {
   DEFAULT_SPARE_DUPLICATE_DAYS,
   DEFAULT_SPARE_WARNING_DAYS,
-  nextSpareCode,
   normalizeSparePlate,
-  SPARE_CATEGORIES,
   spareDueDate,
   spareDaysAgo,
   spareDuplicateDays,
@@ -128,7 +126,7 @@ export async function spareRepeatCheck(user: Principal, plateInput: string, part
 
 async function spareIssueHistory(): Promise<SpareIssueHistory[]> {
   const recent = await prisma.spareIssue.findMany({
-    where: { status: "APPROVED", kind: { in: ["ISSUE", "SALE"] } },
+    where: { status: "APPROVED", deletedAt: null, kind: { in: ["ISSUE", "SALE"] } },
     include: { lines: { include: { part: true } } },
     orderBy: { decidedAt: "desc" },
     take: 500,
@@ -169,16 +167,18 @@ export async function sparesHome(user: Principal, query = "") {
   const store = await ensureSparesStore();
   const seeCost = canSeeSpareCost(user);
   const seeProfit = canSeeSpareProfit(user);
-  const needle = query.trim().toLowerCase();
+  const { searchSpareParts } = await import("@/server/spares-catalog");
+  const searched = await searchSpareParts(user, query);
   const parts = await prisma.sparePart.findMany({
-    where: { active: true },
+    where: { active: true, deletedAt: null },
     include: { stock: { where: { storeId: store.id } } },
     orderBy: { code: "asc" },
   });
-  const visible = parts.filter((part) => !needle || `${part.code} ${part.name} ${part.category}`.toLowerCase().includes(needle));
-  const pendingIssues = canApproveSpares(user) ? await prisma.spareIssue.count({ where: { status: "PENDING" } }) : 0;
-  const pendingCounts = canApproveSpares(user) ? await prisma.spareStockCount.count({ where: { status: "PENDING" } }) : 0;
-  const pendingPrices = canApproveSparePrice(user) ? await prisma.sparePart.count({ where: { pendingSellPriceKes: { not: null } } }) : 0;
+  const matchedIds = new Set(searched.results.map((row) => row.id));
+  const visible = query.trim() ? parts.filter((part) => matchedIds.has(part.id)) : parts;
+  const pendingIssues = canApproveSpares(user) ? await prisma.spareIssue.count({ where: { status: "PENDING", deletedAt: null } }) : 0;
+  const pendingCounts = canApproveSpares(user) ? await prisma.spareStockCount.count({ where: { status: "PENDING", deletedAt: null } }) : 0;
+  const pendingPrices = canApproveSparePrice(user) ? await prisma.sparePart.count({ where: { pendingSellPriceKes: { not: null }, deletedAt: null } }) : 0;
   return {
     store,
     seeCost,
@@ -187,48 +187,65 @@ export async function sparesHome(user: Principal, query = "") {
     pendingCounts,
     pendingPrices,
     lowStock: visible.filter((part) => (part.stock[0]?.qty ?? 0) <= part.reorderLevel).length,
+    search: searched,
     parts: visible.map((part) => ({
       id: part.id,
       code: part.code,
       name: part.name,
       category: part.category,
+      fits: part.fits,
+      shelfLocation: part.shelfLocation,
       unit: part.unit,
       reorderLevel: part.reorderLevel,
       qty: part.stock[0]?.qty ?? 0,
       sellPriceKes: part.sellPriceKes,
+      similar: searched.results.find((row) => row.id === part.id)?.similar || [],
       ...(seeCost ? { costKes: part.costKes } : {}),
       ...(seeProfit ? { marginKes: part.sellPriceKes - part.costKes } : {}),
     })),
   };
 }
 
-export async function saveSparePart(user: Principal, input: { category: string; name: string; unit: string; reorderLevel: string; barcode?: string; code?: string }) {
-  if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager or admin can add a part", 403);
-  const name = input.name.trim();
-  const category = input.category.trim() || "General";
-  if (!name) throw new OfficeError("Enter the part name");
-  const codes = (await prisma.sparePart.findMany({ select: { code: true } })).map((row) => row.code);
-  const code = (input.code || "").trim().toUpperCase() || nextSpareCode(category, codes);
-  if (await prisma.sparePart.findUnique({ where: { code } })) throw new OfficeError("That part code is already used");
-  const part = await prisma.sparePart.create({
-    data: {
-      code,
-      name,
-      category,
-      unit: input.unit.trim() || "pcs",
-      reorderLevel: Math.max(0, Math.round(Number(input.reorderLevel) || 0)),
-      barcode: (input.barcode || "").trim() || null,
-    },
+export async function saveSparePart(user: Principal, input: {
+  category: string;
+  name?: string;
+  unit: string;
+  reorderLevel: string;
+  barcode?: string;
+  code?: string;
+  fits?: string;
+  partType?: string;
+  position?: string;
+  makeModel?: string;
+  sizeSpec?: string;
+  oemNumbers?: string;
+  brand?: string;
+  compatibleModels?: string;
+  aliases?: string;
+  shelfLocation?: string;
+}) {
+  const { saveCatalogSparePart } = await import("@/server/spares-catalog");
+  return saveCatalogSparePart(user, {
+    category: input.category,
+    fits: input.fits || "BOTH",
+    partType: input.partType || input.name || "",
+    position: input.position,
+    makeModel: input.makeModel,
+    sizeSpec: input.sizeSpec,
+    oemNumbers: input.oemNumbers,
+    brand: input.brand,
+    compatibleModels: input.compatibleModels,
+    aliases: input.aliases,
+    shelfLocation: input.shelfLocation,
+    unit: input.unit,
+    reorderLevel: input.reorderLevel,
+    barcode: input.barcode,
   });
-  const store = await ensureSparesStore();
-  await prisma.spareStock.create({ data: { storeId: store.id, partId: part.id, qty: 0 } });
-  await audit(user, "CREATE", "SparePart", part.id, `Added part ${part.code} ${part.name}`, undefined, { code: part.code, name: part.name });
-  return part;
 }
 
-export async function suggestSpareCode(category: string) {
-  const codes = (await prisma.sparePart.findMany({ select: { code: true } })).map((row) => row.code);
-  return nextSpareCode(category, codes);
+export async function suggestSpareCode(category: string, fits = "BOTH") {
+  const { suggestCatalogSpareCode } = await import("@/server/spares-catalog");
+  return suggestCatalogSpareCode(category, fits);
 }
 
 export async function createSpareOrder(user: Principal, input: { supplierName: string; partId: string; qty: string; unitCostKes: string; notes?: string }) {
@@ -237,8 +254,8 @@ export async function createSpareOrder(user: Principal, input: { supplierName: s
   const supplierName = input.supplierName.trim();
   if (!supplierName) throw new OfficeError("Enter the supplier");
   const part = await prisma.sparePart.findUnique({ where: { id: input.partId } });
-  if (!part) throw new OfficeError("Choose a part");
-  const supplier = (await prisma.spareSupplier.findFirst({ where: { name: supplierName } }))
+  if (!part || part.deletedAt) throw new OfficeError("Choose a part");
+  const supplier = (await prisma.spareSupplier.findFirst({ where: { name: supplierName, deletedAt: null } }))
     || await prisma.spareSupplier.create({ data: { name: supplierName } });
   const order = await prisma.sparePurchaseOrder.create({
     data: {
@@ -257,7 +274,7 @@ export async function listOpenSpareOrders(user: Principal) {
   if (!canReceiveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const seeCost = canSeeSpareCost(user) || canUseSparesAccounts(user);
   const orders = await prisma.sparePurchaseOrder.findMany({
-    where: { status: { in: ["ORDERED", "PARTIAL"] } },
+    where: { status: { in: ["ORDERED", "PARTIAL"] }, deletedAt: null },
     include: { supplier: true, lines: { include: { part: true } } },
     orderBy: { createdAt: "desc" },
   });
@@ -283,7 +300,7 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
   if (!invoiceNumber) throw new OfficeError("Enter the supplier invoice number");
   if (input.photo && input.photo.bytes.length > 2_000_000) throw new OfficeError("Invoice photo must be under 2 MB");
   const order = await prisma.sparePurchaseOrder.findUnique({ where: { id: input.orderId }, include: { lines: true, supplier: true } });
-  if (!order) throw new OfficeError("Purchase order not found", 404);
+  if (!order || order.deletedAt) throw new OfficeError("Purchase order not found", 404);
   const receiptLines: { partId: string; qty: number; unitCostKes: number; lineId: string }[] = [];
   for (const asked of input.lines) {
     const line = order.lines.find((item) => item.id === asked.lineId);
@@ -318,7 +335,7 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
       const part = await tx.sparePart.findUniqueOrThrow({ where: { id: line.partId } });
       const nextQty = stock.qty + line.qty;
       await tx.spareStock.update({ where: { id: stock.id }, data: { qty: nextQty } });
-      await tx.sparePart.update({ where: { id: part.id }, data: { costKes: weightedSpareCost(stock.qty, part.costKes, line.qty, line.unitCostKes) } });
+      await tx.sparePart.update({ where: { id: part.id }, data: { costKes: weightedSpareCost(stock.qty, part.costKes, line.qty, line.unitCostKes), codeLocked: true } });
       await tx.sparePurchaseLine.update({ where: { id: line.lineId }, data: { qtyReceived: { increment: line.qty } } });
       owed += line.qty * line.unitCostKes;
     }
@@ -343,7 +360,7 @@ export async function requestSpareIssue(user: Principal, input: {
   if (!canReceiveSpares(user)) throw new OfficeError("You cannot raise an issue or sale", 403);
   const store = await ensureSparesStore();
   const customer = await prisma.spareCustomer.findUnique({ where: { id: input.customerId } });
-  if (!customer) throw new OfficeError("Choose a customer");
+  if (!customer || customer.deletedAt) throw new OfficeError("Choose a customer");
   let plate = normalizeSparePlate(input.plate);
   let truckId = (input.truckId || "").trim() || null;
   if (truckId) {
@@ -403,7 +420,7 @@ export async function requestSpareIssue(user: Principal, input: {
 export async function decideSpareIssue(user: Principal, issueId: string, decision: "approve" | "reject", duplicateOk: boolean, note = "") {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve this", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id: issueId }, include: { lines: { include: { part: true } }, customer: true } });
-  if (!issue || issue.status !== "PENDING") throw new OfficeError("That request is no longer waiting");
+  if (!issue || issue.deletedAt || issue.status !== "PENDING") throw new OfficeError("That request is no longer waiting");
   if (decision === "reject") {
     await prisma.spareIssue.update({ where: { id: issue.id }, data: { status: "REJECTED", decidedById: user.id, decidedAt: new Date(), decisionNote: note.trim() || null } });
     await audit(user, "REJECT", "SpareIssue", issue.id, `Rejected ${issue.kind} for ${issue.plate}`);
@@ -426,6 +443,7 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
         where: { id: line.id },
         data: { unitCostKes: line.part.costKes, unitPriceKes: line.part.sellPriceKes },
       });
+      await tx.sparePart.update({ where: { id: line.partId }, data: { codeLocked: true } });
       total += line.qty * line.part.sellPriceKes;
     }
     if (issue.kind !== "SALE" && issue.payMode === "CREDIT") {
@@ -471,7 +489,7 @@ export async function submitSpareCount(user: Principal, lines: { partId: string;
 export async function decideSpareCount(user: Principal, countId: string, decision: "approve" | "reject") {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve a stock adjustment", 403);
   const count = await prisma.spareStockCount.findUnique({ where: { id: countId }, include: { lines: true } });
-  if (!count || count.status !== "PENDING") throw new OfficeError("That count is no longer waiting");
+  if (!count || count.deletedAt || count.status !== "PENDING") throw new OfficeError("That count is no longer waiting");
   if (decision === "reject") {
     await prisma.spareStockCount.update({ where: { id: count.id }, data: { status: "REJECTED", decidedById: user.id, decidedAt: new Date() } });
     await audit(user, "REJECT", "SpareStockCount", count.id, "Rejected stock count");
@@ -495,7 +513,7 @@ export async function proposeSparePrice(user: Principal, partId: string, sellPri
   const price = money(sellPriceKes);
   if (price < 0) throw new OfficeError("Price cannot be negative");
   const part = await prisma.sparePart.findUnique({ where: { id: partId } });
-  if (!part) throw new OfficeError("Part not found", 404);
+  if (!part || part.deletedAt) throw new OfficeError("Part not found", 404);
   await prisma.sparePart.update({ where: { id: part.id }, data: { pendingSellPriceKes: price, pendingPriceById: user.id, pendingPriceAt: new Date() } });
   await audit(user, "UPDATE", "SparePart", part.id, `Proposed price ${price} for ${part.code}`, { sellPriceKes: part.sellPriceKes }, { pendingSellPriceKes: price });
 }
@@ -503,7 +521,7 @@ export async function proposeSparePrice(user: Principal, partId: string, sellPri
 export async function decideSparePrice(user: Principal, partId: string, decision: "approve" | "reject") {
   if (!canApproveSparePrice(user)) throw new OfficeError("Only an admin can approve a price", 403);
   const part = await prisma.sparePart.findUnique({ where: { id: partId } });
-  if (!part || part.pendingSellPriceKes == null) throw new OfficeError("No price is waiting");
+  if (!part || part.deletedAt || part.pendingSellPriceKes == null) throw new OfficeError("No price is waiting");
   if (decision === "reject") {
     await prisma.sparePart.update({ where: { id: part.id }, data: { pendingSellPriceKes: null, pendingPriceById: null, pendingPriceAt: null } });
     await audit(user, "REJECT", "SparePart", part.id, `Rejected price for ${part.code}`);
@@ -524,6 +542,7 @@ async function applyCustomerPayment(customerId: string, amount: number, invoiceI
   const open = await prisma.spareIssue.findMany({
     where: {
       customerId,
+      deletedAt: null,
       kind: "SALE",
       payMode: "CREDIT",
       invoiceStatus: "INVOICED",
@@ -546,7 +565,7 @@ async function applyCustomerPayment(customerId: string, amount: number, invoiceI
 export async function listSaleInvoices(user: Principal) {
   if (!canReceiveSpares(user) && !canApproveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const rows = await prisma.spareIssue.findMany({
-    where: { kind: "SALE", status: "APPROVED" },
+    where: { kind: "SALE", status: "APPROVED", deletedAt: null },
     include: { customer: true, lines: true },
     orderBy: { decidedAt: "desc" },
     take: 40,
@@ -596,7 +615,7 @@ async function spareRepeatNotes(issueIds: string[]): Promise<Map<string, string>
 export async function saleInvoiceDraft(user: Principal, id: string) {
   if (!canReceiveSpares(user) && !canApproveSpares(user)) throw new OfficeError("You cannot open this sale", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id }, include: { customer: true, lines: { include: { part: true } } } });
-  if (!issue || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("This sale is not approved yet", 404);
+  if (!issue || issue.deletedAt || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("This sale is not approved yet", 404);
   const notes = await spareRepeatNotes([issue.id]);
   return { ...issue, repeatNote: notes.get(issue.id) || "" };
 }
@@ -604,7 +623,7 @@ export async function saleInvoiceDraft(user: Principal, id: string) {
 export async function chooseSalePayment(user: Principal, input: { issueId: string; payMode: string; mpesaCode?: string; creditTerm?: string; customDate?: string }) {
   if (!canReceiveSpares(user)) throw new OfficeError("Only the clerk generates the invoice", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id: input.issueId }, include: { lines: true } });
-  if (!issue || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("Approve the sale before the invoice");
+  if (!issue || issue.deletedAt || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("Approve the sale before the invoice");
   if (issue.invoiceStatus === "INVOICED") throw new OfficeError("This invoice is already issued");
   const payMode = input.payMode === "CASH" || input.payMode === "MPESA" || input.payMode === "CREDIT" ? input.payMode : "";
   if (!payMode) throw new OfficeError("Choose CASH, MPESA, or CREDIT");
@@ -653,7 +672,7 @@ export async function chooseSalePayment(user: Principal, input: { issueId: strin
 export async function decideSaleCredit(user: Principal, issueId: string, decision: "approve" | "reject", creditTerm?: string, customDate?: string) {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve credit", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id: issueId }, include: { lines: true } });
-  if (!issue || issue.invoiceStatus !== "CREDIT_PENDING") throw new OfficeError("No credit is waiting");
+  if (!issue || issue.deletedAt || issue.invoiceStatus !== "CREDIT_PENDING") throw new OfficeError("No credit is waiting");
   if (issue.creditRequestedById === user.id) throw new OfficeError("The clerk who asked for credit cannot approve it");
   if (decision === "reject") {
     await prisma.spareIssue.update({ where: { id: issue.id }, data: { invoiceStatus: "AWAITING_PAYMENT", payMode: "UNSET", creditTerm: null, dueDate: null, creditRequestedById: null } });
@@ -695,7 +714,7 @@ export async function listOverdueSpareInvoices(user: Principal) {
   if (!canApproveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("Not allowed", 403);
   const today = nairobiToday();
   const rows = await prisma.spareIssue.findMany({
-    where: { kind: "SALE", payMode: "CREDIT", invoiceStatus: "INVOICED" },
+    where: { kind: "SALE", payMode: "CREDIT", invoiceStatus: "INVOICED", deletedAt: null },
     include: { customer: true, lines: true },
     orderBy: { dueDate: "asc" },
   });
@@ -709,7 +728,7 @@ export async function listOverdueSpareInvoices(user: Principal) {
 export async function listPendingSaleCredit(user: Principal) {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve credit", 403);
   const rows = await prisma.spareIssue.findMany({
-    where: { kind: "SALE", invoiceStatus: "CREDIT_PENDING" },
+    where: { kind: "SALE", invoiceStatus: "CREDIT_PENDING", deletedAt: null },
     include: { customer: true, lines: { include: { part: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -731,7 +750,7 @@ export async function recordSparePayment(user: Principal, input: { customerId?: 
   const method = input.method === "MPESA" || input.method === "BANK" ? input.method : "CASH";
   if (input.customerId) {
     const customer = await prisma.spareCustomer.findUnique({ where: { id: input.customerId } });
-    if (!customer) throw new OfficeError("Choose a customer");
+    if (!customer || customer.deletedAt) throw new OfficeError("Choose a customer");
     await prisma.spareCustomer.update({ where: { id: customer.id }, data: { balanceKes: { decrement: amount } } });
     await applyCustomerPayment(customer.id, amount, input.invoiceId);
     const payment = await prisma.sparePayment.create({ data: { customerId: customer.id, amountKes: amount, method, reference: (input.reference || "").trim() || null, recordedById: user.id } });
@@ -740,7 +759,7 @@ export async function recordSparePayment(user: Principal, input: { customerId?: 
   }
   if (input.supplierId) {
     const supplier = await prisma.spareSupplier.findUnique({ where: { id: input.supplierId } });
-    if (!supplier) throw new OfficeError("Choose a supplier");
+    if (!supplier || supplier.deletedAt) throw new OfficeError("Choose a supplier");
     await prisma.spareSupplier.update({ where: { id: supplier.id }, data: { balanceKes: { decrement: amount } } });
     const payment = await prisma.sparePayment.create({ data: { supplierId: supplier.id, amountKes: amount, method, reference: (input.reference || "").trim() || null, recordedById: user.id } });
     await audit(user, "CREATE", "SparePayment", payment.id, `Supplier payment ${amount} to ${supplier.name}`);
@@ -761,17 +780,17 @@ export async function addSpareCustomer(user: Principal, name: string, phone?: st
 export async function sparesAccounts(user: Principal) {
   if (!canUseSparesAccounts(user)) throw new OfficeError("Accounts access is required", 403);
   const [customers, suppliers, receipts, payments] = await Promise.all([
-    prisma.spareCustomer.findMany({ orderBy: { name: "asc" } }),
-    prisma.spareSupplier.findMany({ orderBy: { name: "asc" } }),
-    prisma.spareReceipt.findMany({ include: { order: { include: { supplier: true } }, lines: true }, orderBy: { receivedAt: "desc" }, take: 30 }),
-    prisma.sparePayment.findMany({ orderBy: { recordedAt: "desc" }, take: 40 }),
+    prisma.spareCustomer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
+    prisma.spareSupplier.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
+    prisma.spareReceipt.findMany({ where: { deletedAt: null }, include: { order: { include: { supplier: true } }, lines: true }, orderBy: { receivedAt: "desc" }, take: 30 }),
+    prisma.sparePayment.findMany({ where: { deletedAt: null }, orderBy: { recordedAt: "desc" }, take: 40 }),
   ]);
   const today = new Date();
   const start = new Date(today);
   start.setHours(0, 0, 0, 0);
   const todays = payments.filter((row) => row.recordedAt >= start);
   const cashIssues = await prisma.spareIssue.findMany({
-    where: { status: "APPROVED", payMode: { in: ["CASH", "MPESA"] }, decidedAt: { gte: start } },
+    where: { status: "APPROVED", deletedAt: null, payMode: { in: ["CASH", "MPESA"] }, decidedAt: { gte: start } },
     include: { lines: true },
   });
   const cash = cashIssues.filter((row) => row.payMode === "CASH" && row.kind !== "RETURN").reduce((sum, row) => sum + row.lines.reduce((lineSum, line) => lineSum + line.qty * line.unitPriceKes, 0), 0)
@@ -789,6 +808,12 @@ export async function sparesAccounts(user: Principal) {
       amountKes: row.lines.reduce((sum, line) => sum + line.qty * line.unitCostKes, 0),
       hasPhoto: Boolean(row.invoiceBytes),
     })),
+    payments: payments.map((row) => ({
+      id: row.id,
+      amountKes: row.amountKes,
+      method: row.method,
+      recordedAt: row.recordedAt,
+    })),
     cashToday: cash,
     mpesaToday: mpesa,
   };
@@ -799,17 +824,22 @@ export async function sparesReports(user: Principal) {
   const seeCost = canSeeSpareCost(user) || canUseSparesAccounts(user);
   const seeProfit = canSeeSpareProfit(user);
   const issues = await prisma.spareIssue.findMany({
-    where: { status: "APPROVED" },
+    where: { status: "APPROVED", deletedAt: null },
     include: { lines: { include: { part: true } }, customer: true },
   });
   const trucks = new Map<string, { plate: string; spendKes: number; costKes: number }>();
   const parts = new Map<string, { code: string; name: string; qty: number; salesKes: number; costKes: number }>();
+  const spendByFits = { primeMoverKes: 0, trailerKes: 0, bothKes: 0 };
   for (const issue of issues) {
     const sign = issue.kind === "RETURN" ? -1 : 1;
     const truck = trucks.get(issue.plate) || { plate: issue.plate, spendKes: 0, costKes: 0 };
     for (const line of issue.lines) {
       truck.spendKes += sign * line.qty * line.unitPriceKes;
       truck.costKes += sign * line.qty * line.unitCostKes;
+      const spend = sign * line.qty * line.unitPriceKes;
+      if (line.part.fits === "PRIME_MOVER") spendByFits.primeMoverKes += spend;
+      else if (line.part.fits === "TRAILER") spendByFits.trailerKes += spend;
+      else spendByFits.bothKes += spend;
       const part = parts.get(line.partId) || { code: line.part.code, name: line.part.name, qty: 0, salesKes: 0, costKes: 0 };
       part.qty += sign * line.qty;
       part.salesKes += sign * line.qty * line.unitPriceKes;
@@ -819,7 +849,7 @@ export async function sparesReports(user: Principal) {
     trucks.set(issue.plate, truck);
   }
   const store = await ensureSparesStore();
-  const stock = await prisma.sparePart.findMany({ include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } });
+  const stock = await prisma.sparePart.findMany({ where: { deletedAt: null }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } });
   const stockValue = stock.reduce((sum, part) => sum + (part.stock[0]?.qty ?? 0) * part.costKes, 0);
   const monthStart = `${nairobiToday().slice(0, 7)}-01`;
   const monthIssues = issues.filter((issue) => spareDateInRange(spareSoldAt(issue), monthStart, nairobiToday()));
@@ -855,19 +885,20 @@ export async function sparesReports(user: Principal) {
     seeStockValue: canSeeSpareStockValue(user),
     stockValueKes: canSeeSpareStockValue(user) ? stockValue : null,
     profit: seeProfit ? [...profitByPart.values()].sort((a, b) => b.profitKes - a.profitKes) : [],
+    spendByFits,
   };
 }
 
 export async function spareStatement(user: Principal, customerId: string) {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const customer = await prisma.spareCustomer.findUnique({ where: { id: customerId } });
-  if (!customer) throw new OfficeError("Customer not found", 404);
+  if (!customer || customer.deletedAt) throw new OfficeError("Customer not found", 404);
   const issues = await prisma.spareIssue.findMany({
-    where: { customerId, status: "APPROVED" },
+    where: { customerId, status: "APPROVED", deletedAt: null },
     include: { lines: { include: { part: true } } },
     orderBy: { decidedAt: "asc" },
   });
-  const payments = await prisma.sparePayment.findMany({ where: { customerId }, orderBy: { recordedAt: "asc" } });
+  const payments = await prisma.sparePayment.findMany({ where: { customerId, deletedAt: null }, orderBy: { recordedAt: "asc" } });
   const rows = [
     ...issues.map((issue) => {
       const amount = issue.lines.reduce((sum, line) => sum + line.qty * line.unitPriceKes, 0);
@@ -910,8 +941,8 @@ export async function listSpareApprovals(user: Principal) {
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
   const [issues, counts] = await Promise.all([
-    prisma.spareIssue.findMany({ where: { status: "PENDING" }, include: { customer: true, lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
-    prisma.spareStockCount.findMany({ where: { status: "PENDING" }, include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
+    prisma.spareIssue.findMany({ where: { status: "PENDING", deletedAt: null }, include: { customer: true, lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
+    prisma.spareStockCount.findMany({ where: { status: "PENDING", deletedAt: null }, include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
     duplicateDays: days,
@@ -955,7 +986,7 @@ export async function listSpareApprovals(user: Principal) {
 export async function listSparePrices(user: Principal) {
   if (!canProposeSparePrice(user) && !canApproveSparePrice(user)) throw new OfficeError("Price changes are for the Spares manager and admin", 403);
   const seeCost = canSeeSpareCost(user);
-  const parts = await prisma.sparePart.findMany({ where: { active: true }, orderBy: { code: "asc" } });
+  const parts = await prisma.sparePart.findMany({ where: { active: true, deletedAt: null }, orderBy: { code: "asc" } });
   return parts.map((part) => ({
     id: part.id,
     code: part.code,
@@ -970,14 +1001,14 @@ export async function listSparePrices(user: Principal) {
 export async function spareLookups() {
   const store = await ensureSparesStore();
   const [customers, trucks, parts] = await Promise.all([
-    prisma.spareCustomer.findMany({ orderBy: { name: "asc" } }),
+    prisma.spareCustomer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
     prisma.truck.findMany({ select: { id: true, registration: true }, orderBy: { registration: "asc" }, take: 300 }),
-    prisma.sparePart.findMany({ where: { active: true }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
+    prisma.sparePart.findMany({ where: { active: true, deletedAt: null }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
   ]);
   return {
     customers,
     trucks,
-    categories: SPARE_CATEGORIES,
+    categories: await (await import("@/server/spares-catalog")).listSpareCatalog(),
     parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, unit: part.unit })),
   };
 }
@@ -985,14 +1016,14 @@ export async function spareLookups() {
 export async function spareReceiptPhoto(user: Principal, id: string) {
   if (!canUseSparesAccounts(user) && !canApproveSpares(user)) throw new OfficeError("Not allowed", 403);
   const receipt = await prisma.spareReceipt.findUnique({ where: { id } });
-  if (!receipt?.invoiceBytes) throw new OfficeError("No invoice photo", 404);
+  if (!receipt || receipt.deletedAt || !receipt.invoiceBytes) throw new OfficeError("No invoice photo", 404);
   return receipt;
 }
 
 export async function spareIssueReceipt(user: Principal, id: string) {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id }, include: { customer: true, lines: { include: { part: true } }, store: true } });
-  if (!issue || issue.status !== "APPROVED") throw new OfficeError("Receipt is ready after approval", 404);
+  if (!issue || issue.deletedAt || issue.status !== "APPROVED") throw new OfficeError("Receipt is ready after approval", 404);
   if (issue.kind === "SALE" && issue.invoiceStatus !== "INVOICED") throw new OfficeError("Generate the invoice after payment or credit approval", 404);
   return issue;
 }
@@ -1036,12 +1067,12 @@ export async function sparesSummary(user: Principal, query: { period?: string; f
   const store = await ensureSparesStore();
   const [issues, receipts, parts, counts] = await Promise.all([
     prisma.spareIssue.findMany({
-      where: { status: "APPROVED" },
+      where: { status: "APPROVED", deletedAt: null },
       include: { lines: { include: { part: true } }, customer: true },
     }),
-    prisma.spareReceipt.findMany({ include: { lines: true, order: { include: { supplier: true } } } }),
-    prisma.sparePart.findMany({ where: { active: true }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
-    prisma.spareStockCount.findMany({ where: { status: "APPROVED" }, include: { lines: true } }),
+    prisma.spareReceipt.findMany({ where: { deletedAt: null }, include: { lines: true, order: { include: { supplier: true } } } }),
+    prisma.sparePart.findMany({ where: { active: true, deletedAt: null }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
+    prisma.spareStockCount.findMany({ where: { status: "APPROVED", deletedAt: null }, include: { lines: true } }),
   ]);
 
   const months = spareLastTwelveMonths(today).map(emptyMonth);
@@ -1226,7 +1257,7 @@ export async function spareFrequentRepeats(user: Principal, query: { from?: stri
   const start = from <= to ? from : to;
   const end = from <= to ? to : from;
   const issues = await prisma.spareIssue.findMany({
-    where: { status: "APPROVED", kind: { in: ["ISSUE", "SALE"] } },
+    where: { status: "APPROVED", deletedAt: null, kind: { in: ["ISSUE", "SALE"] } },
     include: { lines: { include: { part: true } } },
     orderBy: { createdAt: "asc" },
   });

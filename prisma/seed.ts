@@ -7,6 +7,7 @@ import { makePrincipal, ROLE_PRESETS, permissionsFor } from "../src/lib/permissi
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
 import { sha256 } from "../src/lib/zip-store";
 import { demoSeedRefusal } from "../src/lib/bootstrap";
+import { SPARE_CATEGORY_SEED, SPARE_PART_TYPE_SEED } from "../src/lib/spares-catalog";
 import { demoShippingInvoicePdf } from "../src/lib/demo-shipping-invoice";
 import { saveUpdateFile } from "../src/server/office-store";
 import { createExtra, decidePayment, recordDoPaid, saveContainerReturn, saveDoStatus, saveStatement, submitDoPayment, submitExtra } from "../src/server/flow-store";
@@ -280,10 +281,19 @@ async function main() {
   const sparesManager = await user("spares.manager@demo.cargoking.test", "DEMO AYG Spares Manager", "OTHER");
   await prisma.user.update({ where: { id: sparesManager.id }, data: { sparesManager: true } });
   const store = await prisma.spareStore.create({ data: { name: "AYG AUTO SPARES", location: "Mazeras" } });
-  const filter = await prisma.sparePart.create({ data: { code: "FLT-0012", name: "DEMO Oil filter", category: "Filters", unit: "pcs", reorderLevel: 4, costKes: 850, sellPriceKes: 1400 } });
-  const brake = await prisma.sparePart.create({ data: { code: "BRK-0040", name: "DEMO Brake pad set", category: "Brakes", unit: "set", reorderLevel: 2, costKes: 4200, sellPriceKes: 6800, pendingSellPriceKes: 7200, pendingPriceById: sparesManager.id, pendingPriceAt: new Date() } });
-  const tyre = await prisma.sparePart.create({ data: { code: "TYR-0001", name: "DEMO Slow tyre", category: "Tyres", unit: "pcs", reorderLevel: 1, costKes: 9500, sellPriceKes: 14000 } });
-  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: brake.id, qty: 4 }, { storeId: store.id, partId: tyre.id, qty: 3 }] });
+  for (const category of SPARE_CATEGORY_SEED) {
+    await prisma.spareCategory.create({ data: { id: category.id, name: category.name, prefix: category.prefix, defaultFits: category.defaultFits } });
+    for (const partType of SPARE_PART_TYPE_SEED[category.prefix] || []) {
+      await prisma.sparePartType.create({ data: { categoryId: category.id, name: partType.name, aliases: partType.aliases || [] } });
+    }
+  }
+  const filter = await prisma.sparePart.create({ data: { code: "FLT-0012", name: "Oil filter – Mercedes Actros", category: "Filters", categoryId: "sparecat_flt", fits: "PRIME_MOVER", partType: "Oil filter", makeModel: "Mercedes Actros", oemNumbers: ["A0001802609"], aliases: ["kichujio"], compatibleModels: ["Mercedes Actros"], shelfLocation: "A1", unit: "pcs", reorderLevel: 4, costKes: 850, sellPriceKes: 1400, codeLocked: true } });
+  const emptyFilter = await prisma.sparePart.create({ data: { code: "FLT-P-0013", name: "Diesel filter – Mercedes Actros", category: "Filters", categoryId: "sparecat_flt", fits: "PRIME_MOVER", partType: "Diesel filter", makeModel: "Mercedes Actros", aliases: ["diesel kichujio"], compatibleModels: ["Mercedes Actros"], shelfLocation: "A2", unit: "pcs", reorderLevel: 2, costKes: 900, sellPriceKes: 1500 } });
+  const brake = await prisma.sparePart.create({ data: { code: "BRK-0040", name: "Brake pad – Rear – BPW axle – 220 mm", category: "Brakes", categoryId: "sparecat_brk", fits: "TRAILER", partType: "Brake pad", position: "Rear", makeModel: "BPW axle", sizeSpec: "220 mm", shelfLocation: "B3", unit: "set", reorderLevel: 2, costKes: 4200, sellPriceKes: 6800, pendingSellPriceKes: 7200, pendingPriceById: sparesManager.id, pendingPriceAt: new Date(), codeLocked: true } });
+  const tyre = await prisma.sparePart.create({ data: { code: "TYR-0001", name: "Tyre", category: "Tyres & wheels", categoryId: "sparecat_tyr", fits: "BOTH", partType: "Tyre", shelfLocation: "Y1", unit: "pcs", reorderLevel: 1, costKes: 9500, sellPriceKes: 14000, codeLocked: true } });
+  const landing = await prisma.sparePart.create({ data: { code: "TRL-T-0001", name: "Landing leg", category: "Trailer twist locks, landing legs & cargo securing", categoryId: "sparecat_trl", fits: "TRAILER", partType: "Landing leg", aliases: ["mguu"], shelfLocation: "T1", unit: "pcs", reorderLevel: 1, costKes: 12000, sellPriceKes: 18000 } });
+  const airbag = await prisma.sparePart.create({ data: { code: "SUS-B-0001", name: "Air bag", category: "Suspension (air bags, shocks, bushes, arms, springs)", categoryId: "sparecat_sus", fits: "BOTH", partType: "Air bag", aliases: ["airbag"], shelfLocation: "S2", unit: "pcs", reorderLevel: 1, costKes: 6500, sellPriceKes: 9800 } });
+  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: emptyFilter.id, qty: 0 }, { storeId: store.id, partId: brake.id, qty: 4 }, { storeId: store.id, partId: tyre.id, qty: 3 }, { storeId: store.id, partId: landing.id, qty: 2 }, { storeId: store.id, partId: airbag.id, qty: 2 }] });
   const ckCustomer = await prisma.spareCustomer.create({ data: { name: "DEMO Cargoking Express", balanceKes: 1400 } });
   const outside = await prisma.spareCustomer.create({ data: { name: "DEMO Outside Hauliers", balanceKes: 6800 } });
   const supplier = await prisma.spareSupplier.create({ data: { name: "DEMO Mazeras Parts Ltd", balanceKes: 8500 } });

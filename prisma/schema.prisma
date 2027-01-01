@@ -1832,11 +1832,45 @@ model SpareStore {
   counts    SpareStockCount[]
 }
 
+model SpareCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  prefix      String   @unique
+  defaultFits String   @default("BOTH")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  partTypes   SparePartType[]
+  parts       SparePart[]
+}
+
+model SparePartType {
+  id         String        @id @default(cuid())
+  categoryId String
+  name       String
+  aliases    String[]      @default([])
+  active     Boolean       @default(true)
+  category   SpareCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, name])
+}
+
 model SparePart {
   id                 String   @id @default(cuid())
   code               String   @unique
   name               String
   category           String
+  categoryId         String?
+  fits               String   @default("BOTH")
+  partType           String   @default("")
+  position           String   @default("")
+  makeModel          String   @default("")
+  sizeSpec           String   @default("")
+  oemNumbers         String[] @default([])
+  brand              String   @default("")
+  compatibleModels   String[] @default([])
+  aliases            String[] @default([])
+  shelfLocation      String   @default("")
+  codeLocked         Boolean  @default(false)
   unit               String
   reorderLevel       Int      @default(0)
   barcode            String?
@@ -1847,10 +1881,16 @@ model SparePart {
   pendingPriceAt     DateTime?
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
+  deletedAt          DateTime?
+  deletedById        String?
+  categoryRef        SpareCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   stock              SpareStock[]
   orderLines         SparePurchaseLine[]
   issueLines         SpareIssueLine[]
   countLines         SpareStockCountLine[]
+
+  @@index([fits])
+  @@index([partType])
 }
 
 model SpareStock {
@@ -1870,6 +1910,8 @@ model SpareSupplier {
   phone      String?
   balanceKes Int      @default(0)
   createdAt  DateTime @default(now())
+  deletedAt  DateTime?
+  deletedById String?
   orders     SparePurchaseOrder[]
   payments   SparePayment[]
 }
@@ -1880,6 +1922,8 @@ model SpareCustomer {
   phone      String?
   balanceKes Int      @default(0)
   createdAt  DateTime @default(now())
+  deletedAt  DateTime?
+  deletedById String?
   issues     SpareIssue[]
   payments   SparePayment[]
 }
@@ -1892,6 +1936,8 @@ model SparePurchaseOrder {
   notes       String?
   createdById String
   createdAt   DateTime @default(now())
+  deletedAt   DateTime?
+  deletedById String?
   store       SpareStore @relation(fields: [storeId], references: [id])
   supplier    SpareSupplier @relation(fields: [supplierId], references: [id])
   lines       SparePurchaseLine[]
@@ -1919,6 +1965,8 @@ model SpareReceipt {
   invoiceBytes  Bytes?
   receivedById  String
   receivedAt    DateTime @default(now())
+  deletedAt     DateTime?
+  deletedById   String?
   order         SparePurchaseOrder @relation(fields: [orderId], references: [id])
   store         SpareStore @relation(fields: [storeId], references: [id])
   lines         SpareReceiptLine[]
@@ -1961,6 +2009,8 @@ model SpareIssue {
   decidedAt        DateTime?
   decisionNote     String?
   createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+  deletedById      String?
   store            SpareStore @relation(fields: [storeId], references: [id])
   customer         SpareCustomer @relation(fields: [customerId], references: [id])
   truck            Truck?    @relation(fields: [truckId], references: [id])
@@ -1992,6 +2042,8 @@ model SparePayment {
   note         String?
   recordedById String
   recordedAt   DateTime @default(now())
+  deletedAt    DateTime?
+  deletedById  String?
   customer     SpareCustomer? @relation(fields: [customerId], references: [id])
   supplier     SpareSupplier? @relation(fields: [supplierId], references: [id])
 }
@@ -2004,8 +2056,28 @@ model SpareStockCount {
   decidedById String?
   decidedAt   DateTime?
   createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+  deletedById String?
   store       SpareStore @relation(fields: [storeId], references: [id])
   lines       SpareStockCountLine[]
+}
+
+/// Soft-delete request for an AYG AUTO SPARES record. Super Admin approval applies it.
+model SpareDeleteRequest {
+  id            String    @id @default(cuid())
+  entity        String
+  entityId      String
+  label         String    @default("")
+  reason        String
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  decisionNote  String    @default("")
+
+  @@index([status, requestedAt])
+  @@index([entity, entityId, status])
 }
 
 model SpareStockCountLine {
