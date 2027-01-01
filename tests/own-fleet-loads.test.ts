@@ -10,7 +10,9 @@ import {
   isLightOwnFleetWeight,
   ownFleetDigestDue,
   ownFleetDigestMail,
+  ownFleetEntryLabel,
   ownFleetEntryPendingMail,
+  ownFleetPartyLabel,
   alertEmailIssue,
   ownFleetMailRecipients,
   ownFleetRecipientEmails,
@@ -29,6 +31,9 @@ function row(partial: Partial<OwnFleetMatchRow> & Pick<OwnFleetMatchRow, "contai
     blId: "bl1",
     blNumber: "BL1",
     client: "KAISH",
+    consignee: "DEMO Inland Mills",
+    partyLabel: "DEMO Inland Mills",
+    entryLabel: "26MBAIM406890800 - 31/12/2026",
     weightKg: 18000,
     destination: "NAIROBI",
     stageLabel: ownFleetStageLabel(partial.stage, partial.missing ?? null),
@@ -98,6 +103,21 @@ describe("own-fleet per-destination weight", () => {
   });
 });
 
+describe("own-fleet consignee and entry labels", () => {
+  it("shows the consignee, and falls back to a labelled client", () => {
+    expect(ownFleetPartyLabel("Northline Commodities", "KAISH")).toBe("Northline Commodities");
+    expect(ownFleetPartyLabel("", "KAISH")).toBe("Client: KAISH");
+    expect(ownFleetPartyLabel("—", "SMART")).toBe("Client: SMART");
+  });
+
+  it("formats a registered entry as number and DD/MM/YYYY in Nairobi", () => {
+    expect(ownFleetEntryLabel("26MBAIM406890800", "2026-12-31")).toBe("26MBAIM406890800 - 31/12/2026");
+    expect(ownFleetEntryLabel("26MBAIM406890800", new Date("2026-12-30T21:30:00.000Z"))).toBe("26MBAIM406890800 - 31/12/2026");
+    expect(ownFleetEntryLabel("", "2026-12-31")).toBe("No entry yet");
+    expect(ownFleetEntryLabel(null, null)).toBe("No entry yet");
+  });
+});
+
 describe("own-fleet stages, sort and mail dedupe", () => {
   it("labels entry registered with D.O. pending and marks the two email stages", () => {
     expect(ownFleetStageLabel("awaiting", "do")).toBe("Entry registered — D.O. pending, push for D.O.");
@@ -161,6 +181,8 @@ describe("own-fleet stages, sort and mail dedupe", () => {
       row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do" }),
     ], "2027-01-01", "https://erp.cargokingexp.co.ke");
     expect(digest.html).toContain("Ready to load");
+    expect(digest.html).toContain("Consignee");
+    expect(digest.html).toContain("26MBAIM406890800 - 31/12/2026");
     expect(digest.html).toContain("Entry registered — D.O. pending, push for D.O.");
     expect(digest.html).toContain("/brand/logo.png");
     expect(ownFleetReadyMail(row({ containerId: "1", containerNumber: "R1", stage: "pending" }), "https://erp.cargokingexp.co.ke").subject).toMatch(/ready/i);

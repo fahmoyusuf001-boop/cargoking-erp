@@ -231,8 +231,8 @@ async function main() {
       data: {
         finalDestinationTown: input.destination,
         entryStatus: input.entry ? "REGISTERED" : null,
-        officeEntryNumber: input.entry ? `ENT-${input.container.slice(-4)}` : null,
-        entryRegisteredAt: input.entry ? new Date(`${addDays(today, -2)}T08:00:00.000Z`) : null,
+        officeEntryNumber: input.entry ? `26MBAIM4068908${input.container.slice(-3)}` : null,
+        entryRegisteredAt: input.entry ? new Date("2026-12-31T08:00:00.000Z") : null,
         entryStation: input.entry ? "MCT" : null,
       },
     });
