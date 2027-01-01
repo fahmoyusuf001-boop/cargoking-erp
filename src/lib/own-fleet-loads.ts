@@ -233,6 +233,11 @@ export function destinationMatchesOwnFleet(destination: string | null | undefine
   return destinationRuleFor(destination, rules) != null;
 }
 
+/** Download name for a printed light-load list. Date is DD-MM-YYYY in Nairobi. */
+export function ownFleetPdfFileName(day: string, count: number): string {
+  return `CK LIGHT LOADS ${formatDisplayDate(day).replace(/\//g, "-")} (${count}).pdf`;
+}
+
 /** Consignee when present. Otherwise the client, labelled as client. */
 export function ownFleetPartyLabel(consignee: string | null | undefined, client: string | null | undefined): string {
   const name = (consignee || "").trim();

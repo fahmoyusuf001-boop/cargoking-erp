@@ -1,8 +1,11 @@
-import { formatNairobiStamp } from "@/lib/dates";
+"use client";
+
+import { useMemo, useState } from "react";
+import { formatNairobiStamp, nairobiToday } from "@/lib/dates";
 import { fieldYardMatches } from "@/lib/field-loading";
-import { ownFleetStationChips } from "@/lib/own-fleet-loads";
+import { ownFleetStationChips, type OwnFleetMatchRow, type OwnFleetSettings } from "@/lib/own-fleet-loads";
 import { canReleaseOwnFleetReservation, type Principal } from "@/lib/permissions";
-import type { OwnFleetBoard } from "@/server/own-fleet-loads";
+import { OwnFleetPrintActions } from "@/components/own-fleet-print";
 import { Tabs } from "@/components/tabs";
 
 function kgText(weightKg: number | null): string {
@@ -15,12 +18,37 @@ function stationHref(station: string): string {
   return `/?station=${encodeURIComponent(station)}`;
 }
 
-export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: Principal; board: OwnFleetBoard; station?: string; ok?: string; error?: string }) {
+export function OwnFleetLoadsPanel({
+  user,
+  board,
+  station,
+  ok,
+  error,
+}: {
+  user: Principal;
+  board: { rows: OwnFleetMatchRow[]; unknownWeight: number; settings: OwnFleetSettings };
+  station?: string;
+  ok?: string;
+  error?: string;
+}) {
   const { rows, unknownWeight, settings } = board;
   const chips = ownFleetStationChips(rows);
   const activeStation = chips.some((item) => item.key === station) ? (station || "") : "";
   const visible = rows.filter((row) => fieldYardMatches({ locationKey: row.stationKey }, activeStation));
   const rules = settings.destinations.map((rule) => `${rule.name}: ${rule.anyWeight ? "any weight" : `under ${rule.weightThresholdKg?.toLocaleString("en-KE")} kg`}`).join(" · ");
+  const [selected, setSelected] = useState<string[]>([]);
+  const visibleIds = useMemo(() => visible.map((row) => row.containerId), [visible]);
+  const selectedVisible = selected.filter((id) => visibleIds.includes(id));
+  const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+
+  function toggle(id: string) {
+    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? [] : visibleIds);
+  }
+
   return (
     <section className="section own-fleet-panel">
       {ok ? <p className="flash good">{ok}</p> : null}
@@ -40,12 +68,22 @@ export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: 
         count: item.count,
         active: item.key === "all" ? !activeStation : item.key === activeStation,
       }))} />
+      {visible.length ? (
+        <label className="own-fleet-select-all">
+          <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+          Select all
+        </label>
+      ) : null}
+      <OwnFleetPrintActions selectedIds={selectedVisible} station={activeStation} today={nairobiToday()} />
       {visible.length === 0 ? <p className="muted">{rows.length ? "No matching inland loads at this station." : "No matching inland loads right now."}</p> : null}
       <div className="own-fleet-cards">
         {visible.map((row) => (
           <article key={row.containerId} className={`own-fleet-card ${row.stage === "pending" ? "ready" : row.missing === "do" ? "pending-do" : ""}`}>
             <div className="own-fleet-card-head">
-              <b>{row.containerNumber}</b>
+              <label className="own-fleet-check">
+                <input type="checkbox" checked={selectedVisible.includes(row.containerId)} onChange={() => toggle(row.containerId)} />
+                <b>{row.containerNumber}</b>
+              </label>
               <div className="own-fleet-card-badges">
                 <span className="pill ink own-fleet-station">{row.stationBadge}</span>
                 <span className={`pill ${row.stage === "pending" ? "green" : row.missing === "do" ? "amber" : "ink"}`}>{row.stageLabel}</span>
@@ -59,10 +97,8 @@ export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: 
               <div><dt>Destination</dt><dd>{row.destination}</dd></div>
               <div><dt>Station</dt><dd>{row.stationBadge}</dd></div>
               <div><dt>Days since D.O.</dt><dd>{row.daysSinceDo == null ? "—" : row.daysSinceDo}</dd></div>
+              <div><dt>Reservation</dt><dd>{row.reservedByName ? `Reserved by ${row.reservedByName} · ${formatNairobiStamp(row.reservedAt)}` : "Not reserved"}</dd></div>
             </dl>
-            {row.reservedByName ? (
-              <p className="own-fleet-reserved">Reserved by {row.reservedByName} · {formatNairobiStamp(row.reservedAt)}</p>
-            ) : null}
             <div className="row">
               {!row.reservedById ? (
                 <form action="/api/own-fleet" method="post">
@@ -89,6 +125,11 @@ export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: 
         <table>
           <thead>
             <tr>
+              <th>
+                <label className="own-fleet-check">
+                  <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all" />
+                </label>
+              </th>
               <th>Container</th>
               <th>BL</th>
               <th>Consignee</th>
@@ -104,6 +145,11 @@ export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: 
           <tbody>
             {visible.map((row) => (
               <tr key={`t-${row.containerId}`}>
+                <td>
+                  <label className="own-fleet-check">
+                    <input type="checkbox" checked={selectedVisible.includes(row.containerId)} onChange={() => toggle(row.containerId)} aria-label={`Select ${row.containerNumber}`} />
+                  </label>
+                </td>
                 <td>{row.containerNumber}</td>
                 <td>{row.blNumber}</td>
                 <td>{row.partyLabel}</td>
@@ -114,7 +160,7 @@ export function OwnFleetLoadsPanel({ user, board, station, ok, error }: { user: 
                 <td><span className="pill ink own-fleet-station">{row.stationBadge}</span></td>
                 <td className="num">{row.daysSinceDo == null ? "—" : row.daysSinceDo}</td>
                 <td>
-                  {row.reservedByName ? <span>Reserved by {row.reservedByName}</span> : null}
+                  {row.reservedByName ? <span>Reserved by {row.reservedByName}</span> : <span className="muted">Not reserved</span>}
                   {!row.reservedById ? (
                     <form action="/api/own-fleet" method="post">
                       <input type="hidden" name="action" value="reserve" />
