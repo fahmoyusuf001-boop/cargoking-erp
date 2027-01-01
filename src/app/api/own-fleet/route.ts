@@ -11,19 +11,21 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const action = String(form.get("action") || "");
   const containerId = String(form.get("containerId") || "");
+  const station = String(form.get("station") || "").trim();
+  const back = station && station !== "all" ? `/?station=${encodeURIComponent(station)}` : "/";
   try {
     if (action === "reserve") {
       await reserveOwnFleetLoad(user, containerId);
-      return respond(req, 200, "Reserved for a CK truck", "/");
+      return respond(req, 200, "Reserved for a CK truck", back);
     }
     if (action === "release") {
       await releaseOwnFleetLoad(user, containerId);
-      return respond(req, 200, "Reservation released", "/");
+      return respond(req, 200, "Reservation released", back);
     }
-    return respond(req, 400, "Unknown action", "/");
+    return respond(req, 400, "Unknown action", back);
   } catch (error) {
-    if (error instanceof OfficeError) return respond(req, error.status, error.message, "/");
+    if (error instanceof OfficeError) return respond(req, error.status, error.message, back);
     console.error("own-fleet reserve failed", error instanceof Error ? error.message : error);
-    return respond(req, 500, "Could not save that reservation", "/");
+    return respond(req, 500, "Could not save that reservation", back);
   }
 }

@@ -1,4 +1,5 @@
 import { formatDisplayDate, isoDate, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { FIELD_YARDS, UNASSIGNED_YARD, fieldYardTabs } from "@/lib/field-loading";
 import { destinationLabel } from "@/lib/office";
 
 export const OWN_FLEET_SETTINGS_KEY = "ownFleetLightLoads";
@@ -40,6 +41,8 @@ export type OwnFleetMatchRow = {
   missing: "do" | "entry" | null;
   noticeStage: OwnFleetNoticeStage | null;
   station: string;
+  stationKey: string;
+  stationBadge: string;
   daysSinceDo: number | null;
   reservedByName: string | null;
   reservedAt: Date | string | null;
@@ -313,6 +316,27 @@ export function groupOwnFleetDigest(rows: OwnFleetMatchRow[]): { ready: OwnFleet
   };
 }
 
+/** Card and email station name. FOCUS is the friendly label for the FOC yard. */
+export function ownFleetStationBadge(place: { key: string; label: string }): string {
+  if (place.key === "foc") return "FOCUS";
+  return place.label || "Unassigned";
+}
+
+export function ownFleetStationChips(rows: { stationKey: string; station: string }[]): { key: string; label: string; count: number }[] {
+  return fieldYardTabs(rows.map((row) => ({ locationKey: row.stationKey, location: row.station })));
+}
+
+export function groupOwnFleetByStation(rows: OwnFleetMatchRow[]): { key: string; label: string; rows: OwnFleetMatchRow[] }[] {
+  const groups = new Map<string, { label: string; rows: OwnFleetMatchRow[] }>();
+  for (const row of rows) {
+    const current = groups.get(row.stationKey) ?? { label: row.stationBadge, rows: [] };
+    current.rows.push(row);
+    groups.set(row.stationKey, current);
+  }
+  const order = [...FIELD_YARDS.map((yard) => yard.key), ...[...groups.keys()].filter((key) => key !== UNASSIGNED_YARD && !FIELD_YARDS.some((yard) => yard.key === key)).sort(), UNASSIGNED_YARD];
+  return order.filter((key) => groups.has(key)).map((key) => ({ key, label: groups.get(key)!.label, rows: groups.get(key)!.rows }));
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] || char);
 }
@@ -349,7 +373,7 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;text-align:right;">${escapeHtml(kgLabel(row.weightKg))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(destinationLabel(row.destination))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.stageLabel)}</td>
-    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.station)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;"><b>Station: ${escapeHtml(row.stationBadge)}</b></td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;text-align:right;">${escapeHtml(daysLabel(row.daysSinceDo))}</td>
   </tr>`).join("");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:12px;font-size:13px;">
@@ -385,13 +409,13 @@ function mailShell(input: { title: string; intro: string; bodyHtml: string; appU
 
 function mailTextLines(rows: OwnFleetMatchRow[]): string[] {
   return rows.map((row) =>
-    `${row.containerNumber} | ${row.blNumber} | ${row.partyLabel} | ${row.entryLabel} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | ${row.station} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
+    `${row.containerNumber} | ${row.blNumber} | ${row.partyLabel} | ${row.entryLabel} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | Station: ${row.stationBadge} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
   );
 }
 
 export function ownFleetReadyMail(row: OwnFleetMatchRow, appUrl: string): { subject: string; text: string; html: string } {
   const subject = ownFleetReadySubject(row);
-  const intro = `${row.containerNumber} is ready to load for a Cargoking truck. Destination ${destinationLabel(row.destination)}, ${kgLabel(row.weightKg)}.`;
+  const intro = `Station: ${row.stationBadge}. ${row.containerNumber} is ready to load for a Cargoking truck. Destination ${destinationLabel(row.destination)}, ${kgLabel(row.weightKg)}.`;
   const root = appUrl.replace(/\/$/, "");
   return {
     subject,
@@ -402,7 +426,7 @@ export function ownFleetReadyMail(row: OwnFleetMatchRow, appUrl: string): { subj
 
 export function ownFleetEntryPendingMail(row: OwnFleetMatchRow, appUrl: string): { subject: string; text: string; html: string } {
   const subject = ownFleetEntryPendingSubject(row);
-  const intro = `${row.containerNumber} has a registered entry, but the D.O. is not issued yet. Push for the D.O. so this load can be planned for a CK truck.`;
+  const intro = `Station: ${row.stationBadge}. ${row.containerNumber} has a registered entry, but the D.O. is not issued yet. Push for the D.O. so this load can be planned for a CK truck.`;
   const root = appUrl.replace(/\/$/, "");
   return {
     subject,
@@ -417,26 +441,37 @@ export function ownFleetDigestMail(rows: OwnFleetMatchRow[], today: string, appU
   const extra = unknownWeight > 0 ? ` ${unknownWeight} container${unknownWeight === 1 ? "" : "s"} with no weight.` : "";
   const intro = `Daily 8:00 AM Nairobi digest of inland loads for CARGOKING EXPRESS LTD trucks.${extra}`;
   const root = appUrl.replace(/\/$/, "");
+  const stationBlock = (rowsForStage: OwnFleetMatchRow[]) => {
+    if (!rowsForStage.length) return { text: ["None right now."], html: mailRowsHtml([], root) };
+    const stations = groupOwnFleetByStation(rowsForStage);
+    return {
+      text: stations.flatMap((station) => [`Station: ${station.label}`, ...mailTextLines(station.rows)]),
+      html: stations.map((station) => `<p style="margin:12px 0 0;font-weight:700;color:#12315c;">Station: ${escapeHtml(station.label)}</p>${mailRowsHtml(station.rows, root)}`).join(""),
+    };
+  };
+  const ready = stationBlock(groups.ready);
+  const entryPending = stationBlock(groups.entryPending);
+  const other = stationBlock(groups.other);
   const text = [
     subject,
     "",
     intro,
     "",
     OWN_FLEET_READY_LABEL,
-    ...(groups.ready.length ? mailTextLines(groups.ready) : ["None right now."]),
+    ...ready.text,
     "",
     OWN_FLEET_ENTRY_PENDING_LABEL,
-    ...(groups.entryPending.length ? mailTextLines(groups.entryPending) : ["None right now."]),
-    ...(groups.other.length ? ["", "Other matching loads", ...mailTextLines(groups.other)] : []),
+    ...entryPending.text,
+    ...(groups.other.length ? ["", "Other matching loads", ...other.text] : []),
     "",
     "Open the dashboard to reserve a load for a CK truck.",
   ].join("\n");
   const bodyHtml = `
     <h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">${OWN_FLEET_READY_LABEL}</h3>
-    ${mailRowsHtml(groups.ready, root)}
+    ${ready.html}
     <h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">${OWN_FLEET_ENTRY_PENDING_LABEL}</h3>
-    ${mailRowsHtml(groups.entryPending, root)}
-    ${groups.other.length ? `<h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">Other matching loads</h3>${mailRowsHtml(groups.other, root)}` : ""}
+    ${entryPending.html}
+    ${groups.other.length ? `<h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">Other matching loads</h3>${other.html}` : ""}
   `;
   return {
     subject,

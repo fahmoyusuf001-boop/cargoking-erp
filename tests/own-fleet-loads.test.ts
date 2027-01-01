@@ -6,6 +6,7 @@ import {
   containersNeedingStageMail,
   destinationMatchesOwnFleet,
   destinationRuleFor,
+  groupOwnFleetByStation,
   groupOwnFleetDigest,
   isLightOwnFleetWeight,
   ownFleetDigestDue,
@@ -19,6 +20,8 @@ import {
   ownFleetNoticeStage,
   ownFleetReadyMail,
   ownFleetStageLabel,
+  ownFleetStationBadge,
+  ownFleetStationChips,
   parseOwnFleetSettings,
   sortOwnFleetMatches,
   weightFitsOwnFleetRule,
@@ -40,6 +43,8 @@ function row(partial: Partial<OwnFleetMatchRow> & Pick<OwnFleetMatchRow, "contai
     missing: null,
     noticeStage: ownFleetNoticeStage(partial.stage, partial.missing ?? null),
     station: "MCT",
+    stationKey: "mct",
+    stationBadge: "MCT",
     daysSinceDo: 1,
     reservedByName: null,
     reservedAt: null,
@@ -185,8 +190,45 @@ describe("own-fleet stages, sort and mail dedupe", () => {
     expect(digest.html).toContain("26MBAIM406890800 - 31/12/2026");
     expect(digest.html).toContain("Entry registered — D.O. pending, push for D.O.");
     expect(digest.html).toContain("/brand/logo.png");
+    expect(digest.html).toContain("Station: MCT");
     expect(ownFleetReadyMail(row({ containerId: "1", containerNumber: "R1", stage: "pending" }), "https://erp.cargokingexp.co.ke").subject).toMatch(/ready/i);
     expect(ownFleetEntryPendingMail(row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do" }), "https://erp.cargokingexp.co.ke").subject).toMatch(/D\.O\. pending/);
+  });
+
+  it("uses Field Loading station chips and groups the digest by station", () => {
+    expect(ownFleetStationBadge({ key: "foc", label: "FOC" })).toBe("FOCUS");
+    expect(ownFleetStationBadge({ key: "port", label: "PORT / CNT" })).toBe("PORT / CNT");
+    const chips = ownFleetStationChips([
+      { stationKey: "foc", station: "FOC" },
+      { stationKey: "foc", station: "FOC" },
+      { stationKey: "mct", station: "MCT" },
+      { stationKey: "unassigned", station: "Unassigned" },
+    ]);
+    expect(chips.map((chip) => `${chip.label}:${chip.count}`)).toEqual([
+      "All:4",
+      "PORT / CNT:0",
+      "MCT:1",
+      "FOC:2",
+      "AUT:0",
+      "ICD:0",
+      "Unassigned:1",
+    ]);
+    const grouped = groupOwnFleetByStation([
+      row({ containerId: "1", containerNumber: "R1", stage: "pending", station: "FOC", stationKey: "foc", stationBadge: "FOCUS" }),
+      row({ containerId: "2", containerNumber: "R2", stage: "pending", station: "MCT", stationKey: "mct", stationBadge: "MCT" }),
+    ]);
+    expect(grouped.map((group) => group.label)).toEqual(["MCT", "FOCUS"]);
+    const digest = ownFleetDigestMail([
+      row({ containerId: "1", containerNumber: "R1", stage: "pending", station: "FOC", stationKey: "foc", stationBadge: "FOCUS" }),
+      row({ containerId: "2", containerNumber: "R2", stage: "pending", station: "MCT", stationKey: "mct", stationBadge: "MCT" }),
+      row({ containerId: "3", containerNumber: "E1", stage: "awaiting", missing: "do", station: "PORT / CNT", stationKey: "port", stationBadge: "PORT / CNT" }),
+    ], "2027-01-01", "https://erp.cargokingexp.co.ke");
+    expect(digest.html).toContain("Station: FOCUS");
+    expect(digest.html).toContain("Station: MCT");
+    expect(digest.html).toContain("Station: PORT / CNT");
+    expect(digest.text).toContain("Station: FOCUS");
+    expect(ownFleetReadyMail(row({ containerId: "1", containerNumber: "R1", stage: "pending", stationBadge: "FOCUS" }), "https://erp.cargokingexp.co.ke").html).toContain("Station: FOCUS");
+    expect(ownFleetEntryPendingMail(row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do", stationBadge: "AUT" }), "https://erp.cargokingexp.co.ke").html).toContain("Station: AUT");
   });
 });
 

@@ -8,7 +8,7 @@ import { listOwnFleetLoads } from "@/server/own-fleet-loads";
 import { AiChat } from "@/components/ai-chat";
 import { OwnFleetLoadsPanel } from "@/components/own-fleet-loads";
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; station?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.roleKeys.includes("CLIENT")) redirect("/client");
@@ -44,7 +44,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           ) : null}
         </div>
       </div>
-      {ownFleet ? <OwnFleetLoadsPanel user={user} board={ownFleet} /> : null}
+      {ownFleet ? <OwnFleetLoadsPanel user={user} board={ownFleet} station={query.station} /> : null}
       <div className="grid stats">
         <div className="stat"><span>Open items</span><b>{alerts.length}</b></div>
         <div className="stat"><span>Urgent or overdue</span><b>{alerts.filter((alert) => alert.tone === "red").length}</b></div>

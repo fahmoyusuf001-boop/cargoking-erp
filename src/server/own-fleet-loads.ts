@@ -23,6 +23,7 @@ import {
   containerWeightKg,
   ownFleetEntryLabel,
   ownFleetPartyLabel,
+  ownFleetStationBadge,
   containersNeedingStageMail,
   destinationRuleFor,
   ownFleetDigestDue,
@@ -210,7 +211,10 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
     if (bucket === "out") continue;
     const packs = bl.fieldLoadings.map((loading) => fieldLoadPack(loading));
     const missing = missingPiece(facts);
-    const station = fieldClearancePlace(bl).label;
+    const place = fieldClearancePlace(bl);
+    const station = place.label;
+    const stationKey = place.key;
+    const stationBadge = ownFleetStationBadge(place);
     const client = fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name, consigneeName: bl.consignee.name });
     const consignee = fieldConsigneeName(bl.consignee.name);
     const partyLabel = ownFleetPartyLabel(consignee === "—" ? "" : consignee, client);
@@ -246,6 +250,8 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
         missing,
         noticeStage: ownFleetNoticeStage(stage, missing),
         station,
+        stationKey,
+        stationBadge,
         daysSinceDo: days,
         reservedByName: reservation?.reservedBy.name ?? null,
         reservedAt: reservation?.reservedAt ?? null,
