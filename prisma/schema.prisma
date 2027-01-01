@@ -520,6 +520,7 @@ model Truck {
   fuelRecords      FuelRecord[]
   spareIssues      SpareIssue[]
   spareJobCards    SpareJobCard[]
+  inspections      TruckInspection[]
 }
 
 model Driver {
@@ -2087,6 +2088,7 @@ model SpareJobCard {
   workDone         String    @default("")
   noPartsNeeded    Boolean   @default(false)
   partsDone        Boolean   @default(false)
+  inspectionReport String    @default("")
   status           String    @default("OPEN")
   timeIn           DateTime  @default(now())
   timeOut          DateTime?
@@ -2221,4 +2223,73 @@ model SpareStockCountLine {
   countedQty Int
   count      SpareStockCount @relation(fields: [countId], references: [id], onDelete: Cascade)
   part       SparePart @relation(fields: [partId], references: [id])
+}
+
+model TruckInspection {
+  id              String    @id @default(cuid())
+  truckId         String
+  plate           String
+  driverName      String
+  driverPhone     String    @default("")
+  odometerKm      Int
+  odometerWarn    Boolean   @default(false)
+  inspectedById   String
+  inspectedAt     DateTime  @default(now())
+  hasDamage       Boolean   @default(false)
+  signatureMime   String?
+  signatureBytes  Bytes?
+  deletedAt       DateTime?
+  deletedById     String?
+  truck           Truck     @relation(fields: [truckId], references: [id])
+  items           TruckInspectionItem[]
+  alerts          TruckInspectionAlert[]
+  changeRequests  TruckInspectionChangeRequest[]
+
+  @@index([truckId, inspectedAt])
+  @@index([inspectedAt])
+  @@index([hasDamage, inspectedAt])
+}
+
+model TruckInspectionItem {
+  id            String   @id @default(cuid())
+  inspectionId  String
+  itemKey       String
+  label         String
+  status        String
+  note          String   @default("")
+  photoMime     String?
+  photoBytes    Bytes?
+  inspection    TruckInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@unique([inspectionId, itemKey])
+}
+
+model TruckInspectionAlert {
+  id            String    @id @default(cuid())
+  inspectionId  String
+  itemId        String
+  message       String
+  status        String    @default("OPEN")
+  actionNote    String    @default("")
+  actionById    String?
+  actionAt      DateTime?
+  createdAt     DateTime  @default(now())
+  inspection    TruckInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model TruckInspectionChangeRequest {
+  id            String    @id @default(cuid())
+  inspectionId  String
+  kind          String
+  reason        String
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  inspection    TruckInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, requestedAt])
 }

@@ -306,6 +306,12 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-job-sticky { position: sticky; bottom: 0; z-index: 4; background: rgba(255, 255, 255, 0.96); padding: 10px 0 12px; }
 .spare-job-camera { min-height: 52px; font-size: 16px; }
 .spare-job-screen { padding-bottom: 12px; }
+.inspection-form { max-width: 100%; overflow-x: hidden; }
+.inspection-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 0; }
+.inspection-item legend { font-weight: 800; padding: 0 4px; }
+.inspection-status { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.inspection-status label { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 700; }
+.inspection-status input { width: 22px; height: 22px; }
 .spare-job-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; }
 .spare-job-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 13px; }
 .spare-job-links a, .spare-job-links button { font-size: 13px; }

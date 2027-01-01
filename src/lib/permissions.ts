@@ -360,6 +360,17 @@ export function isSparesManager(user: Principal | null | undefined): boolean {
   return user.sparesManager === true;
 }
 
+export function canSeeTruckInspection(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isAdmin(user) || isSuperAdmin(user) || isSparesManager(user) || isJobCardClerk(user)) return true;
+  if (user.ownFleetAllocator) return true;
+  return can(user, "TRANSPORT", "view");
+}
+
+export function canSaveTruckInspection(user: Principal | null | undefined): boolean {
+  return canSeeTruckInspection(user);
+}
+
 export function canSeeSpares(user: Principal | null | undefined): boolean {
   if (!user) return false;
   if (isSparesManager(user) || isSparesClerk(user) || isJobCardClerk(user)) return true;
@@ -458,7 +469,7 @@ export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Prin
 }
 
 export function sparesOnlyPathAllowed(path: string): boolean {
-  return path === "/spares" || path.startsWith("/spares/") || path.startsWith("/api/spares") || path.startsWith("/api/auth/") || path === "/login" || path === "/view" || path.startsWith("/brand/");
+  return path === "/spares" || path.startsWith("/spares/") || path.startsWith("/api/spares") || path === "/inspection" || path.startsWith("/inspection/") || path.startsWith("/api/inspection") || path.startsWith("/api/auth/") || path === "/login" || path === "/view" || path.startsWith("/brand/");
 }
 
 /** Admin and Transport office staff can register trucks. Pump Attendants cannot. */
@@ -562,7 +573,9 @@ export function officeLinks(user: Principal): OfficeLink[] {
     return [{ href: "/transport/fuel", label: "FUEL RECORDS", exact: true }];
   }
   if (isSparesOnlyUser(user)) {
-    return [{ href: "/spares", label: "AYG AUTO SPARES", exact: true, icon: "/ayg-auto-spares-logo.png" }];
+    const links: OfficeLink[] = [{ href: "/spares", label: "AYG AUTO SPARES", exact: true, icon: "/ayg-auto-spares-logo.png" }];
+    if (canSeeTruckInspection(user as Principal)) links.push({ href: "/inspection", label: "Inspection", exact: true });
+    return links;
   }
   const links: OfficeLink[] = [{ href: "/", label: "Dashboard", exact: true }];
   if (can(user, "CLEARING", "edit")) links.push({ href: "/updates", label: "Updates" });
@@ -571,6 +584,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (can(user, "EMPTY", "view")) links.push({ href: "/empty", label: "Empty Return" });
   links.push({ href: "/field-loading", label: "Field Loading" });
   if (canSeeSpares(user)) links.push({ href: "/spares", label: "AYG AUTO SPARES", icon: "/ayg-auto-spares-logo.png" });
+  if (canSeeTruckInspection(user)) links.push({ href: "/inspection", label: "Inspection" });
   if (can(user, "ACCOUNTS", "view")) links.push({ href: "/accounting", label: "Accounting" });
   if (canUseCustoms(user)) links.push({ href: "/customs", label: "Duty Calculator", heading: "Customs Desk" });
   if (canSeePreviousValues(user)) links.push({ href: "/customs/previous-values", label: "Previous Values", heading: canUseCustoms(user) ? undefined : "Customs Desk" });

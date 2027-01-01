@@ -175,6 +175,7 @@ export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = 
       noPartsNeeded: true,
       partsDone: true,
       timeOut: true,
+      inspectionReport: true,
       signatures: { select: { role: true, paper: true, paperConfirmed: true } },
       issues: { select: { status: true, lines: { select: { oldPartReturned: true, oldPartQty: true, noOldPart: true, noOldPartReason: true, noOldPartApproved: true } } } },
     },
@@ -191,6 +192,7 @@ export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = 
       noPartsNeeded: row.noPartsNeeded,
       partsDone: row.partsDone,
       timeOut: row.timeOut,
+      inspectionReport: row.inspectionReport,
       signatures: row.signatures,
       lines: row.issues.flatMap((issue) => issue.lines.map((line) => ({ ...line, status: issue.status }))),
     });
@@ -336,6 +338,7 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     noPartsNeeded: card.noPartsNeeded,
     partsDone: card.partsDone,
     timeOut: card.timeOut,
+    inspectionReport: card.inspectionReport,
     signatures: card.signatures,
     lines,
   });
@@ -635,6 +638,17 @@ export async function approveSpareJobParts(user: Principal, jobCardId: string) {
   await audit(user, "APPROVE", card.id, `Approved parts on ${card.number}`);
 }
 
+export async function saveSpareJobInspectionReport(user: Principal, jobCardId: string, report: string) {
+  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can write the close inspection report", 403);
+  const card = await loadCard(jobCardId);
+  assertOpen(card);
+  const inspectionReport = text(report);
+  if (inspectionReport.length < 20) throw new OfficeError("Write the inspection report, at least 20 characters");
+  await prisma.spareJobCard.update({ where: { id: card.id }, data: { inspectionReport } });
+  await recordStep(user, card.id, "Inspection report");
+  await audit(user, "UPDATE", card.id, `Saved inspection report on ${card.number}`);
+}
+
 export async function closeSpareJobCard(user: Principal, jobCardId: string) {
   if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can close a job card", 403);
   const card = await loadCard(jobCardId);
@@ -655,6 +669,7 @@ export async function closeSpareJobCard(user: Principal, jobCardId: string) {
   if (!card.timeOut) throw new OfficeError("Record driver collection before closing");
   const after = await prisma.spareJobPhoto.count({ where: { jobCardId: card.id, kind: "AFTER" } });
   if (!after) throw new OfficeError("Add after photos before closing");
+  if ((card.inspectionReport || "").trim().length < 20) throw new OfficeError("Write the inspection report before closing");
   await prisma.spareJobCard.update({
     where: { id: card.id },
     data: { status: "CLOSED", closedById: user.id, closedAt: new Date() },

@@ -76,6 +76,7 @@ export type SpareJobStepInput = {
   noPartsNeeded: boolean;
   partsDone?: boolean;
   timeOut?: Date | string | null;
+  inspectionReport?: string;
   signatures: { role: string; paper?: boolean; paperConfirmed?: boolean }[];
   lines: {
     status: string;
@@ -103,6 +104,7 @@ export function spareJobCurrentStep(input: SpareJobStepInput): number {
   if (live.some((line) => line.status === "PENDING" || !spareOldPartReady(line))) return 6;
   if (!signed(input, "SPARES_MANAGER")) return 6;
   if (!signed(input, "DRIVER_COLLECTION") || !input.timeOut) return 7;
+  if ((input.inspectionReport || "").trim().length < 20) return 7;
   return 7;
 }
 
