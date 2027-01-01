@@ -24,6 +24,7 @@ export type Principal = {
   roleKeys: string[];
   permissions: Record<ModuleKey, ModulePermission>;
   updatesEditor?: boolean;
+  ownFleetAllocator?: boolean;
   grants?: string[];
 };
 
@@ -183,6 +184,7 @@ export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {
     roleKeys,
     permissions: permissionsFor(roleKeys),
     updatesEditor: extras.updatesEditor ?? false,
+    ownFleetAllocator: extras.ownFleetAllocator ?? false,
     grants: extras.grants ?? [],
   };
 }
@@ -211,6 +213,20 @@ export function canEditUpdates(user: Principal | null | undefined): boolean {
   if (!user) return false;
   if (isSuperAdmin(user) || isAdmin(user)) return true;
   return user.updatesEditor === true;
+}
+
+/** Dashboard panel and reserve action for Cargoking own-fleet light loads. Admins always see it. */
+export function canSeeOwnFleetLoads(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return user.ownFleetAllocator === true;
+}
+
+/** The allocator who reserved a load, or an admin, can release it. */
+export function canReleaseOwnFleetReservation(user: Principal | null | undefined, reservedById: string | null | undefined): boolean {
+  if (!user || !canSeeOwnFleetLoads(user)) return false;
+  if (isSuperAdmin(user) || isAdmin(user)) return true;
+  return Boolean(reservedById) && reservedById === user.id;
 }
 
 /** Admin, the Updates team, and Accounts can correct Final Destination Town. */

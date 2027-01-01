@@ -130,6 +130,7 @@ model User {
   sessionVersion     Int            @default(0)
   entryAlertSeenAt   DateTime?
   updatesEditor      Boolean        @default(false)
+  ownFleetAllocator  Boolean        @default(false)
   signupRejectReason String?
   deletedAt          DateTime?
   createdAt          DateTime       @default(now())
@@ -163,6 +164,7 @@ model User {
   tripsDeleted              Trip[]            @relation("TripDeletedBy")
   tripDeletesRequested      TripDeleteRequest[] @relation("TripDeleteRequested")
   tripDeletesDecided        TripDeleteRequest[] @relation("TripDeleteDecided")
+  ownFleetReservations      OwnFleetReservation[] @relation("OwnFleetReservedBy")
 }
 
 model UserPermission {
@@ -466,6 +468,8 @@ model Container {
   guarantee     Guarantee?
   trips         Trip[]
   emptyReturn   ContainerReturn?
+  ownFleetReservation OwnFleetReservation?
+  ownFleetStageNotices OwnFleetStageNotice[]
 
   @@unique([blId, number])
   @@index([number])
@@ -1784,4 +1788,28 @@ model AiChatUsage {
 
   @@unique([userId, day])
   @@index([day])
+}
+
+/// Own-fleet allocator hold on a light inland container. Additive only.
+model OwnFleetReservation {
+  id           String    @id @default(cuid())
+  containerId  String    @unique
+  container    Container @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  reservedById String
+  reservedBy   User      @relation("OwnFleetReservedBy", fields: [reservedById], references: [id], onDelete: Restrict)
+  reservedAt   DateTime  @default(now())
+
+  @@index([reservedById])
+}
+
+/// One email per container per stage: entry_pending, then ready. Additive only.
+model OwnFleetStageNotice {
+  id          String    @id @default(cuid())
+  containerId String
+  container   Container @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  stage       String
+  sentAt      DateTime  @default(now())
+
+  @@unique([containerId, stage])
+  @@index([stage, sentAt])
 }

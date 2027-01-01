@@ -1,18 +1,22 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { isAdmin } from "@/lib/permissions";
+import { canSeeOwnFleetLoads, isAdmin } from "@/lib/permissions";
 import { canPrintShippingDue } from "@/server/shipping-due";
 import { getCurrentUser } from "@/lib/session";
 import { dashboardFor } from "@/server/flow-store";
+import { listOwnFleetLoads } from "@/server/own-fleet-loads";
 import { AiChat } from "@/components/ai-chat";
+import { OwnFleetLoadsPanel } from "@/components/own-fleet-loads";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.roleKeys.includes("CLIENT")) redirect("/client");
   const { isFuelOnlyUser } = await import("@/lib/permissions");
   if (isFuelOnlyUser(user)) redirect("/transport/fuel");
+  const query = await searchParams;
   const alerts = await dashboardFor(user);
+  const ownFleet = canSeeOwnFleetLoads(user) ? await listOwnFleetLoads() : null;
   const groups = new Map<string, typeof alerts>();
   for (const alert of alerts) {
     const key = alert.title.split("·")[0].trim();
@@ -23,6 +27,8 @@ export default async function DashboardPage() {
   const cards = [...groups.entries()];
   return (
     <>
+      {query.ok ? <p className="flash good">{query.ok}</p> : null}
+      {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">
         <div>
           <p className="label">Dashboard</p>
@@ -38,6 +44,7 @@ export default async function DashboardPage() {
           ) : null}
         </div>
       </div>
+      {ownFleet ? <OwnFleetLoadsPanel user={user} board={ownFleet} /> : null}
       <div className="grid stats">
         <div className="stat"><span>Open items</span><b>{alerts.length}</b></div>
         <div className="stat"><span>Urgent or overdue</span><b>{alerts.filter((alert) => alert.tone === "red").length}</b></div>

@@ -10,6 +10,7 @@ import { listDepositGrantRoles } from "@/server/deposits";
 import { listTransportPayRoles } from "@/server/transport-store";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 import { readDailyLimit } from "@/server/ai-chat";
+import { readOwnFleetSettings } from "@/server/own-fleet-loads";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -17,11 +18,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
   if (superAdmin) await ensureOfficeRoles();
-  const [people, depositRoles, payRoles, dailyLimit] = await Promise.all([
+  const [people, depositRoles, payRoles, dailyLimit, ownFleet] = await Promise.all([
     listPeople(),
     superAdmin ? listDepositGrantRoles() : Promise.resolve([]),
     superAdmin ? listTransportPayRoles() : Promise.resolve([]),
     readDailyLimit(),
+    readOwnFleetSettings(),
   ]);
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
@@ -35,6 +37,37 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
         </div>
       </div>
+      <section className="section">
+        <h2>Own-fleet light loads</h2>
+        <p>Destinations for CARGOKING EXPRESS LTD trucks. Athi River defaults to any weight. Nairobi defaults to under 25,000 kg. ICD Nairobi, Embakasi, and Athi River ICD spellings still match. Assign Own-fleet allocator on a user below so they see the dashboard panel and receive the emails.</p>
+        <form action="/api/admin/own-fleet" method="post">
+          <input type="hidden" name="action" value="settings" />
+          <table>
+            <thead><tr><th>Destination</th><th>Any weight</th><th>Under (kg)</th></tr></thead>
+            <tbody>
+              {ownFleet.destinations.map((rule, index) => (
+                <tr key={rule.name}>
+                  <td>
+                    <input type="hidden" name="destName" value={rule.name} />
+                    {rule.name}
+                  </td>
+                  <td><label><input type="checkbox" name={`destAny_${index}`} value="1" defaultChecked={rule.anyWeight} /> Any weight</label></td>
+                  <td>
+                    {rule.anyWeight ? <span className="own-fleet-any">Any</span> : null}
+                    <input name={`destKg_${index}`} type="number" min={1} max={100000} defaultValue={rule.weightThresholdKg ?? 25000} hidden={rule.anyWeight} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="row" style={{ marginTop: 12 }}>
+            <label className="field">Add destination<input name="newDestination" placeholder="THIKA" /></label>
+            <label><input type="checkbox" name="newAnyWeight" value="1" /> Any weight</label>
+            <label className="field">Under (kg)<input name="newWeightKg" type="number" min={1} max={100000} defaultValue={25000} /></label>
+            <button className="btn" type="submit">Save destinations</button>
+          </div>
+        </form>
+      </section>
       <section className="section">
         <h2>AI Assistant daily limit</h2>
         <p>Each staff member can send this many assistant messages per Nairobi day. The count resets at midnight East Africa Time. The default is 30, or `AI_CHAT_DAILY_LIMIT` when this setting is empty.</p>
@@ -75,7 +108,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           </div>
         </section>
       ) : null}
-      <section className="section">
+      <section className="section admin-users-table">
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
           <tbody>
@@ -87,9 +120,18 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   {displayRoles(person.roles) || "No role"}
                   {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
                   {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
+                  {person.ownFleetAllocator ? <span className="pill ink">Own-fleet allocator</span> : null}
                 </td>
                 <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
+                  {person.active ? (
+                    <form action="/api/admin/own-fleet" method="post">
+                      <input type="hidden" name="action" value="allocator" />
+                      <input type="hidden" name="userId" value={person.id} />
+                      <input type="hidden" name="enabled" value={person.ownFleetAllocator ? "0" : "1"} />
+                      <button className="btn secondary tiny" type="submit">{person.ownFleetAllocator ? "Remove Own-fleet allocator" : "Make Own-fleet allocator"}</button>
+                    </form>
+                  ) : null}
                   {isOwnerEmail(person.email) || !superAdmin ? null : (
                     <>
                       {isWaitingSignup(person) ? (

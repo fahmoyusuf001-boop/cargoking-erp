@@ -58,9 +58,12 @@ async function main() {
   const delivery = await user("do.team@demo.cargoking.test", "Hassan Ali (DEMO Delivery)", "DELIVERY");
   const accounts = await user("wanjiku.accounts@demo.cargoking.test", "Wanjiku Otieno (DEMO Accounts)", "ACCOUNTANT");
   const empty = await user("empty.team@demo.cargoking.test", "Grace Mwangi (DEMO Empty)", "EMPTY");
+  const fleet = await user("reene.fleet@demo.cargoking.test", "Reene Wanjiku (DEMO Fleet)", "TRANSPORT_CLERK");
+  await prisma.user.update({ where: { id: fleet.id }, data: { ownFleetAllocator: true } });
   await user("pending.signup@demo.cargoking.test", "Temporary Clerk (DEMO)", "OTHER", false, "Temporary clerk");
   await prisma.setting.create({ data: { key: "app", value: DEFAULT_SETTINGS } });
   await prisma.tripRate.create({ data: { name: "Nairobi", nameKey: "nairobi", amount: 145000, active: true } });
+  await prisma.tripRate.create({ data: { name: "Athi River", nameKey: "athi river", amount: 95000, active: true } });
   await prisma.tripRate.create({ data: { name: "Eldoret", nameKey: "eldoret", amount: 220000, active: true } });
   const { DEFAULT_DRIVER_MILEAGE_LOCKS } = await import("../src/lib/driver-mileage");
   await prisma.driverMileageLock.createMany({ data: DEFAULT_DRIVER_MILEAGE_LOCKS, skipDuplicates: true });
@@ -199,6 +202,66 @@ async function main() {
   await decidePayment(accounts.id, oldPay!.id, "approve", "");
   await attach(old.id, "do:pop", "DEMO-pop-old.pdf", "DELIVERY", true, delivery.id);
   await recordDoPaid({ id: delivery.id, name: delivery.name }, old.id, 18000, `${today}T10:00`);
+
+  async function ownFleetFile(input: {
+    blNumber: string;
+    container: string;
+    destination: string;
+    weightKg: number | null;
+    client: string;
+    entry?: boolean;
+    issued?: boolean;
+    reserved?: boolean;
+  }) {
+    const saved = await file({
+      blNumber: input.blNumber,
+      consigneeName: "DEMO Inland Mills",
+      client: input.client,
+      cargoType: "CONTAINERIZED",
+      dateReceived: addDays(today, -4),
+      eta: addDays(today, -3),
+      gateInDate: addDays(today, -2),
+      containers: [{ size: "40FT", number: input.container, weightKg: input.weightKg ?? 18000 }],
+      weightKg: null,
+      cbm: null,
+      finalDestinationTown: input.destination === "ATHI RIVER" ? "ATHI RIVER" : "NAIROBI",
+    });
+    await prisma.billOfLading.update({
+      where: { id: saved.id },
+      data: {
+        finalDestinationTown: input.destination,
+        entryStatus: input.entry ? "REGISTERED" : null,
+        officeEntryNumber: input.entry ? `ENT-${input.container.slice(-4)}` : null,
+        entryRegisteredAt: input.entry ? new Date(`${addDays(today, -2)}T08:00:00.000Z`) : null,
+        entryStation: input.entry ? "MCT" : null,
+      },
+    });
+    if (input.weightKg == null) {
+      await prisma.container.updateMany({ where: { blId: saved.id }, data: { weightKg: null } });
+    } else {
+      await prisma.container.updateMany({ where: { blId: saved.id }, data: { weightKg: input.weightKg } });
+    }
+    if (input.issued) {
+      await prisma.doRecord.upsert({
+        where: { blId: saved.id },
+        create: { blId: saved.id, issued: true, issuedAt: new Date(`${addDays(today, -1)}T09:00:00.000Z`), issuedByName: "Hassan Ali" },
+        update: { issued: true, issuedAt: new Date(`${addDays(today, -1)}T09:00:00.000Z`), issuedByName: "Hassan Ali" },
+      });
+    }
+    if (input.reserved) {
+      const box = await prisma.container.findFirst({ where: { blId: saved.id } });
+      if (box) await prisma.ownFleetReservation.create({ data: { containerId: box.id, reservedById: fleet.id } });
+    }
+    return saved;
+  }
+
+  await ownFleetFile({ blNumber: "DEMOBL-CK-READY", container: "DMOU2100001", destination: "ICD NAIROBI", weightKg: 18400, client: "KAISH", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-LIGHT", container: "DMOU2100002", destination: "EMBAKASI", weightKg: 16200, client: "SMART", entry: true, issued: true, reserved: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-HEAVY", container: "DMOU2100003", destination: "NAIROBI", weightKg: 28600, client: "ORIENT", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ATHI", container: "DMOU2100004", destination: "ATHI RIVER ICD", weightKg: 31200, client: "SUMMER", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ENTRY", container: "DMOU2100005", destination: "NAIROBI", weightKg: 19800, client: "BASHIR", entry: true, issued: false });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-NOWT", container: "DMOU2100006", destination: "NAIROBI", weightKg: null, client: "KAISH", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-MSA", container: "DMOU2100007", destination: "MOMBASA", weightKg: 17000, client: "SMART", entry: true, issued: true });
 
   console.log(`Seeded DEMO office for ${today}. Password Demo#2026.`);
 }

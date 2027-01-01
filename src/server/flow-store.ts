@@ -1358,6 +1358,7 @@ export async function listPeople() {
     signupRejectReason: user.signupRejectReason || "",
     roles: user.roles.map((row) => row.role.key),
     updatesEditor: user.updatesEditor,
+    ownFleetAllocator: user.ownFleetAllocator,
     requestedRoleOther: user.requestedRoleOther,
     requestedRoleKey: user.requestedRoleKey || "",
     requestedClients: user.requestedClients || "",
