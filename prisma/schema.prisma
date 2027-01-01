@@ -521,6 +521,7 @@ model Truck {
   spareIssues      SpareIssue[]
   spareJobCards    SpareJobCard[]
   inspections      TruckInspection[]
+  tyreFitments     TyreFitment[]
 }
 
 model Driver {
@@ -2013,6 +2014,9 @@ model SpareIssue {
   invoicedById     String?
   duplicateHold    Boolean   @default(false)
   duplicateOk      Boolean   @default(false)
+  tyreSerialHold   Boolean   @default(false)
+  tyreSerialOk     Boolean   @default(false)
+  tyreSerialWarning String?
   requestedById    String
   decidedById      String?
   decidedAt        DateTime?
@@ -2047,8 +2051,10 @@ model SpareIssueLine {
   oldPartPhotoMime String?
   oldPartPhotoName String?
   oldPartPhotoBytes Bytes?
+  oldTyreSerial String?
   issue        SpareIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   part         SparePart @relation(fields: [partId], references: [id])
+  tyres        SpareIssueLineTyre[]
 }
 
 model SpareJobCardSeq {
@@ -2259,6 +2265,11 @@ model TruckInspectionItem {
   note          String   @default("")
   photoMime     String?
   photoBytes    Bytes?
+  expectedSerial String @default("")
+  expectedCondition String @default("")
+  serialSeen    String @default("")
+  conditionSeen String @default("")
+  serialMatches Boolean @default(false)
   inspection    TruckInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
   @@unique([inspectionId, itemKey])
@@ -2292,4 +2303,39 @@ model TruckInspectionChangeRequest {
   inspection    TruckInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
   @@index([status, requestedAt])
+}
+
+model SpareIssueLineTyre {
+  id        String @id @default(cuid())
+  lineId    String
+  serial    String
+  position  String
+  condition String
+  line      SpareIssueLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@index([serial])
+  @@index([lineId])
+}
+
+model TyreFitment {
+  id             String    @id @default(cuid())
+  truckId        String?
+  plate          String
+  position       String
+  serial         String
+  condition      String
+  fittedAt       DateTime  @default(now())
+  odometerKm     Int?
+  issueId        String?
+  issueLineId    String?
+  jobCardId      String?
+  fittedById     String
+  removedAt      DateTime?
+  removedReason  String?
+  removedById    String?
+  truck          Truck?    @relation(fields: [truckId], references: [id])
+
+  @@index([serial])
+  @@index([truckId, removedAt])
+  @@index([plate, removedAt])
 }

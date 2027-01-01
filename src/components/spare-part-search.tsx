@@ -9,6 +9,8 @@ type Hit = {
   id: string;
   code: string;
   name: string;
+  category?: string;
+  partType?: string;
   qty: number;
   unit: string;
   sellPriceKes: number;
@@ -28,11 +30,13 @@ export function SparePartSearch({
   pickPart = false,
   filterReceive = false,
   requirePrice = false,
+  onPick,
 }: {
   initialQuery?: string;
   pickPart?: boolean;
   filterReceive?: boolean;
   requirePrice?: boolean;
+  onPick?: (part: { id: string; code: string; name: string; category?: string; partType?: string } | null) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<Hit[]>([]);
@@ -77,6 +81,7 @@ export function SparePartSearch({
     }
     const hidden = document.querySelector<HTMLInputElement>("input[name=partId]");
     if (hidden) hidden.value = blocked ? "" : part.id;
+    onPick?.(blocked ? null : { id: part.id, code: part.code, name: part.name, category: part.category, partType: part.partType });
     if (filterReceive) {
       document.querySelectorAll<HTMLElement>("[data-spare-receive-line]").forEach((line) => {
         const hay = `${line.dataset.code || ""} ${line.dataset.name || ""}`.toLowerCase();
@@ -95,6 +100,7 @@ export function SparePartSearch({
             setQuery(event.target.value);
             setPicked(null);
             setPriceBlock("");
+            onPick?.(null);
             if (filterReceive && !event.target.value.trim()) {
               document.querySelectorAll<HTMLElement>("[data-spare-receive-line]").forEach((line) => {
                 line.hidden = false;

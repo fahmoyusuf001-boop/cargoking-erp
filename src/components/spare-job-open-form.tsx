@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SpareDriverSearch } from "@/components/spare-driver-search";
 import { SpareTruckSearch } from "@/components/spare-truck-search";
 
 const DRAFT_KEY = "spare-job-open";
 
-type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string };
+type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string; lastDriverName?: string; lastDriverPhone?: string };
 type DriverOption = { id: string; name: string; phone: string | null };
 type PersonOption = { kind: string; name: string; phone: string };
 type OpenCard = { id: string; number: string; truckId: string; plate: string };
@@ -33,6 +34,8 @@ export function SpareJobOpenForm({
   const selected = trucks.find((truck) => truck.id === truckId) || null;
   const existing = openCards.find((card) => card.truckId === truckId) || null;
   const remembered = useMemo(() => people.filter((row) => row.kind === "DRIVER"), [people]);
+  const driverChoices = useMemo(() => [...drivers, ...remembered], [drivers, remembered]);
+  const initialTruck = trucks.find((truck) => truck.id === initialTruckId) || null;
 
   useEffect(() => {
     try {
@@ -60,6 +63,9 @@ export function SpareJobOpenForm({
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ truckId, trailerNo, driverName, driverPhone, odometerKm, complaint }));
   }, [draftReady, truckId, trailerNo, driverName, driverPhone, odometerKm, complaint]);
 
+  const prefillName = driverName || selected?.lastDriverName || "";
+  const prefillPhone = driverPhone || selected?.lastDriverPhone || "";
+
   return (
     <form className="section spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
       <input type="hidden" name="action" value="open" />
@@ -68,11 +74,16 @@ export function SpareJobOpenForm({
       <p className="muted">Who acts now: Job card clerk</p>
       <SpareTruckSearch
         trucks={trucks}
+        initial={initialTruck}
         onPick={(truck) => {
           setTruckId(truck?.id || "");
           if (truck) {
             const full = trucks.find((row) => row.id === truck.id);
             if (full?.trailerNo) setTrailerNo(full.trailerNo);
+            if (full?.lastDriverName) {
+              setDriverName(full.lastDriverName);
+              setDriverPhone(full.lastDriverPhone || "");
+            }
           }
         }}
       />
@@ -86,32 +97,13 @@ export function SpareJobOpenForm({
       <label className="field">Trailer no.
         <input name="trailerNo" value={trailerNo} onChange={(event) => setTrailerNo(event.target.value)} />
       </label>
-      <label className="field">Driver
-        <select
-          defaultValue=""
-          onChange={(event) => {
-            const driver = drivers.find((row) => row.id === event.target.value);
-            const rememberedDriver = remembered.find((row) => `${row.name}|${row.phone}` === event.target.value);
-            if (driver) {
-              setDriverName(driver.name);
-              setDriverPhone(driver.phone || "");
-            } else if (rememberedDriver) {
-              setDriverName(rememberedDriver.name);
-              setDriverPhone(rememberedDriver.phone);
-            }
-          }}
-        >
-          <option value="">Pick a saved driver, or type below</option>
-          {drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name}{driver.phone ? ` · ${driver.phone}` : ""}</option>)}
-          {remembered.map((row) => <option key={`${row.name}-${row.phone}`} value={`${row.name}|${row.phone}`}>{row.name} · {row.phone}</option>)}
-        </select>
-      </label>
-      <label className="field">Driver name
-        <input name="driverName" required value={driverName} onChange={(event) => setDriverName(event.target.value)} />
-      </label>
-      <label className="field">Driver phone
-        <input name="driverPhone" required value={driverPhone} onChange={(event) => setDriverPhone(event.target.value)} />
-      </label>
+      <SpareDriverSearch
+        key={`${truckId}-${prefillName}`}
+        drivers={driverChoices}
+        phoneRequired
+        initialName={prefillName}
+        initialPhone={prefillPhone}
+      />
       <label className="field">Odometer km
         <input name="odometerKm" inputMode="numeric" required value={odometerKm} onChange={(event) => setOdometerKm(event.target.value)} />
       </label>

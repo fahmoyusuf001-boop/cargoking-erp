@@ -11,8 +11,9 @@ import { spareJobCurrentStep } from "../src/lib/spares-jobs";
 
 describe("truck inspection", () => {
   it("keeps the checklist, damage wording, and odometer rule", () => {
-    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-trailer-left-rear")).toBe(true);
+    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-trailer-3-outer-left")).toBe(true);
     expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-spare")).toBe(true);
+    expect(TRUCK_INSPECTION_ITEMS.some((item) => item.key === "tyre-drive-1-outer-left")).toBe(true);
     expect(inspectionDamageMessage("KDE 873R", "Trailer left rear tyre")).toBe("KDE 873R: Trailer left rear tyre DAMAGED");
     expect(inspectionOdometerIssue(100, 120)).toContain("at least");
     expect(inspectionReportIssue("too short")).toContain(String(INSPECTION_REPORT_MIN));

@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { SPARE_OUTSIDE_TRUCK, spareCustomerMatchesOwner, spareIsOutsideTruck } from "@/lib/spares";
+import { spareNeedsTyreSerial } from "@/lib/tyres";
 import { SpareRepeatWatch } from "@/components/spare-repeat-watch";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { SpareTruckSearch, type SpareTruckChoice } from "@/components/spare-truck-search";
 import { SpareBillToSearch, type SpareBillToChoice } from "@/components/spare-bill-to-search";
+import { SpareTyreFields } from "@/components/spare-tyre-fields";
 
-type PartOption = { id: string; name: string; code: string; qty: number; unit: string; hasApprovedPrice: boolean };
+type PartOption = { id: string; name: string; code: string; category?: string; partType?: string; qty: number; unit: string; hasApprovedPrice: boolean };
 type JobCardOption = { id: string; number: string; truckId: string; plate: string };
 
 export function SpareIssueForm({
@@ -28,11 +30,15 @@ export function SpareIssueForm({
   const [contactPhone, setContactPhone] = useState("");
   const [billTo, setBillTo] = useState<SpareBillToChoice | null>(null);
   const [kind, setKind] = useState("ISSUE");
+  const [partId, setPartId] = useState("");
+  const [qty, setQty] = useState("");
   const typedPlate = !truck;
   const shownOwner = typedPlate ? ownerName : (truck?.ownerName || "");
   const outside = Boolean(truck || outsidePlate) && spareIsOutsideTruck({ typedPlate: Boolean(outsidePlate), ownerName: shownOwner });
   const defaultPay = outside ? "CASH" : "CREDIT";
   const payKey = useMemo(() => `${truck?.id || outsidePlate}-${outside ? "out" : "in"}`, [truck, outsidePlate, outside]);
+  const selectedPart = parts.find((part) => part.id === partId) || null;
+  const tyre = Boolean(selectedPart && kind !== "RETURN" && spareNeedsTyreSerial(selectedPart));
 
   function fillBillTo(owner: string, phone = "", name = "") {
     const match = customers.find((customer) => spareCustomerMatchesOwner(customer.name, owner) || customer.name.trim().toLowerCase() === owner.trim().toLowerCase())
@@ -117,9 +123,9 @@ export function SpareIssueForm({
           <input type="date" name="dueDate" />
         </label>
       ) : null}
-      <SparePartSearch pickPart requirePrice />
+      <SparePartSearch pickPart requirePrice onPick={(part) => setPartId(part?.id || "")} />
       <label className="field">Part
-        <select name="partId" required>
+        <select name="partId" required value={partId} onChange={(event) => setPartId(event.target.value)}>
           <option value="">Choose part</option>
           {parts.map((part) => (
             <option key={part.id} value={part.id} disabled={!part.hasApprovedPrice}>
@@ -129,8 +135,9 @@ export function SpareIssueForm({
         </select>
       </label>
       <label className="field">Quantity
-        <input name="qty" inputMode="numeric" required />
+        <input name="qty" inputMode="numeric" required value={qty} onChange={(event) => setQty(event.target.value)} />
       </label>
+      {tyre ? <SpareTyreFields qty={Number(qty) || 0} /> : null}
       <button className="btn spares-big" type="submit">Send for approval</button>
     </form>
   );

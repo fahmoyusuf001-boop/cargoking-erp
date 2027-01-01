@@ -6,11 +6,15 @@ import { prisma } from "@/lib/prisma";
 import {
   TRUCK_INSPECTION_ITEMS,
   inspectionDamageMessage,
+  inspectionListMatchesQuery,
   inspectionOdometerIssue,
   inspectionOdometerJumpWarn,
   inspectionStatusOk,
+  inspectionTyrePosition,
 } from "@/lib/truck-inspection";
+import { normalizeTyreSerial, tyreConditionOk, tyreInspectionMismatch, tyreMismatchAlert } from "@/lib/tyres";
 import { OfficeError } from "@/server/office-store";
+import { currentTyreLookups, currentTyresForTruck } from "@/server/tyres";
 
 const PHOTO_LIMIT = 2_000_000;
 
@@ -32,7 +36,14 @@ export async function inspectionLookups() {
     prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true }, orderBy: { registration: "asc" }, take: 400 }),
     prisma.driver.findMany({ where: { active: true }, select: { id: true, name: true, phone: true }, orderBy: { name: "asc" }, take: 300 }),
   ]);
-  return { trucks, drivers };
+  const tyresByTruck = await currentTyreLookups();
+  const { lastDriversByTruck } = await import("@/server/last-drivers");
+  const lastDrivers = await lastDriversByTruck(trucks.map((truck) => truck.id));
+  return {
+    trucks: trucks.map((truck) => ({ ...truck, lastDriverName: lastDrivers[truck.id]?.lastDriverName || "", lastDriverPhone: lastDrivers[truck.id]?.lastDriverPhone || "" })),
+    drivers,
+    tyresByTruck,
+  };
 }
 
 export async function saveTruckInspection(user: Principal, form: FormData) {
@@ -50,10 +61,23 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
   const match = signature.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) throw new OfficeError("Capture the driver signature on the phone");
 
-  const items = [];
+  const fitted = await currentTyresForTruck(truck.id);
+  const items: {
+    itemKey: string;
+    label: string;
+    status: string;
+    note: string;
+    photoBytes: Buffer | null;
+    photoMime: string | null;
+    expectedSerial: string;
+    expectedCondition: string;
+    serialSeen: string;
+    conditionSeen: string;
+    serialMatches: boolean;
+    mismatchMessage: string;
+  }[] = [];
   for (const item of TRUCK_INSPECTION_ITEMS) {
-    const status = text(form.get(`status-${item.key}`)).toUpperCase();
-    if (!inspectionStatusOk(status)) throw new OfficeError(`Mark ${item.label} GOOD, FAIR, or DAMAGED`);
+    let status = text(form.get(`status-${item.key}`)).toUpperCase();
     const note = text(form.get(`note-${item.key}`));
     const photo = form.get(`photo-${item.key}`);
     let photoBytes: Buffer | null = null;
@@ -63,8 +87,49 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
       photoBytes = Buffer.from(await photo.arrayBuffer());
       photoMime = photo.type || "image/jpeg";
     }
+    const position = inspectionTyrePosition(item.key);
+    const expected = position ? fitted.find((row) => row.position === position) : null;
+    const serialMatches = text(form.get(`serialMatch-${item.key}`)) === "1";
+    const serialSeen = serialMatches && expected ? expected.serial : normalizeTyreSerial(text(form.get(`serialSeen-${item.key}`)));
+    const conditionSeen = (text(form.get(`conditionSeen-${item.key}`)) || (serialMatches && expected ? expected.condition : "")).toUpperCase();
+    let mismatchMessage = "";
+    if (expected) {
+      if (!serialMatches && !serialSeen) throw new OfficeError(`Confirm the serial on ${item.label}, or type the serial seen`);
+      if (!serialMatches && !tyreConditionOk(conditionSeen)) throw new OfficeError(`Enter NEW or RE-TREAD for the tyre seen on ${item.label}`);
+      if (tyreInspectionMismatch({
+        expectedSerial: expected.serial,
+        expectedCondition: expected.condition,
+        serialMatches,
+        serialSeen,
+        conditionSeen: conditionSeen || expected.condition,
+      })) {
+        status = "DAMAGED";
+        mismatchMessage = tyreMismatchAlert({
+          plate: truck.registration,
+          position: position || "",
+          fittedCondition: expected.condition,
+          fittedSerial: expected.serial,
+          foundSerial: serialSeen || "unknown",
+          foundCondition: conditionSeen || "unknown",
+        });
+      }
+    }
+    if (!inspectionStatusOk(status)) throw new OfficeError(`Mark ${item.label} GOOD, FAIR, or DAMAGED`);
     if (status === "DAMAGED" && !photoBytes) throw new OfficeError(`Add a photo for ${item.label}`);
-    items.push({ itemKey: item.key, label: item.label, status, note, photoBytes, photoMime });
+    items.push({
+      itemKey: item.key,
+      label: item.label,
+      status,
+      note: mismatchMessage ? `${mismatchMessage}${note ? ` · ${note}` : ""}` : note,
+      photoBytes,
+      photoMime,
+      expectedSerial: expected?.serial || "",
+      expectedCondition: expected?.condition || "",
+      serialSeen,
+      conditionSeen,
+      serialMatches,
+      mismatchMessage,
+    });
   }
 
   const inspection = await prisma.truckInspection.create({
@@ -87,6 +152,11 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
           note: item.note,
           photoMime: item.photoMime,
           photoBytes: item.photoBytes ? Uint8Array.from(item.photoBytes) : null,
+          expectedSerial: item.expectedSerial,
+          expectedCondition: item.expectedCondition,
+          serialSeen: item.serialSeen,
+          conditionSeen: item.conditionSeen,
+          serialMatches: item.serialMatches,
         })),
       },
     },
@@ -95,7 +165,8 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
 
   const damaged = inspection.items.filter((item) => item.status === "DAMAGED");
   for (const item of damaged) {
-    const message = inspectionDamageMessage(inspection.plate, item.label);
+    const saved = items.find((row) => row.itemKey === item.itemKey);
+    const message = saved?.mismatchMessage || inspectionDamageMessage(inspection.plate, item.label);
     await prisma.truckInspectionAlert.create({
       data: { inspectionId: inspection.id, itemId: item.id, message },
     });
@@ -106,7 +177,7 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
   if (damaged.length) {
     const to = ownerAlertEmails().join(", ");
     if (to) {
-      const lines = damaged.map((item) => inspectionDamageMessage(inspection.plate, item.label)).join("\n");
+      const lines = damaged.map((item) => items.find((row) => row.itemKey === item.itemKey)?.mismatchMessage || inspectionDamageMessage(inspection.plate, item.label)).join("\n");
       await sendMail({
         to,
         subject: `${inspection.plate} inspection damage`,
@@ -120,7 +191,7 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
   return inspection;
 }
 
-export async function listTruckInspections(user: Principal, filter: { truckId?: string; day?: string; damage?: boolean }) {
+export async function listTruckInspections(user: Principal, filter: { truckId?: string; day?: string; damage?: boolean; q?: string }) {
   if (!canSeeTruckInspection(user)) throw new OfficeError("Inspection is not on your account", 403);
   const dayStart = filter.day ? new Date(`${filter.day}T00:00:00+03:00`) : null;
   const dayEnd = dayStart ? new Date(dayStart.getTime() + 24 * 60 * 60 * 1000) : null;
@@ -132,11 +203,24 @@ export async function listTruckInspections(user: Principal, filter: { truckId?: 
       ...(dayStart && dayEnd ? { inspectedAt: { gte: dayStart, lt: dayEnd } } : {}),
     },
     orderBy: { inspectedAt: "desc" },
-    take: 80,
-    select: { id: true, plate: true, truckId: true, driverName: true, inspectedAt: true, hasDamage: true, odometerKm: true, inspectedById: true },
+    take: 120,
+    select: {
+      id: true,
+      plate: true,
+      truckId: true,
+      driverName: true,
+      inspectedAt: true,
+      hasDamage: true,
+      odometerKm: true,
+      inspectedById: true,
+      items: { select: { label: true, note: true, status: true } },
+    },
   });
   const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.inspectedById))] } }, select: { id: true, name: true } });
-  return rows.map((row) => ({ ...row, inspectedByName: users.find((person) => person.id === row.inspectedById)?.name || "Unknown" }));
+  return rows
+    .map((row) => ({ ...row, inspectedByName: users.find((person) => person.id === row.inspectedById)?.name || "Unknown" }))
+    .filter((row) => inspectionListMatchesQuery(row, filter.q || ""))
+    .slice(0, 80);
 }
 
 export async function truckInspectionDetail(user: Principal, id: string) {
@@ -144,7 +228,7 @@ export async function truckInspectionDetail(user: Principal, id: string) {
   const row = await prisma.truckInspection.findUnique({
     where: { id },
     include: {
-      items: { select: { id: true, itemKey: true, label: true, status: true, note: true, photoMime: true } },
+      items: { select: { id: true, itemKey: true, label: true, status: true, note: true, photoMime: true, expectedSerial: true, expectedCondition: true, serialSeen: true, conditionSeen: true, serialMatches: true } },
       alerts: true,
       changeRequests: { where: { status: "PENDING" } },
     },

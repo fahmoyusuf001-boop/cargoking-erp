@@ -514,7 +514,7 @@ export async function requestSpareIssue(user: Principal, input: {
   dueDate?: string;
   kind: string;
   payMode: string;
-  lines: { partId: string; qty: string }[];
+  lines: { partId: string; qty: string; tyres?: { serial: string; position: string; condition: string }[] }[];
 }) {
   if (!canReceiveSpares(user) && !(input.allowJobCardClerk && canWorkSpareJobCard(user))) {
     throw new OfficeError("You cannot raise an issue or sale", 403);
@@ -570,7 +570,21 @@ export async function requestSpareIssue(user: Principal, input: {
   const settings = await readSpareRepeatSettings();
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
-  const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, sellPriceKes: true, deletedAt: true } });
+  const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, name: true, category: true, partType: true, sellPriceKes: true, deletedAt: true } });
+  const { spareNeedsTyreSerial, parseTyreIssueDrafts } = await import("@/lib/tyres");
+  const { assertTyreDrafts, tyreSerialHoldForDrafts, saveIssueLineTyres } = await import("@/server/tyres");
+  const tyreDraftsByPart = new Map<string, ReturnType<typeof parseTyreIssueDrafts>>();
+  if (kind !== "RETURN") {
+    for (const line of input.lines) {
+      const part = parts.find((row) => row.id === line.partId);
+      if (!part || !spareNeedsTyreSerial(part)) continue;
+      const qty = lines.find((row) => row.partId === line.partId)?.qty || 0;
+      const drafts = parseTyreIssueDrafts(qty, (line.tyres || []).map((row) => row.serial), (line.tyres || []).map((row) => row.position), (line.tyres || []).map((row) => row.condition));
+      assertTyreDrafts(part, qty, drafts);
+      tyreDraftsByPart.set(part.id, drafts);
+    }
+  }
+  const tyreHold = kind === "RETURN" ? { hold: false, warning: "" } : await tyreSerialHoldForDrafts([...tyreDraftsByPart.values()].flat(), truckId, plate);
   const { spareIsConsumablePart } = await import("@/lib/spares-jobs");
   if (kind !== "RETURN") {
     const unpriced = parts.find((part) => part.deletedAt || !spareHasApprovedPrice(part.sellPriceKes));
@@ -603,6 +617,8 @@ export async function requestSpareIssue(user: Principal, input: {
       payMode,
       dueDate: kind !== "SALE" && payMode === "CREDIT" && (input.dueDate || "").trim() ? new Date(`${(input.dueDate || "").trim()}T12:00:00.000Z`) : undefined,
       duplicateHold,
+      tyreSerialHold: tyreHold.hold,
+      tyreSerialWarning: tyreHold.warning || null,
       requestedById: user.id,
       lines: { create: lines.map((line) => {
         const code = parts.find((part) => part.id === line.partId)?.code || "";
@@ -611,8 +627,15 @@ export async function requestSpareIssue(user: Principal, input: {
       }) },
     },
   });
-  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
-  const warning = blocked[0]
+  const createdLines = await prisma.spareIssueLine.findMany({ where: { issueId: issue.id } });
+  for (const line of createdLines) {
+    const drafts = tyreDraftsByPart.get(line.partId);
+    if (drafts) await saveIssueLineTyres(line.id, drafts);
+  }
+  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}${tyreHold.hold ? " · tyre serial already on another truck" : ""}`);
+  const warning = tyreHold.hold
+    ? tyreHold.warning
+    : blocked[0]
     ? spareDuplicateWarning({
         days,
         plate,
@@ -624,12 +647,12 @@ export async function requestSpareIssue(user: Principal, input: {
     : warned[0]
       ? spareSoftRepeatWarning({ plate, previousAt: warned[0].at, invoiceNo: warned[0].invoiceNo, jobCardNo: warned[0].jobCardNo })
       : "";
-  return { issue, duplicateHold, warning, softWarning: !duplicateHold && Boolean(warned[0]), days };
+  return { issue, duplicateHold, warning, softWarning: !duplicateHold && Boolean(warned[0]), days, tyreSerialHold: tyreHold.hold };
 }
 
-export async function decideSpareIssue(user: Principal, issueId: string, decision: "approve" | "reject", duplicateOk: boolean, note = "") {
+export async function decideSpareIssue(user: Principal, issueId: string, decision: "approve" | "reject", duplicateOk: boolean, note = "", tyreSerialOk = false) {
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve this", 403);
-  const issue = await prisma.spareIssue.findUnique({ where: { id: issueId }, include: { lines: { include: { part: true } }, customer: true } });
+  const issue = await prisma.spareIssue.findUnique({ where: { id: issueId }, include: { lines: { include: { part: true, tyres: true } }, customer: true } });
   if (!issue || issue.deletedAt || issue.status !== "PENDING") throw new OfficeError("That request is no longer waiting");
   if (decision === "reject") {
     await prisma.spareIssue.update({ where: { id: issue.id }, data: { status: "REJECTED", decidedById: user.id, decidedAt: new Date(), decisionNote: note.trim() || null } });
@@ -639,6 +662,9 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
   if (issue.duplicateHold && !duplicateOk) {
     const days = await readSpareDuplicateDays();
     throw new OfficeError(`This part was issued to the same truck within ${days} days. A Spares manager or admin must confirm the repeat.`);
+  }
+  if (issue.tyreSerialHold && !tyreSerialOk) {
+    throw new OfficeError(issue.tyreSerialWarning || "This tyre serial is already fitted on another truck. A Spares manager must approve.");
   }
   if (issue.kind !== "RETURN") {
     await assertSpareLinesNotBelowCost(issue.lines.map((line) => ({
@@ -687,6 +713,7 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
         decidedById: user.id,
         decidedAt,
         duplicateOk: issue.duplicateHold ? true : issue.duplicateOk,
+        tyreSerialOk: issue.tyreSerialHold ? true : issue.tyreSerialOk,
         decisionNote: note.trim() || null,
         invoiceStatus: issue.kind === "SALE" ? "AWAITING_PAYMENT" : issue.invoiceStatus,
         invoicedAt: issue.kind === "SALE" ? issue.invoicedAt : decidedAt,
@@ -695,6 +722,8 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
     });
     await writeAudit({ userId: user.id, action: "APPROVE", entity: "SpareIssue", entityId: issue.id, summary: `Approved ${issue.kind} for ${issue.plate}`, moneyRecord: true }, tx);
   });
+  const { applyApprovedTyreFitments } = await import("@/server/tyres");
+  await applyApprovedTyreFitments(user, issue);
 }
 
 export async function submitSpareCount(user: Principal, lines: { partId: string; countedQty: string }[]) {
@@ -1295,7 +1324,7 @@ export async function listSpareApprovals(user: Principal) {
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
   const [issues, counts] = await Promise.all([
-    prisma.spareIssue.findMany({ where: { status: "PENDING", deletedAt: null }, include: { customer: true, lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
+    prisma.spareIssue.findMany({ where: { status: "PENDING", deletedAt: null }, include: { customer: true, lines: { include: { part: true, tyres: true } } }, orderBy: { createdAt: "asc" } }),
     prisma.spareStockCount.findMany({ where: { status: "PENDING", deletedAt: null }, include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
@@ -1324,6 +1353,8 @@ export async function listSpareApprovals(user: Principal) {
       oldPartReady: !issue.jobCardId || issue.lines.every((line) => line.oldPartReturned || (line.noOldPart && line.noOldPartApproved)),
       payMode: issue.payMode,
       duplicateHold: issue.duplicateHold || Boolean(blocked),
+      tyreSerialHold: issue.tyreSerialHold,
+      tyreSerialWarning: issue.tyreSerialWarning || "",
       duplicateWarning: blocked ? spareDuplicateWarning({ days, plate: issue.plate, partCode: blocked.partCode, previousAt: blocked.at, invoiceNo: blocked.invoiceNo, jobCardNo: blocked.jobCardNo }) : "",
       softWarning: !blocked && warned ? spareSoftRepeatWarning({ plate: issue.plate, previousAt: warned.at, invoiceNo: warned.invoiceNo, jobCardNo: warned.jobCardNo }) : "",
       previous,
@@ -1332,6 +1363,7 @@ export async function listSpareApprovals(user: Principal) {
         name: line.part.name,
         qty: line.qty,
         sellPriceKes: line.part.sellPriceKes,
+        tyres: line.tyres.map((tyre) => `${tyre.serial} · ${tyre.position} · ${tyre.condition}`),
         ...(seeCost ? { costKes: line.part.costKes } : {}),
       })),
     };
@@ -1417,7 +1449,7 @@ export async function spareLookups() {
       ownerName: truck.ownerName || truck.truckCompany || truck.transporterName || "",
     })),
     categories: await (await import("@/server/spares-catalog")).listSpareCatalog(),
-    parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes), unit: part.unit })),
+    parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, category: part.category, partType: part.partType, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes), unit: part.unit })),
     jobCards: await prisma.spareJobCard.findMany({ where: { status: "OPEN", deletedAt: null }, select: { id: true, number: true, truckId: true, plate: true }, orderBy: { openedAt: "desc" } }),
   };
 }
