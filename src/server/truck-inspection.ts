@@ -10,11 +10,8 @@ import {
   inspectionOdometerIssue,
   inspectionOdometerJumpWarn,
   inspectionStatusOk,
-  inspectionTyrePosition,
 } from "@/lib/truck-inspection";
-import { normalizeTyreSerial, tyreConditionOk, tyreInspectionMismatch, tyreMismatchAlert } from "@/lib/tyres";
 import { OfficeError } from "@/server/office-store";
-import { currentTyreLookups, currentTyresForTruck } from "@/server/tyres";
 
 const PHOTO_LIMIT = 2_000_000;
 
@@ -36,13 +33,11 @@ export async function inspectionLookups() {
     prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true }, orderBy: { registration: "asc" }, take: 400 }),
     prisma.driver.findMany({ where: { active: true }, select: { id: true, name: true, phone: true }, orderBy: { name: "asc" }, take: 300 }),
   ]);
-  const tyresByTruck = await currentTyreLookups();
   const { lastDriversByTruck } = await import("@/server/last-drivers");
   const lastDrivers = await lastDriversByTruck(trucks.map((truck) => truck.id));
   return {
     trucks: trucks.map((truck) => ({ ...truck, lastDriverName: lastDrivers[truck.id]?.lastDriverName || "", lastDriverPhone: lastDrivers[truck.id]?.lastDriverPhone || "" })),
     drivers,
-    tyresByTruck,
   };
 }
 
@@ -61,7 +56,6 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
   const match = signature.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) throw new OfficeError("Capture the driver signature on the phone");
 
-  const fitted = await currentTyresForTruck(truck.id);
   const items: {
     itemKey: string;
     label: string;
@@ -87,48 +81,21 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
       photoBytes = Buffer.from(await photo.arrayBuffer());
       photoMime = photo.type || "image/jpeg";
     }
-    const position = inspectionTyrePosition(item.key);
-    const expected = position ? fitted.find((row) => row.position === position) : null;
-    const serialMatches = text(form.get(`serialMatch-${item.key}`)) === "1";
-    const serialSeen = serialMatches && expected ? expected.serial : normalizeTyreSerial(text(form.get(`serialSeen-${item.key}`)));
-    const conditionSeen = (text(form.get(`conditionSeen-${item.key}`)) || (serialMatches && expected ? expected.condition : "")).toUpperCase();
-    let mismatchMessage = "";
-    if (expected) {
-      if (!serialMatches && !serialSeen) throw new OfficeError(`Confirm the serial on ${item.label}, or type the serial seen`);
-      if (!serialMatches && !tyreConditionOk(conditionSeen)) throw new OfficeError(`Enter NEW or RE-TREAD for the tyre seen on ${item.label}`);
-      if (tyreInspectionMismatch({
-        expectedSerial: expected.serial,
-        expectedCondition: expected.condition,
-        serialMatches,
-        serialSeen,
-        conditionSeen: conditionSeen || expected.condition,
-      })) {
-        status = "DAMAGED";
-        mismatchMessage = tyreMismatchAlert({
-          plate: truck.registration,
-          position: position || "",
-          fittedCondition: expected.condition,
-          fittedSerial: expected.serial,
-          foundSerial: serialSeen || "unknown",
-          foundCondition: conditionSeen || "unknown",
-        });
-      }
-    }
     if (!inspectionStatusOk(status)) throw new OfficeError(`Mark ${item.label} GOOD, FAIR, or DAMAGED`);
     if (status === "DAMAGED" && !photoBytes) throw new OfficeError(`Add a photo for ${item.label}`);
     items.push({
       itemKey: item.key,
       label: item.label,
       status,
-      note: mismatchMessage ? `${mismatchMessage}${note ? ` · ${note}` : ""}` : note,
+      note,
       photoBytes,
       photoMime,
-      expectedSerial: expected?.serial || "",
-      expectedCondition: expected?.condition || "",
-      serialSeen,
-      conditionSeen,
-      serialMatches,
-      mismatchMessage,
+      expectedSerial: "",
+      expectedCondition: "",
+      serialSeen: "",
+      conditionSeen: "",
+      serialMatches: false,
+      mismatchMessage: "",
     });
   }
 
@@ -186,16 +153,6 @@ export async function saveTruckInspection(user: Principal, form: FormData) {
         kind: "inspection_damage",
       });
     }
-  }
-  const { readTyreFitForm, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
-  const answer = readTyreFitForm(form);
-  const answerIssue = tyreFitAnswerIssue(answer.fitted, answer.count);
-  if (answerIssue) throw new OfficeError(answerIssue);
-  if (answer.fitted === "YES") {
-    const draftIssue = tyreIssueDraftIssue(answer.drafts);
-    if (draftIssue) throw new OfficeError(draftIssue);
-    const { applyTyreFitmentDrafts } = await import("@/server/tyres");
-    await applyTyreFitmentDrafts(user, { truckId: truck.id, plate: truck.registration, odometerKm, drafts: answer.drafts });
   }
   await writeAudit({ userId: user.id, action: "CREATE", entity: "TruckInspection", entityId: inspection.id, summary: `Inspected ${inspection.plate}` });
   return inspection;

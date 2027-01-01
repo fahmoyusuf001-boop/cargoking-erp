@@ -336,7 +336,8 @@ describe("AYG AUTO SPARES rules", () => {
     const { readdirSync } = await import("fs");
     const sparePages = readdirSync("src/app/(app)/spares", { recursive: true }).filter((name) => String(name).endsWith("page.tsx"));
     for (const name of sparePages) {
-      expect(readFileSync(`src/app/(app)/spares/${name}`, "utf8")).toContain("SparesNav");
+      const source = readFileSync(`src/app/(app)/spares/${name}`, "utf8");
+      expect(source.includes("SparesNav") || source.includes('redirect("/tyres")') || source.includes("redirect(`/tyres/")).toBe(true);
     }
     expect(spareJobNeedsCard({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
     expect(spareJobNeedsCard({ ownerName: "YUSUF ABDULLAHI NEXUS" })).toBe(true);
@@ -366,7 +367,7 @@ describe("AYG AUTO SPARES rules", () => {
       partsDone: false,
       signatures: [{ role: "DRIVER_HANDOVER" }],
       lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
-    })).toBe(4);
+    })).toBe(2);
     expect(spareJobCurrentStep({
       status: "OPEN",
       findings: "Pads worn",
@@ -375,15 +376,23 @@ describe("AYG AUTO SPARES rules", () => {
       partsDone: true,
       signatures: [{ role: "DRIVER_HANDOVER" }],
       lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
-    })).toBe(5);
+    })).toBe(3);
     expect(spareJobSameOpenerCloser("a", "a")).toBe(true);
     const { spareJobListTab, spareJobOpenFor, spareJobWaitingForAli } = await import("../src/lib/spares-jobs");
     expect(spareJobListTab("ali")).toBe("ali");
     expect(spareJobListTab("nope")).toBe("mine");
     expect(spareJobOpenFor(new Date("2027-01-01T08:00:00.000Z"), new Date("2027-01-01T08:25:00.000Z"))).toBe("25 min");
-    expect(spareJobWaitingForAli({ status: "OPEN", step: 6 })).toBe(true);
-    expect(spareJobWaitingForAli({ status: "OPEN", step: 7, driverCollected: true })).toBe(true);
-    expect(spareJobWaitingForAli({ status: "OPEN", step: 4 })).toBe(false);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 3 })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 4 })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 2 })).toBe(false);
+    const { spareJobBlankPartAdvances } = await import("../src/lib/spares-jobs");
+    expect(spareJobBlankPartAdvances(1, "")).toBe(true);
+    expect(spareJobBlankPartAdvances(0, "")).toBe(false);
+    const { readFileSync: readJobFile } = await import("fs");
+    expect(readJobFile("src/components/spare-job-part-request.tsx", "utf8")).toContain("Add another part?");
+    expect(readJobFile("src/components/spare-job-part-request.tsx", "utf8")).toContain("parts-done");
+    expect(readJobFile("src/app/(app)/spares/jobs/[id]/page.tsx", "utf8")).not.toContain("New tyres fitted?");
+    expect(readJobFile("src/app/(app)/spares/jobs/[id]/page.tsx", "utf8")).toContain("Finish job");
     const clerkTwo = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
     expect(canOpenSpareJobCard(clerkTwo)).toBe(true);
     expect(canWorkSpareJobCard(clerkTwo)).toBe(true);

@@ -1,15 +1,12 @@
 import { spareJobOdometerIssue, spareJobOdometerJumpWarn } from "@/lib/spares-jobs";
-import { TYRE_POSITIONS } from "@/lib/tyres";
 
 export const INSPECTION_REPORT_MIN = 20;
 export const INSPECTION_STATUSES = ["GOOD", "FAIR", "DAMAGED"] as const;
 export type InspectionStatus = (typeof INSPECTION_STATUSES)[number];
 
-export const TRUCK_INSPECTION_TYRE_ITEMS = TYRE_POSITIONS.map((position) => ({
-  key: `tyre-${position.key}`,
-  label: `${position.label} tyre (tread, cuts, pressure)`,
-  position: position.key,
-}));
+export const TRUCK_INSPECTION_TYRE_ITEMS = [
+  { key: "tyres-tab", label: "Tyres: checked in the Tyres tab", position: "" },
+] as const;
 
 export const TRUCK_INSPECTION_ITEMS = [
   ...TRUCK_INSPECTION_TYRE_ITEMS,
@@ -30,7 +27,8 @@ export const TRUCK_INSPECTION_ITEMS = [
 ] as const;
 
 export function inspectionTyrePosition(itemKey: string): string | null {
-  return TRUCK_INSPECTION_TYRE_ITEMS.find((item) => item.key === itemKey)?.position || null;
+  const position = TRUCK_INSPECTION_TYRE_ITEMS.find((item) => item.key === itemKey)?.position || "";
+  return position || null;
 }
 
 export function inspectionReportIssue(report: string): string | null {

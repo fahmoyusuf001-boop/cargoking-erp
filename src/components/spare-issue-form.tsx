@@ -3,12 +3,10 @@
 import { useMemo, useState } from "react";
 import { SPARE_OUTSIDE_TRUCK, spareCustomerMatchesOwner, spareIsOutsideTruck } from "@/lib/spares";
 import { SPARE_CK_NEXUS_USE_JOB_CARD, spareAlreadyRequestedOnJobCard } from "@/lib/spares-jobs";
-import { spareNeedsTyreSerial } from "@/lib/tyres";
 import { SpareRepeatWatch } from "@/components/spare-repeat-watch";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { SpareTruckSearch, type SpareTruckChoice } from "@/components/spare-truck-search";
 import { SpareBillToSearch, type SpareBillToChoice } from "@/components/spare-bill-to-search";
-import { SpareTyreFields } from "@/components/spare-tyre-fields";
 import { SubmitButton } from "@/components/submit-button";
 
 type PartOption = { id: string; name: string; code: string; category?: string; partType?: string; qty: number; unit: string; hasApprovedPrice: boolean };
@@ -47,7 +45,6 @@ export function SpareIssueForm({
   const defaultPay = outside ? "CASH" : "CREDIT";
   const payKey = useMemo(() => `${truck?.id || outsidePlate}-${outside ? "out" : "in"}`, [truck, outsidePlate, outside]);
   const selectedPart = parts.find((part) => part.id === partId) || null;
-  const tyre = Boolean(selectedPart && kind !== "RETURN" && spareNeedsTyreSerial(selectedPart));
   const alreadyRequested = kind !== "RETURN" && truck && partId
     ? jobCardRequests.find((row) => row.partId === partId && (row.truckId === truck.id || row.plate === truck.registration)) || null
     : null;
@@ -159,7 +156,6 @@ export function SpareIssueForm({
               <a href={alreadyRequested.href}>Open {alreadyRequested.jobCardNo}</a>
             </p>
           ) : null}
-          {tyre && !alreadyRequested ? <SpareTyreFields qty={Number(qty) || 1} syncQty /> : null}
           {alreadyRequested ? null : <SubmitButton className="btn spares-big">Send for approval</SubmitButton>}
         </form>
       )}

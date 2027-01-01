@@ -112,6 +112,7 @@ async function guardedPost(req: Request) {
         invoiceNumber: String(form.get("invoiceNumber") || ""),
         photo: file,
         lines: lineIds.map((lineId) => ({ lineId, qty: String(form.get(`qty_${lineId}`) || "0") })),
+        form,
       });
       const needPrice = received.needPriceCount;
       const receiveBack = needPrice > 0 ? `${dest}${dest.includes("?") ? "&" : "?"}needPrice=${needPrice}` : dest;

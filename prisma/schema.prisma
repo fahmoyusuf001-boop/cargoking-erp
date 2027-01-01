@@ -522,6 +522,7 @@ model Truck {
   spareJobCards    SpareJobCard[]
   inspections      TruckInspection[]
   tyreFitments     TyreFitment[]
+  tyreChecks       TyreCheck[]
 }
 
 model Driver {
@@ -2355,9 +2356,72 @@ model TyreFitment {
   removedAt      DateTime?
   removedReason  String?
   removedById    String?
+  tyreUnitId     String?
+  driverName     String    @default("")
+  driverPhone    String    @default("")
+  removedOdometerKm Int?
+  returnPhotoMime String?
+  returnPhotoBytes Bytes?
   truck          Truck?    @relation(fields: [truckId], references: [id])
+  tyreUnit       TyreUnit? @relation(fields: [tyreUnitId], references: [id])
 
   @@index([serial])
   @@index([truckId, removedAt])
   @@index([plate, removedAt])
+  @@index([tyreUnitId])
+}
+
+model TyreUnit {
+  id         String   @id @default(cuid())
+  serial     String   @unique
+  brand      String
+  size       String
+  kind       String
+  supplier   String
+  costKes    Int
+  receivedAt DateTime
+  status     String   @default("IN_STORE")
+  partId     String?
+  receiptId  String?
+  createdAt  DateTime @default(now())
+  fitments   TyreFitment[]
+  checkLines TyreCheckLine[]
+
+  @@index([status])
+}
+
+model TyreCheck {
+  id          String   @id @default(cuid())
+  truckId     String
+  plate       String
+  driverName  String
+  driverPhone String   @default("")
+  odometerKm  Int
+  checkedById String
+  checkedAt   DateTime @default(now())
+  truck       Truck    @relation(fields: [truckId], references: [id])
+  lines       TyreCheckLine[]
+
+  @@index([truckId, checkedAt])
+}
+
+model TyreCheckLine {
+  id              String  @id @default(cuid())
+  checkId         String
+  tyreUnitId      String?
+  position        String
+  expectedSerial  String
+  expectedKind    String  @default("")
+  foundSerial     String
+  serialMatches   Boolean
+  treadMm         Int?
+  pressure        Int?
+  mismatch        Boolean @default(false)
+  photoMime       String?
+  photoBytes      Bytes?
+  inspectionId    String?
+  check           TyreCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  tyreUnit        TyreUnit? @relation(fields: [tyreUnitId], references: [id])
+
+  @@index([checkId])
 }

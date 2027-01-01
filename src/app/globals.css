@@ -328,6 +328,7 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-tyre-fields, .spare-tyre-expected { display: flex; flex-direction: column; gap: 8px; }
 .spare-tyre-question { margin: 8px 0 0; font-size: 22px; font-weight: 800; }
 .spare-tyre-yesno, .spare-tyre-stepper { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.spare-tyre-yesno form, .spare-tyre-yesno .btn { width: 100%; }
 .spare-tyre-stepper { grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; }
 .spare-tyre-stepper input { width: 100%; min-height: 52px; text-align: center; font-size: 22px; font-weight: 800; }
 .spare-tyre-stepper .btn { min-width: 0; padding-left: 0; padding-right: 0; }

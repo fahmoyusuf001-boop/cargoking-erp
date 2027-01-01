@@ -12,6 +12,7 @@ import {
   canSeeSparesSummary,
   canWorkSpareJobCard,
   canUseSparesAccounts,
+  canUseTyresTab,
   type Principal,
 } from "@/lib/permissions";
 
@@ -22,7 +23,7 @@ export function SparesNav({ user, title }: { user: Principal; title: string }) {
     { href: "/spares/receive", label: "Receive", show: canReceiveSpares(user) },
     { href: "/spares/issue", label: "Issue / Sale", show: canReceiveSpares(user) || canSeeSpareJobCardRequests(user) },
     { href: "/spares/jobs", label: "Job cards", show: canWorkSpareJobCard(user) || canOpenSpareJobCard(user) },
-    { href: "/spares/tyres", label: "Tyres", show: canSeeSpares(user) },
+    { href: "/tyres", label: "Tyres", show: canUseTyresTab(user) },
     { href: "/spares/sales", label: "Invoices", show: canReceiveSpares(user) || canApproveSpares(user) },
     { href: "/spares/credit", label: "Credit", show: canApproveSpares(user) },
     { href: "/spares/count", label: "Stock count", show: canReceiveSpares(user) },

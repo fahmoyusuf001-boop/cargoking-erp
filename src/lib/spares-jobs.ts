@@ -7,25 +7,23 @@ export const SPARE_JOB_ODOMETER_JUMP_KM = 5000;
 export const SPARE_SIGNED_ON_PAPER = "Signed on paper";
 
 export const SPARE_JOB_SIGNATURES = [
-  { role: "DRIVER_HANDOVER", label: "Driver hand-over", step: 2 },
-  { role: "MECHANIC", label: "Mechanic", step: 5 },
-  { role: "SUPERVISOR", label: "Supervisor", step: 5 },
-  { role: "SPARES_MANAGER", label: "AYG Spares Manager", step: 6 },
-  { role: "DRIVER_COLLECTION", label: "Driver collection", step: 7 },
+  { role: "DRIVER_HANDOVER", label: "Driver", step: 3 },
+  { role: "MECHANIC", label: "Mechanic", step: 3 },
+  { role: "SUPERVISOR", label: "Supervisor or assistant", step: 3 },
+  { role: "SPARES_MANAGER", label: "Ali", step: 3 },
 ] as const;
 
 export type SpareJobSignatureRole = (typeof SPARE_JOB_SIGNATURES)[number]["role"];
 
 export const SPARE_JOB_STEPS = [
-  { step: 1, title: "Truck in", actor: "Job card clerk" },
-  { step: 2, title: "Driver signs", actor: "Driver, on this phone" },
-  { step: 3, title: "Mechanic findings and work", actor: "Job card clerk, with the mechanic" },
-  { step: 4, title: "Parts", actor: "Store clerk, then Spares manager" },
-  { step: 5, title: "Mechanic and supervisor sign", actor: "Mechanic and garage supervisor, on this phone" },
-  { step: 6, title: "Ali approves and signs", actor: "Spares manager" },
-  { step: 7, title: "Driver collects and signs", actor: "Driver, on this phone" },
-  { step: 8, title: "Closed", actor: "Spares manager" },
+  { step: 1, title: "Truck and work", actor: "Job card clerk" },
+  { step: 2, title: "Work and parts", actor: "Job card clerk and store clerk" },
+  { step: 3, title: "Signatures", actor: "Driver, mechanic, supervisor or assistant, and Ali" },
+  { step: 4, title: "Finish job", actor: "Spares manager" },
+  { step: 5, title: "Closed", actor: "Spares manager" },
 ] as const;
+
+export const SPARE_JOB_STEP_COUNT = 4;
 
 export function spareJobCardNumber(year: number, seq: number): string {
   return `JC-${year}-${String(Math.max(1, Math.round(seq))).padStart(4, "0")}`;
@@ -168,29 +166,27 @@ function signed(input: SpareJobStepInput, role: string): boolean {
 }
 
 export function spareJobCurrentStep(input: SpareJobStepInput): number {
-  if (input.status === "CLOSED") return 8;
-  if (!signed(input, "DRIVER_HANDOVER")) return 2;
-  if (!(input.findings || "").trim() || !(input.workDone || "").trim()) return 3;
+  if (input.status === "CLOSED") return 5;
+  const work = (input.workDone || input.findings || "").trim();
   const live = input.lines.filter((line) => line.status !== "REJECTED");
   const partsFinished = Boolean(input.noPartsNeeded || input.partsDone);
-  if (!partsFinished) return 4;
-  if (live.some((line) => !spareOldPartReady(line) && !(line.noOldPart && (line.noOldPartReason || "").trim()))) return 4;
-  if (!signed(input, "MECHANIC") || !signed(input, "SUPERVISOR")) return 5;
-  if (live.some((line) => line.status === "PENDING" || !spareOldPartReady(line))) return 6;
-  if (!signed(input, "SPARES_MANAGER")) return 6;
-  if (!signed(input, "DRIVER_COLLECTION") || !input.timeOut) return 7;
-  if ((input.inspectionReport || "").trim().length < 20) return 7;
-  return 7;
+  if (!work || !partsFinished) return 2;
+  if (live.some((line) => !spareOldPartReady(line) && !(line.noOldPart && (line.noOldPartReason || "").trim()))) return 2;
+  if (!signed(input, "DRIVER_HANDOVER") || !signed(input, "MECHANIC") || !signed(input, "SUPERVISOR") || !signed(input, "SPARES_MANAGER")) return 3;
+  if (live.some((line) => line.status === "PENDING" || !spareOldPartReady(line))) return 3;
+  return 4;
+}
+
+/** Blank add-part row on a card that already has parts. Next should finish the parts step. */
+export function spareJobBlankPartAdvances(lineCount: number, partId: string): boolean {
+  return lineCount > 0 && !(partId || "").trim();
 }
 
 export function spareJobNextLine(step: number): string {
-  if (step <= 1) return "Next: Driver signs";
-  if (step === 2) return "Next: Mechanic findings and work";
-  if (step === 3) return "Next: Parts";
-  if (step === 4) return "Next: Mechanic and supervisor sign";
-  if (step === 5) return "Next: Ali approves and signs";
-  if (step === 6) return "Next: Driver collects and signs";
-  if (step === 7) return "Next: Spares manager closes the job card";
+  if (step <= 1) return "Next: Work and parts";
+  if (step === 2) return "Next: Signatures";
+  if (step === 3) return "Next: Finish job";
+  if (step === 4) return "Finish job";
   return "Closed";
 }
 
@@ -227,8 +223,8 @@ export function spareJobWaitingForAli(input: {
 }): boolean {
   if (input.status !== "OPEN") return false;
   if (input.paperWaiting) return true;
-  if (input.step === 6) return true;
-  return input.step === 7 && Boolean(input.driverCollected);
+  if (input.step === 3 || input.step === 4) return true;
+  return false;
 }
 
 export function spareJobOverdue(openedAt: Date | string, status: string, now = new Date()): boolean {

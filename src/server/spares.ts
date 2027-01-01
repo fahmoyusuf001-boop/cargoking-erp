@@ -315,6 +315,8 @@ export async function listOpenSpareOrders(user: Principal) {
       partId: line.partId,
       code: line.part.code,
       name: line.part.name,
+      category: line.part.category,
+      partType: line.part.partType,
       qtyOrdered: line.qtyOrdered,
       qtyReceived: line.qtyReceived,
       qtyBalance: spareBalanceToCome(line.qtyOrdered, line.qtyReceived),
@@ -408,7 +410,7 @@ export async function listSpareOrders(user: Principal) {
   }));
 }
 
-export async function receiveSpareOrder(user: Principal, input: { orderId: string; invoiceNumber: string; lines: { lineId: string; qty: string }[]; photo?: { bytes: Buffer; mime: string; name: string } | null }) {
+export async function receiveSpareOrder(user: Principal, input: { orderId: string; invoiceNumber: string; lines: { lineId: string; qty: string }[]; photo?: { bytes: Buffer; mime: string; name: string } | null; form?: FormData }) {
   if (!canReceiveSpares(user)) throw new OfficeError("You cannot receive stock", 403);
   const invoiceNumber = input.invoiceNumber.trim();
   if (!invoiceNumber) throw new OfficeError("Enter the supplier invoice number");
@@ -425,6 +427,16 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
     receiptLines.push({ partId: line.partId, qty: received, unitCostKes: line.unitCostKes, lineId: line.id });
   }
   if (!receiptLines.length) throw new OfficeError("Enter the quantity received");
+  if (input.form) {
+    const { receiveTyreSerials } = await import("@/server/tyre-desk");
+    await receiveTyreSerials(user, input.form, receiptLines.map((line) => ({
+      lineId: line.lineId,
+      qty: line.qty,
+      partId: line.partId,
+      unitCostKes: line.unitCostKes,
+      supplier: order.supplier.name,
+    })));
+  }
   const store = await ensureSparesStore();
   await prisma.$transaction(async (tx) => {
     const receipt = await tx.spareReceipt.create({
@@ -582,26 +594,7 @@ export async function requestSpareIssue(user: Principal, input: {
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
   const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, name: true, category: true, partType: true, sellPriceKes: true, deletedAt: true } });
-  const { spareNeedsTyreSerial, parseTyreIssueDrafts, tyreFitAnswerIssue, tyreIssueDraftIssue } = await import("@/lib/tyres");
-  const { tyreSerialHoldForDrafts, saveIssueLineTyres } = await import("@/server/tyres");
-  const tyreDraftsByPart = new Map<string, ReturnType<typeof parseTyreIssueDrafts>>();
-  if (kind !== "RETURN") {
-    for (const line of input.lines) {
-      const part = parts.find((row) => row.id === line.partId);
-      if (!part || !spareNeedsTyreSerial(part)) continue;
-      const fitted = (input.newTyresFitted || "").trim().toUpperCase();
-      const answerIssue = tyreFitAnswerIssue(fitted, (line.tyres || []).length);
-      if (answerIssue) throw new OfficeError(answerIssue);
-      if (fitted === "NO") continue;
-      const qty = lines.find((row) => row.partId === line.partId)?.qty || 0;
-      const drafts = parseTyreIssueDrafts(qty, (line.tyres || []).map((row) => row.serial), (line.tyres || []).map((row) => row.position), (line.tyres || []).map((row) => row.condition), (line.tyres || []).map((row) => row.oldSerial || ""));
-      const draftIssue = tyreIssueDraftIssue(drafts);
-      if (draftIssue) throw new OfficeError(draftIssue);
-      if (drafts.length !== qty) throw new OfficeError("Enter a serial, position, and condition for each tyre");
-      tyreDraftsByPart.set(part.id, drafts);
-    }
-  }
-  const tyreHold = kind === "RETURN" ? { hold: false, warning: "" } : await tyreSerialHoldForDrafts([...tyreDraftsByPart.values()].flat(), truckId, plate);
+  const tyreHold = { hold: false, warning: "" };
   const { spareIsConsumablePart } = await import("@/lib/spares-jobs");
   if (kind !== "RETURN") {
     const unpriced = parts.find((part) => part.deletedAt || !spareHasApprovedPrice(part.sellPriceKes));
@@ -644,12 +637,7 @@ export async function requestSpareIssue(user: Principal, input: {
       }) },
     },
   });
-  const createdLines = await prisma.spareIssueLine.findMany({ where: { issueId: issue.id } });
-  for (const line of createdLines) {
-    const drafts = tyreDraftsByPart.get(line.partId);
-    if (drafts) await saveIssueLineTyres(line.id, drafts);
-  }
-  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}${tyreHold.hold ? " · tyre serial already on another truck" : ""}`);
+  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
   const warning = tyreHold.hold
     ? tyreHold.warning
     : blocked[0]

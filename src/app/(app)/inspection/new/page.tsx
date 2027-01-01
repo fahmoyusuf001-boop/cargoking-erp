@@ -14,7 +14,7 @@ export default async function NewInspectionPage({ searchParams }: { searchParams
     <>
       <div className="page-head"><div><p className="label">Fleet</p><h1>New inspection</h1></div></div>
       {query.error ? <p className="flash bad">{query.error}</p> : null}
-      <TruckInspectionForm trucks={lookups.trucks} drivers={lookups.drivers} tyresByTruck={lookups.tyresByTruck} />
+      <TruckInspectionForm trucks={lookups.trucks} drivers={lookups.drivers} />
     </>
   );
 }
