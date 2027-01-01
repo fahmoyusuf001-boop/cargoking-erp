@@ -1,4 +1,4 @@
-import { nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { formatDisplayDate, isoDate, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { destinationLabel } from "@/lib/office";
 
 export const OWN_FLEET_SETTINGS_KEY = "ownFleetLightLoads";
@@ -30,6 +30,9 @@ export type OwnFleetMatchRow = {
   blId: string;
   blNumber: string;
   client: string;
+  consignee: string;
+  partyLabel: string;
+  entryLabel: string;
   weightKg: number | null;
   destination: string;
   stage: OwnFleetStage;
@@ -161,6 +164,24 @@ export function destinationRuleFor(destination: string | null | undefined, rules
 export function destinationMatchesOwnFleet(destination: string | null | undefined, configured: string[] | OwnFleetDestinationRule[] = DEFAULT_OWN_FLEET_DESTINATIONS): boolean {
   const rules = configured.map((item) => typeof item === "string" ? defaultRuleForDestination(item) : item);
   return destinationRuleFor(destination, rules) != null;
+}
+
+/** Consignee when present. Otherwise the client, labelled as client. */
+export function ownFleetPartyLabel(consignee: string | null | undefined, client: string | null | undefined): string {
+  const name = (consignee || "").trim();
+  if (name && name !== "—") return name;
+  const fallback = (client || "").trim();
+  if (!fallback || fallback === "—") return "Client: —";
+  return `Client: ${fallback}`;
+}
+
+/** Entry number and Nairobi registration date, or No entry yet. */
+export function ownFleetEntryLabel(entryNumber: string | null | undefined, registeredAt: Date | string | null | undefined): string {
+  const number = (entryNumber || "").trim();
+  if (!number) return "No entry yet";
+  const day = isoDate(registeredAt ?? null);
+  if (!day) return number;
+  return `${number} - ${formatDisplayDate(day)}`;
 }
 
 export function containerWeightKg(value: unknown): number | null {
@@ -323,7 +344,8 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
   const body = rows.map((row) => `<tr>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.containerNumber)}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;"><a href="${escapeHtml(appUrl)}/field-loading?q=${encodeURIComponent(row.blNumber)}" style="color:#12315c;">${escapeHtml(row.blNumber)}</a></td>
-    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.client)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.partyLabel)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.entryLabel)}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;text-align:right;">${escapeHtml(kgLabel(row.weightKg))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(destinationLabel(row.destination))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.stageLabel)}</td>
@@ -334,7 +356,8 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
     <thead><tr>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Container</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">BL</th>
-      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Client</th>
+      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Consignee</th>
+      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Entry</th>
       <th align="right" style="padding:8px;background:#f3f8fd;color:#12315c;">Weight</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Destination</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Stage</th>
@@ -348,7 +371,7 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
 function mailShell(input: { title: string; intro: string; bodyHtml: string; appUrl: string; logoUrl: string }): string {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f4f7fb;font-family:Segoe UI,sans-serif;color:#102033;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7fb;padding:24px 12px;"><tr><td align="center">
-      <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d5e1ee;border-radius:16px;padding:28px;max-width:640px;">
+      <table role="presentation" width="720" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d5e1ee;border-radius:16px;padding:28px;max-width:720px;">
         <tr><td><img src="${escapeHtml(input.logoUrl)}" alt="CargoKing Express" width="220" style="display:block;max-width:220px;height:auto;" /></td></tr>
         <tr><td style="padding-top:18px;font-size:20px;font-weight:700;color:#12315c;">${escapeHtml(input.title)}</td></tr>
         <tr><td style="padding-top:8px;font-size:15px;line-height:1.5;">${escapeHtml(input.intro)}</td></tr>
@@ -362,7 +385,7 @@ function mailShell(input: { title: string; intro: string; bodyHtml: string; appU
 
 function mailTextLines(rows: OwnFleetMatchRow[]): string[] {
   return rows.map((row) =>
-    `${row.containerNumber} | ${row.blNumber} | ${row.client} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | ${row.station} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
+    `${row.containerNumber} | ${row.blNumber} | ${row.partyLabel} | ${row.entryLabel} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | ${row.station} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
   );
 }
 

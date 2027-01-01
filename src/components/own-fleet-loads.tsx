@@ -33,7 +33,8 @@ export function OwnFleetLoadsPanel({ user, board, ok, error }: { user: Principal
             </div>
             <dl>
               <div><dt>BL</dt><dd>{row.blNumber}</dd></div>
-              <div><dt>Client</dt><dd>{row.client}</dd></div>
+              <div><dt>Consignee</dt><dd>{row.partyLabel}</dd></div>
+              <div><dt>Entry</dt><dd>{row.entryLabel}</dd></div>
               <div><dt>Weight (kg)</dt><dd>{kgText(row.weightKg)}</dd></div>
               <div><dt>Destination</dt><dd>{row.destination}</dd></div>
               <div><dt>Station</dt><dd>{row.station}</dd></div>
@@ -68,7 +69,8 @@ export function OwnFleetLoadsPanel({ user, board, ok, error }: { user: Principal
             <tr>
               <th>Container</th>
               <th>BL</th>
-              <th>Client</th>
+              <th>Consignee</th>
+              <th>Entry</th>
               <th>Weight (kg)</th>
               <th>Destination</th>
               <th>Stage</th>
@@ -82,7 +84,8 @@ export function OwnFleetLoadsPanel({ user, board, ok, error }: { user: Principal
               <tr key={`t-${row.containerId}`}>
                 <td>{row.containerNumber}</td>
                 <td>{row.blNumber}</td>
-                <td>{row.client}</td>
+                <td>{row.partyLabel}</td>
+                <td>{row.entryLabel}</td>
                 <td className="num">{kgText(row.weightKg)}</td>
                 <td>{row.destination}</td>
                 <td>{row.stageLabel}</td>
