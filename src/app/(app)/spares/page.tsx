@@ -33,7 +33,7 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
             <tr>
               <th>Code</th><th>Name</th><th>Qty</th><th>Price</th>
               {home.seeCost ? <th>Cost</th> : null}
-              {home.seeCost ? <th>Margin</th> : null}
+              {home.seeProfit ? <th>Margin</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -44,7 +44,7 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
                 <td>{part.qty} {part.unit}</td>
                 <td>{part.sellPriceKes.toLocaleString("en-KE")}</td>
                 {home.seeCost ? <td>{"costKes" in part ? part.costKes : ""}</td> : null}
-                {home.seeCost ? <td>{"marginKes" in part ? part.marginKes : ""}</td> : null}
+                {home.seeProfit ? <td>{"marginKes" in part ? part.marginKes : ""}</td> : null}
               </tr>
             ))}
           </tbody>

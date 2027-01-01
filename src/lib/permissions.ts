@@ -374,7 +374,13 @@ export function canSeeSpareCost(user: Principal | null | undefined): boolean {
   return isSparesManager(user);
 }
 
-/** Stock value and profit stay with Super Admin, the same rule as fuel profit. */
+/** Stock value is for Admin and Super Admin. Profit stays with Super Admin only. */
+export function canSeeSpareStockValue(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSuperAdmin(user) || isAdmin(user);
+}
+
+/** Profit per part, margin totals, and profit reports. Regular Admin cannot see these. */
 export function canSeeSpareProfit(user: Principal | null | undefined): boolean {
   return isSuperAdmin(user);
 }

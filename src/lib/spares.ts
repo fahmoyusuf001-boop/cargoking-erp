@@ -1,4 +1,10 @@
 export const SPARES_STORE_NAME = "AYG AUTO SPARES";
+/** Printed beside the AYG AUTO SPARES logo on invoices, receipts, and statements. */
+export const SPARES_PDF_HEADER = `AYG AUTO SPARES
+P.O Box 40155 - 80100
+ALONG MOMBASA RD
+MAZERAS.
+Tel: 0723 838 296`;
 /** Future shop logo. Until that file is supplied, PDFs and screens use the existing letterhead. */
 export const SPARES_LOGO_SRC = "/ayg-auto-spares-logo.png";
 export const SPARES_STORE_LOCATION = "Mazeras";

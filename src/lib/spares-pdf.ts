@@ -2,7 +2,7 @@ import { existsSync } from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { formatNairobiDateTime } from "@/lib/dates";
-import { SPARES_STORE_NAME } from "@/lib/spares";
+import { SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
 
 const NAVY = "#12315c";
 const INK = "#1b1f24";
@@ -18,12 +18,15 @@ function drawHead(doc: PDFKit.PDFDocument, title: string, subtitle: string) {
   const logo = logoPath();
   if (logo) doc.image(logo, 40, 32, { fit: [64, 64] });
   const left = logo ? 116 : 40;
-  doc.font("Helvetica-Bold").fontSize(12).fillColor(NAVY).text("CARGOKING EXPRESS LIMITED", left, 38);
-  doc.font("Helvetica-Bold").fontSize(16).fillColor(NAVY).text(SPARES_STORE_NAME, left, 54);
-  doc.font("Helvetica").fontSize(9).fillColor(MUTED).text("Mazeras · Separate spares shop", left, 74);
-  doc.moveTo(40, 98).lineTo(555, 98).strokeColor(LINE).stroke();
-  doc.font("Helvetica-Bold").fontSize(13).fillColor(NAVY).text(title, 40, 110);
-  doc.font("Helvetica").fontSize(9).fillColor(INK).text(subtitle, 40, 128);
+  const headerLines = SPARES_PDF_HEADER.split("\n");
+  doc.font("Helvetica-Bold").fontSize(13).fillColor(NAVY).text(headerLines[0] || SPARES_STORE_NAME, left, 34);
+  doc.font("Helvetica").fontSize(9).fillColor(INK);
+  headerLines.slice(1).forEach((line, index) => {
+    doc.text(line, left, 50 + index * 11);
+  });
+  doc.moveTo(40, 104).lineTo(555, 104).strokeColor(LINE).stroke();
+  doc.font("Helvetica-Bold").fontSize(13).fillColor(NAVY).text(title, 40, 114);
+  doc.font("Helvetica").fontSize(9).fillColor(INK).text(subtitle, 40, 132);
 }
 
 function collect(doc: PDFKit.PDFDocument): Promise<Buffer> {

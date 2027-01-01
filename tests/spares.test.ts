@@ -8,12 +8,14 @@ import {
   spareInvoiceOverdue,
   spareStatementFileName,
   weightedSpareCost,
+  SPARES_PDF_HEADER,
   SPARES_STORE_NAME,
 } from "../src/lib/spares";
 import {
   canApproveSparePrice,
   canSeeSpareCost,
   canSeeSpareProfit,
+  canSeeSpareStockValue,
   canSeeSpares,
   isSparesOnlyUser,
   makePrincipal,
@@ -54,7 +56,12 @@ describe("AYG AUTO SPARES rules", () => {
     expect(canApproveSparePrice(manager)).toBe(false);
     expect(canApproveSparePrice(admin)).toBe(true);
     expect(canSeeSpareProfit(admin)).toBe(false);
+    expect(canSeeSpareProfit(manager)).toBe(false);
+    expect(canSeeSpareProfit(clerk)).toBe(false);
     expect(canSeeSpareProfit(lead)).toBe(true);
+    expect(canSeeSpareStockValue(admin)).toBe(true);
+    expect(canSeeSpareStockValue(lead)).toBe(true);
+    expect(canSeeSpareStockValue(manager)).toBe(false);
     expect(isSparesOnlyUser(clerk)).toBe(true);
     expect(officeLinks(clerk).map((link) => link.label)).toEqual(["AYG AUTO SPARES"]);
     expect(hideSpareCost({ code: "FLT-0012", costKes: 850, marginKes: 550 }, false)).toEqual({ code: "FLT-0012" });
@@ -71,6 +78,12 @@ describe("AYG AUTO SPARES rules", () => {
     writeFileSync(file, pdf);
     const text = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
     expect(text).toContain(SPARES_STORE_NAME);
+    for (const line of SPARES_PDF_HEADER.split("\n")) expect(text).toContain(line);
+    expect(text).toContain("P.O Box 40155 - 80100");
+    expect(text).toContain("Tel: 0723 838 296");
+    expect(text).not.toContain("40155 - 8100");
+    expect(text).not.toContain("CARGOKING EXPRESS LIMITED");
+    expect(text).not.toContain("Separate spares shop");
     expect(text).toContain("DEMO Cargoking Express");
     expect(text).toContain("KDA200B");
     expect(spareStatementFileName("DEMO Cargoking Express", "2027-01-01")).toContain("AYG AUTO SPARES");

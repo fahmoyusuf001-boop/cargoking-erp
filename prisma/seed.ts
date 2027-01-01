@@ -273,6 +273,7 @@ async function main() {
     update: { name: "Spares Clerk", description: "AYG AUTO SPARES clerk" },
     create: { key: "SPARES_CLERK", name: "Spares Clerk", description: "AYG AUTO SPARES clerk", system: true },
   });
+  await user("super.admin@demo.cargoking.test", "DEMO Super Admin", "SUPER_ADMIN");
   const sparesClerk = await user("spares.clerk@demo.cargoking.test", "DEMO AYG Spares Clerk", "OTHER");
   await prisma.userRole.deleteMany({ where: { userId: sparesClerk.id } });
   await prisma.userRole.create({ data: { userId: sparesClerk.id, roleId: sparesRole.id } });

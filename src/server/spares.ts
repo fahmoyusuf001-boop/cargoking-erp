@@ -7,6 +7,7 @@ import {
   canReceiveSpares,
   canSeeSpareCost,
   canSeeSpareProfit,
+  canSeeSpareStockValue,
   canSeeSpares,
   canUseSparesAccounts,
   isAdmin,
@@ -67,6 +68,7 @@ export async function sparesHome(user: Principal, query = "") {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const store = await ensureSparesStore();
   const seeCost = canSeeSpareCost(user);
+  const seeProfit = canSeeSpareProfit(user);
   const needle = query.trim().toLowerCase();
   const parts = await prisma.sparePart.findMany({
     where: { active: true },
@@ -80,7 +82,7 @@ export async function sparesHome(user: Principal, query = "") {
   return {
     store,
     seeCost,
-    seeProfit: canSeeSpareProfit(user),
+    seeProfit,
     pendingIssues,
     pendingCounts,
     pendingPrices,
@@ -94,7 +96,8 @@ export async function sparesHome(user: Principal, query = "") {
       reorderLevel: part.reorderLevel,
       qty: part.stock[0]?.qty ?? 0,
       sellPriceKes: part.sellPriceKes,
-      ...(seeCost ? { costKes: part.costKes, marginKes: part.sellPriceKes - part.costKes } : {}),
+      ...(seeCost ? { costKes: part.costKes } : {}),
+      ...(seeProfit ? { marginKes: part.sellPriceKes - part.costKes } : {}),
     })),
   };
 }
@@ -696,7 +699,8 @@ export async function sparesReports(user: Principal) {
       qty: part.stock[0]?.qty ?? 0,
       reorderLevel: part.reorderLevel,
     })),
-    stockValueKes: seeProfit ? stockValue : null,
+    seeStockValue: canSeeSpareStockValue(user),
+    stockValueKes: canSeeSpareStockValue(user) ? stockValue : null,
     profit: seeProfit ? [...profitByPart.values()].sort((a, b) => b.profitKes - a.profitKes) : [],
   };
 }
@@ -787,7 +791,8 @@ export async function listSparePrices(user: Principal) {
     name: part.name,
     sellPriceKes: part.sellPriceKes,
     pendingSellPriceKes: part.pendingSellPriceKes,
-    ...(seeCost ? { costKes: part.costKes, marginKes: part.sellPriceKes - part.costKes } : {}),
+    ...(seeCost ? { costKes: part.costKes } : {}),
+    ...(canSeeSpareProfit(user) ? { marginKes: part.sellPriceKes - part.costKes } : {}),
   }));
 }
 

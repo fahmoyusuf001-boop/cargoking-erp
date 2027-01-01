@@ -20,7 +20,8 @@ export default async function SparesPricesPage({ searchParams }: { searchParams:
         <article key={part.id} className="section">
           <h2>{part.code} · {part.name}</h2>
           <p>Current price KES {part.sellPriceKes.toLocaleString("en-KE")}
-            {"costKes" in part ? ` · Cost ${part.costKes} · Margin ${part.marginKes}` : ""}
+            {"costKes" in part ? ` · Cost ${part.costKes}` : ""}
+            {"marginKes" in part ? ` · Margin ${part.marginKes}` : ""}
             {part.pendingSellPriceKes != null ? ` · Pending ${part.pendingSellPriceKes}` : ""}
           </p>
           {canProposeSparePrice(user) ? (

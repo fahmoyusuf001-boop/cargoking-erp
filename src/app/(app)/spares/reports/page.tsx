@@ -16,7 +16,7 @@ export default async function SparesReportsPage({ searchParams }: { searchParams
     <>
       <SparesNav user={user} title="Top-spending trucks" />
       <SparesFlash ok={query.ok} error={query.error} />
-      {report.seeProfit ? <p>Stock value KES {report.stockValueKes?.toLocaleString("en-KE")}</p> : null}
+      {report.seeStockValue ? <p>Stock value KES {report.stockValueKes?.toLocaleString("en-KE")}</p> : null}
       <section className="section">
         <h2>Top-spending trucks</h2>
         {report.topTrucks.map((row) => (
