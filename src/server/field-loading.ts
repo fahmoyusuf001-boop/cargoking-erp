@@ -4,6 +4,7 @@ import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, 
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { lookupGatePassWeightKg } from "@/lib/gate-pass-weight";
 import { looksLikeFieldCode, type FieldSearchRecord } from "@/lib/field-loading-search";
 import { compactCode } from "@/lib/module-search";
 import { canonicalOwnerCompanyName, ownerKey, storeOwnerName, truckOwnerName } from "@/lib/transport";
@@ -505,7 +506,7 @@ export async function gatePassDocument(id: string) {
       loadings: {
         include: {
           lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
-          bl: { select: { blNumber: true, officeEntryNumber: true, finalDestinationTown: true, consignee: { select: { name: true } } } },
+          bl: { select: { blNumber: true, officeEntryNumber: true, finalDestinationTown: true, cargoType: true, looseWeightKg: true, consignee: { select: { name: true } }, containers: { select: { number: true, weightKg: true } }, looseLines: { select: { weightKg: true } } } },
         },
       },
     },
@@ -517,6 +518,13 @@ export async function gatePassDocument(id: string) {
       blNumber: displayBlNumber(loading.bl.blNumber),
       entryNumber: (loading.bl.officeEntryNumber || "").trim(),
       container: line.containerNumber,
+      weightKg: lookupGatePassWeightKg({
+        containerNumber: line.containerNumber,
+        containers: loading.bl.containers,
+        cargoType: loading.bl.cargoType,
+        looseWeightKg: loading.bl.looseWeightKg,
+        looseLines: loading.bl.looseLines,
+      }),
       consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
       destination: destinationLabel(loading.bl.finalDestinationTown),
       truck: line.plate,

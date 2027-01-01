@@ -168,7 +168,7 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .icon-btn { border: 1px solid var(--line); background: white; color: var(--navy); border-radius: 8px; width: 28px; height: 28px; padding: 0; margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; vertical-align: middle; }
 .container-panel td { background: #f4f8fc; box-shadow: inset 3px 0 0 var(--navy); }
 .container-item { white-space: nowrap; }
-.container-weight { color: #dc2626; font-weight: 600; white-space: nowrap; }
+.container-weight { color: #dc2626; font-weight: 600; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .container-panel-body { position: sticky; left: 12px; width: min(920px, calc(100vw - 48px)); }
 .container-lines { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
 .container-lines span { font-size: 13px; }
@@ -353,6 +353,15 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
 .doc-frame { display: block; width: 100%; max-width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .menu-toggle, .nav-backdrop { display: none; }
 .nav-backdrop { pointer-events: none; }
+
+@media print {
+  .container-weight {
+    color: #dc2626 !important;
+    font-weight: 600;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .brand-slides img { transition: none; }
