@@ -30,6 +30,7 @@ import {
 } from "@/server/mutations";
 import ExcelJS from "exceljs";
 import type { Cell } from "@/lib/statement";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 async function sheetRows(file: File): Promise<Cell[][]> {
   const book = new ExcelJS.Workbook();
@@ -48,6 +49,10 @@ async function sheetRows(file: File): Promise<Cell[][]> {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const form = await req.formData();

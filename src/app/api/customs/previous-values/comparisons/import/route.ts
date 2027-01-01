@@ -6,6 +6,7 @@ import { canImportPreviousValues } from "@/lib/permissions";
 import { browserImportOriginAllowed, isValidPreviousValuesSyncKey } from "@/lib/previous-sync-key";
 import { getCurrentUser } from "@/lib/session";
 import { saveComparisons } from "@/server/acd-compare";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 async function authorize(req: Request) {
   if (isValidPreviousValuesSyncKey(req)) return { sync: true as const, user: null };
@@ -16,6 +17,10 @@ async function authorize(req: Request) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const auth = await authorize(req);
   if (!auth) {
     const user = await getCurrentUser();

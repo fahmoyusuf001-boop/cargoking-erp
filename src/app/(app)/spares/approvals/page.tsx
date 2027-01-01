@@ -6,6 +6,8 @@ import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
+import { SubmitButton } from "@/components/submit-button";
+import { SpareEmpty } from "@/components/spare-empty";
 
 export default async function SparesApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -21,7 +23,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
     <>
       <SparesNav user={user} title="Manager approvals" />
       <SparesFlash ok={query.ok} error={query.error} />
-      {board.issues.length === 0 ? <p className="muted">No issue or sale requests waiting.</p> : null}
+      {board.issues.length === 0 ? <SpareEmpty>No issue or sale requests waiting. New requests from Issue / Sale and job cards will show here.</SpareEmpty> : null}
       {board.issues.map((issue) => (
         <article key={issue.id} className="section">
           <h2>{issue.kind} · {issue.plate}</h2>
@@ -44,8 +46,8 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
             <input type="hidden" name="issueId" value={issue.id} />
             {issue.duplicateHold ? <label className="own-fleet-check"><input type="checkbox" name="duplicateOk" value="1" /> Manager OK for repeat issue</label> : null}
             {issue.tyreSerialHold ? <label className="own-fleet-check"><input type="checkbox" name="tyreSerialOk" value="1" /> Manager OK for tyre serial already on another truck</label> : null}
-            <button className="btn" name="decision" value="approve" type="submit">Approve</button>
-            <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+            <SubmitButton className="btn" name="decision" value="approve">Approve</SubmitButton>
+            <SubmitButton className="btn secondary" name="decision" value="reject">Reject</SubmitButton>
           </form>
           {canDelete ? (
             <SpareDeleteRequest
@@ -59,6 +61,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
         </article>
       ))}
       <h2>Stock counts</h2>
+      {board.counts.length === 0 ? <SpareEmpty>No stock counts waiting for approval.</SpareEmpty> : null}
       {board.counts.map((count) => (
         <article key={count.id} className="section">
           <ul>
@@ -70,8 +73,8 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
             <input type="hidden" name="action" value="decide-count" />
             <input type="hidden" name="back" value="/spares/approvals" />
             <input type="hidden" name="countId" value={count.id} />
-            <button className="btn" name="decision" value="approve" type="submit">Approve adjustment</button>
-            <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+            <SubmitButton className="btn" name="decision" value="approve">Approve adjustment</SubmitButton>
+            <SubmitButton className="btn secondary" name="decision" value="reject">Reject</SubmitButton>
           </form>
           {canDelete ? <SpareDeleteRequest entity="COUNT" entityId={count.id} back="/spares/approvals" waiting={waitingCounts.has(count.id)} canRequest /> : null}
         </article>

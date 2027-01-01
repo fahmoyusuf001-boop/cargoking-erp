@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
-import { canSeeSpares } from "@/lib/permissions";
+import { canHandOverSpareJobPart, canSeeSpares } from "@/lib/permissions";
 import { OfficeError } from "@/server/office-store";
 import {
   findOpenJobCardForTruck,
@@ -12,6 +12,7 @@ import {
   decideSpareJobChange,
   confirmSpareJobParts,
   markSpareJobNoParts,
+  markSpareJobPartHandedOver,
   openSpareJobCard,
   readJobPhoto,
   recordSpareOldPart,
@@ -21,6 +22,7 @@ import {
   saveSpareJobSignature,
   saveSpareJobWork,
 } from "@/server/spares-jobs";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function back(form: FormData, fallback: string) {
   const next = String(form.get("back") || "").trim();
@@ -34,9 +36,13 @@ function dataUrlPhoto(value: string): { bytes: Buffer; mime: string; name: strin
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
-  if (!canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
+  if (!canSeeSpares(user) && !canHandOverSpareJobPart(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
   const form = await req.formData();
   const action = String(form.get("action") || "");
   const jobCardId = String(form.get("jobCardId") || "");
@@ -143,6 +149,10 @@ export async function POST(req: Request) {
     if (action === "approve-parts") {
       await approveSpareJobParts(user, jobCardId);
       return respond(req, 200, "Parts approved", dest);
+    }
+    if (action === "hand-over") {
+      await markSpareJobPartHandedOver(user, String(form.get("lineId") || ""));
+      return respond(req, 200, "Handed over", dest.startsWith("/spares") ? dest : "/spares/issue");
     }
     if (action === "inspection-report") {
       const { saveSpareJobInspectionReport } = await import("@/server/spares-jobs");

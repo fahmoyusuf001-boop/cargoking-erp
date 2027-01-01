@@ -6,6 +6,7 @@ import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { DocLink } from "@/components/file-link";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function SparesAccountsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -99,7 +100,7 @@ export default async function SparesAccountsPage({ searchParams }: { searchParam
         <label className="field">Reference
           <input name="reference" />
         </label>
-        <button className="btn" type="submit">Record payment</button>
+        <SubmitButton className="btn">Record payment</SubmitButton>
       </form>
     </>
   );

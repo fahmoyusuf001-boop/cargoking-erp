@@ -1,8 +1,13 @@
 import { respond } from "@/lib/http";
 import { getCurrentUser } from "@/lib/session";
 import { AppError, uploadSlot } from "@/server/mutations";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   let form: FormData;

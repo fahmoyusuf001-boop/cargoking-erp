@@ -395,6 +395,15 @@ export function canReceiveSpares(user: Principal | null | undefined): boolean {
   return canSeeSpares(user) && (isSparesClerk(user) || isSparesManager(user));
 }
 
+export function canSeeSpareJobCardRequests(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isSparesClerk(user) || isSparesManager(user) || isAdmin(user) || isSuperAdmin(user);
+}
+
+export function canHandOverSpareJobPart(user: Principal | null | undefined): boolean {
+  return canSeeSpareJobCardRequests(user);
+}
+
 export function canApproveSpares(user: Principal | null | undefined): boolean {
   return isSparesManager(user);
 }

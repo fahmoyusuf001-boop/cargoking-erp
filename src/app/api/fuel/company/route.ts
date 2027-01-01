@@ -3,8 +3,13 @@ import { readFields, respond } from "@/lib/http";
 import { canManageFuelRecords } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { addFuelCompany } from "@/server/fuel-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user || !canManageFuelRecords(user)) return respond(req, 403, "Only Admin can manage truck companies.", "/transport");
   try {

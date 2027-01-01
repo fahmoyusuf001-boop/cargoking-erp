@@ -3,6 +3,7 @@ import { respond } from "@/lib/http";
 import { isAdmin } from "@/lib/permissions";
 import { OfficeError } from "@/server/office-store";
 import { saveOwnFleetSettings, saveOwnFleetTruckOwners, setOwnFleetAlertEmail, setOwnFleetAllocator } from "@/server/own-fleet-loads";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function destinationRulesFromForm(form: FormData) {
   const names = form.getAll("destName").map((value) => String(value));
@@ -14,6 +15,10 @@ function destinationRulesFromForm(form: FormData) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   if (!isAdmin(user)) return respond(req, 403, "Only an admin can change this", "/");

@@ -2,6 +2,7 @@ import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { decideInspectionChange, markInspectionAlertAction, requestInspectionChange, saveTruckInspection } from "@/server/truck-inspection";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function back(form: FormData, fallback: string) {
   const next = String(form.get("back") || "").trim();
@@ -9,6 +10,10 @@ function back(form: FormData, fallback: string) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const form = await req.formData();

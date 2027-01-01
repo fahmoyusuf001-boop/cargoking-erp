@@ -3,8 +3,13 @@ import { getCurrentUser } from "@/lib/session";
 import { readFields, respond } from "@/lib/http";
 import { OfficeError } from "@/server/office-store";
 import { redoPayment } from "@/server/flow-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   const denied = denyUnless(user, "DELIVERY", "edit");
   if (denied) return respond(req, denied.status, denied.body.error, "/login");

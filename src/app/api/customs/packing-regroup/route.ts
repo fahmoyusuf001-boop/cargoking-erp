@@ -3,6 +3,7 @@ import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { applyPreviousHints, gridsFromUpload, regroupPackingList, type SheetGrid } from "@/lib/duty/packing-regroup";
 import { previousHintsForLines } from "@/server/packing-previous";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 async function regroupOnce(sheets: SheetGrid[], file: string) {
   const draft = await regroupPackingList({ sheets, file });
@@ -11,6 +12,10 @@ async function regroupOnce(sheets: SheetGrid[], file: string) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!canUseCustoms(user)) return NextResponse.json({ error: "Customs Desk is not on your account" }, { status: 403 });

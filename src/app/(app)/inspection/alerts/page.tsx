@@ -4,6 +4,7 @@ import { isAdmin } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
 import { listInspectionAlerts } from "@/server/truck-inspection";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function InspectionAlertsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -30,7 +31,7 @@ export default async function InspectionAlertsPage({ searchParams }: { searchPar
               <label className="field">Action taken
                 <input name="note" required />
               </label>
-              <button className="btn spares-big" type="submit">Action taken</button>
+              <SubmitButton className="btn spares-big">Action taken</SubmitButton>
             </form>
           ) : <p>{alert.actionNote}</p>}
         </article>

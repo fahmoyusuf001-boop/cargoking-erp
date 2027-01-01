@@ -3,6 +3,7 @@ import { relativeLocation, readFields, respond } from "@/lib/http";
 import { getCurrentUser } from "@/lib/session";
 import { OfficeError } from "@/server/office-store";
 import { requestOrApplyCorrection } from "@/server/charge-correction";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 function safeBack(value: string | undefined, fallback: string) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
@@ -14,6 +15,10 @@ function safeBack(value: string | undefined, fallback: string) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   const fields = await readFields(req);
   const back = safeBack(fields.back, "/accounting/corrections");

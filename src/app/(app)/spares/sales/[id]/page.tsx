@@ -9,6 +9,7 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { DocLink } from "@/components/file-link";
 import { SparePrintButton } from "@/components/spare-print-button";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function SpareSaleInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -66,7 +67,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
           <label className="field">Custom due date
             <input type="date" name="customDate" />
           </label>
-          <button className="btn spares-big" type="submit">Generate invoice</button>
+          <SubmitButton className="btn spares-big">Generate invoice</SubmitButton>
         </form>
       ) : null}
       {sale.invoiceStatus === "CREDIT_PENDING" ? <p className="flash bad">{sale.outsideTruck ? "Credit is waiting for Admin approval. The clerk cannot approve it." : "Credit is waiting for a Spares manager or admin. The clerk cannot approve it."}</p> : null}

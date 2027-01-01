@@ -6,8 +6,13 @@ import { readFields, respond } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { OfficeError } from "@/server/office-store";
 import { changeOwnPassword } from "@/server/client-portal";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in", "/login");
   if (!isClientUser(user)) return respond(req, 403, "Client portal only", "/");

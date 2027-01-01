@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { SpareDriverSearch } from "@/components/spare-driver-search";
 import { SpareTruckSearch } from "@/components/spare-truck-search";
+import { SubmitButton } from "@/components/submit-button";
 
 const DRAFT_KEY = "spare-job-open";
 
@@ -114,7 +115,7 @@ export function SpareJobOpenForm({
         <input className="spare-job-camera" name="photos" type="file" accept="image/*" capture="environment" multiple required />
       </label>
       <div className="spare-job-sticky">
-        <button className="btn spares-big" type="submit" disabled={Boolean(existing)}>Next</button>
+        <SubmitButton className="btn spares-big" disabled={Boolean(existing)}>Next</SubmitButton>
       </div>
     </form>
   );

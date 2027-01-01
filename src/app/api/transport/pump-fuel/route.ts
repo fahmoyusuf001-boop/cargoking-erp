@@ -6,6 +6,7 @@ import { OfficeError } from "@/server/office-store";
 import { pumpFuelBanner } from "@/lib/fuel-records";
 import { pumpFuelForContainer, pumpFuelForLoose } from "@/server/fuel-store";
 import { applyPumpFuel } from "@/server/transport-store";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -19,6 +20,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return respond(req, 401, "Sign in required", "/login");
   const fields = await readFields(req);

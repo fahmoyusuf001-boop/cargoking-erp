@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { canSeePreviousValues, canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { adviseComparison, checkDeclaredPrice } from "@/server/price-check";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user || !(canSeePreviousValues(user) || canUseCustoms(user))) return NextResponse.json({ error: "Previous Values is not on your account" }, { status: 403 });
   const body = await req.json() as {

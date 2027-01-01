@@ -10,6 +10,7 @@ import {
   sparePriceOverFiveTimesCost,
 } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SubmitButton } from "@/components/submit-button";
 
 export type SpareNeedPriceRow = {
   id: string;
@@ -89,7 +90,7 @@ export function SparePriceNeeds({ rows, rowErrors = {} }: { rows: SpareNeedPrice
           </article>
         );
       })}
-      <button className="btn spares-big" type="submit">Save all</button>
+      <SubmitButton className="btn spares-big">Save all</SubmitButton>
       <p className="muted">{filled.length ? `${filled.length} filled row${filled.length === 1 ? "" : "s"} will be sent for admin approval. Empty rows are skipped.` : "Fill a selling price or margin, then Save all. Empty rows are skipped."}</p>
     </form>
   );

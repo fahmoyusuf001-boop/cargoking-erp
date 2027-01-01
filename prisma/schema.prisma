@@ -2052,6 +2052,8 @@ model SpareIssueLine {
   oldPartPhotoName String?
   oldPartPhotoBytes Bytes?
   oldTyreSerial String?
+  handedOverAt DateTime?
+  handedOverById String?
   issue        SpareIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   part         SparePart @relation(fields: [partId], references: [id])
   tyres        SpareIssueLineTyre[]
@@ -2316,6 +2318,25 @@ model SpareIssueLineTyre {
 
   @@index([serial])
   @@index([lineId])
+}
+
+model FormSubmitGuard {
+  id          String    @id @default(cuid())
+  dedupeKey   String    @unique
+  token       String?
+  userKey     String
+  payloadHash String
+  status      String    @default("PENDING")
+  httpStatus  Int?
+  location    String?
+  contentType String?
+  bodyText    String?
+  setCookie   String?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([userKey, payloadHash, createdAt])
+  @@index([createdAt])
 }
 
 model TyreFitment {

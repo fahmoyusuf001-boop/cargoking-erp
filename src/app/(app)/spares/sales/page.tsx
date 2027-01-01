@@ -4,6 +4,7 @@ import { canApproveSpares, canReceiveSpares, canUseSparesAccounts } from "@/lib/
 import { getCurrentUser } from "@/lib/session";
 import { listOverdueSpareInvoices, listSaleInvoices } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
+import { SpareEmpty } from "@/components/spare-empty";
 import { SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
 
 export default async function SparesSalesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -24,6 +25,11 @@ export default async function SparesSalesPage({ searchParams }: { searchParams: 
             <p key={row.id} className="spares-overdue">{row.invoiceNo} · {row.customer} · {row.plate} · due {row.dueDate?.toISOString().slice(0, 10)} · KES {row.balanceKes.toLocaleString("en-KE")}</p>
           ))}
         </section>
+      ) : null}
+      {sales.length === 0 ? (
+        <SpareEmpty>
+          No sales yet. Job card parts for Cargoking/Nexus trucks are Issues — see <a href="/spares/credit">Credit</a> or <a href="/spares/reports">Reports</a>.
+        </SpareEmpty>
       ) : null}
       {sales.map((sale) => (
         <article key={sale.id} className={`section ${sale.overdue ? "spares-overdue" : ""}`}>

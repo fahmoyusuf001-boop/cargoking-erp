@@ -6,6 +6,7 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareQtyLabel } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SpareEmpty } from "@/components/spare-empty";
 
 export default async function SparesOrdersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; category?: string }> }) {
   const user = await getCurrentUser();
@@ -42,7 +43,7 @@ export default async function SparesOrdersPage({ searchParams }: { searchParams:
       </form>
       <section className="section">
         <h2>Orders</h2>
-        {orders.length === 0 ? <p className="muted">No purchase orders yet.</p> : null}
+        {orders.length === 0 ? <SpareEmpty>No purchase orders yet. Save an order above, then receive the stock when it arrives.</SpareEmpty> : null}
         {orders.map((order) => (
           <article key={order.id} className="spare-mobile-card">
             <p><a href={`/spares/orders/${order.id}`}><b>{order.supplier}</b></a> · {order.status}</p>

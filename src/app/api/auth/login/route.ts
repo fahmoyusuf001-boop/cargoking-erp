@@ -8,8 +8,13 @@ import { findUserByEmail } from "@/lib/users";
 import { prisma } from "@/lib/prisma";
 import { isFuelOnlyUser, isSparesOnlyUser } from "@/lib/permissions";
 import { readFields, relativeRedirect, respond } from "@/lib/http";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const fields = await readFields(req);
   const email = normalizeEmail(fields.email || "");
   const password = fields.password || "";

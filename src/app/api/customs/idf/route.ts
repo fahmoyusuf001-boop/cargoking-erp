@@ -7,10 +7,15 @@ import { NextResponse } from "next/server";
 import { canUseCustoms } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { parseIdfText } from "@/lib/duty/idf";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 const run = promisify(execFile);
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!canUseCustoms(user)) return NextResponse.json({ error: "Customs Desk is not on your account" }, { status: 403 });

@@ -4,6 +4,7 @@ import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
 import { truckInspectionDetail, truckInspectionHistory } from "@/server/truck-inspection";
 import { DocLink } from "@/components/file-link";
+import { SubmitButton } from "@/components/submit-button";
 
 export default async function InspectionDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -56,7 +57,7 @@ export default async function InspectionDetailPage({ params, searchParams }: { p
             <label className="field">Reason
               <input name="reason" required />
             </label>
-            <button className="btn secondary" type="submit">Send to Super Admin</button>
+            <SubmitButton className="btn secondary">Send to Super Admin</SubmitButton>
           </form>
         </details>
       )}

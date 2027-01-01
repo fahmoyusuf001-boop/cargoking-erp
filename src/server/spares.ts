@@ -548,6 +548,8 @@ export async function requestSpareIssue(user: Principal, input: {
   let jobCardId = (input.jobCardId || "").trim() || null;
   let jobCardNo = (input.jobCardNo || "").trim() || null;
   if (!outsideTruck) {
+    const { SPARE_CK_NEXUS_USE_JOB_CARD } = await import("@/lib/spares-jobs");
+    if (!input.allowJobCardClerk) throw new OfficeError(SPARE_CK_NEXUS_USE_JOB_CARD);
     if (!jobCardId) throw new OfficeError("Pick an open job card for this CK or NEXUS truck");
     const card = await prisma.spareJobCard.findUnique({ where: { id: jobCardId } });
     if (!card || card.deletedAt || card.status !== "OPEN") throw new OfficeError("Pick an open job card for this truck");
@@ -568,6 +570,14 @@ export async function requestSpareIssue(user: Principal, input: {
   }
   const lines = input.lines.map((line) => ({ partId: line.partId, qty: qty(line.qty) })).filter((line) => line.partId);
   if (!lines.length) throw new OfficeError("Add at least one part");
+  if (!input.allowJobCardClerk && kind !== "RETURN") {
+    const { findOpenJobCardPartRequest } = await import("@/server/spares-jobs");
+    const { spareAlreadyRequestedOnJobCard } = await import("@/lib/spares-jobs");
+    for (const line of lines) {
+      const existing = await findOpenJobCardPartRequest({ truckId, plate, partId: line.partId });
+      if (existing) throw new OfficeError(spareAlreadyRequestedOnJobCard(existing.number));
+    }
+  }
   const settings = await readSpareRepeatSettings();
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();

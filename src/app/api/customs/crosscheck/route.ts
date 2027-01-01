@@ -5,8 +5,13 @@ import { getCurrentUser } from "@/lib/session";
 import { linesFromSheet } from "@/lib/duty/packing";
 import { crossCheckLines } from "@/lib/duty/crosscheck";
 import { DEFAULT_DUTY_PARAMS } from "@/lib/duty/engine";
+import { guardFormPost } from "@/server/form-submit-guard";
 
 export async function POST(req: Request) {
+  return guardFormPost(req, () => guardedPost(req));
+}
+
+async function guardedPost(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!canUseCustoms(user)) return NextResponse.json({ error: "Customs Desk is not on your account" }, { status: 403 });
