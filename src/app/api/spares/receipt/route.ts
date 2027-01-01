@@ -19,6 +19,8 @@ export async function GET(req: Request) {
     const pdf = await spareIssueReceiptPdf({
       kind: issue.kind,
       plate: issue.plate,
+      ownerName: issue.ownerName,
+      outsideTruck: issue.outsideTruck,
       customer: issue.customer.name,
       jobCardNo: issue.jobCardNo,
       payMode: issue.payMode,

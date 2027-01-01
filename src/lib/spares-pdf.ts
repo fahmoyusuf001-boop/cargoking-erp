@@ -75,6 +75,8 @@ export function spareStatementPdf(input: {
 export function spareIssueReceiptPdf(input: {
   kind: string;
   plate: string;
+  ownerName?: string | null;
+  outsideTruck?: boolean;
   customer: string;
   jobCardNo: string | null;
   payMode: string;
@@ -89,7 +91,9 @@ export function spareIssueReceiptPdf(input: {
   const done = collect(doc);
   const pay = `${input.payMode}${input.mpesaCode ? ` · ${input.mpesaCode}` : ""}${input.dueDate ? ` · Due ${input.dueDate}` : ""}${input.creditApprovedBy ? ` · Credit approved by ${input.creditApprovedBy}` : ""}`;
   drawHead(doc, input.kind === "SALE" ? "Sales invoice" : `${input.kind} receipt`, `${input.invoiceNo ? `${input.invoiceNo} · ` : ""}${input.customer} · ${input.plate}${input.jobCardNo ? ` · Job ${input.jobCardNo}` : ""} · ${pay} · ${formatNairobiDateTime(input.decidedAt)}`);
-  let y = 156;
+  doc.font("Helvetica").fontSize(10).fillColor(INK).text(`Truck: ${input.plate} · Owner: ${(input.ownerName || "").trim() || "—"}`, 40, 146);
+  if (input.outsideTruck) doc.font("Helvetica-Bold").fontSize(10).fillColor("#b42318").text("Outside truck", 40, 160);
+  let y = input.outsideTruck ? 180 : 166;
   let total = 0;
   for (const line of input.lines) {
     const amount = line.qty * line.unitPriceKes;

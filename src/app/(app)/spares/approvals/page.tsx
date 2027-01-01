@@ -5,6 +5,7 @@ import { listSpareApprovals } from "@/server/spares";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
+import { SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
 
 export default async function SparesApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -24,7 +25,10 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
       {board.issues.map((issue) => (
         <article key={issue.id} className="section">
           <h2>{issue.kind} · {issue.plate}</h2>
+          <p>{spareTruckOwnerLine(issue.plate, issue.ownerName)}</p>
+          {issue.outsideTruck ? <p className="flash bad">{SPARE_OUTSIDE_TRUCK}</p> : null}
           <p>{issue.customer} · {issue.payMode}{issue.jobCardNo ? ` · Job ${issue.jobCardNo}` : ""}</p>
+          {issue.contactName || issue.contactPhone ? <p>Contact {issue.contactName || "—"} · {issue.contactPhone || "—"}</p> : null}
           {issue.duplicateHold ? <p className="flash bad">{issue.duplicateWarning || `Same part to this truck within ${board.duplicateDays} days.`} Tick manager OK to approve.</p> : null}
           {!issue.duplicateHold && issue.softWarning ? <p className="spares-repeat-warn">{issue.softWarning}</p> : null}
           <ul>

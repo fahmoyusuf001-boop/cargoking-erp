@@ -10,7 +10,10 @@ import {
   spareGrossMarginPercent,
   spareHasApprovedPrice,
   spareIsLowStock,
+  spareIsOutsideTruck,
   spareNotYetStocked,
+  spareOwnerKey,
+  spareTruckOwnerLine,
   spareMarginPercent,
   sparePendingPriceLabel,
   spareNeedsSellingPrice,
@@ -225,6 +228,12 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareIsLowStock({ qty: 6, reorderLevel: 4, receivedQty: 20 })).toBe(false);
     expect(spareNotYetStocked(0)).toBe(true);
     expect(spareNotYetStocked(4)).toBe(false);
+    expect(spareOwnerKey(" cargoking express ltd ")).toBe("CARGOKING EXPRESS LTD");
+    expect(spareIsOutsideTruck({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(false);
+    expect(spareIsOutsideTruck({ ownerName: "yusuf abdullahi nexus" })).toBe(false);
+    expect(spareIsOutsideTruck({ ownerName: "OTHER HAULIER" })).toBe(true);
+    expect(spareIsOutsideTruck({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
+    expect(spareTruckOwnerLine("KDT071R", "CARGOKING EXPRESS LTD")).toBe("Truck: KDT071R · Owner: CARGOKING EXPRESS LTD");
   });
 
   it("prints the store name on a customer statement", async () => {

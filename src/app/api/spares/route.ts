@@ -120,8 +120,12 @@ export async function POST(req: Request) {
         truckId: String(form.get("truckId") || ""),
         plate: String(form.get("plate") || ""),
         jobCardNo: String(form.get("jobCardNo") || ""),
+        ownerName: String(form.get("ownerName") || ""),
+        contactName: String(form.get("contactName") || ""),
+        contactPhone: String(form.get("contactPhone") || ""),
+        dueDate: String(form.get("dueDate") || ""),
         kind: String(form.get("kind") || "ISSUE"),
-        payMode: String(form.get("payMode") || "CREDIT"),
+        payMode: String(form.get("payMode") || ""),
         lines: partIds.map((partId, index) => ({ partId, qty: String(form.getAll("qty")[index] || "") })),
       });
       const message = result.duplicateHold || result.softWarning ? result.warning : "Request sent for approval";
@@ -197,9 +201,11 @@ export async function POST(req: Request) {
         mpesaCode: String(form.get("mpesaCode") || ""),
         creditTerm: String(form.get("creditTerm") || ""),
         customDate: String(form.get("customDate") || ""),
+        contactName: String(form.get("contactName") || ""),
+        contactPhone: String(form.get("contactPhone") || ""),
       });
       const issueId = String(form.get("issueId") || "");
-      return respond(req, 200, result.creditPending ? "Credit sent for manager approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
+      return respond(req, 200, result.creditPending ? "Credit sent for approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
     }
     if (action === "delete-request") {
       await requestSpareDelete(user, {

@@ -33,6 +33,8 @@ import {
   spareFloorCostKes,
   spareHasApprovedPrice,
   spareIsLowStock,
+  spareIsOutsideTruck,
+  spareOwnerKey,
   spareMarginKes,
   spareNotYetStocked,
   spareMarginPercent,
@@ -472,6 +474,10 @@ export async function requestSpareIssue(user: Principal, input: {
   truckId?: string;
   plate: string;
   jobCardNo?: string;
+  ownerName?: string;
+  contactName?: string;
+  contactPhone?: string;
+  dueDate?: string;
   kind: string;
   payMode: string;
   lines: { partId: string; qty: string }[];
@@ -482,14 +488,28 @@ export async function requestSpareIssue(user: Principal, input: {
   if (!customer || customer.deletedAt) throw new OfficeError("Choose a customer");
   let plate = normalizeSparePlate(input.plate);
   let truckId = (input.truckId || "").trim() || null;
+  let ownerName = (input.ownerName || "").trim();
+  const contactName = (input.contactName || "").trim();
+  const contactPhone = (input.contactPhone || "").trim();
   if (truckId) {
     const truck = await prisma.truck.findUnique({ where: { id: truckId } });
     if (!truck) throw new OfficeError("Choose a truck");
     plate = normalizeSparePlate(truck.registration);
+    ownerName = (truck.ownerName || truck.truckCompany || truck.transporterName || "").trim();
+  } else {
+    if (!ownerName) throw new OfficeError("Enter the owner / company");
+    if (!contactName) throw new OfficeError("Enter the driver or owner name");
+    if (!contactPhone) throw new OfficeError("Enter the phone number");
   }
   if (!plate) throw new OfficeError("Enter the truck plate");
+  const outsideTruck = spareIsOutsideTruck({ typedPlate: !truckId, ownerName });
   const kind = input.kind === "RETURN" ? "RETURN" : input.kind === "SALE" ? "SALE" : "ISSUE";
-  const payMode = kind === "SALE" ? "UNSET" : input.payMode === "CASH" || input.payMode === "MPESA" ? input.payMode : "CREDIT";
+  let payMode = kind === "SALE" ? "UNSET" : input.payMode === "CASH" || input.payMode === "MPESA" ? input.payMode : input.payMode === "CREDIT" ? "CREDIT" : outsideTruck ? "CASH" : "CREDIT";
+  if (kind !== "SALE" && outsideTruck && payMode === "CREDIT") {
+    if (!contactName) throw new OfficeError("Enter the contact name for outside-truck credit");
+    if (!contactPhone) throw new OfficeError("Enter the contact phone for outside-truck credit");
+    if (!(input.dueDate || "").trim()) throw new OfficeError("Enter the credit due date");
+  }
   const lines = input.lines.map((line) => ({ partId: line.partId, qty: qty(line.qty) })).filter((line) => line.partId);
   if (!lines.length) throw new OfficeError("Add at least one part");
   const settings = await readSpareRepeatSettings();
@@ -518,14 +538,19 @@ export async function requestSpareIssue(user: Principal, input: {
       truckId,
       plate,
       jobCardNo: (input.jobCardNo || "").trim() || null,
+      ownerName: ownerName || null,
+      contactName: contactName || null,
+      contactPhone: contactPhone || null,
+      outsideTruck,
       kind,
       payMode,
+      dueDate: kind !== "SALE" && payMode === "CREDIT" && (input.dueDate || "").trim() ? new Date(`${(input.dueDate || "").trim()}T12:00:00.000Z`) : undefined,
       duplicateHold,
       requestedById: user.id,
       lines: { create: lines.map((line) => ({ partId: line.partId, qty: line.qty })) },
     },
   });
-  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
+  await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
   const warning = blocked[0]
     ? spareDuplicateWarning({
         days,
@@ -799,6 +824,8 @@ export async function listSaleInvoices(user: Principal) {
     return {
       id: row.id,
       plate: row.plate,
+      ownerName: row.ownerName,
+      outsideTruck: row.outsideTruck,
       customer: row.customer.name,
       invoiceStatus: row.invoiceStatus,
       payMode: row.payMode,
@@ -842,7 +869,7 @@ export async function saleInvoiceDraft(user: Principal, id: string) {
   return { ...issue, repeatNote: notes.get(issue.id) || "" };
 }
 
-export async function chooseSalePayment(user: Principal, input: { issueId: string; payMode: string; mpesaCode?: string; creditTerm?: string; customDate?: string }) {
+export async function chooseSalePayment(user: Principal, input: { issueId: string; payMode: string; mpesaCode?: string; creditTerm?: string; customDate?: string; contactName?: string; contactPhone?: string }) {
   if (!canReceiveSpares(user)) throw new OfficeError("Only the clerk generates the invoice", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id: input.issueId }, include: { lines: true } });
   if (!issue || issue.deletedAt || issue.kind !== "SALE" || issue.status !== "APPROVED") throw new OfficeError("Approve the sale before the invoice");
@@ -863,6 +890,13 @@ export async function chooseSalePayment(user: Principal, input: { issueId: strin
     } catch (error) {
       throw new OfficeError(error instanceof Error ? error.message : "Choose a credit term");
     }
+    const contactName = (input.contactName || issue.contactName || "").trim();
+    const contactPhone = (input.contactPhone || issue.contactPhone || "").trim();
+    if (issue.outsideTruck) {
+      if (!contactName) throw new OfficeError("Enter the contact name for outside-truck credit");
+      if (!contactPhone) throw new OfficeError("Enter the contact phone for outside-truck credit");
+      if (!due) throw new OfficeError("Enter the credit due date");
+    }
     await prisma.spareIssue.update({
       where: { id: issue.id },
       data: {
@@ -871,10 +905,12 @@ export async function chooseSalePayment(user: Principal, input: { issueId: strin
         creditTerm: input.creditTerm || "",
         dueDate: new Date(`${due}T12:00:00.000Z`),
         creditRequestedById: user.id,
+        contactName: contactName || issue.contactName,
+        contactPhone: contactPhone || issue.contactPhone,
         mpesaCode: null,
       },
     });
-    await audit(user, "UPDATE", "SpareIssue", issue.id, `Credit requested for sale ${issue.plate}, due ${due}`);
+    await audit(user, "UPDATE", "SpareIssue", issue.id, `Credit requested for sale ${issue.plate}, due ${due}${issue.outsideTruck ? " · Outside truck, admin approval required" : ""}`);
     return { creditPending: true };
   }
   const invoiceNo = `AYG-${nairobiToday().replace(/-/g, "")}-${issue.id.slice(-4).toUpperCase()}`;
@@ -901,10 +937,11 @@ export async function decideSaleCredit(user: Principal, issueId: string, decisio
   if (!canApproveSpares(user)) throw new OfficeError("Only a Spares manager or admin can approve credit", 403);
   const issue = await prisma.spareIssue.findUnique({ where: { id: issueId }, include: { lines: true } });
   if (!issue || issue.deletedAt || issue.invoiceStatus !== "CREDIT_PENDING") throw new OfficeError("No credit is waiting");
+  if (issue.outsideTruck && !isAdmin(user) && !isSuperAdmin(user)) throw new OfficeError("Outside truck credit needs Admin approval", 403);
   if (issue.creditRequestedById === user.id) throw new OfficeError("The clerk who asked for credit cannot approve it");
   if (decision === "reject") {
     await prisma.spareIssue.update({ where: { id: issue.id }, data: { invoiceStatus: "AWAITING_PAYMENT", payMode: "UNSET", creditTerm: null, dueDate: null, creditRequestedById: null } });
-    await audit(user, "REJECT", "SpareIssue", issue.id, `Rejected credit for ${issue.plate}`);
+    await audit(user, "REJECT", "SpareIssue", issue.id, `Rejected credit for ${issue.plate}${issue.outsideTruck ? " · Outside truck" : ""}`);
     return;
   }
   let due = issue.dueDate ? issue.dueDate.toISOString().slice(0, 10) : "";
@@ -940,7 +977,7 @@ export async function decideSaleCredit(user: Principal, issueId: string, decisio
         invoicedById: user.id,
       },
     });
-    await writeAudit({ userId: user.id, action: "APPROVE", entity: "SpareIssue", entityId: issue.id, summary: `Approved credit for ${issue.plate}, due ${due}`, moneyRecord: true }, tx);
+    await writeAudit({ userId: user.id, action: "APPROVE", entity: "SpareIssue", entityId: issue.id, summary: `Approved credit for ${issue.plate}, due ${due}${issue.outsideTruck ? " · Outside truck" : ""}`, moneyRecord: true }, tx);
   });
 }
 
@@ -972,6 +1009,10 @@ export async function listPendingSaleCredit(user: Principal) {
     customer: row.customer.name,
     creditTerm: row.creditTerm,
     dueDate: row.dueDate,
+    ownerName: row.ownerName,
+    outsideTruck: row.outsideTruck,
+    contactName: row.contactName,
+    contactPhone: row.contactPhone,
     totalKes: issueTotal(row.lines),
     lines: row.lines.map((line) => `${line.part.code} x${line.qty}`).join(", "),
   }));
@@ -1200,6 +1241,10 @@ export async function listSpareApprovals(user: Principal) {
       id: issue.id,
       kind: issue.kind,
       plate: issue.plate,
+      ownerName: issue.ownerName,
+      outsideTruck: issue.outsideTruck,
+      contactName: issue.contactName,
+      contactPhone: issue.contactPhone,
       customer: issue.customer.name,
       jobCardNo: issue.jobCardNo,
       payMode: issue.payMode,
@@ -1286,12 +1331,16 @@ export async function spareLookups() {
   const store = await ensureSparesStore();
   const [customers, trucks, parts] = await Promise.all([
     prisma.spareCustomer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
-    prisma.truck.findMany({ select: { id: true, registration: true }, orderBy: { registration: "asc" }, take: 300 }),
+    prisma.truck.findMany({ select: { id: true, registration: true, ownerName: true, truckCompany: true, transporterName: true }, orderBy: { registration: "asc" }, take: 300 }),
     prisma.sparePart.findMany({ where: { active: true, deletedAt: null }, include: { stock: { where: { storeId: store.id } } }, orderBy: { code: "asc" } }),
   ]);
   return {
     customers,
-    trucks,
+    trucks: trucks.map((truck) => ({
+      id: truck.id,
+      registration: truck.registration,
+      ownerName: truck.ownerName || truck.truckCompany || truck.transporterName || "",
+    })),
     categories: await (await import("@/server/spares-catalog")).listSpareCatalog(),
     parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes), unit: part.unit })),
   };

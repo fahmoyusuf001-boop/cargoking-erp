@@ -1988,6 +1988,10 @@ model SpareIssue {
   truckId          String?
   plate            String
   jobCardNo        String?
+  ownerName        String?
+  contactName      String?
+  contactPhone     String?
+  outsideTruck     Boolean   @default(false)
   kind             String
   status           String    @default("PENDING")
   payMode          String

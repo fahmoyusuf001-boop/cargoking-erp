@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { canReceiveSpares, canRequestSpareDelete } from "@/lib/permissions";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
-import { SPARE_CREDIT_TERMS } from "@/lib/spares";
+import { SPARE_CREDIT_TERMS, SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { saleInvoiceDraft } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
@@ -27,6 +27,9 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
       <SparesFlash ok={query.ok} error={query.error} />
       <section className="section">
         <h2>{sale.customer.name} · {sale.plate}</h2>
+        <p>{spareTruckOwnerLine(sale.plate, sale.ownerName)}</p>
+        {sale.outsideTruck ? <p className="flash bad">{SPARE_OUTSIDE_TRUCK}</p> : null}
+        {sale.contactName || sale.contactPhone ? <p>Contact {sale.contactName || "—"} · {sale.contactPhone || "—"}</p> : null}
         <p>Job {sale.jobCardNo || "—"} · KES {total.toLocaleString("en-KE")}</p>
         {sale.repeatNote ? <p className="spares-repeat-warn">{sale.repeatNote}</p> : null}
         <ul>
@@ -38,13 +41,23 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
           <input type="hidden" name="action" value="sale-pay" />
           <input type="hidden" name="back" value={`/spares/sales/${sale.id}`} />
           <input type="hidden" name="issueId" value={sale.id} />
-          <p>Choose how this sale will be paid before the invoice is generated.</p>
-          <label className="spares-pay"><input type="radio" name="payMode" value="CASH" required /> CASH</label>
+          <p>Choose how this sale will be paid before the invoice is generated.{sale.outsideTruck ? " Outside trucks default to CASH or MPESA. CREDIT needs Admin approval." : ""}</p>
+          <label className="spares-pay"><input type="radio" name="payMode" value="CASH" required defaultChecked={sale.outsideTruck} /> CASH</label>
           <label className="spares-pay"><input type="radio" name="payMode" value="MPESA" /> MPESA</label>
           <label className="field">M-PESA transaction code
             <input name="mpesaCode" placeholder="Optional" />
           </label>
           <label className="spares-pay"><input type="radio" name="payMode" value="CREDIT" /> CREDIT</label>
+          {sale.outsideTruck ? (
+            <>
+              <label className="field">Contact name
+                <input name="contactName" defaultValue={sale.contactName || ""} />
+              </label>
+              <label className="field">Contact phone
+                <input name="contactPhone" defaultValue={sale.contactPhone || ""} />
+              </label>
+            </>
+          ) : null}
           <label className="field">Credit term
             <select name="creditTerm" defaultValue="1W">
               {SPARE_CREDIT_TERMS.map((term) => <option key={term.key} value={term.key}>{term.label}</option>)}
@@ -56,7 +69,7 @@ export default async function SpareSaleInvoicePage({ params, searchParams }: { p
           <button className="btn spares-big" type="submit">Generate invoice</button>
         </form>
       ) : null}
-      {sale.invoiceStatus === "CREDIT_PENDING" ? <p className="flash bad">Credit is waiting for a Spares manager or admin. The clerk cannot approve it.</p> : null}
+      {sale.invoiceStatus === "CREDIT_PENDING" ? <p className="flash bad">{sale.outsideTruck ? "Credit is waiting for Admin approval. The clerk cannot approve it." : "Credit is waiting for a Spares manager or admin. The clerk cannot approve it."}</p> : null}
       {sale.invoiceStatus === "INVOICED" ? (
         <div className="row">
           <SparePrintButton href={pdf} />

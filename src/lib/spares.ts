@@ -249,6 +249,23 @@ export function spareNotYetStocked(receivedQty: number): boolean {
   return Math.max(0, Math.round(Number(receivedQty) || 0)) <= 0;
 }
 
+export const SPARE_INSIDE_OWNERS = ["CARGOKING EXPRESS LTD", "YUSUF ABDULLAHI NEXUS"] as const;
+export const SPARE_OUTSIDE_TRUCK = "Outside truck";
+
+export function spareOwnerKey(name: string | null | undefined): string {
+  return (name || "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function spareIsOutsideTruck(input: { typedPlate?: boolean; ownerName?: string | null }): boolean {
+  if (input.typedPlate) return true;
+  const key = spareOwnerKey(input.ownerName);
+  return !SPARE_INSIDE_OWNERS.includes(key as typeof SPARE_INSIDE_OWNERS[number]);
+}
+
+export function spareTruckOwnerLine(plate: string, ownerName?: string | null): string {
+  return `Truck: ${plate} · Owner: ${(ownerName || "").trim() || "—"}`;
+}
+
 export type SpareReceiptCostLot = { qty: number; unitCostKes: number; receivedAt: Date | string };
 
 /** Highest unit cost among receipts that still make up stock on hand; otherwise latest receipt cost. */
