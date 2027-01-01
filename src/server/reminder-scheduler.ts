@@ -8,6 +8,7 @@ import { ensureTelexReminders } from "@/server/telex-reminder";
 import { runMonthlyReports } from "@/server/monthly-reports";
 import { runEmptyReturnJobs } from "@/server/transport-store";
 import { ensureFuelCompanies } from "@/server/fuel-store";
+import { runOwnFleetJobs } from "@/server/own-fleet-loads";
 
 const globalState = globalThis as { __ckReminderTimer?: boolean };
 
@@ -81,6 +82,9 @@ export function startReminderScheduler() {
     });
     runMonthlyReports().catch((error) => {
       console.warn("Monthly report failed.", error instanceof Error ? error.message : error);
+    });
+    runOwnFleetJobs().catch((error) => {
+      console.warn("Own-fleet load mail failed.", error instanceof Error ? error.message : error);
     });
   }, 5 * 60 * 1000);
   boot.unref?.();

@@ -225,6 +225,27 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .tab.on .count { background: rgba(255, 255, 255, 0.2); color: white; }
 .btn:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.tiny { padding: 4px 8px; font-size: 12px; }
+.own-fleet-panel { overflow: visible; padding-bottom: 72px; }
+.own-fleet-cards { display: none; }
+.own-fleet-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: white; }
+.own-fleet-card.ready { box-shadow: inset 4px 0 0 var(--green); }
+.own-fleet-card.pending-do { box-shadow: inset 4px 0 0 #d0891f; }
+.own-fleet-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.own-fleet-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; }
+.own-fleet-card dt { color: var(--muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.own-fleet-card dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.own-fleet-reserved { color: var(--navy); font-weight: 650; }
+.own-fleet-card .btn { width: 100%; justify-content: center; min-height: 44px; }
+.own-fleet-table table { min-width: 980px; }
+.own-fleet-any { color: var(--muted); font-weight: 650; }
+@media (max-width: 768px) {
+  .own-fleet-cards { display: flex; flex-direction: column; gap: 10px; }
+  .own-fleet-table { display: none; }
+  .own-fleet-panel { overflow: visible; }
+  .own-fleet-card dl { grid-template-columns: 1fr; }
+  .admin-users-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .admin-users-table .btn.tiny { white-space: normal; min-width: 9.5rem; min-height: 44px; }
+}
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .field-error { color: var(--red); font-size: 13px; font-weight: 650; }
 label.field input, label.field select, label.field textarea, .input { border: 1px solid var(--line); background: white; border-radius: 8px; padding: 8px 10px; }

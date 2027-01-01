@@ -38,6 +38,8 @@ Open http://localhost:3000. Password for every demo login: `Demo#2026`
 
 `npm test` covers the duty and ready-gate maths from the first build, and the new rules: 3×40FT lines, duplicate BLs, priority awaiting discharge, loose port/CFS, extra transport outside Nairobi, and USD × 135.
 
+Own-fleet allocation: an admin opens Users, ticks Own-fleet allocator on the fleet manager, and can change the destination weight rules there. Athi River defaults to any weight. Nairobi defaults to under 25,000 kg. The dashboard panel **Light loads for CK trucks** lists matching containers, including Entry registered — D.O. pending. Flagged users get one email when entry is registered and the D.O. is still missing, one email when the container is ready to load, and an 8:00 AM Africa/Nairobi digest.
+
 ## How a file moves
 
 1. Updates records date received, consignee, BL, cargo, ETA and CLIENT. The file cannot be saved without a client.
@@ -79,7 +81,7 @@ Required environment:
 | `SMTP_PASS` | SMTP password. |
 | `MAIL_FROM` | Optional. Defaults to `Cargoking ERP <noreply@cargokingexp.co.ke>`. |
 | `APP_URL` | Optional. Used in reset links. Defaults to `https://erp.cargokingexp.co.ke`. |
-| `CRON_SECRET` | Optional. The web service already runs the reminder sweep every hour. Set this only if you also want a manual `GET` or `POST /api/cron/reminders` with header `Authorization: Bearer <CRON_SECRET>`. If it is unset, that endpoint is disabled. Do not commit the secret. |
+| `CRON_SECRET` | Optional. The web service already runs the reminder sweep every hour, and the own-fleet load mail every 5 minutes. Set this if you also want a manual `GET` or `POST /api/cron/reminders` or `/api/cron/own-fleet` with header `Authorization: Bearer <CRON_SECRET>`. If it is unset, those endpoints are disabled. Do not commit the secret. On Render, add a cron job that `POST`s `/api/cron/own-fleet` every 15 minutes so ready-to-load and entry-registered mail still go out if the web service has spun down, and so the 8:00 AM Africa/Nairobi digest is sent. |
 | `OWNER_ALERT_EMAILS` | Optional. Comma-separated copies on every reminder. Defaults to `fahmoyusuf001@gmail.com,Yusuf.Hajj@cargokingexp.co.ke`. |
 | `OPENAI_API_KEY` / `XAI_API_KEY` / `ANTHROPIC_API_KEY` | Optional. Enables the Customs Desk packing-list instruction planner and the dashboard AI Assistant. Default chat model is `XAI_MODEL=grok-4.3` when `XAI_API_KEY` is set. The ERP duty engine still calculates every tax. If none is set, staff can still tick lines, use the built-in planner, and the assistant replies with a no-key notice plus live role-scoped facts. |
 | `AI_CHAT_DAILY_LIMIT` | Optional. Per-user AI Assistant messages per Nairobi day. Defaults to 30. Admins can override it on the Users page. The count resets at midnight Africa/Nairobi. |

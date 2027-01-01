@@ -21,7 +21,7 @@ describe("signed-out home", () => {
     vi.mocked(redirect).mockImplementation(((url: string) => {
       throw new Error(`redirect:${url}`);
     }) as never);
-    await expect(DashboardPage()).rejects.toThrow("redirect:/login");
+    await expect(DashboardPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirect:/login");
     expect(dashboardFor).not.toHaveBeenCalled();
   });
 });
