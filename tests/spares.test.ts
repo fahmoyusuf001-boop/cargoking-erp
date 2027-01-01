@@ -300,7 +300,7 @@ describe("AYG AUTO SPARES rules", () => {
     const { spareJobListTab, spareJobOpenFor, spareJobWaitingForAli } = await import("../src/lib/spares-jobs");
     expect(spareJobListTab("ali")).toBe("ali");
     expect(spareJobListTab("nope")).toBe("mine");
-    expect(spareJobOpenFor(new Date("2027-01-01T08:00:00.000Z"), new Date("2027-01-01T08:25:00.000Z"))).toBe("Open 25 min");
+    expect(spareJobOpenFor(new Date("2027-01-01T08:00:00.000Z"), new Date("2027-01-01T08:25:00.000Z"))).toBe("25 min");
     expect(spareJobWaitingForAli({ status: "OPEN", step: 6 })).toBe(true);
     expect(spareJobWaitingForAli({ status: "OPEN", step: 7, driverCollected: true })).toBe(true);
     expect(spareJobWaitingForAli({ status: "OPEN", step: 4 })).toBe(false);

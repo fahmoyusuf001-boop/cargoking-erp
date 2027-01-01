@@ -136,10 +136,10 @@ export function spareJobListTab(value: string | null | undefined): SpareJobListT
 
 export function spareJobOpenFor(openedAt: Date | string, now = new Date()): string {
   const mins = Math.max(0, Math.round((now.getTime() - new Date(openedAt).getTime()) / 60000));
-  if (mins < 60) return `Open ${mins} min`;
+  if (mins < 60) return `${mins} min`;
   const hours = Math.max(1, Math.round(mins / 60));
-  if (hours < 48) return `Open ${hours} h`;
-  return `Open ${Math.round(hours / 24)} days`;
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} days`;
 }
 
 export function spareJobWaitingForAli(input: {

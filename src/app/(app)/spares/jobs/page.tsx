@@ -30,7 +30,7 @@ export default async function SpareJobsPage({ searchParams }: { searchParams: Pr
           <b>{card.plate}</b>
           <span>{card.status === "CLOSED" ? "Closed" : SPARE_JOB_STEPS.find((row) => row.step === card.step)?.title}</span>
           <span>Opened by {card.openedByName}</span>
-          <span>{card.openFor}{card.status === "CLOSED" ? ` · ${card.number}` : ""}{card.overdue ? " · Open more than 3 days" : ""}</span>
+          <span>Open {card.openFor}{card.status === "CLOSED" ? ` · ${card.number}` : ""}{card.overdue ? " · Open more than 3 days" : ""}</span>
         </a>
       ))}
     </>
