@@ -3,6 +3,10 @@ import {
   hideSpareCost,
   nextSpareCode,
   normalizeSparePlate,
+  spareHasApprovedPrice,
+  spareMarginPercent,
+  spareNeedsSellingPrice,
+  sparePriceFromMargin,
   spareDuplicateWarning,
   spareIssueIsDuplicate,
   sparePreviousIssue,
@@ -158,6 +162,18 @@ describe("AYG AUTO SPARES rules", () => {
     expect(isSparesOnlyUser(clerk)).toBe(true);
     expect(officeLinks(clerk).map((link) => link.label)).toEqual(["AYG AUTO SPARES"]);
     expect(hideSpareCost({ code: "FLT-0012", costKes: 850, marginKes: 550 }, false)).toEqual({ code: "FLT-0012" });
+  });
+
+  it("fills a whole selling price from margin and flags received parts with no price", () => {
+    expect(spareHasApprovedPrice(0)).toBe(false);
+    expect(spareHasApprovedPrice(1400)).toBe(true);
+    expect(sparePriceFromMargin(1800, 40)).toBe(2520);
+    expect(sparePriceFromMargin(850, 64.7)).toBe(1400);
+    expect(spareMarginPercent(2520, 1800)).toBe(40);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 0, pendingSellPriceKes: null })).toBe(true);
+    expect(spareNeedsSellingPrice({ receivedQty: 0, sellPriceKes: 0, pendingSellPriceKes: null })).toBe(false);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 0, pendingSellPriceKes: 2500 })).toBe(false);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 2500, pendingSellPriceKes: null })).toBe(false);
   });
 
   it("prints the store name on a customer statement", async () => {

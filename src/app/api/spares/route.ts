@@ -10,7 +10,9 @@ import {
   decideSpareCount,
   decideSpareIssue,
   decideSparePrice,
+  decideSparePrices,
   proposeSparePrice,
+  proposeSparePrices,
   receiveSpareOrder,
   recordSparePayment,
   requestSpareIssue,
@@ -94,13 +96,18 @@ export async function POST(req: Request) {
         ? { bytes: Buffer.from(await photo.arrayBuffer()), mime: photo.type || "image/jpeg", name: photo.name || "invoice" }
         : null;
       const lineIds = form.getAll("lineId").map((value) => String(value));
-      await receiveSpareOrder(user, {
+      const received = await receiveSpareOrder(user, {
         orderId: String(form.get("orderId") || ""),
         invoiceNumber: String(form.get("invoiceNumber") || ""),
         photo: file,
         lines: lineIds.map((lineId) => ({ lineId, qty: String(form.get(`qty_${lineId}`) || "0") })),
       });
-      return respond(req, 200, "Stock received", dest);
+      const needPrice = received.needPriceCount;
+      const receiveBack = needPrice > 0 ? `${dest}${dest.includes("?") ? "&" : "?"}needPrice=${needPrice}` : dest;
+      const receiveMessage = needPrice > 0
+        ? `Stock received. ${needPrice} part${needPrice === 1 ? "" : "s"} need a selling price`
+        : "Stock received";
+      return respond(req, 200, receiveMessage, receiveBack);
     }
     if (action === "customer") {
       await addSpareCustomer(user, String(form.get("name") || ""), String(form.get("phone") || ""));
@@ -141,9 +148,22 @@ export async function POST(req: Request) {
       await proposeSparePrice(user, String(form.get("partId") || ""), String(form.get("sellPriceKes") || ""));
       return respond(req, 200, "Price sent for admin approval", dest);
     }
+    if (action === "price-all") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      const saved = await proposeSparePrices(user, partIds.map((partId) => ({
+        partId,
+        sellPriceKes: String(form.get(`sellPriceKes_${partId}`) || ""),
+      })));
+      return respond(req, 200, `${saved} price${saved === 1 ? "" : "s"} sent for admin approval`, dest);
+    }
     if (action === "decide-price") {
       await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
       return respond(req, 200, "Price decided", dest);
+    }
+    if (action === "decide-prices") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      const decided = await decideSparePrices(user, partIds, "approve");
+      return respond(req, 200, `${decided} price${decided === 1 ? "" : "s"} approved`, dest);
     }
     if (action === "pay") {
       await recordSparePayment(user, {

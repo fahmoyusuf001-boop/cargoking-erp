@@ -53,11 +53,15 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
             <option value="MPESA">M-PESA</option>
           </select>
         </label>
-        <SparePartSearch pickPart />
+        <SparePartSearch pickPart requirePrice />
         <label className="field">Part
           <select name="partId" required>
             <option value="">Choose part</option>
-            {lookups.parts.map((part) => <option key={part.id} value={part.id}>{part.name} · {part.code} · {part.qty} {part.unit}</option>)}
+            {lookups.parts.map((part) => (
+              <option key={part.id} value={part.id} disabled={!part.hasApprovedPrice}>
+                {part.name} · {part.code} · {part.qty} {part.unit}{part.hasApprovedPrice ? "" : " · No price yet"}
+              </option>
+            ))}
           </select>
         </label>
         <label className="field">Quantity

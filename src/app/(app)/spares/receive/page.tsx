@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares, canRequestSpareDelete, canSeeSpareCost } from "@/lib/permissions";
+import { canProposeSparePrice, canReceiveSpares, canRequestSpareDelete, canSeeSpareCost } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listOpenSpareOrders } from "@/server/spares";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
@@ -7,11 +7,12 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SparePartSearch } from "@/components/spare-part-search";
 
-export default async function SparesReceivePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function SparesReceivePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; needPrice?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (!canReceiveSpares(user)) redirect("/spares");
   const query = await searchParams;
+  const needPrice = Math.max(0, Math.round(Number(query.needPrice) || 0));
   const orders = await listOpenSpareOrders(user);
   const seeCost = canSeeSpareCost(user);
   const canDelete = canRequestSpareDelete(user);
@@ -19,7 +20,13 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
   return (
     <>
       <SparesNav user={user} title="Receive against PO" />
-      <SparesFlash ok={query.ok} error={query.error} />
+      {query.ok && needPrice > 0 ? (
+        <p className="flash good">
+          Stock received. {needPrice} part{needPrice === 1 ? "" : "s"} need a selling price
+          {canProposeSparePrice(user) ? <> · <a href="/spares/prices#needs-selling-price">Needs selling price</a></> : null}
+        </p>
+      ) : <SparesFlash ok={query.ok} error={query.error} />}
+      {query.ok && needPrice > 0 && query.error ? <SparesFlash error={query.error} /> : null}
       {orders.length === 0 ? <p className="muted">No open purchase orders.</p> : <SparePartSearch filterReceive />}
       {orders.map((order) => (
         <form key={order.id} className="section spares-form" action="/api/spares" method="post" encType="multipart/form-data">

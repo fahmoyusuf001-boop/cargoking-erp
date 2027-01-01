@@ -170,6 +170,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
       </section>
       <section className="section">
         <h2>Waiting accounts</h2>
+        <div className="spare-desktop-table">
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Requested role</th><th></th></tr></thead>
           <tbody>
@@ -188,12 +189,12 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                       <input type="hidden" name="action" value="approve" />
                       <input type="hidden" name="returnTo" value="/admin/approvals" />
                       <input type="hidden" name="userId" value={person.id} />
-                      <div>
+                      <div className="waiting-role-list">
                         {roleChoices.map((role) => (
                           <label key={role.key}><input type="checkbox" name={`role_${role.key}`} value="yes" defaultChecked={person.roles.includes(role.key)} /> {role.name}</label>
                         ))}
                       </div>
-                      <div>
+                      <div className="waiting-role-list">
                         <p>Updates clients</p>
                         {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
                           <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={requested(person.requestedClients).includes(client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
@@ -220,6 +221,47 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
             ))}
           </tbody>
         </table>
+        </div>
+        <div className="spare-mobile-cards">
+          {waiting.map((person) => (
+            <article key={person.id} className="spare-mobile-card">
+              <p><b>{person.name}</b></p>
+              <p>{person.email}</p>
+              <p>{displayRoles(person.roles) || "Waiting"}{isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}</p>
+              {isOwnerEmail(person.email) || !superAdmin ? <span className="muted">Read only</span> : (
+                <>
+                  <form action="/api/admin/users" method="post">
+                    <input type="hidden" name="action" value="approve" />
+                    <input type="hidden" name="returnTo" value="/admin/approvals" />
+                    <input type="hidden" name="userId" value={person.id} />
+                    <div className="waiting-role-list">
+                      {roleChoices.map((role) => (
+                        <label key={role.key}><input type="checkbox" name={`role_${role.key}`} value="yes" defaultChecked={person.roles.includes(role.key)} /> {role.name}</label>
+                      ))}
+                    </div>
+                    <div className="waiting-role-list">
+                      <p>Updates clients</p>
+                      {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                        <label key={`u-${client}`}><input type="checkbox" name={`updates_${client}`} value="yes" defaultChecked={requested(person.requestedClients).includes(client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                      ))}
+                      <p>Delivery Order clients</p>
+                      {[...STATEMENT_CLIENTS, ALL_CLIENTS].map((client) => (
+                        <label key={`d-${client}`}><input type="checkbox" name={`delivery_${client}`} value="yes" defaultChecked={requested(person.requestedClients).includes(client)} /> {client === ALL_CLIENTS ? "All clients" : client}</label>
+                      ))}
+                    </div>
+                    <button className="btn" type="submit">Approve</button>
+                  </form>
+                  <ConfirmForm action="/api/admin/users" subject={person.email}>
+                    <input type="hidden" name="action" value="reject" />
+                    <input type="hidden" name="returnTo" value="/admin/approvals" />
+                    <input type="hidden" name="userId" value={person.id} />
+                    <button className="btn secondary" type="submit">Reject</button>
+                  </ConfirmForm>
+                </>
+              )}
+            </article>
+          ))}
+        </div>
         {waiting.length === 0 ? <p className="muted">No accounts are waiting.</p> : null}
       </section>
     </>

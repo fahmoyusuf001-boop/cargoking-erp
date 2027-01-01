@@ -182,6 +182,34 @@ export function spareMarginKes(sellPriceKes: number, costKes: number): number {
   return sellPriceKes - costKes;
 }
 
+/** An approved selling price is a whole KES amount above zero. */
+export function spareHasApprovedPrice(sellPriceKes: number | null | undefined): boolean {
+  return Number(sellPriceKes) > 0;
+}
+
+/** Received stock with no approved price and no pending proposal still needs a selling price. */
+export function spareNeedsSellingPrice(input: {
+  receivedQty: number;
+  sellPriceKes: number;
+  pendingSellPriceKes?: number | null;
+}): boolean {
+  return input.receivedQty > 0 && !spareHasApprovedPrice(input.sellPriceKes) && input.pendingSellPriceKes == null;
+}
+
+/** Selling price from latest cost and markup percent, rounded to whole KES. */
+export function sparePriceFromMargin(costKes: number, marginPercent: number): number {
+  if (!Number.isFinite(costKes) || !Number.isFinite(marginPercent) || costKes < 0) return 0;
+  return Math.round(costKes * (1 + marginPercent / 100));
+}
+
+/** Markup percent from selling price and latest cost. */
+export function spareMarginPercent(sellPriceKes: number, costKes: number): number {
+  if (!Number.isFinite(sellPriceKes) || !Number.isFinite(costKes) || costKes <= 0) return 0;
+  return Math.round(((sellPriceKes - costKes) / costKes) * 100);
+}
+
+export const SPARE_NO_PRICE_YET = "No price yet";
+
 export function hideSpareCost<T extends { costKes?: number; unitCostKes?: number; marginKes?: number }>(row: T, seeCost: boolean): T {
   if (seeCost) return row;
   const copy = { ...row };

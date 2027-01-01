@@ -135,6 +135,7 @@ async function loadSearchParts(): Promise<SpareSearchPart[]> {
       makeModel: part.makeModel,
       qty: part.stock[0]?.qty ?? 0,
       sellPriceKes: part.sellPriceKes,
+      hasApprovedPrice: part.sellPriceKes > 0,
       unit: part.unit,
       costKes: part.costKes,
     } as SpareSearchPart & { sellPriceKes: number; unit: string; costKes: number };
@@ -169,6 +170,7 @@ export async function searchSpareParts(user: Principal, query: string) {
       qty: other.qty,
       unit: other.unit,
       sellPriceKes: other.sellPriceKes,
+      hasApprovedPrice: other.sellPriceKes > 0,
       shelfLocation: other.shelfLocation,
       fits: other.fits,
     }));
@@ -181,6 +183,7 @@ export async function searchSpareParts(user: Principal, query: string) {
       qty: part.qty,
       unit: part.unit,
       sellPriceKes: part.sellPriceKes,
+      hasApprovedPrice: part.sellPriceKes > 0,
       shelfLocation: part.shelfLocation,
       fits: part.fits,
       inStock: part.qty > 0,

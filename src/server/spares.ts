@@ -28,7 +28,12 @@ import {
   sparePreviousIssue,
   spareRepeatLevel,
   spareSoftRepeatWarning,
+  spareHasApprovedPrice,
+  spareMarginKes,
+  spareMarginPercent,
+  spareNeedsSellingPrice,
   spareWarningDays,
+  SPARE_NO_PRICE_YET,
   SPARES_SETTINGS_KEY,
   SPARES_STORE_LOCATION,
   SPARES_STORE_NAME,
@@ -179,6 +184,7 @@ export async function sparesHome(user: Principal, query = "") {
   const pendingIssues = canApproveSpares(user) ? await prisma.spareIssue.count({ where: { status: "PENDING", deletedAt: null } }) : 0;
   const pendingCounts = canApproveSpares(user) ? await prisma.spareStockCount.count({ where: { status: "PENDING", deletedAt: null } }) : 0;
   const pendingPrices = canApproveSparePrice(user) ? await prisma.sparePart.count({ where: { pendingSellPriceKes: { not: null }, deletedAt: null } }) : 0;
+  const needPriceCount = canProposeSparePrice(user) ? await countSparePartsNeedingPrice() : 0;
   return {
     store,
     seeCost,
@@ -186,6 +192,7 @@ export async function sparesHome(user: Principal, query = "") {
     pendingIssues,
     pendingCounts,
     pendingPrices,
+    needPriceCount,
     lowStock: visible.filter((part) => (part.stock[0]?.qty ?? 0) <= part.reorderLevel).length,
     search: searched,
     parts: visible.map((part) => ({
@@ -199,6 +206,7 @@ export async function sparesHome(user: Principal, query = "") {
       reorderLevel: part.reorderLevel,
       qty: part.stock[0]?.qty ?? 0,
       sellPriceKes: part.sellPriceKes,
+      hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes),
       similar: searched.results.find((row) => row.id === part.id)?.similar || [],
       ...(seeCost ? { costKes: part.costKes } : {}),
       ...(seeProfit ? { marginKes: part.sellPriceKes - part.costKes } : {}),
@@ -346,6 +354,16 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
     await tx.sparePurchaseOrder.update({ where: { id: order.id }, data: { status: done ? "RECEIVED" : any ? "PARTIAL" : "ORDERED" } });
     await writeAudit({ userId: user.id, action: "RECEIVE", entity: "SpareReceipt", entityId: receipt.id, summary: `Received invoice ${invoiceNumber} from ${order.supplier.name}`, moneyRecord: true }, tx);
   });
+  const receivedParts = await prisma.sparePart.findMany({
+    where: { id: { in: [...new Set(receiptLines.map((line) => line.partId))] }, deletedAt: null },
+    select: { id: true, sellPriceKes: true, pendingSellPriceKes: true },
+  });
+  const needPriceCount = receivedParts.filter((part) => spareNeedsSellingPrice({
+    receivedQty: 1,
+    sellPriceKes: part.sellPriceKes,
+    pendingSellPriceKes: part.pendingSellPriceKes,
+  })).length;
+  return { needPriceCount };
 }
 
 export async function requestSpareIssue(user: Principal, input: {
@@ -376,7 +394,11 @@ export async function requestSpareIssue(user: Principal, input: {
   const settings = await readSpareRepeatSettings();
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
-  const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true } });
+  const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, sellPriceKes: true, deletedAt: true } });
+  if (kind !== "RETURN") {
+    const unpriced = parts.find((part) => part.deletedAt || !spareHasApprovedPrice(part.sellPriceKes));
+    if (unpriced) throw new OfficeError(`${unpriced.code} has ${SPARE_NO_PRICE_YET}. Set a selling price before Issue or Sale.`);
+  }
   const previous = kind === "RETURN" ? [] : lines.flatMap((line) => {
     const code = parts.find((part) => part.id === line.partId)?.code || "";
     const match = sparePreviousIssue(history, plate, line.partId, new Date(), settings.warningDays, code);
@@ -511,11 +533,23 @@ export async function decideSpareCount(user: Principal, countId: string, decisio
 export async function proposeSparePrice(user: Principal, partId: string, sellPriceKes: string) {
   if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager can propose a price", 403);
   const price = money(sellPriceKes);
-  if (price < 0) throw new OfficeError("Price cannot be negative");
+  if (price <= 0) throw new OfficeError("Enter a selling price greater than zero");
   const part = await prisma.sparePart.findUnique({ where: { id: partId } });
   if (!part || part.deletedAt) throw new OfficeError("Part not found", 404);
   await prisma.sparePart.update({ where: { id: part.id }, data: { pendingSellPriceKes: price, pendingPriceById: user.id, pendingPriceAt: new Date() } });
   await audit(user, "UPDATE", "SparePart", part.id, `Proposed price ${price} for ${part.code}`, { sellPriceKes: part.sellPriceKes }, { pendingSellPriceKes: price });
+}
+
+export async function proposeSparePrices(user: Principal, rows: { partId: string; sellPriceKes: string }[]) {
+  if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager can propose a price", 403);
+  const filled = rows.filter((row) => row.partId && String(row.sellPriceKes || "").trim());
+  if (!filled.length) throw new OfficeError("Enter a selling price on at least one part");
+  let saved = 0;
+  for (const row of filled) {
+    await proposeSparePrice(user, row.partId, row.sellPriceKes);
+    saved += 1;
+  }
+  return saved;
 }
 
 export async function decideSparePrice(user: Principal, partId: string, decision: "approve" | "reject") {
@@ -532,6 +566,14 @@ export async function decideSparePrice(user: Principal, partId: string, decision
     data: { sellPriceKes: part.pendingSellPriceKes, pendingSellPriceKes: null, pendingPriceById: null, pendingPriceAt: null },
   });
   await audit(user, "APPROVE", "SparePart", part.id, `Approved price ${part.pendingSellPriceKes} for ${part.code}`, { sellPriceKes: part.sellPriceKes }, { sellPriceKes: part.pendingSellPriceKes });
+}
+
+export async function decideSparePrices(user: Principal, partIds: string[], decision: "approve" | "reject") {
+  if (!canApproveSparePrice(user)) throw new OfficeError("Only an admin can approve a price", 403);
+  const ids = [...new Set(partIds.map((id) => id.trim()).filter(Boolean))];
+  if (!ids.length) throw new OfficeError("Select at least one pending price");
+  for (const partId of ids) await decideSparePrice(user, partId, decision);
+  return ids.length;
 }
 
 function issueTotal(lines: { qty: number; unitPriceKes: number }[]): number {
@@ -983,19 +1025,71 @@ export async function listSpareApprovals(user: Principal) {
   };
 }
 
+async function spareReceiptStats() {
+  const lines = await prisma.spareReceiptLine.findMany({
+    where: { receipt: { deletedAt: null } },
+    select: { partId: true, qty: true, unitCostKes: true, receipt: { select: { receivedAt: true } } },
+    orderBy: { receipt: { receivedAt: "desc" } },
+  });
+  const receivedQty = new Map<string, number>();
+  const latestCost = new Map<string, number>();
+  for (const line of lines) {
+    receivedQty.set(line.partId, (receivedQty.get(line.partId) || 0) + line.qty);
+    if (!latestCost.has(line.partId)) latestCost.set(line.partId, line.unitCostKes);
+  }
+  return { receivedQty, latestCost };
+}
+
+export async function countSparePartsNeedingPrice(): Promise<number> {
+  const { receivedQty } = await spareReceiptStats();
+  const parts = await prisma.sparePart.findMany({
+    where: { active: true, deletedAt: null },
+    select: { id: true, sellPriceKes: true, pendingSellPriceKes: true },
+  });
+  return parts.filter((part) => spareNeedsSellingPrice({
+    receivedQty: receivedQty.get(part.id) || 0,
+    sellPriceKes: part.sellPriceKes,
+    pendingSellPriceKes: part.pendingSellPriceKes,
+  })).length;
+}
+
 export async function listSparePrices(user: Principal) {
   if (!canProposeSparePrice(user) && !canApproveSparePrice(user)) throw new OfficeError("Price changes are for the Spares manager and admin", 403);
   const seeCost = canSeeSpareCost(user);
-  const parts = await prisma.sparePart.findMany({ where: { active: true, deletedAt: null }, orderBy: { code: "asc" } });
-  return parts.map((part) => ({
-    id: part.id,
-    code: part.code,
-    name: part.name,
-    sellPriceKes: part.sellPriceKes,
-    pendingSellPriceKes: part.pendingSellPriceKes,
-    ...(seeCost ? { costKes: part.costKes } : {}),
-    ...(canSeeSpareProfit(user) ? { marginKes: part.sellPriceKes - part.costKes } : {}),
-  }));
+  const seeProfit = canSeeSpareProfit(user);
+  const store = await ensureSparesStore();
+  const { receivedQty, latestCost } = await spareReceiptStats();
+  const parts = await prisma.sparePart.findMany({
+    where: { active: true, deletedAt: null },
+    include: { stock: { where: { storeId: store.id } } },
+    orderBy: { name: "asc" },
+  });
+  return parts.map((part) => {
+    const latestReceiptCostKes = latestCost.get(part.id) ?? part.costKes;
+    const qtyOnHand = part.stock[0]?.qty ?? 0;
+    const received = receivedQty.get(part.id) || 0;
+    return {
+      id: part.id,
+      code: part.code,
+      name: part.name,
+      unit: part.unit,
+      qty: qtyOnHand,
+      receivedQty: received,
+      sellPriceKes: part.sellPriceKes,
+      pendingSellPriceKes: part.pendingSellPriceKes,
+      needsSellingPrice: spareNeedsSellingPrice({
+        receivedQty: received,
+        sellPriceKes: part.sellPriceKes,
+        pendingSellPriceKes: part.pendingSellPriceKes,
+      }),
+      ...(seeCost ? { costKes: part.costKes, latestReceiptCostKes } : {}),
+      ...(seeProfit ? {
+        marginKes: spareMarginKes(part.sellPriceKes, part.costKes),
+        pendingMarginKes: part.pendingSellPriceKes != null ? spareMarginKes(part.pendingSellPriceKes, latestReceiptCostKes) : null,
+        pendingMarginPercent: part.pendingSellPriceKes != null ? spareMarginPercent(part.pendingSellPriceKes, latestReceiptCostKes) : null,
+      } : {}),
+    };
+  });
 }
 
 export async function spareLookups() {
@@ -1009,7 +1103,7 @@ export async function spareLookups() {
     customers,
     trucks,
     categories: await (await import("@/server/spares-catalog")).listSpareCatalog(),
-    parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, unit: part.unit })),
+    parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes), unit: part.unit })),
   };
 }
 
