@@ -976,6 +976,7 @@ export function roleLabel(key: string): string {
   if (key === "CLIENT") return "Client";
   if (key === "PUMP_ATTENDANT") return "Pump Attendant";
   if (key === "SPARES_CLERK") return "Spares Clerk";
+  if (key === "JOB_CARD_CLERK") return "Job card clerk";
   return SIGNUP_ROLES.find((item) => item.key === key)?.label ?? key;
 }
 

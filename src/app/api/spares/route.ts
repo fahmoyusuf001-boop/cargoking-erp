@@ -36,11 +36,16 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const action = String(form.get("action") || "");
   const dest = back(form, "/spares");
-  if (action !== "manager" && !canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
+  if (action !== "manager" && action !== "job-clerk" && !canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
   try {
     if (action === "manager") {
       await setSparesManager(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
       return respond(req, 200, "Spares manager updated", "/admin");
+    }
+    if (action === "job-clerk") {
+      const { setJobCardClerk } = await import("@/server/spares-jobs");
+      await setJobCardClerk(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
+      return respond(req, 200, "Job card clerk updated", "/admin");
     }
     if (action === "part") {
       await saveSparePart(user, {
@@ -121,6 +126,7 @@ export async function POST(req: Request) {
         truckId: String(form.get("truckId") || ""),
         plate: String(form.get("plate") || ""),
         jobCardNo: String(form.get("jobCardNo") || ""),
+        jobCardId: String(form.get("jobCardId") || ""),
         ownerName: String(form.get("ownerName") || ""),
         contactName: String(form.get("contactName") || ""),
         contactPhone: String(form.get("contactPhone") || ""),

@@ -1360,6 +1360,7 @@ export async function listPeople() {
     updatesEditor: user.updatesEditor,
     ownFleetAllocator: user.ownFleetAllocator,
     sparesManager: user.sparesManager,
+    jobCardClerk: user.jobCardClerk,
     alertEmail: user.alertEmail || "",
     requestedRoleOther: user.requestedRoleOther,
     requestedRoleKey: user.requestedRoleKey || "",

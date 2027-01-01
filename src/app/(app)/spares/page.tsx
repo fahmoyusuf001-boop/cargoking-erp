@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { canProposeSparePrice, canReceiveSpares, canSeeSpares, canSeeSparesSummary, sparesHomeTitle } from "@/lib/permissions";
+import { canOpenSpareJobCard, canProposeSparePrice, canReceiveSpares, canSeeSpares, canSeeSparesSummary, canWorkSpareJobCard, sparesHomeTitle } from "@/lib/permissions";
+import { countOverdueJobCards } from "@/server/spares-jobs";
 import { SPARE_NO_PRICE_YET, spareHasApprovedPrice, spareNeedPriceMessage } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
@@ -14,6 +15,7 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
   if (!canSeeSpares(user)) redirect("/");
   const query = await searchParams;
   const home = await sparesHome(user, query.q || "");
+  const overdueJobs = canWorkSpareJobCard(user) || canOpenSpareJobCard(user) ? await countOverdueJobCards() : 0;
   return (
     <>
       <SparesNav user={user} title={sparesHomeTitle(user)} />
@@ -23,6 +25,12 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
           <a className="btn spares-big" href="/spares/summary">Summary</a>
         </div>
       ) : null}
+      {canOpenSpareJobCard(user) || canWorkSpareJobCard(user) ? (
+        <div className="spares-actions">
+          <a className="btn spares-big" href="/spares/jobs">Job cards</a>
+        </div>
+      ) : null}
+      {overdueJobs > 0 ? <p className="flash bad"><a href="/spares/jobs">{overdueJobs} job card{overdueJobs === 1 ? "" : "s"} open more than 3 days</a></p> : null}
       {canReceiveSpares(user) ? (
         <div className="spares-actions">
           <a className="btn spares-big" href="/spares/receive">Receive</a>

@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const client = user.requestedRoleKey === CLIENT_SIGNUP_ROLE;
   const roleKeys = (await prisma.userRole.findMany({ where: { userId: user.id }, include: { role: true } })).map((row) => row.role.key);
   const fuelOnly = !client && isFuelOnlyUser({ roleKeys });
-  const sparesOnly = !client && !fuelOnly && isSparesOnlyUser({ roleKeys, sparesManager: user.sparesManager });
+  const sparesOnly = !client && !fuelOnly && isSparesOnlyUser({ roleKeys, sparesManager: user.sparesManager, jobCardClerk: user.jobCardClerk });
   const token = await signSession(user.id, user.sessionVersion, client ? "client" : undefined, fuelOnly ? "fuel" : sparesOnly ? "spares" : undefined);
   const cookie = sessionCookie(token);
   await writeAudit({ userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, summary: "Signed in" });

@@ -45,6 +45,9 @@ import {
   canSeeSpares,
   canSeeSparesSummary,
   canRequestSpareDelete,
+  canCloseSpareJobCard,
+  canOpenSpareJobCard,
+  isJobCardClerk,
   isSparesOnlyUser,
   makePrincipal,
   officeLinks,
@@ -237,6 +240,52 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareIsOutsideTruck({ ownerName: "OTHER HAULIER" })).toBe(true);
     expect(spareIsOutsideTruck({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
     expect(spareTruckOwnerLine("KDT071R", "CARGOKING EXPRESS LTD")).toBe("Truck: KDT071R · Owner: CARGOKING EXPRESS LTD");
+  });
+
+  it("runs job cards as a guided CK/NEXUS flow", async () => {
+    const {
+      spareJobCardNumber,
+      spareJobCurrentStep,
+      spareJobNeedsCard,
+      spareJobOdometerIssue,
+      spareJobOdometerJumpWarn,
+      spareJobSameOpenerCloser,
+      spareIsConsumablePart,
+      spareOldPartReady,
+      sparePartsPerTenThousandKm,
+    } = await import("../src/lib/spares-jobs");
+    const clerk = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
+    const manager = makePrincipal(["OTHER"], { sparesManager: true });
+    expect(spareJobCardNumber(2027, 1)).toBe("JC-2027-0001");
+    expect(spareJobNeedsCard({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
+    expect(spareJobNeedsCard({ ownerName: "YUSUF ABDULLAHI NEXUS" })).toBe(true);
+    expect(spareJobNeedsCard({ ownerName: "OTHER HAULIER" })).toBe(false);
+    expect(spareJobNeedsCard({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(false);
+    expect(spareJobOdometerIssue(100, 120)).toContain("at least");
+    expect(spareJobOdometerJumpWarn(7000, 1000)).toBe(true);
+    expect(spareIsConsumablePart("LUB-B-0001")).toBe(true);
+    expect(spareIsConsumablePart("FLT-0012")).toBe(false);
+    expect(spareOldPartReady({ oldPartReturned: true, oldPartQty: 1 })).toBe(true);
+    expect(spareOldPartReady({ noOldPart: true, noOldPartReason: "Consumable", noOldPartApproved: false })).toBe(false);
+    expect(spareOldPartReady({ noOldPart: true, noOldPartReason: "Consumable", noOldPartApproved: true })).toBe(true);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "",
+      workDone: "",
+      noPartsNeeded: false,
+      signatures: [],
+      lines: [],
+    })).toBe(2);
+    expect(spareJobSameOpenerCloser("a", "a")).toBe(true);
+    expect(sparePartsPerTenThousandKm(4, 20000)).toBe(2);
+    expect(isJobCardClerk(clerk)).toBe(true);
+    expect(canOpenSpareJobCard(clerk)).toBe(true);
+    expect(canCloseSpareJobCard(clerk)).toBe(false);
+    expect(canCloseSpareJobCard(manager)).toBe(true);
+    expect(canSeeSpareCost(clerk)).toBe(false);
+    expect(canSeeSpares(clerk)).toBe(true);
+    expect(isSparesOnlyUser(clerk)).toBe(true);
+    expect(sparesHomeTitle(clerk)).toBe("Job card home");
   });
 
   it("prints the store name on a customer statement", async () => {

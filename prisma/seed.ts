@@ -280,6 +280,16 @@ async function main() {
   await prisma.userRole.create({ data: { userId: sparesClerk.id, roleId: sparesRole.id } });
   const sparesManager = await user("spares.manager@demo.cargoking.test", "DEMO AYG Spares Manager", "OTHER");
   await prisma.user.update({ where: { id: sparesManager.id }, data: { sparesManager: true } });
+  const jobClerkRole = await prisma.role.upsert({
+    where: { key: "JOB_CARD_CLERK" },
+    update: { name: "Job card clerk", description: "AYG AUTO SPARES job cards" },
+    create: { key: "JOB_CARD_CLERK", name: "Job card clerk", description: "AYG AUTO SPARES job cards", system: true },
+  });
+  const jobClerk = await user("jobcard.clerk@demo.cargoking.test", "DEMO AYG Job Card Clerk", "OTHER");
+  await prisma.userRole.deleteMany({ where: { userId: jobClerk.id } });
+  await prisma.userRole.create({ data: { userId: jobClerk.id, roleId: jobClerkRole.id } });
+  await prisma.user.update({ where: { id: jobClerk.id }, data: { jobCardClerk: true } });
+  await prisma.driver.create({ data: { name: "DEMO Job Driver", phone: "0711000001", demo: true } });
   const store = await prisma.spareStore.create({ data: { name: "AYG AUTO SPARES", location: "Mazeras" } });
   for (const category of SPARE_CATEGORY_SEED) {
     await prisma.spareCategory.create({ data: { id: category.id, name: category.name, prefix: category.prefix, defaultFits: category.defaultFits } });

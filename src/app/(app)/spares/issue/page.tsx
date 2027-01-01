@@ -15,7 +15,7 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
     <>
       <SparesNav user={user} title="Issue / Sale request" />
       <SparesFlash ok={query.ok} error={query.error} />
-      <SpareIssueForm customers={lookups.customers} trucks={lookups.trucks} parts={lookups.parts} />
+      <SpareIssueForm customers={lookups.customers} trucks={lookups.trucks} parts={lookups.parts} jobCards={lookups.jobCards} />
       <form className="section spares-form" action="/api/spares" method="post">
         <input type="hidden" name="action" value="customer" />
         <input type="hidden" name="back" value="/spares/issue" />
