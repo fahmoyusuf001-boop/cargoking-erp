@@ -143,6 +143,7 @@ export async function listSpareJobCards(user: Principal) {
       findings: row.findings,
       workDone: row.workDone,
       noPartsNeeded: row.noPartsNeeded,
+      partsDone: row.partsDone,
       timeOut: row.timeOut,
       signatures: row.signatures,
       lines: row.issues.flatMap((issue) => issue.lines.map((line) => ({ ...line, status: issue.status }))),
@@ -259,6 +260,7 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     findings: card.findings,
     workDone: card.workDone,
     noPartsNeeded: card.noPartsNeeded,
+    partsDone: card.partsDone,
     timeOut: card.timeOut,
     signatures: card.signatures,
     lines,
@@ -324,8 +326,20 @@ export async function markSpareJobNoParts(user: Principal, id: string) {
   const card = await loadCard(id);
   assertOpen(card);
   if (card.issues.some((issue) => issue.status !== "REJECTED")) throw new OfficeError("Parts are already on this job card");
-  await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: true } });
+  await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: true, partsDone: true } });
   await audit(user, "UPDATE", card.id, `No parts needed on ${card.number}`);
+}
+
+export async function confirmSpareJobParts(user: Principal, id: string) {
+  if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot update this job card", 403);
+  const card = await loadCard(id);
+  assertOpen(card);
+  const live = card.issues.filter((issue) => issue.status !== "REJECTED").flatMap((issue) => issue.lines);
+  if (!live.length) throw new OfficeError("Request a part, or tap No parts needed");
+  const waiting = live.find((line) => !line.oldPartReturned && !(line.noOldPart && (line.noOldPartReason || "").trim()));
+  if (waiting) throw new OfficeError("Record the old part, or say why there is no old part, before continuing");
+  await prisma.spareJobCard.update({ where: { id: card.id }, data: { partsDone: true, noPartsNeeded: false } });
+  await audit(user, "UPDATE", card.id, `Parts step finished on ${card.number}`);
 }
 
 export async function requestSpareJobPart(user: Principal, input: { jobCardId: string; partId: string; qty: string; customerId?: string }) {
@@ -355,7 +369,7 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
     lines: [{ partId: part.id, qty: String(qty) }],
     allowJobCardClerk: true,
   });
-  await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false } });
+  await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false, partsDone: false } });
   await audit(user, "CREATE", card.id, `Requested ${part.code} x${qty} on ${card.number}`);
   return result.issue;
 }

@@ -9,6 +9,7 @@ import {
   closeSpareJobCard,
   confirmSpareJobPaper,
   decideSpareJobChange,
+  confirmSpareJobParts,
   markSpareJobNoParts,
   openSpareJobCard,
   readJobPhoto,
@@ -71,6 +72,10 @@ export async function POST(req: Request) {
     if (action === "no-parts") {
       await markSpareJobNoParts(user, jobCardId);
       return respond(req, 200, "No parts needed on this job card", dest);
+    }
+    if (action === "parts-done") {
+      await confirmSpareJobParts(user, jobCardId);
+      return respond(req, 200, "Parts step saved", dest);
     }
     if (action === "request-part") {
       await requestSpareJobPart(user, {

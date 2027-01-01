@@ -18,7 +18,7 @@ export default async function SpareJobsPage({ searchParams }: { searchParams: Pr
       <SparesNav user={user} title="Job cards" />
       <SparesFlash ok={query.ok} error={query.error} />
       {canOpenSpareJobCard(user) ? <a className="btn spares-big" href="/spares/jobs/new">Open job card</a> : null}
-      <p><a href="/spares/jobs/theft">Anti-theft report</a></p>
+      <p className="spare-job-links"><a href="/spares/jobs/theft">Anti-theft report</a></p>
       {cards.length === 0 ? <p className="muted">No job cards yet.</p> : null}
       {cards.map((card) => (
         <article key={card.id} className={`section ${card.overdue ? "spares-overdue" : ""}`}>

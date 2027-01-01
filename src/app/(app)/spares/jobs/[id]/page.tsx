@@ -4,12 +4,16 @@ import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobActorLine, spareJobNextLine } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
 import { spareJobCardDetail } from "@/server/spares-jobs";
-import { spareLookups } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareSignPad } from "@/components/spare-sign-pad";
 import { SparePrintButton } from "@/components/spare-print-button";
 import { DocLink } from "@/components/file-link";
 import { SparePartSearch } from "@/components/spare-part-search";
+import { SpareJobDraftClear } from "@/components/spare-job-draft-clear";
+
+function oldPartWaiting(line: { oldPartReturned: boolean; noOldPart: boolean; noOldPartReason: string | null }) {
+  return !line.oldPartReturned && !(line.noOldPart && (line.noOldPartReason || "").trim());
+}
 
 export default async function SpareJobCardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -18,34 +22,32 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
   const { id } = await params;
   const query = await searchParams;
   const card = await spareJobCardDetail(user, id);
-  const lookups = await spareLookups();
   const step = card.step;
   const title = SPARE_JOB_STEPS.find((row) => row.step === step)?.title || "Job card";
   const pdf = `/api/spares/jobs/pdf?id=${card.id}`;
   const blank = `/api/spares/jobs/pdf?id=${card.id}&blank=1`;
   const back = `/spares/jobs/${card.id}`;
   const paperWaiting = card.signatures.some((sig) => sig.paper && !sig.paperConfirmed);
+  const waitingLine = card.lines.find((line) => line.status !== "REJECTED" && oldPartWaiting(line));
+  const mechanicSigned = card.signatures.some((sig) => sig.role === "MECHANIC");
+  const supervisorSigned = card.signatures.some((sig) => sig.role === "SUPERVISOR");
+  const managerSigned = card.signatures.some((sig) => sig.role === "SPARES_MANAGER");
+  const driverCollected = card.signatures.some((sig) => sig.role === "DRIVER_COLLECTION");
+  const partsWaiting = card.lines.some((line) => line.status === "PENDING" || (line.noOldPart && !line.noOldPartApproved));
+  const hasAfterPhoto = card.photos.some((photo) => photo.kind === "AFTER");
 
   return (
     <>
+      <SpareJobDraftClear />
       <SparesNav user={user} title={card.number} />
       <SparesFlash ok={query.ok} error={query.error} />
       <div className="spare-job-progress" aria-label={`Step ${Math.min(step, 7)} of 7`}><span style={{ width: `${Math.min(step, 7) / 7 * 100}%` }} /></div>
       <p className="spare-job-step">Step {Math.min(step, 7)} of 7 · {title}</p>
       <p className="spare-job-next">{spareJobNextLine(step)}</p>
       <p className="muted">Who acts now: {spareJobActorLine(step)}</p>
+      <p><b>{card.plate}</b> · {card.ownerName}</p>
       {card.overdue ? <p className="flash bad">Open more than 3 days.</p> : null}
-      {card.odometerWarn ? <p className="spares-repeat-warn">Odometer jumped more than 5,000 km since the last job card.</p> : null}
-      <section className="section">
-        <p><b>{card.plate}</b> · {card.ownerName}</p>
-        <p>Driver {card.driverName} · {card.driverPhone}</p>
-        <p>Odometer {card.odometerKm.toLocaleString("en-KE")} km · Trailer {card.trailerNo || "—"}</p>
-        <p>{card.complaint}</p>
-        <p>Opened by {card.openedByName} · {formatNairobiDateTime(card.openedAt)}</p>
-        {card.approvedByName ? <p>Approved by {card.approvedByName} · {card.approvedAt ? formatNairobiDateTime(card.approvedAt) : ""}</p> : null}
-        {card.closedByName ? <p>Closed by {card.closedByName} · {card.closedAt ? formatNairobiDateTime(card.closedAt) : ""}</p> : null}
-        {card.sameOpenerCloser ? <p className="flash bad">Same person opened and closed this job card.</p> : null}
-      </section>
+      {card.odometerWarn && step <= 3 ? <p className="spares-repeat-warn">Odometer jumped more than 5,000 km since the last job card.</p> : null}
 
       {step === 2 && card.status !== "CLOSED" ? (
         <form className="section spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
@@ -55,134 +57,163 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           <input type="hidden" name="role" value="DRIVER_HANDOVER" />
           <input type="hidden" name="signerName" value={card.driverName} />
           <input type="hidden" name="signerPhone" value={card.driverPhone} />
-          <p>Driver confirms the complaint.</p>
-          <SpareSignPad />
-          <button className="btn spares-big" type="submit">Save driver signature</button>
+          <p>{card.driverName} confirms: {card.complaint}</p>
+          {card.canWork ? (
+            <>
+              <SpareSignPad />
+              <button className="btn spares-big" type="submit">Save driver signature</button>
+            </>
+          ) : <p className="muted">Job card clerk collects this signature.</p>}
         </form>
       ) : null}
 
       {step === 3 && card.status !== "CLOSED" ? (
-        <form className="section spares-form" action="/api/spares/jobs" method="post">
-          <input type="hidden" name="action" value="work" />
-          <input type="hidden" name="back" value={back} />
-          <input type="hidden" name="jobCardId" value={card.id} />
-          <label className="field">Mechanic name
-            <input name="mechanicName" required defaultValue={card.mechanicName} />
-          </label>
-          <label className="field">Mechanic phone
-            <input name="mechanicPhone" required defaultValue={card.mechanicPhone} />
-          </label>
-          <label className="field">Findings
-            <textarea name="findings" required rows={3} defaultValue={card.findings} />
-          </label>
-          <label className="field">Work done
-            <textarea name="workDone" required rows={3} defaultValue={card.workDone} />
-          </label>
-          <button className="btn spares-big" type="submit">Save and continue</button>
-        </form>
+        card.canWork ? (
+          <form className="section spares-form" action="/api/spares/jobs" method="post">
+            <input type="hidden" name="action" value="work" />
+            <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="jobCardId" value={card.id} />
+            <label className="field">Mechanic name
+              <input name="mechanicName" required defaultValue={card.mechanicName} />
+            </label>
+            <label className="field">Mechanic phone
+              <input name="mechanicPhone" required defaultValue={card.mechanicPhone} />
+            </label>
+            <label className="field">Findings
+              <textarea name="findings" required rows={3} defaultValue={card.findings} />
+            </label>
+            <label className="field">Work done
+              <textarea name="workDone" required rows={3} defaultValue={card.workDone} />
+            </label>
+            <button className="btn spares-big" type="submit">Save and continue</button>
+          </form>
+        ) : <p className="section muted">Job card clerk saves the mechanic findings and work.</p>
       ) : null}
 
       {step === 4 && card.status !== "CLOSED" ? (
         <section className="section spares-form">
-          <h2>Parts</h2>
-          {card.lines.map((line) => (
-            <article key={line.id} className="spare-mobile-card">
-              <p><b>{line.name}</b> · {line.code} · {line.qty} · KES {line.unitPriceKes.toLocaleString("en-KE")}</p>
-              <p>{line.status}{line.oldPartReturned ? ` · Old part back ${line.oldPartQty}` : ""}{line.noOldPart ? ` · No old part: ${line.noOldPartReason}${line.noOldPartApproved ? " · approved" : " · waiting manager"}` : ""}</p>
-              {line.hasOldPartPhoto ? <img className="spare-job-thumb" src={`/api/spares/jobs/file?old=${line.id}`} alt="Old part" /> : null}
-              {!line.oldPartReturned && !(line.noOldPart && line.noOldPartReason) ? (
-                <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
-                  <input type="hidden" name="action" value="old-part" />
-                  <input type="hidden" name="back" value={back} />
-                  <input type="hidden" name="jobCardId" value={card.id} />
-                  <input type="hidden" name="lineId" value={line.id} />
-                  <label className="field">Old part qty
-                    <input name="qty" inputMode="numeric" defaultValue={String(line.qty)} />
-                  </label>
-                  <label className="field">Old part photo
-                    <input name="photo" type="file" accept="image/*" capture="environment" />
-                  </label>
-                  <button className="btn spares-big" type="submit">Old part returned</button>
-                  <label className="spare-pending-check"><input type="checkbox" name="noOldPart" value="1" defaultChecked={line.consumable} /> No old part</label>
-                  <label className="field">Reason if no old part
-                    <input name="reason" defaultValue={line.consumable ? "Consumable" : ""} />
-                  </label>
-                  <button className="btn secondary" type="submit">Save no old part</button>
-                </form>
-              ) : null}
-              {line.noOldPart && !line.noOldPartApproved && card.canApprove ? (
-                <form action="/api/spares/jobs" method="post">
-                  <input type="hidden" name="action" value="approve-no-old" />
-                  <input type="hidden" name="back" value={back} />
-                  <input type="hidden" name="jobCardId" value={card.id} />
-                  <input type="hidden" name="lineId" value={line.id} />
-                  <button className="btn" type="submit">Approve no old part</button>
-                </form>
-              ) : null}
-            </article>
-          ))}
-          {card.canWork ? (
-            <form className="spares-form" action="/api/spares/jobs" method="post">
-              <input type="hidden" name="action" value="request-part" />
-              <input type="hidden" name="back" value={back} />
-              <input type="hidden" name="jobCardId" value={card.id} />
-              <SparePartSearch pickPart requirePrice />
-              <label className="field">Part
-                <select name="partId" required>
-                  <option value="">Choose part</option>
-                  {lookups.parts.map((part) => <option key={part.id} value={part.id} disabled={!part.hasApprovedPrice}>{part.name} · {part.code} · {part.qty} {part.unit}</option>)}
-                </select>
-              </label>
-              <label className="field">Quantity
-                <input name="qty" inputMode="numeric" required />
-              </label>
-              <button className="btn spares-big" type="submit">Request part</button>
-            </form>
-          ) : null}
-          {card.lines.length === 0 ? (
-            <form action="/api/spares/jobs" method="post">
-              <input type="hidden" name="action" value="no-parts" />
-              <input type="hidden" name="back" value={back} />
-              <input type="hidden" name="jobCardId" value={card.id} />
-              <button className="btn secondary spares-big" type="submit">No parts needed</button>
-            </form>
-          ) : null}
+          {waitingLine ? (
+            <>
+              <p><b>{waitingLine.name}</b> · {waitingLine.code} · qty {waitingLine.qty}</p>
+              {card.canWork ? (
+                <>
+                  <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
+                    <input type="hidden" name="action" value="old-part" />
+                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="jobCardId" value={card.id} />
+                    <input type="hidden" name="lineId" value={waitingLine.id} />
+                    <label className="field">Old part qty
+                      <input name="qty" inputMode="numeric" defaultValue={String(waitingLine.qty)} />
+                    </label>
+                    <label className="field">Old part photo
+                      <input name="photo" type="file" accept="image/*" capture="environment" />
+                    </label>
+                    <button className="btn spares-big" type="submit">Old part returned</button>
+                  </form>
+                  <details className="spare-more">
+                    <summary>No old part</summary>
+                    <form className="spares-form" action="/api/spares/jobs" method="post">
+                      <input type="hidden" name="action" value="old-part" />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="jobCardId" value={card.id} />
+                      <input type="hidden" name="lineId" value={waitingLine.id} />
+                      <input type="hidden" name="noOldPart" value="1" />
+                      <label className="field">Reason
+                        <input name="reason" required defaultValue={waitingLine.consumable ? "Consumable" : ""} />
+                      </label>
+                      <button className="btn secondary spares-big" type="submit">Save no old part</button>
+                    </form>
+                  </details>
+                </>
+              ) : <p className="muted">Store clerk records the old part.</p>}
+            </>
+          ) : (
+            <>
+              {card.lines.filter((line) => line.status !== "REJECTED").map((line) => (
+                <p key={line.id}>{line.name} · {line.code} · {line.qty}{line.oldPartReturned ? " · old part back" : ""}{line.noOldPart ? ` · no old part: ${line.noOldPartReason}` : ""}</p>
+              ))}
+              {card.canWork ? (
+                <>
+                  <form className="spares-form" action="/api/spares/jobs" method="post">
+                    <input type="hidden" name="action" value="request-part" />
+                    <input type="hidden" name="back" value={back} />
+                    <input type="hidden" name="jobCardId" value={card.id} />
+                    <input type="hidden" name="partId" value="" />
+                    <SparePartSearch pickPart requirePrice />
+                    <label className="field">Quantity
+                      <input name="qty" inputMode="numeric" required />
+                    </label>
+                    <button className="btn spares-big" type="submit">Request part</button>
+                  </form>
+                  {card.lines.length === 0 ? (
+                    <form action="/api/spares/jobs" method="post">
+                      <input type="hidden" name="action" value="no-parts" />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="jobCardId" value={card.id} />
+                      <button className="btn secondary spares-big" type="submit">No parts needed</button>
+                    </form>
+                  ) : (
+                    <form action="/api/spares/jobs" method="post">
+                      <input type="hidden" name="action" value="parts-done" />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="jobCardId" value={card.id} />
+                      <button className="btn secondary spares-big" type="submit">Parts done</button>
+                    </form>
+                  )}
+                </>
+              ) : <p className="muted">Store clerk requests the parts.</p>}
+            </>
+          )}
         </section>
       ) : null}
 
       {step === 5 && card.status !== "CLOSED" ? (
         <section className="section">
-          {(["MECHANIC", "SUPERVISOR"] as const).map((role) => {
-            const done = card.signatures.find((sig) => sig.role === role);
-            const label = SPARE_JOB_SIGNATURES.find((row) => row.role === role)?.label;
-            if (done) return <p key={role}>{label}: {done.paper ? SPARE_SIGNED_ON_PAPER : done.signerName}</p>;
-            return (
-              <form key={role} className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
+          {!mechanicSigned ? (
+            card.canWork ? (
+              <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
                 <input type="hidden" name="action" value="sign" />
                 <input type="hidden" name="back" value={back} />
                 <input type="hidden" name="jobCardId" value={card.id} />
-                <input type="hidden" name="role" value={role} />
-                <h2>{label} signs</h2>
-                <label className="field">Name
-                  <input name="signerName" required defaultValue={role === "MECHANIC" ? card.mechanicName : card.supervisorName} />
+                <input type="hidden" name="role" value="MECHANIC" />
+                <label className="field">Mechanic name
+                  <input name="signerName" required defaultValue={card.mechanicName} />
                 </label>
-                <label className="field">Phone
-                  <input name="signerPhone" required={role === "SUPERVISOR"} defaultValue={role === "MECHANIC" ? card.mechanicPhone : card.supervisorPhone} />
+                <label className="field">Mechanic phone
+                  <input name="signerPhone" defaultValue={card.mechanicPhone} />
                 </label>
                 <SpareSignPad />
-                <button className="btn spares-big" type="submit">Save {label} signature</button>
+                <button className="btn spares-big" type="submit">Save mechanic signature</button>
               </form>
-            );
-          })}
+            ) : <p className="muted">Mechanic signs on the job card clerk phone.</p>
+          ) : !supervisorSigned ? (
+            card.canWork ? (
+              <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
+                <input type="hidden" name="action" value="sign" />
+                <input type="hidden" name="back" value={back} />
+                <input type="hidden" name="jobCardId" value={card.id} />
+                <input type="hidden" name="role" value="SUPERVISOR" />
+                <p>Mechanic signed.</p>
+                <label className="field">Supervisor name
+                  <input name="signerName" required defaultValue={card.supervisorName} />
+                </label>
+                <label className="field">Supervisor phone
+                  <input name="signerPhone" required defaultValue={card.supervisorPhone} />
+                </label>
+                <SpareSignPad />
+                <button className="btn spares-big" type="submit">Save supervisor signature</button>
+              </form>
+            ) : <p className="muted">Supervisor signs on the job card clerk phone.</p>
+          ) : null}
         </section>
       ) : null}
 
       {step === 6 && card.status !== "CLOSED" ? (
         <section className="section spares-form">
-          {card.lines.map((line) => (
-            <p key={line.id}>{line.name} · {line.code} · {line.qty} · {line.status}{line.noOldPart && !line.noOldPartApproved ? " · No old part waiting" : ""}</p>
+          {card.lines.filter((line) => line.status !== "REJECTED").map((line) => (
+            <p key={line.id}>{line.name} · {line.code} · {line.qty} · {line.status}{line.noOldPart && !line.noOldPartApproved ? " · no old part waiting" : ""}</p>
           ))}
-          {card.canApprove && card.lines.some((line) => line.status === "PENDING") ? (
+          {card.canApprove && partsWaiting ? (
             <form action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="approve-parts" />
               <input type="hidden" name="back" value={back} />
@@ -190,73 +221,93 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
               <button className="btn spares-big" type="submit">Approve parts</button>
             </form>
           ) : null}
-          {card.canApprove && !card.signatures.some((sig) => sig.role === "SPARES_MANAGER") ? (
+          {card.canApprove && !partsWaiting && !managerSigned ? (
             <form className="spares-form" action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="sign" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
               <input type="hidden" name="role" value="SPARES_MANAGER" />
               <input type="hidden" name="signerName" value={user.name} />
-              <p>AYG Spares Manager signs that parts were issued.</p>
+              <p>Sign that the parts were issued.</p>
               <SpareSignPad />
-              <button className="btn spares-big" type="submit">Save manager signature</button>
+              <button className="btn spares-big" type="submit">Save Ali signature</button>
             </form>
           ) : null}
-          {!card.canApprove ? <p className="flash bad">Spares manager must approve parts and sign.</p> : null}
+          {!card.canApprove ? <p className="flash bad">Spares manager must approve and sign.</p> : null}
         </section>
       ) : null}
 
       {step === 7 && card.status !== "CLOSED" ? (
         <section className="section spares-form">
-          <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
-            <input type="hidden" name="action" value="after-photos" />
-            <input type="hidden" name="back" value={back} />
-            <input type="hidden" name="jobCardId" value={card.id} />
-            <label className="field">After photos
-              <input name="photos" type="file" accept="image/*" capture="environment" multiple required />
-            </label>
-            <button className="btn secondary spares-big" type="submit">Save after photos</button>
-          </form>
-          {!card.signatures.some((sig) => sig.role === "DRIVER_COLLECTION") ? (
-            <form className="spares-form" action="/api/spares/jobs" method="post">
-              <input type="hidden" name="action" value="sign" />
-              <input type="hidden" name="back" value={back} />
-              <input type="hidden" name="jobCardId" value={card.id} />
-              <input type="hidden" name="role" value="DRIVER_COLLECTION" />
-              <input type="hidden" name="signerName" value={card.driverName} />
-              <input type="hidden" name="signerPhone" value={card.driverPhone} />
-              <p>Driver confirms work done and truck received.</p>
-              <SpareSignPad />
-              <button className="btn spares-big" type="submit">Save driver collection</button>
-            </form>
-          ) : <p>Driver collection signed.</p>}
-          {card.canClose ? (
+          {!hasAfterPhoto ? (
+            card.canWork ? (
+              <form className="spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
+                <input type="hidden" name="action" value="after-photos" />
+                <input type="hidden" name="back" value={back} />
+                <input type="hidden" name="jobCardId" value={card.id} />
+                <label className="field">After photos
+                  <input name="photos" type="file" accept="image/*" capture="environment" multiple required />
+                </label>
+                <button className="btn spares-big" type="submit">Save after photos</button>
+              </form>
+            ) : <p className="muted">Job card clerk adds the after photos.</p>
+          ) : !driverCollected ? (
+            card.canWork ? (
+              <form className="spares-form" action="/api/spares/jobs" method="post">
+                <input type="hidden" name="action" value="sign" />
+                <input type="hidden" name="back" value={back} />
+                <input type="hidden" name="jobCardId" value={card.id} />
+                <input type="hidden" name="role" value="DRIVER_COLLECTION" />
+                <input type="hidden" name="signerName" value={card.driverName} />
+                <input type="hidden" name="signerPhone" value={card.driverPhone} />
+                <p>{card.driverName} confirms the work and that the truck was received.</p>
+                <SpareSignPad />
+                <button className="btn spares-big" type="submit">Save driver collection</button>
+              </form>
+            ) : <p className="muted">Driver signs on the job card clerk phone.</p>
+          ) : card.canClose ? (
             <form action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="close" />
               <input type="hidden" name="back" value={back} />
               <input type="hidden" name="jobCardId" value={card.id} />
               <button className="btn spares-big" type="submit">Close job card</button>
             </form>
-          ) : <p className="muted">Only the Spares manager or admin can close this job card.</p>}
+          ) : <p className="muted">Spares manager closes this job card.</p>}
         </section>
       ) : null}
 
       {card.status === "CLOSED" ? (
         <section className="section">
           <p className="flash good">Closed</p>
+          <p>Opened by {card.openedByName} · {formatNairobiDateTime(card.openedAt)}</p>
+          {card.approvedByName ? <p>Approved by {card.approvedByName} · {card.approvedAt ? formatNairobiDateTime(card.approvedAt) : ""}</p> : null}
+          {card.closedByName ? <p>Closed by {card.closedByName} · {card.closedAt ? formatNairobiDateTime(card.closedAt) : ""}</p> : null}
+          {card.sameOpenerCloser ? <p className="flash bad">Same person opened and closed this job card.</p> : null}
           {card.pendingChange ? <p className="flash bad">Change requested, waiting for Super Admin</p> : (
-            <form className="spares-form" action="/api/spares/jobs" method="post">
-              <input type="hidden" name="action" value="change-request" />
-              <input type="hidden" name="back" value={back} />
-              <input type="hidden" name="jobCardId" value={card.id} />
-              <label className="field">Change reason
-                <input name="reason" required />
-              </label>
-              <button className="btn secondary" type="submit">Request change</button>
-            </form>
+            <details className="spare-more">
+              <summary>Request a change</summary>
+              <form className="spares-form" action="/api/spares/jobs" method="post">
+                <input type="hidden" name="action" value="change-request" />
+                <input type="hidden" name="back" value={back} />
+                <input type="hidden" name="jobCardId" value={card.id} />
+                <label className="field">Change reason
+                  <input name="reason" required />
+                </label>
+                <button className="btn secondary" type="submit">Request change</button>
+              </form>
+            </details>
           )}
         </section>
-      ) : null}
+      ) : (
+        <details className="spare-more">
+          <summary>Card details</summary>
+          <p>Driver {card.driverName} · {card.driverPhone}</p>
+          <p>Odometer {card.odometerKm.toLocaleString("en-KE")} km · Trailer {card.trailerNo || "—"}</p>
+          <p>{card.complaint}</p>
+          <p>Opened by {card.openedByName} · {formatNairobiDateTime(card.openedAt)}</p>
+          {card.approvedByName ? <p>Approved by {card.approvedByName} · {card.approvedAt ? formatNairobiDateTime(card.approvedAt) : ""}</p> : null}
+        </details>
+      )}
 
       <p className="spare-job-links">
         <SparePrintButton href={blank} />

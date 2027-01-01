@@ -273,9 +273,28 @@ describe("AYG AUTO SPARES rules", () => {
       findings: "",
       workDone: "",
       noPartsNeeded: false,
+      partsDone: false,
       signatures: [],
       lines: [],
     })).toBe(2);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "Pads worn",
+      workDone: "Replaced pads",
+      noPartsNeeded: false,
+      partsDone: false,
+      signatures: [{ role: "DRIVER_HANDOVER" }],
+      lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
+    })).toBe(4);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "Pads worn",
+      workDone: "Replaced pads",
+      noPartsNeeded: false,
+      partsDone: true,
+      signatures: [{ role: "DRIVER_HANDOVER" }],
+      lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
+    })).toBe(5);
     expect(spareJobSameOpenerCloser("a", "a")).toBe(true);
     expect(sparePartsPerTenThousandKm(4, 20000)).toBe(2);
     expect(isJobCardClerk(clerk)).toBe(true);

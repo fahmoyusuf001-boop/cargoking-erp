@@ -2086,6 +2086,7 @@ model SpareJobCard {
   findings         String    @default("")
   workDone         String    @default("")
   noPartsNeeded    Boolean   @default(false)
+  partsDone        Boolean   @default(false)
   status           String    @default("OPEN")
   timeIn           DateTime  @default(now())
   timeOut          DateTime?

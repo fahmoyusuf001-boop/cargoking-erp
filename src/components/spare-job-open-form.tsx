@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const DRAFT_KEY = "spare-job-open";
 
 type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string };
 type DriverOption = { id: string; name: string; phone: string | null };
@@ -16,26 +18,58 @@ export function SpareJobOpenForm({
   people: PersonOption[];
 }) {
   const [truckId, setTruckId] = useState("");
+  const [trailerNo, setTrailerNo] = useState("");
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
+  const [odometerKm, setOdometerKm] = useState("");
+  const [complaint, setComplaint] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
   const selected = trucks.find((truck) => truck.id === truckId) || null;
   const remembered = useMemo(() => people.filter((row) => row.kind === "DRIVER"), [people]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null") as null | {
+        truckId?: string; trailerNo?: string; driverName?: string; driverPhone?: string; odometerKm?: string; complaint?: string;
+      };
+      if (!saved) return;
+      if (saved.truckId) setTruckId(saved.truckId);
+      if (saved.trailerNo) setTrailerNo(saved.trailerNo);
+      if (saved.driverName) setDriverName(saved.driverName);
+      if (saved.driverPhone) setDriverPhone(saved.driverPhone);
+      if (saved.odometerKm) setOdometerKm(saved.odometerKm);
+      if (saved.complaint) setComplaint(saved.complaint);
+    } catch {
+      sessionStorage.removeItem(DRAFT_KEY);
+    }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ truckId, trailerNo, driverName, driverPhone, odometerKm, complaint }));
+  }, [draftReady, truckId, trailerNo, driverName, driverPhone, odometerKm, complaint]);
 
   return (
     <form className="section spares-form" action="/api/spares/jobs" method="post" encType="multipart/form-data">
       <input type="hidden" name="action" value="open" />
-      <input type="hidden" name="back" value="/spares/jobs" />
+      <input type="hidden" name="back" value="/spares/jobs/new" />
       <p className="spare-job-next">Next: Driver signs</p>
       <p className="muted">Who acts now: Job card clerk</p>
       <label className="field">CK / NEXUS truck
-        <select name="truckId" required value={truckId} onChange={(event) => setTruckId(event.target.value)}>
+        <select name="truckId" required value={truckId} onChange={(event) => {
+          const next = event.target.value;
+          setTruckId(next);
+          const truck = trucks.find((row) => row.id === next);
+          if (truck?.trailerNo) setTrailerNo(truck.trailerNo);
+        }}>
           <option value="">Choose truck</option>
           {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.registration}</option>)}
         </select>
       </label>
       {selected ? <p>Owner / company: {selected.ownerName}</p> : null}
       <label className="field">Trailer no.
-        <input name="trailerNo" defaultValue={selected?.trailerNo || ""} key={selected?.id || "none"} />
+        <input name="trailerNo" value={trailerNo} onChange={(event) => setTrailerNo(event.target.value)} />
       </label>
       <label className="field">Driver
         <select
@@ -64,10 +98,10 @@ export function SpareJobOpenForm({
         <input name="driverPhone" required value={driverPhone} onChange={(event) => setDriverPhone(event.target.value)} />
       </label>
       <label className="field">Odometer km
-        <input name="odometerKm" inputMode="numeric" required />
+        <input name="odometerKm" inputMode="numeric" required value={odometerKm} onChange={(event) => setOdometerKm(event.target.value)} />
       </label>
       <label className="field">Driver complaint
-        <textarea name="complaint" required rows={3} />
+        <textarea name="complaint" required rows={3} value={complaint} onChange={(event) => setComplaint(event.target.value)} />
       </label>
       <label className="field">Before photos
         <input name="photos" type="file" accept="image/*" capture="environment" multiple required />

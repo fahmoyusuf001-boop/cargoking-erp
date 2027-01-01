@@ -74,6 +74,7 @@ export type SpareJobStepInput = {
   findings: string;
   workDone: string;
   noPartsNeeded: boolean;
+  partsDone?: boolean;
   timeOut?: Date | string | null;
   signatures: { role: string; paper?: boolean; paperConfirmed?: boolean }[];
   lines: {
@@ -95,7 +96,8 @@ export function spareJobCurrentStep(input: SpareJobStepInput): number {
   if (!signed(input, "DRIVER_HANDOVER")) return 2;
   if (!(input.findings || "").trim() || !(input.workDone || "").trim()) return 3;
   const live = input.lines.filter((line) => line.status !== "REJECTED");
-  if (!input.noPartsNeeded && live.length === 0) return 4;
+  const partsFinished = Boolean(input.noPartsNeeded || input.partsDone);
+  if (!partsFinished) return 4;
   if (live.some((line) => !spareOldPartReady(line) && !(line.noOldPart && (line.noOldPartReason || "").trim()))) return 4;
   if (!signed(input, "MECHANIC") || !signed(input, "SUPERVISOR")) return 5;
   if (live.some((line) => line.status === "PENDING" || !spareOldPartReady(line))) return 6;
