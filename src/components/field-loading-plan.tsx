@@ -25,6 +25,7 @@ export type PlanRow = {
   destination: string;
   containers: string[];
   containerLabels: string[];
+  containerReservations?: Record<string, string>;
   containerBadge: string;
   doDate: string | null;
   daysWaiting: number | null;
@@ -141,6 +142,7 @@ const PendingPlanRow = memo(function PendingPlanRow({
               />
             ) : null}
             <ContainerSummaryText text={row.containerLabels[index] || number} />
+            {row.containerReservations?.[number] ? <span className="pill amber">Reserved · {row.containerReservations[number]}</span> : null}
           </label>
         )) : (
           <label className="plan-container">
@@ -164,13 +166,15 @@ function InlinePlanForm({
   picks,
   staff,
   trucks,
+  allowedOwners,
   today,
   formRef,
 }: {
   row: PlanRow;
   picks: PlanPick[];
   staff: { id: string; name: string }[];
-  trucks: { id: string; plate: string; label: string }[];
+  trucks: { id: string; plate: string; label: string; ownerName?: string }[];
+  allowedOwners: string[];
   today: string;
   formRef: (node: HTMLFormElement | null) => void;
 }) {
@@ -188,7 +192,8 @@ function InlinePlanForm({
           <input type="hidden" name={`load_${index}`} value="yes" />
           <input type="hidden" name={`container_${index}`} value={item.container} />
           <p className="plan-inline-label"><b>{item.blNumber}</b> · <ContainerSummaryText text={item.label} /> · {item.locationKey === "unassigned" ? "Unassigned" : item.location}</p>
-          <TruckPick index={index} trucks={trucks} />
+          {row.containerReservations?.[item.container] ? <p className="pill amber">Reserved · {row.containerReservations[item.container]}</p> : null}
+          <TruckPick index={index} trucks={trucks} reservedBy={row.containerReservations?.[item.container]} allowedOwners={allowedOwners} containerNumber={item.container} />
         </div>
       ))}
       <PlanSharedFields staff={staff} today={today} />
@@ -201,13 +206,15 @@ export function FieldLoadingPlan({
   rows,
   staff,
   trucks,
+  allowedOwners,
   today,
   canConfirm,
   printQuery,
 }: {
   rows: PlanRow[];
   staff: { id: string; name: string }[];
-  trucks: { id: string; plate: string; label: string }[];
+  trucks: { id: string; plate: string; label: string; ownerName?: string }[];
+  allowedOwners: string[];
   today: string;
   back: string;
   canConfirm: boolean;
@@ -344,6 +351,7 @@ export function FieldLoadingPlan({
                           picks={picks}
                           staff={staff}
                           trucks={trucks}
+                          allowedOwners={allowedOwners}
                           today={today}
                           formRef={(node) => { formRefs.current[row.id] = node; }}
                         />

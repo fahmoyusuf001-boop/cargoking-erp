@@ -21,7 +21,17 @@ export type OwnFleetDestinationRule = {
 
 export type OwnFleetSettings = {
   destinations: OwnFleetDestinationRule[];
+  allowedTruckOwners: string[];
 };
+
+/** Exact Truck.ownerName values allowed on a reserved CK container. */
+export const DEFAULT_OWN_FLEET_TRUCK_OWNERS = [
+  "CARGOKING EXPRESS LTD",
+  "YUSUF ABDULLAHI NEXUS",
+  "ANZAL(CKING)",
+  "MERYAM/CKING",
+  "BULLE/CKING",
+];
 
 export type OwnFleetStage = "awaiting" | "pending" | "gateout";
 
@@ -56,6 +66,7 @@ export const DEFAULT_OWN_FLEET_DESTINATIONS: OwnFleetDestinationRule[] = [
 
 export const DEFAULT_OWN_FLEET_SETTINGS: OwnFleetSettings = {
   destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+  allowedTruckOwners: [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
 };
 
 export function defaultRuleForDestination(name: string): OwnFleetDestinationRule {
@@ -65,11 +76,64 @@ export function defaultRuleForDestination(name: string): OwnFleetDestinationRule
 }
 
 export function parseOwnFleetSettings(value: unknown): OwnFleetSettings {
-  if (!value || typeof value !== "object") return { destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })) };
-  const raw = value as { destinations?: unknown; weightThresholdKg?: unknown };
+  if (!value || typeof value !== "object") {
+    return {
+      destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+      allowedTruckOwners: [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
+    };
+  }
+  const raw = value as { destinations?: unknown; weightThresholdKg?: unknown; allowedTruckOwners?: unknown };
   const fallbackThreshold = parseWeightThresholdKg(raw.weightThresholdKg) ?? DEFAULT_OWN_FLEET_WEIGHT_KG;
   const destinations = normalizeDestinationRules(raw.destinations, fallbackThreshold);
-  return { destinations: destinations.length ? destinations : DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })) };
+  const allowedTruckOwners = raw.allowedTruckOwners == null ? [...DEFAULT_OWN_FLEET_TRUCK_OWNERS] : normalizeAllowedTruckOwners(raw.allowedTruckOwners);
+  return {
+    destinations: destinations.length ? destinations : DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+    allowedTruckOwners: allowedTruckOwners.length ? allowedTruckOwners : [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
+  };
+}
+
+export function normalizeAllowedTruckOwners(value: unknown): string[] {
+  const rows = Array.isArray(value) ? value : String(value ?? "").split(/[\n,;]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rows) {
+    const name = String(item ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+/** Match Truck.ownerName only: trimmed and case-insensitive, spelling otherwise exact. */
+export function truckOwnerNameAllowed(ownerName: string | null | undefined, allowed: string[] = DEFAULT_OWN_FLEET_TRUCK_OWNERS): boolean {
+  const key = (ownerName || "").trim().replace(/\s+/g, " ").toUpperCase();
+  if (!key) return false;
+  return allowed.some((name) => name.trim().replace(/\s+/g, " ").toUpperCase() === key);
+}
+
+export function reservedTruckIssue(input: {
+  containerNumber?: string | null;
+  reservedByName?: string | null;
+  ownerName?: string | null;
+  otherTruck?: boolean;
+  allowedOwners?: string[];
+}): string | null {
+  const reservedBy = (input.reservedByName || "").trim();
+  if (!reservedBy) return null;
+  const allowed = input.allowedOwners?.length ? input.allowedOwners : DEFAULT_OWN_FLEET_TRUCK_OWNERS;
+  const container = (input.containerNumber || "").trim() || "This container";
+  const owners = allowed.join(", ");
+  if (input.otherTruck || !truckOwnerNameAllowed(input.ownerName, allowed)) {
+    return `${container} is reserved for CK trucks by ${reservedBy}. Only trucks owned by ${owners} can be assigned. Release the reservation first to use another truck.`;
+  }
+  return null;
+}
+
+export function trucksForReservedContainer<T extends { ownerName?: string | null }>(trucks: T[], reserved: boolean, allowedOwners: string[]): T[] {
+  if (!reserved) return trucks;
+  const allowed = allowedOwners.length ? allowedOwners : DEFAULT_OWN_FLEET_TRUCK_OWNERS;
+  return trucks.filter((truck) => truckOwnerNameAllowed(truck.ownerName, allowed));
 }
 
 export function normalizeDestinationRules(value: unknown, fallbackThreshold = DEFAULT_OWN_FLEET_WEIGHT_KG): OwnFleetDestinationRule[] {

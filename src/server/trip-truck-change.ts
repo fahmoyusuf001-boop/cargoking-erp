@@ -45,7 +45,7 @@ const tripInclude = {
   payments: { select: { id: true, amount: true } },
   truck: true,
   driver: true,
-  container: { select: { number: true } },
+  container: { select: { id: true, number: true } },
   bl: { select: { id: true, blNumber: true } },
 } as const;
 
@@ -199,7 +199,9 @@ export type TruckChangePreview = {
   fieldLoading: FieldLoadingSide;
   fieldMismatch: boolean;
   fuel: FuelLink;
-  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean; mileageLocked: boolean }[];
+  trucks: { id: string; plate: string; owner: string; ownerName: string; driverId: string | null; driverName: string; open: boolean; mileageLocked: boolean }[];
+  reservedByName: string;
+  allowedTruckOwners: string[];
   drivers: { id: string; name: string }[];
   driverMileage: boolean;
   driverMileageAmount: number;
@@ -225,6 +227,10 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
   const current = currentSide(trip);
   const locks = await driverMileageLockKeys();
   const storedMileage = storedDriverMileage(trip);
+  const { reservationForContainer } = await import("@/server/own-fleet-reserve-truck");
+  const { readOwnFleetSettings } = await import("@/server/own-fleet-loads");
+  const reservation = trip.container?.id ? await reservationForContainer({ containerId: trip.container.id }) : null;
+  const ownFleet = await readOwnFleetSettings();
   return {
     tripId: trip.id,
     container: trip.container?.number || (trip.cargoType === "LOOSE" ? "Loose Cargo" : "—"),
@@ -239,6 +245,7 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
       id: truck.id,
       plate: truck.registration,
       owner: truckOwnerName(truck),
+      ownerName: truck.ownerName || "",
       driverId: truck.driverId,
       driverName: truck.driver?.name || "",
       open: (truck.trips || []).some((row) => row.id !== trip.id),
@@ -247,6 +254,8 @@ export async function previewTripTruckChange(actor: Principal, tripId: string): 
     drivers,
     driverMileage: storedMileage.yes,
     driverMileageAmount: storedMileage.amount,
+    reservedByName: reservation?.reservedBy.name || "",
+    allowedTruckOwners: ownFleet.allowedTruckOwners,
   };
 }
 
@@ -262,6 +271,10 @@ async function applyTripTruckChange(
   if (missingReason) throw new OfficeError(missingReason);
   const target = await resolveTargetTruck(actor, input, { register: true, skipSimilar: options.source === "approval" });
   if (!target.id) throw new OfficeError("Choose a registered truck or register a new one");
+  if (trip.container?.id) {
+    const { assertReservedContainerTruck } = await import("@/server/own-fleet-reserve-truck");
+    await assertReservedContainerTruck({ containerId: trip.container.id, truckId: target.id });
+  }
   if (trip.truckId && trip.truckId === target.id) throw new OfficeError(SAME_TRUCK);
   if (normalizeTruckPlate(trip.truck?.registration) && normalizeTruckPlate(trip.truck?.registration) === normalizeTruckPlate(target.registration)) {
     throw new OfficeError(SAME_TRUCK);
@@ -369,6 +382,11 @@ export async function requestTripTruckChange(actor: Principal, input: Record<str
   const waiting = await prisma.tripTruckChange.findFirst({ where: { tripId: trip.id, status: "PENDING" }, select: { id: true } });
   if (waiting) throw new OfficeError(DUPLICATE_PENDING);
   const target = await resolveTargetTruck(actor, input, { register: false });
+  if (trip.container?.id) {
+    const { assertReservedContainerOwner, assertReservedContainerTruck } = await import("@/server/own-fleet-reserve-truck");
+    if (target.id) await assertReservedContainerTruck({ containerId: trip.container.id, truckId: target.id });
+    else await assertReservedContainerOwner({ containerId: trip.container.id, ownerName: target.ownerName });
+  }
   if (!target.id) {
     const { guardSimilarOwnerNames } = await import("@/server/similar-owner-name");
     await guardSimilarOwnerNames(actor, [target.ownerName || "", target.truckCompany || ""].filter(Boolean), text(input, "confirmSimilar") === "1");

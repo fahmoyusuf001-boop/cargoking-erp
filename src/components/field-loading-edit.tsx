@@ -11,13 +11,17 @@ export function FieldLoadingEdit({
   back,
   staff,
   trucks,
+  reservedBy,
+  allowedOwners,
   missingPhone,
 }: {
   line: FieldLoadingEditLine;
   label: string;
   back: string;
   staff: { id: string; name: string }[];
-  trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[];
+  trucks: { id: string; plate: string; label: string; owner?: string; company?: string; ownerName?: string }[];
+  reservedBy?: string;
+  allowedOwners?: string[];
   missingPhone?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -73,7 +77,7 @@ export function FieldLoadingEdit({
                   )}
                 </>
               ) : (
-                <TruckPick index={0} trucks={trucks} initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
+                <TruckPick index={0} trucks={trucks} reservedBy={reservedBy} allowedOwners={allowedOwners} containerNumber={line.container} initial={{ mode: registered ? "registered" : "other", plate: line.plate, truckId: line.truckId || "", ownerName: line.ownerName }} />
               )}
               <label className="tick">
                 <input type="checkbox" name="updateFleet" value="yes" />

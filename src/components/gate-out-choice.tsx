@@ -8,6 +8,8 @@ type LineChoice = {
   label: string;
   truck: string;
   pending: boolean;
+  reservedByName?: string;
+  container?: string;
 };
 
 export function GateOutChoice({
@@ -18,6 +20,9 @@ export function GateOutChoice({
   currentTruck,
   pending,
   trucks,
+  reservedBy,
+  allowedOwners,
+  containerNumber,
   slipLines,
   slip,
   slipPending,
@@ -28,13 +33,16 @@ export function GateOutChoice({
   label: string;
   currentTruck: string;
   pending?: boolean;
-  trucks: { id: string; plate: string; label: string }[];
+  trucks: { id: string; plate: string; label: string; ownerName?: string }[];
+  reservedBy?: string;
+  allowedOwners?: string[];
+  containerNumber?: string;
   slipLines?: LineChoice[];
   slip?: boolean;
   slipPending?: boolean;
 }) {
   const [step, setStep] = useState<"closed" | "choice" | "truck" | "pick">("closed");
-  const [picked, setPicked] = useState<LineChoice | null>(lineId ? { lineId, label, truck: currentTruck, pending: Boolean(pending) } : null);
+  const [picked, setPicked] = useState<LineChoice | null>(lineId ? { lineId, label, truck: currentTruck, pending: Boolean(pending), reservedByName: reservedBy, container: containerNumber } : null);
 
   function close() {
     setStep("closed");
@@ -106,7 +114,7 @@ export function GateOutChoice({
                 <input type="hidden" name="gatePassId" value={gatePassId} />
                 <input type="hidden" name="lineId" value={picked.lineId} />
                 <input type="hidden" name="back" value={back} />
-                <TruckPick index={0} trucks={trucks} />
+                <TruckPick index={0} trucks={trucks} reservedBy={picked.reservedByName || reservedBy} allowedOwners={allowedOwners} containerNumber={picked.container || containerNumber} />
                 <label className="field">Reason
                   <input name="reason" placeholder="Optional" />
                 </label>
