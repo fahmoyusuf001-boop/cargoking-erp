@@ -7,6 +7,7 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareFitsLabel } from "@/lib/spares-catalog";
+import { SparePartLabel } from "@/components/spare-part-label";
 
 export default async function SparesHomePage({ searchParams }: { searchParams: Promise<{ q?: string; ok?: string; error?: string }> }) {
   const user = await getCurrentUser();
@@ -39,7 +40,7 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
         <table>
           <thead>
             <tr>
-              <th>Code</th><th>Name</th><th>Fits</th><th>Shelf</th><th>Qty</th><th>Price</th>
+              <th>Name</th><th>Code</th><th>Fits</th><th>Shelf</th><th>Qty</th><th>Price</th>
               {home.seeCost ? <th>Cost</th> : null}
               {home.seeProfit ? <th>Margin</th> : null}
               {canDelete ? <th>Delete</th> : null}
@@ -48,8 +49,8 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
           <tbody>
             {home.parts.map((part) => (
               <tr key={part.id}>
-                <td>{part.code}</td>
-                <td>{part.name}</td>
+                <td><a href={`/spares/parts/${part.id}`}><SparePartLabel name={part.name} code={part.code} /></a></td>
+                <td className="spare-part-label"><span>{part.code}</span></td>
                 <td>{spareFitsLabel(part.fits)}</td>
                 <td>{part.shelfLocation || "—"}</td>
                 <td>{part.qty <= 0 ? "Not in stock" : `${part.qty} ${part.unit}`}</td>

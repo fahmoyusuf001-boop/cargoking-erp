@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { spareFitsLabel } from "@/lib/spares-catalog";
+import { SparePartLabel } from "@/components/spare-part-label";
 
 type Hit = {
   id: string;
@@ -56,7 +57,7 @@ export function SparePartSearch({
 
   function choose(part: Hit) {
     setPicked(part);
-    setQuery(`${part.code} · ${part.name}`);
+    setQuery(`${part.name} · ${part.code}`);
     setOpen(false);
     const select = document.querySelector<HTMLSelectElement>("select[name=partId]");
     if (select) {
@@ -98,21 +99,21 @@ export function SparePartSearch({
           {results.length === 0 ? <p className="muted">No matching parts.</p> : null}
           {results.slice(0, 12).map((part) => (
             <button key={part.id} className="spare-search-hit" type="button" onClick={() => choose(part)}>
-              <b>{part.code}</b> · {part.name} · {part.qty} {part.unit}
+              <SparePartLabel name={part.name} code={part.code} /> · {part.qty} {part.unit}
             </button>
           ))}
         </div>
       ) : null}
       {picked ? (
         <article className="field-card" style={{ marginTop: 10 }}>
-          <p><b>{picked.code}</b> · {picked.name}</p>
+          <p><SparePartLabel name={picked.name} code={picked.code} /></p>
           <p>Qty {picked.qty} {picked.unit} · Price KES {picked.sellPriceKes.toLocaleString("en-KE")} · Shelf {picked.shelfLocation || "—"} · Fits {spareFitsLabel(picked.fits)}</p>
           {!picked.inStock ? <p className="flash bad">Not in stock</p> : null}
           {!picked.inStock && picked.similar.length ? (
             <div>
               <p className="muted">Similar in-stock parts</p>
               {picked.similar.map((row) => (
-                <p key={row.id}>{row.code} · {row.name} · {row.qty} {row.unit} · KES {row.sellPriceKes.toLocaleString("en-KE")}</p>
+                <p key={row.id}><SparePartLabel name={row.name} code={row.code} /> · {row.qty} {row.unit} · KES {row.sellPriceKes.toLocaleString("en-KE")}</p>
               ))}
             </div>
           ) : null}

@@ -30,7 +30,7 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
           <p className="muted">{order.status}</p>
           {order.lines.map((line) => (
             <label key={line.id} className="field" data-spare-receive-line="" data-code={line.code} data-name={line.name}>
-              {line.code} · {line.name} · ordered {line.qtyOrdered} · received {line.qtyReceived}
+              {line.name} · {line.code} · ordered {line.qtyOrdered} · received {line.qtyReceived}
               {seeCost && "unitCostKes" in line ? ` · cost ${line.unitCostKes}` : ""}
               <input type="hidden" name="lineId" value={line.id} />
               <input name={`qty_${line.id}`} inputMode="numeric" placeholder="Qty received now" />

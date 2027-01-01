@@ -70,15 +70,15 @@ export function SparePartImport() {
           <table>
             <thead>
               <tr>
-                <th>Row</th><th>Code</th><th>Name</th><th>Fits</th><th>Amount</th><th>Notes</th>
+                <th>Row</th><th>Name</th><th>Code</th><th>Fits</th><th>Amount</th><th>Notes</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.rowNumber}>
                   <td>{row.rowNumber}</td>
-                  <td>{row.assignedCode || "—"}</td>
                   <td>{row.displayName || "—"}</td>
+                  <td>{row.assignedCode || "—"}</td>
                   <td>{row.fitsValue}</td>
                   <td>{row.amountKes == null ? "—" : row.amountKes.toLocaleString("en-KE")}</td>
                   <td>

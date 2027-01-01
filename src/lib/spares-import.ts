@@ -10,6 +10,7 @@ export const SPARE_IMPORT_HEADERS = [
   "Spec",
   "Unit",
   "Amount (KES)",
+  "As written on list",
 ] as const;
 
 export type SpareImportAmountMode = "COST" | "SELL";
@@ -25,6 +26,7 @@ export type SpareImportDraft = {
   sizeSpec: string;
   unit: string;
   amount: string;
+  alias: string;
 };
 
 export type SpareImportPreviewRow = SpareImportDraft & {
@@ -56,6 +58,10 @@ const HEADER_ALIASES: Record<string, keyof SpareImportDraft> = {
   amount: "amount",
   "amount (kes)": "amount",
   "amount kes": "amount",
+  alias: "alias",
+  aliases: "alias",
+  "as written on list": "alias",
+  "as written": "alias",
 };
 
 export function spareImportHeaderKey(value: string): keyof SpareImportDraft | null {

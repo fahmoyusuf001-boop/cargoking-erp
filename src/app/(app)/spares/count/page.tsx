@@ -20,7 +20,7 @@ export default async function SparesCountPage({ searchParams }: { searchParams: 
         <input type="hidden" name="back" value="/spares/count" />
         {lookups.parts.map((part) => (
           <label key={part.id} className="field">
-            {part.code} · {part.name} · system {part.qty}
+            {part.name} · {part.code} · system {part.qty}
             <input type="hidden" name="partId" value={part.id} />
             <input name={`counted_${part.id}`} inputMode="numeric" placeholder="Counted qty" />
           </label>

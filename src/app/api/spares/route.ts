@@ -20,7 +20,7 @@ import {
   submitSpareCount,
 } from "@/server/spares";
 import { requestSpareDelete } from "@/server/spares-delete";
-import { addSparePartType, saveSpareCategory } from "@/server/spares-catalog";
+import { addSparePartAlias, addSparePartType, saveSpareCategory } from "@/server/spares-catalog";
 
 function back(form: FormData, fallback: string) {
   const next = String(form.get("back") || "").trim();
@@ -59,6 +59,10 @@ export async function POST(req: Request) {
         shelfLocation: String(form.get("shelfLocation") || ""),
       });
       return respond(req, 200, "Part saved", dest);
+    }
+    if (action === "alias") {
+      await addSparePartAlias(user, String(form.get("partId") || ""), String(form.get("alias") || ""));
+      return respond(req, 200, "Alias saved", dest);
     }
     if (action === "part-type") {
       await addSparePartType(user, String(form.get("categoryId") || ""), String(form.get("partTypeName") || ""));

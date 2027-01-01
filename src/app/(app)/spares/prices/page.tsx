@@ -22,7 +22,7 @@ export default async function SparesPricesPage({ searchParams }: { searchParams:
       <p>A selling price stays pending until an admin approves it. Clerks never see cost or margin.</p>
       {parts.map((part) => (
         <article key={part.id} className="section">
-          <h2>{part.code} · {part.name}</h2>
+          <h2>{part.name} · {part.code}</h2>
           <p>Current price KES {part.sellPriceKes.toLocaleString("en-KE")}
             {"costKes" in part ? ` · Cost ${part.costKes}` : ""}
             {"marginKes" in part ? ` · Margin ${part.marginKes}` : ""}

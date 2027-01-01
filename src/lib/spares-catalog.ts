@@ -209,6 +209,27 @@ export function sparePartMatchesQuery(part: SpareSearchPart, query: string, truc
   return false;
 }
 
+/** Higher rank means a better name-first match. Part type, display name, and aliases beat a code-only hit. */
+export function sparePartSearchRank(part: SpareSearchPart, query: string, truckMakeModel = ""): number {
+  const needle = query.trim();
+  if (!needle) return 0;
+  const nameFields = [part.name, part.partType, ...part.aliases];
+  const queryKey = spareSearchKey(needle);
+  const nameHit = nameFields.some((field) => {
+    const fieldKey = spareSearchKey(field);
+    return Boolean(queryKey) && (fieldKey.includes(queryKey) || (fieldKey.length >= 4 && queryKey.includes(fieldKey)));
+  });
+  if (nameHit) return 3;
+  if (truckMakeModel && nameFields.some((field) => spareSearchKey(field).includes(spareSearchKey(truckMakeModel)))) return 2;
+  if (spareTextMatches(part.code, needle)) return 1;
+  if (sparePartMatchesQuery(part, needle, truckMakeModel)) return 1;
+  return 0;
+}
+
+export function sparePartListLabel(name: string, code: string): string {
+  return `${name} · ${code}`;
+}
+
 export function spareExactDisplayName(left: string, right: string): boolean {
   const a = spareSearchKey(left);
   const b = spareSearchKey(right);

@@ -29,7 +29,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
           {!issue.duplicateHold && issue.softWarning ? <p className="spares-repeat-warn">{issue.softWarning}</p> : null}
           <ul>
             {issue.lines.map((line) => (
-              <li key={`${issue.id}-${line.code}`}>{line.code} · {line.name} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}</li>
+              <li key={`${issue.id}-${line.code}`}>{line.name} · {line.code} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}</li>
             ))}
           </ul>
           <form className="row" action="/api/spares" method="post">

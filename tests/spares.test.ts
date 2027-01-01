@@ -38,6 +38,7 @@ import {
   spareNamesSimilar,
   spareOemOverlap,
   sparePartMatchesQuery,
+  sparePartSearchRank,
   sparePartTypeAliases,
   spareTextMatches,
   SPARE_CATEGORY_SEED,
@@ -79,6 +80,11 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareFitsFromInput("X")).toBeNull();
     expect(spareImportHeaderKey("Amount (KES)")).toBe("amount");
     expect(spareImportHeaderKey("Make/model")).toBe("makeModel");
+    expect(spareImportHeaderKey("As written on list")).toBe("alias");
+    expect(spareImportHeaderKey("Alias")).toBe("alias");
+    const airbag = { id: "p2", code: "SUS-B-0001", name: "Air bag", category: "Suspension", partType: "Air bag", fits: "BOTH", brand: "", shelfLocation: "S2", oemNumbers: [], aliases: ["airbag"], compatibleModels: [], makeModel: "", qty: 2 };
+    const codeOnly = { ...airbag, id: "p3", code: "AIRBAG-1", name: "Cabin filter", partType: "Air cleaner", aliases: [] };
+    expect(sparePartSearchRank(airbag, "airbag")).toBeGreaterThan(sparePartSearchRank(codeOnly, "airbag"));
     expect(parseSpareImportAmount("1,800")).toBe(1800);
     expect(SPARE_CATEGORY_SEED.map((item) => item.prefix)).toEqual(["FLT", "BRK", "ENG", "ELC", "TYR", "LUB", "GEN", "FST", "HOS", "AIR", "SUS", "BRG", "CON", "AXL", "CLT", "COL", "BAT", "CAB", "STR", "FUE", "TRL"]);
     expect(sparePartTypeAliases("AXL", "Differential")).toEqual(["diff"]);

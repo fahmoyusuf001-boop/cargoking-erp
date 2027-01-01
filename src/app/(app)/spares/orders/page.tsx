@@ -26,7 +26,7 @@ export default async function SparesOrdersPage({ searchParams }: { searchParams:
         <label className="field">Part
           <select name="partId" required>
             <option value="">Choose part</option>
-            {lookups.parts.map((part) => <option key={part.id} value={part.id}>{part.code} · {part.name}</option>)}
+            {lookups.parts.map((part) => <option key={part.id} value={part.id}>{part.name} · {part.code}</option>)}
           </select>
         </label>
         <label className="field">Quantity

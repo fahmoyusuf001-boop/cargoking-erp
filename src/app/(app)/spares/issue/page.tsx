@@ -57,7 +57,7 @@ export default async function SparesIssuePage({ searchParams }: { searchParams: 
         <label className="field">Part
           <select name="partId" required>
             <option value="">Choose part</option>
-            {lookups.parts.map((part) => <option key={part.id} value={part.id}>{part.code} · {part.name} · {part.qty} {part.unit}</option>)}
+            {lookups.parts.map((part) => <option key={part.id} value={part.id}>{part.name} · {part.code} · {part.qty} {part.unit}</option>)}
           </select>
         </label>
         <label className="field">Quantity

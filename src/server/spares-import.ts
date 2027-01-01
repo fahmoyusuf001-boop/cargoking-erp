@@ -57,13 +57,14 @@ export async function readSpareImportWorkbook(buffer: Buffer): Promise<SpareImpo
       sizeSpec: "",
       unit: "",
       amount: "",
+      alias: "",
     };
     row.eachCell({ includeEmpty: true }, (cell, col) => {
       const key = headers[col];
       if (!key || key === "rowNumber") return;
       draft[key] = cellText(cell.value).trim();
     });
-    if (!draft.category && !draft.partType && !draft.code && !draft.amount) return;
+    if (!draft.category && !draft.partType && !draft.code && !draft.amount && !draft.alias) return;
     rows.push(draft);
   });
   if (!rows.length) throw new OfficeError("The Excel file has no part rows");
@@ -157,7 +158,10 @@ export async function importSpareParts(user: Principal, buffer: Buffer, amountMo
     if (!existingType) {
       await prisma.sparePartType.create({ data: { categoryId: category.id, name: row.partType.trim() } });
     }
-    const aliases = sparePartTypeAliases(spareCategoryPrefixFromList(category.name, categories), row.partType);
+    const aliases = [...new Set([
+      ...sparePartTypeAliases(spareCategoryPrefixFromList(category.name, categories), row.partType),
+      ...row.alias.split(/[,;]/).map((item) => item.trim()).filter(Boolean),
+    ])];
     const part = await prisma.sparePart.create({
       data: {
         code: row.assignedCode,
@@ -195,9 +199,9 @@ export async function importSpareParts(user: Principal, buffer: Buffer, amountMo
 export async function spareImportTemplate(): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Parts");
-  sheet.addRow(["Code", "Category", "Fits", "Part type", "Position", "Make/model", "Spec", "Unit", "Amount (KES)"]);
-  sheet.addRow(["", "FLT", "B", "Air cleaner", "", "Mercedes Actros", "", "pcs", 1800]);
-  sheet.addRow(["", "BRK", "T", "Brake lining", "Rear", "BPW axle", "220 mm", "set", 4200]);
+  sheet.addRow(["Code", "Category", "Fits", "Part type", "Position", "Make/model", "Spec", "Unit", "Amount (KES)", "As written on list"]);
+  sheet.addRow(["", "FLT", "B", "Air cleaner", "", "Mercedes Actros", "", "pcs", 1800, ""]);
+  sheet.addRow(["", "BRK", "T", "Brake lining", "Rear", "BPW axle", "220 mm", "set", 4200, ""]);
   const out = await book.xlsx.writeBuffer();
   return Buffer.from(out);
 }

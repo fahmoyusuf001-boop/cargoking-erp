@@ -2,6 +2,7 @@ import { writeAudit } from "@/lib/audit";
 import { isSuperAdmin } from "@/lib/account-guards";
 import {
   canProposeSparePrice,
+  canReceiveSpares,
   canSeeSpareCost,
   canSeeSpares,
   isAdmin,
@@ -20,6 +21,7 @@ import {
   spareNamesSimilar,
   spareOemOverlap,
   sparePartMatchesQuery,
+  sparePartSearchRank,
   sparePartTypeAliases,
   splitSpareList,
   type SpareSearchPart,
@@ -153,7 +155,9 @@ export async function searchSpareParts(user: Principal, query: string) {
   const seeCost = canSeeSpareCost(user);
   const parts = await loadSearchParts() as Array<SpareSearchPart & { sellPriceKes: number; unit: string; costKes: number }>;
   const truckMakeModel = await truckMakeModelForQuery(query);
-  const matched = parts.filter((part) => sparePartMatchesQuery(part, query, truckMakeModel));
+  const matched = parts
+    .filter((part) => sparePartMatchesQuery(part, query, truckMakeModel))
+    .sort((left, right) => sparePartSearchRank(right, query, truckMakeModel) - sparePartSearchRank(left, query, truckMakeModel) || left.name.localeCompare(right.name));
   const results = matched.map((part) => {
     const similar = part.qty > 0 ? [] : parts.filter((other) => other.id !== part.id && other.qty > 0 && (
       (part.partType && other.partType.toLowerCase() === part.partType.toLowerCase())
@@ -199,6 +203,42 @@ export async function findSparePartDuplicates(input: { name: string; oemNumbers:
     exact: spareExactDisplayName(part.name, input.name),
     reason: spareExactDisplayName(part.name, input.name) ? "Same display name" : spareOemOverlap(part.oemNumbers, input.oemNumbers) ? "Same OEM number" : "Similar display name",
   }));
+}
+
+export async function sparePartDetail(user: Principal, id: string) {
+  if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
+  const store = await ensureSparesStore();
+  const part = await prisma.sparePart.findUnique({
+    where: { id },
+    include: { stock: { where: { storeId: store.id } } },
+  });
+  if (!part || part.deletedAt) throw new OfficeError("Part not found", 404);
+  return {
+    id: part.id,
+    code: part.code,
+    name: part.name,
+    partType: part.partType,
+    fits: part.fits,
+    shelfLocation: part.shelfLocation,
+    aliases: part.aliases,
+    qty: part.stock[0]?.qty ?? 0,
+    unit: part.unit,
+  };
+}
+
+export async function addSparePartAlias(user: Principal, partId: string, aliasInput: string) {
+  if (!canReceiveSpares(user)) throw new OfficeError("Only a Spares clerk or manager can add an alias", 403);
+  const alias = aliasInput.trim();
+  if (!alias) throw new OfficeError("Enter the alias");
+  const part = await prisma.sparePart.findUnique({ where: { id: partId } });
+  if (!part || part.deletedAt) throw new OfficeError("Part not found", 404);
+  if (part.aliases.some((item) => item.toLowerCase() === alias.toLowerCase())) return part;
+  const saved = await prisma.sparePart.update({
+    where: { id: part.id },
+    data: { aliases: [...part.aliases, alias] },
+  });
+  await writeAudit({ userId: user.id, action: "UPDATE", entity: "SparePart", entityId: part.id, summary: `Added alias ${alias} on ${part.code}` });
+  return saved;
 }
 
 export async function suggestCatalogSpareCode(categoryName: string, fits: string) {
