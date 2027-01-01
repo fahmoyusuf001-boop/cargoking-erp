@@ -11,6 +11,7 @@ import { listPeople } from "@/server/flow-store";
 import { listPendingTripTruckChanges } from "@/server/trip-truck-change";
 import { listPendingTripDeletes } from "@/server/trip-delete";
 import { listPendingSpareDeletes } from "@/server/spares-delete";
+import { listPendingSpareJobChanges } from "@/server/spares-jobs";
 import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -22,7 +23,8 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const truckChanges = await listPendingTripTruckChanges();
   const tripDeletes = await listPendingTripDeletes();
   const spareDeletes = await listPendingSpareDeletes();
-  const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
+  const jobChanges = await listPendingSpareJobChanges(user);
+  const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "JOB_CARD_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
     <>
@@ -167,6 +169,31 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           </article>
         ))}
         {spareDeletes.length === 0 ? <p className="muted">No spares delete requests are waiting.</p> : null}
+      </section>
+      <section className="section">
+        <h2>Job card change requests</h2>
+        <p className="muted">A closed job card stays locked until Super Admin approves a change. Approving reopens the card.</p>
+        {jobChanges.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.jobCard.number}</b> · {row.jobCard.plate}</p>
+            <p>{row.reason}</p>
+            {superAdmin ? (
+              <div className="row">
+                <form action="/api/spares/jobs" method="post">
+                  <input type="hidden" name="action" value="decide-change" />
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <button className="btn" name="decision" value="approve" type="submit">Approve</button>
+                </form>
+                <form action="/api/spares/jobs" method="post">
+                  <input type="hidden" name="action" value="decide-change" />
+                  <input type="hidden" name="requestId" value={row.id} />
+                  <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
+                </form>
+              </div>
+            ) : <p className="muted">Only Super Admin can approve this change.</p>}
+          </article>
+        ))}
+        {jobChanges.length === 0 ? <p className="muted">No job card change requests are waiting.</p> : null}
       </section>
       <section className="section">
         <h2>Waiting accounts</h2>

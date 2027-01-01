@@ -28,6 +28,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
           <p>{spareTruckOwnerLine(issue.plate, issue.ownerName)}</p>
           {issue.outsideTruck ? <p className="flash bad">{SPARE_OUTSIDE_TRUCK}</p> : null}
           <p>{issue.customer} · {issue.payMode}{issue.jobCardNo ? ` · Job ${issue.jobCardNo}` : ""}</p>
+          {issue.jobCardId && !issue.oldPartReady ? <p className="flash bad">Record the old part return, or approve No old part, before approving.</p> : null}
           {issue.contactName || issue.contactPhone ? <p>Contact {issue.contactName || "—"} · {issue.contactPhone || "—"}</p> : null}
           {issue.duplicateHold ? <p className="flash bad">{issue.duplicateWarning || `Same part to this truck within ${board.duplicateDays} days.`} Tick manager OK to approve.</p> : null}
           {!issue.duplicateHold && issue.softWarning ? <p className="spares-repeat-warn">{issue.softWarning}</p> : null}

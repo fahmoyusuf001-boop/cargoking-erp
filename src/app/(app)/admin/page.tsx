@@ -27,7 +27,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     readOwnFleetSettings(),
     readSpareRepeatSettings(),
   ]);
-  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "JOB_CARD_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -147,6 +147,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
                   {person.ownFleetAllocator ? <span className="pill ink">Own-fleet allocator</span> : null}
                   {person.sparesManager ? <span className="pill ink">Spares manager</span> : null}
+                  {person.jobCardClerk ? <span className="pill ink">Job card clerk</span> : null}
                 </td>
                 <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
@@ -164,6 +165,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="userId" value={person.id} />
                       <input type="hidden" name="enabled" value={person.sparesManager ? "0" : "1"} />
                       <button className="btn secondary tiny" type="submit">{person.sparesManager ? "Remove Spares manager" : "Make Spares manager"}</button>
+                    </form>
+                  ) : null}
+                  {person.active ? (
+                    <form action="/api/spares" method="post">
+                      <input type="hidden" name="action" value="job-clerk" />
+                      <input type="hidden" name="userId" value={person.id} />
+                      <input type="hidden" name="enabled" value={person.jobCardClerk ? "0" : "1"} />
+                      <button className="btn secondary tiny" type="submit">{person.jobCardClerk ? "Remove Job card clerk" : "Make Job card clerk"}</button>
                     </form>
                   ) : null}
                   {person.active && person.ownFleetAllocator ? (

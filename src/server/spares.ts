@@ -5,6 +5,7 @@ import {
   canApproveSpares,
   canProposeSparePrice,
   canReceiveSpares,
+  canWorkSpareJobCard,
   canSeeSpareCost,
   canSeeSpareProfit,
   canSeeSpareStockValue,
@@ -474,6 +475,8 @@ export async function requestSpareIssue(user: Principal, input: {
   truckId?: string;
   plate: string;
   jobCardNo?: string;
+  jobCardId?: string;
+  allowJobCardClerk?: boolean;
   ownerName?: string;
   contactName?: string;
   contactPhone?: string;
@@ -482,7 +485,9 @@ export async function requestSpareIssue(user: Principal, input: {
   payMode: string;
   lines: { partId: string; qty: string }[];
 }) {
-  if (!canReceiveSpares(user)) throw new OfficeError("You cannot raise an issue or sale", 403);
+  if (!canReceiveSpares(user) && !(input.allowJobCardClerk && canWorkSpareJobCard(user))) {
+    throw new OfficeError("You cannot raise an issue or sale", 403);
+  }
   const store = await ensureSparesStore();
   const customer = await prisma.spareCustomer.findUnique({ where: { id: input.customerId } });
   if (!customer || customer.deletedAt) throw new OfficeError("Choose a customer");
@@ -503,6 +508,20 @@ export async function requestSpareIssue(user: Principal, input: {
   }
   if (!plate) throw new OfficeError("Enter the truck plate");
   const outsideTruck = spareIsOutsideTruck({ typedPlate: !truckId, ownerName });
+  let jobCardId = (input.jobCardId || "").trim() || null;
+  let jobCardNo = (input.jobCardNo || "").trim() || null;
+  if (!outsideTruck) {
+    if (!jobCardId) throw new OfficeError("Pick an open job card for this CK or NEXUS truck");
+    const card = await prisma.spareJobCard.findUnique({ where: { id: jobCardId } });
+    if (!card || card.deletedAt || card.status !== "OPEN") throw new OfficeError("Pick an open job card for this truck");
+    if (truckId && card.truckId !== truckId) throw new OfficeError("That job card is for a different truck");
+    jobCardNo = card.number;
+    plate = card.plate;
+    truckId = card.truckId;
+    ownerName = card.ownerName;
+  } else {
+    jobCardId = null;
+  }
   const kind = input.kind === "RETURN" ? "RETURN" : input.kind === "SALE" ? "SALE" : "ISSUE";
   let payMode = kind === "SALE" ? "UNSET" : input.payMode === "CASH" || input.payMode === "MPESA" ? input.payMode : input.payMode === "CREDIT" ? "CREDIT" : outsideTruck ? "CASH" : "CREDIT";
   if (kind !== "SALE" && outsideTruck && payMode === "CREDIT") {
@@ -516,6 +535,7 @@ export async function requestSpareIssue(user: Principal, input: {
   const days = settings.duplicateDays;
   const history = await spareIssueHistory();
   const parts = await prisma.sparePart.findMany({ where: { id: { in: lines.map((line) => line.partId) } }, select: { id: true, code: true, sellPriceKes: true, deletedAt: true } });
+  const { spareIsConsumablePart } = await import("@/lib/spares-jobs");
   if (kind !== "RETURN") {
     const unpriced = parts.find((part) => part.deletedAt || !spareHasApprovedPrice(part.sellPriceKes));
     if (unpriced) throw new OfficeError(`${unpriced.code} has ${SPARE_NO_PRICE_YET}. Set a selling price before Issue or Sale.`);
@@ -537,7 +557,8 @@ export async function requestSpareIssue(user: Principal, input: {
       customerId: customer.id,
       truckId,
       plate,
-      jobCardNo: (input.jobCardNo || "").trim() || null,
+      jobCardNo,
+      jobCardId,
       ownerName: ownerName || null,
       contactName: contactName || null,
       contactPhone: contactPhone || null,
@@ -547,7 +568,11 @@ export async function requestSpareIssue(user: Principal, input: {
       dueDate: kind !== "SALE" && payMode === "CREDIT" && (input.dueDate || "").trim() ? new Date(`${(input.dueDate || "").trim()}T12:00:00.000Z`) : undefined,
       duplicateHold,
       requestedById: user.id,
-      lines: { create: lines.map((line) => ({ partId: line.partId, qty: line.qty })) },
+      lines: { create: lines.map((line) => {
+        const code = parts.find((part) => part.id === line.partId)?.code || "";
+        const consumable = Boolean(jobCardId) && spareIsConsumablePart(code);
+        return { partId: line.partId, qty: line.qty, noOldPart: consumable, noOldPartReason: consumable ? "Consumable" : null };
+      }) },
     },
   });
   await audit(user, "CREATE", "SpareIssue", issue.id, `${kind} request for ${plate}${ownerName ? ` · ${ownerName}` : ""}${outsideTruck ? " · Outside truck" : ""}${duplicateHold ? ` · repeat within ${days} days` : ""}`);
@@ -585,6 +610,18 @@ export async function decideSpareIssue(user: Principal, issueId: string, decisio
       code: line.part.code,
       sellPriceKes: line.unitPriceKes || line.part.sellPriceKes,
     })));
+  }
+  if (issue.jobCardId) {
+    const { spareOldPartReady } = await import("@/lib/spares-jobs");
+    for (const line of issue.lines) {
+      if (line.noOldPart && !line.noOldPartApproved) {
+        await prisma.spareIssueLine.update({ where: { id: line.id }, data: { noOldPartApproved: true, noOldPartById: user.id } });
+        line.noOldPartApproved = true;
+      }
+      if (!spareOldPartReady(line)) {
+        throw new OfficeError(`Record the old part returned for ${line.part.code}, or approve No old part, before approving this issue.`);
+      }
+    }
   }
   await prisma.$transaction(async (tx) => {
     let total = 0;
@@ -1247,6 +1284,8 @@ export async function listSpareApprovals(user: Principal) {
       contactPhone: issue.contactPhone,
       customer: issue.customer.name,
       jobCardNo: issue.jobCardNo,
+      jobCardId: issue.jobCardId,
+      oldPartReady: !issue.jobCardId || issue.lines.every((line) => line.oldPartReturned || (line.noOldPart && line.noOldPartApproved)),
       payMode: issue.payMode,
       duplicateHold: issue.duplicateHold || Boolean(blocked),
       duplicateWarning: blocked ? spareDuplicateWarning({ days, plate: issue.plate, partCode: blocked.partCode, previousAt: blocked.at, invoiceNo: blocked.invoiceNo, jobCardNo: blocked.jobCardNo }) : "",
@@ -1343,6 +1382,7 @@ export async function spareLookups() {
     })),
     categories: await (await import("@/server/spares-catalog")).listSpareCatalog(),
     parts: parts.map((part) => ({ id: part.id, code: part.code, name: part.name, qty: part.stock[0]?.qty ?? 0, sellPriceKes: part.sellPriceKes, hasApprovedPrice: spareHasApprovedPrice(part.sellPriceKes), unit: part.unit })),
+    jobCards: await prisma.spareJobCard.findMany({ where: { status: "OPEN", deletedAt: null }, select: { id: true, number: true, truckId: true, plate: true }, orderBy: { openedAt: "desc" } }),
   };
 }
 

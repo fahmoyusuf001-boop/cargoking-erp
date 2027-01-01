@@ -132,6 +132,7 @@ model User {
   updatesEditor      Boolean        @default(false)
   ownFleetAllocator  Boolean        @default(false)
   sparesManager      Boolean        @default(false)
+  jobCardClerk       Boolean        @default(false)
   alertEmail         String?
   signupRejectReason String?
   deletedAt          DateTime?
@@ -518,6 +519,7 @@ model Truck {
   delays           TruckDelay[]
   fuelRecords      FuelRecord[]
   spareIssues      SpareIssue[]
+  spareJobCards    SpareJobCard[]
 }
 
 model Driver {
@@ -1830,6 +1832,7 @@ model SpareStore {
   receipts  SpareReceipt[]
   issues    SpareIssue[]
   counts    SpareStockCount[]
+  jobCards  SpareJobCard[]
 }
 
 model SpareCategory {
@@ -1988,6 +1991,7 @@ model SpareIssue {
   truckId          String?
   plate            String
   jobCardNo        String?
+  jobCardId        String?
   ownerName        String?
   contactName      String?
   contactPhone     String?
@@ -2018,6 +2022,7 @@ model SpareIssue {
   store            SpareStore @relation(fields: [storeId], references: [id])
   customer         SpareCustomer @relation(fields: [customerId], references: [id])
   truck            Truck?    @relation(fields: [truckId], references: [id])
+  jobCard          SpareJobCard? @relation(fields: [jobCardId], references: [id])
   lines            SpareIssueLine[]
 
   @@index([plate, createdAt])
@@ -2032,8 +2037,119 @@ model SpareIssueLine {
   qty          Int
   unitCostKes  Int    @default(0)
   unitPriceKes Int    @default(0)
+  oldPartQty   Int    @default(0)
+  oldPartReturned Boolean @default(false)
+  noOldPart    Boolean @default(false)
+  noOldPartReason String?
+  noOldPartApproved Boolean @default(false)
+  noOldPartById String?
+  oldPartPhotoMime String?
+  oldPartPhotoName String?
+  oldPartPhotoBytes Bytes?
   issue        SpareIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   part         SparePart @relation(fields: [partId], references: [id])
+}
+
+model SpareJobCardSeq {
+  year Int @id
+  last Int @default(0)
+}
+
+model SpareJobPerson {
+  id    String @id @default(cuid())
+  kind  String
+  name  String
+  phone String @default("")
+
+  @@unique([kind, name, phone])
+}
+
+model SpareJobCard {
+  id               String    @id @default(cuid())
+  storeId          String
+  number           String    @unique
+  year             Int
+  seq              Int
+  truckId          String
+  plate            String
+  ownerName        String
+  trailerNo        String    @default("")
+  driverName       String    @default("")
+  driverPhone      String    @default("")
+  mechanicName     String    @default("")
+  mechanicPhone    String    @default("")
+  supervisorName   String    @default("")
+  supervisorPhone  String    @default("")
+  odometerKm       Int       @default(0)
+  odometerWarn     Boolean   @default(false)
+  complaint        String    @default("")
+  findings         String    @default("")
+  workDone         String    @default("")
+  noPartsNeeded    Boolean   @default(false)
+  status           String    @default("OPEN")
+  timeIn           DateTime  @default(now())
+  timeOut          DateTime?
+  openedById       String
+  openedAt         DateTime  @default(now())
+  approvedById     String?
+  approvedAt       DateTime?
+  closedById       String?
+  closedAt         DateTime?
+  deletedAt        DateTime?
+  deletedById      String?
+  store            SpareStore @relation(fields: [storeId], references: [id])
+  truck            Truck     @relation(fields: [truckId], references: [id])
+  photos           SpareJobPhoto[]
+  signatures       SpareJobSignature[]
+  issues           SpareIssue[]
+  changeRequests   SpareJobChangeRequest[]
+
+  @@unique([year, seq])
+  @@index([status, openedAt])
+  @@index([plate, openedAt])
+}
+
+model SpareJobPhoto {
+  id        String   @id @default(cuid())
+  jobCardId String
+  kind      String
+  mime      String
+  name      String
+  bytes     Bytes
+  createdAt DateTime @default(now())
+  jobCard   SpareJobCard @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+}
+
+model SpareJobSignature {
+  id                 String    @id @default(cuid())
+  jobCardId          String
+  role               String
+  signerName         String
+  signerPhone        String    @default("")
+  signedAt           DateTime  @default(now())
+  paper              Boolean   @default(false)
+  paperConfirmed     Boolean   @default(false)
+  paperConfirmedById String?
+  paperConfirmedAt   DateTime?
+  imageMime          String?
+  imageBytes         Bytes?
+  jobCard            SpareJobCard @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+
+  @@unique([jobCardId, role])
+}
+
+model SpareJobChangeRequest {
+  id            String    @id @default(cuid())
+  jobCardId     String
+  reason        String
+  status        String    @default("PENDING")
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  jobCard       SpareJobCard @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+
+  @@index([status, requestedAt])
 }
 
 model SparePayment {

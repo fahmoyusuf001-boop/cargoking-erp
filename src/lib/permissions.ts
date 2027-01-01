@@ -26,6 +26,7 @@ export type Principal = {
   updatesEditor?: boolean;
   ownFleetAllocator?: boolean;
   sparesManager?: boolean;
+  jobCardClerk?: boolean;
   grants?: string[];
 };
 
@@ -154,6 +155,12 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "AYG AUTO SPARES. Receive stock, raise issue or sale requests, and count stock. No cost or margin.",
     grants: {},
   },
+  {
+    key: "JOB_CARD_CLERK",
+    name: "Job card clerk",
+    description: "AYG AUTO SPARES job cards. Open cards, capture photos, and collect signatures. Cannot approve parts, close cards, or see cost.",
+    grants: {},
+  },
 ];
 
 export function emptyPermissions(): Record<ModuleKey, ModulePermission> {
@@ -193,6 +200,7 @@ export function makePrincipal(roleKeys: string[], extras: Partial<Principal> = {
     updatesEditor: extras.updatesEditor ?? false,
     ownFleetAllocator: extras.ownFleetAllocator ?? false,
     sparesManager: extras.sparesManager ?? false,
+    jobCardClerk: extras.jobCardClerk ?? false,
     grants: extras.grants ?? [],
   };
 }
@@ -341,6 +349,11 @@ export function isSparesClerk(user: { roleKeys?: string[] } | null | undefined):
   return Boolean(user?.roleKeys?.includes("SPARES_CLERK"));
 }
 
+export function isJobCardClerk(user: { roleKeys?: string[]; jobCardClerk?: boolean } | null | undefined): boolean {
+  if (!user) return false;
+  return user.jobCardClerk === true || Boolean(user.roleKeys?.includes("JOB_CARD_CLERK"));
+}
+
 export function isSparesManager(user: Principal | null | undefined): boolean {
   if (!user) return false;
   if (isSuperAdmin(user) || isAdmin(user)) return true;
@@ -349,8 +362,22 @@ export function isSparesManager(user: Principal | null | undefined): boolean {
 
 export function canSeeSpares(user: Principal | null | undefined): boolean {
   if (!user) return false;
-  if (isSparesManager(user) || isSparesClerk(user)) return true;
+  if (isSparesManager(user) || isSparesClerk(user) || isJobCardClerk(user)) return true;
   return can(user, "ACCOUNTS", "view");
+}
+
+export function canOpenSpareJobCard(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isJobCardClerk(user) || isSparesManager(user);
+}
+
+export function canWorkSpareJobCard(user: Principal | null | undefined): boolean {
+  if (!user) return false;
+  return isJobCardClerk(user) || isSparesClerk(user) || isSparesManager(user);
+}
+
+export function canCloseSpareJobCard(user: Principal | null | undefined): boolean {
+  return isSparesManager(user);
 }
 
 export function canReceiveSpares(user: Principal | null | undefined): boolean {
@@ -395,6 +422,7 @@ export function sparesHomeTitle(user: Principal | null | undefined): string {
   if (!user) return "Clerk home";
   if (isSuperAdmin(user) || isAdmin(user)) return "Admin home";
   if (user.sparesManager === true) return "Manager home";
+  if (isJobCardClerk(user) && !isSparesClerk(user)) return "Job card home";
   if (isSparesClerk(user)) return "Clerk home";
   if (canUseSparesAccounts(user)) return "Accounts home";
   return "Clerk home";
@@ -421,12 +449,12 @@ export function canSeeSpareSummaryCost(user: Principal | null | undefined): bool
 }
 
 /** Spares clerk or manager with no other office module. */
-export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; email?: string | null } | null | undefined): boolean {
+export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; jobCardClerk?: boolean; email?: string | null } | null | undefined): boolean {
   if (!user) return false;
   if (user.roleKeys?.includes("OWNER") || user.roleKeys?.includes("SUPER_ADMIN") || user.roleKeys?.includes("CLIENT") || user.roleKeys?.includes("PUMP_ATTENDANT")) return false;
   const permissions = user.permissions ?? permissionsFor(user.roleKeys || []);
   if (MODULES.some((moduleKey) => permissions[moduleKey]?.view)) return false;
-  return Boolean(user.roleKeys?.includes("SPARES_CLERK") || user.sparesManager);
+  return Boolean(user.roleKeys?.includes("SPARES_CLERK") || user.roleKeys?.includes("JOB_CARD_CLERK") || user.sparesManager || user.jobCardClerk);
 }
 
 export function sparesOnlyPathAllowed(path: string): boolean {

@@ -8,15 +8,18 @@ import { SparePartSearch } from "@/components/spare-part-search";
 type TruckOption = { id: string; registration: string; ownerName?: string | null };
 type PartOption = { id: string; name: string; code: string; qty: number; unit: string; hasApprovedPrice: boolean };
 type CustomerOption = { id: string; name: string };
+type JobCardOption = { id: string; number: string; truckId: string; plate: string };
 
 export function SpareIssueForm({
   customers,
   trucks,
   parts,
+  jobCards = [],
 }: {
   customers: CustomerOption[];
   trucks: TruckOption[];
   parts: PartOption[];
+  jobCards?: JobCardOption[];
 }) {
   const [truckId, setTruckId] = useState("");
   const [plate, setPlate] = useState("");
@@ -66,9 +69,16 @@ export function SpareIssueForm({
       ) : (
         <input type="hidden" name="ownerName" value={selected?.ownerName || ""} />
       )}
-      <label className="field">Job card no.
-        <input name="jobCardNo" />
-      </label>
+      {!outside ? (
+        <label className="field">Open job card
+          <select name="jobCardId" required>
+            <option value="">Choose open job card</option>
+            {jobCards.filter((card) => !truckId || card.truckId === truckId).map((card) => (
+              <option key={card.id} value={card.id}>{card.number} · {card.plate}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label className="field">Type
         <select name="kind" value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="ISSUE">Issue</option>

@@ -39,6 +39,7 @@ export const readSession = cache(async (): Promise<SessionRead> => {
       updatesEditor: user.updatesEditor,
       ownFleetAllocator: user.ownFleetAllocator,
       sparesManager: user.sparesManager,
+      jobCardClerk: user.jobCardClerk,
       grants,
     },
   };

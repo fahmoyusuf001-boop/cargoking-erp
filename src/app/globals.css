@@ -290,6 +290,15 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-price-fill { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .spare-balance-come { display: block; margin-top: 4px; color: var(--navy); font-size: 16px; font-weight: 800; }
 .spare-pending-check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 700; }
+.spare-job-progress { height: 10px; background: #e7eef6; border-radius: 999px; overflow: hidden; margin: 8px 0 10px; }
+.spare-job-progress span { display: block; height: 100%; background: var(--navy); }
+.spare-job-step { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
+.spare-job-next { font-size: 16px; font-weight: 800; color: var(--navy); }
+.spare-sign-pad { display: flex; flex-direction: column; gap: 8px; }
+.spare-sign-pad canvas { width: 100%; height: 160px; border: 1px solid var(--line); border-radius: 12px; background: white; touch-action: none; }
+.spare-job-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; }
+.spare-job-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.spares-form textarea { min-height: 88px; font-size: 16px; }
 .spare-pending-check input { width: 20px; height: 20px; }
 .waiting-role-list { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; }
 .waiting-role-list p { flex: 1 0 100%; margin: 4px 0 0; font-weight: 700; }
