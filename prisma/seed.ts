@@ -212,6 +212,7 @@ async function main() {
     entry?: boolean;
     issued?: boolean;
     reserved?: boolean;
+    station?: string | null;
   }) {
     const saved = await file({
       blNumber: input.blNumber,
@@ -233,7 +234,7 @@ async function main() {
         entryStatus: input.entry ? "REGISTERED" : null,
         officeEntryNumber: input.entry ? `26MBAIM4068908${input.container.slice(-3)}` : null,
         entryRegisteredAt: input.entry ? new Date("2026-12-31T08:00:00.000Z") : null,
-        entryStation: input.entry ? "MCT" : null,
+        entryStation: input.entry ? (input.station === undefined ? "MCT" : input.station) : null,
       },
     });
     if (input.weightKg == null) {
@@ -255,13 +256,13 @@ async function main() {
     return saved;
   }
 
-  await ownFleetFile({ blNumber: "DEMOBL-CK-READY", container: "DMOU2100001", destination: "ICD NAIROBI", weightKg: 18400, client: "KAISH", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-LIGHT", container: "DMOU2100002", destination: "EMBAKASI", weightKg: 16200, client: "SMART", entry: true, issued: true, reserved: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-HEAVY", container: "DMOU2100003", destination: "NAIROBI", weightKg: 28600, client: "ORIENT", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-ATHI", container: "DMOU2100004", destination: "ATHI RIVER ICD", weightKg: 31200, client: "SUMMER", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-ENTRY", container: "DMOU2100005", destination: "NAIROBI", weightKg: 19800, client: "BASHIR", entry: true, issued: false });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-NOWT", container: "DMOU2100006", destination: "NAIROBI", weightKg: null, client: "KAISH", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-MSA", container: "DMOU2100007", destination: "MOMBASA", weightKg: 17000, client: "SMART", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-READY", container: "DMOU2100001", destination: "ICD NAIROBI", weightKg: 18400, client: "KAISH", entry: true, issued: true, station: "FOC" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-LIGHT", container: "DMOU2100002", destination: "EMBAKASI", weightKg: 16200, client: "SMART", entry: true, issued: true, reserved: true, station: "MCT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-HEAVY", container: "DMOU2100003", destination: "NAIROBI", weightKg: 28600, client: "ORIENT", entry: true, issued: true, station: "MCT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ATHI", container: "DMOU2100004", destination: "ATHI RIVER ICD", weightKg: 31200, client: "SUMMER", entry: true, issued: true, station: "PORT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ENTRY", container: "DMOU2100005", destination: "NAIROBI", weightKg: 19800, client: "BASHIR", entry: true, issued: false, station: "AUT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-NOWT", container: "DMOU2100006", destination: "NAIROBI", weightKg: null, client: "KAISH", entry: true, issued: true, station: "ICD" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-MSA", container: "DMOU2100007", destination: "MOMBASA", weightKg: 17000, client: "SMART", entry: true, issued: true, station: "MCT" });
 
   console.log(`Seeded DEMO office for ${today}. Password Demo#2026.`);
 }
