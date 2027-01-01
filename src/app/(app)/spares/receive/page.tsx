@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { listOpenSpareOrders } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartSearch } from "@/components/spare-part-search";
-import { spareQtyLabel, spareReceiveLineLabel } from "@/lib/spares";
+import { spareNeedPriceMessage, spareQtyLabel, spareReceiveLineLabel } from "@/lib/spares";
 
 export default async function SparesReceivePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; needPrice?: string }> }) {
   const user = await getCurrentUser();
@@ -19,7 +19,7 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
       <SparesNav user={user} title="Receive against PO" />
       {query.ok && needPrice > 0 ? (
         <p className="flash good">
-          Stock received. {needPrice} part{needPrice === 1 ? "" : "s"} need a selling price
+          Stock received. {spareNeedPriceMessage(needPrice)}
           {canProposeSparePrice(user) ? <> · <a href="/spares/prices#needs-selling-price">Needs selling price</a></> : null}
         </p>
       ) : <SparesFlash ok={query.ok} error={query.error} />}

@@ -1,6 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { canSeeSpares } from "@/lib/permissions";
+import { spareNeedPriceMessage } from "@/lib/spares";
 import { OfficeError } from "@/server/office-store";
 import {
   addSpareCustomer,
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
       const needPrice = received.needPriceCount;
       const receiveBack = needPrice > 0 ? `${dest}${dest.includes("?") ? "&" : "?"}needPrice=${needPrice}` : dest;
       const receiveMessage = needPrice > 0
-        ? `Stock received. ${needPrice} part${needPrice === 1 ? "" : "s"} need a selling price`
+        ? `Stock received. ${spareNeedPriceMessage(needPrice)}`
         : "Stock received";
       return respond(req, 200, receiveMessage, receiveBack);
     }

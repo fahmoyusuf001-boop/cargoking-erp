@@ -109,6 +109,8 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .fuel-search input { min-height: 48px; width: 100%; font-size: 16px; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll table { min-width: 1100px; }
+.spare-desktop-table table { min-width: 0; width: 100%; }
+.spare-desktop-table th, .spare-desktop-table td { white-space: normal; overflow-wrap: anywhere; }
 .fuel-desk .table-scroll table { min-width: 1480px; }
 .fuel-slip-back { position: fixed; inset: 0; background: rgba(6, 18, 40, 0.55); display: flex; align-items: center; justify-content: center; z-index: 90; padding: 8px; }
 .fuel-slip-wrap { width: min(390px, 100%); max-height: calc(100dvh - 16px); display: flex; flex-direction: column; gap: 10px; }
@@ -523,6 +525,10 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .shell.nav-open .nav-backdrop { display: block; pointer-events: auto; }
   .tab { min-height: 40px; }
   .section { max-width: 100%; overflow-x: auto; }
+  .top { padding: 10px; gap: 8px; min-width: 0; }
+  .search { min-width: 0; }
+  .search input { min-width: 0; width: 100%; }
+  .header-mark { height: 32px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   label.field input, label.field select, label.field textarea { width: 100%; max-width: 100%; }
 }

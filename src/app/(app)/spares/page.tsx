@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { canProposeSparePrice, canReceiveSpares, canSeeSpares, canSeeSparesSummary, sparesHomeTitle } from "@/lib/permissions";
-import { SPARE_NO_PRICE_YET, spareHasApprovedPrice } from "@/lib/spares";
+import { SPARE_NO_PRICE_YET, spareHasApprovedPrice, spareNeedPriceMessage } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
@@ -32,7 +32,7 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
         </div>
       ) : null}
       {canProposeSparePrice(user) && home.needPriceCount > 0 ? (
-        <p><a href="/spares/prices#needs-selling-price">{home.needPriceCount} part{home.needPriceCount === 1 ? "" : "s"} need a selling price</a></p>
+        <p><a href="/spares/prices#needs-selling-price">{spareNeedPriceMessage(home.needPriceCount)}</a></p>
       ) : null}
       <SparePartSearch initialQuery={query.q || ""} />
       <p className="muted">{home.lowStock} low-stock part{home.lowStock === 1 ? "" : "s"} · {home.notYetStocked} not yet stocked · {home.pendingIssues} waiting approval</p>

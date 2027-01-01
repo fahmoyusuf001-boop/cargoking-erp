@@ -57,7 +57,7 @@ export function SparePriceList({
                 <input type="hidden" name="action" value="price" />
                 <input type="hidden" name="back" value="/spares/prices" />
                 <input type="hidden" name="partId" value={part.id} />
-                <input name="sellPriceKes" inputMode="numeric" placeholder="New selling price" value={draft} onChange={(event) => setDrafts((current) => ({ ...current, [part.id]: event.target.value }))} />
+                <input className="input" name="sellPriceKes" inputMode="numeric" placeholder="New selling price" value={draft} onChange={(event) => setDrafts((current) => ({ ...current, [part.id]: event.target.value }))} />
                 <button className="btn" type="submit">Propose price</button>
                 {typed && sparePriceBelowCost(price, cost) ? <p className="flash bad">{spareBelowCostMessage(cost)}</p> : null}
                 {typed && !sparePriceBelowCost(price, cost) && sparePriceOverFiveTimesCost(price, cost) ? <p className="spares-repeat-warn">{SPARE_PRICE_OVER_FIVE}</p> : null}

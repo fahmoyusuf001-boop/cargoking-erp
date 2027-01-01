@@ -11,6 +11,7 @@ import {
   spareHasApprovedPrice,
   spareIsLowStock,
   spareIsOutsideTruck,
+  spareNeedPriceMessage,
   spareNotYetStocked,
   spareOwnerKey,
   spareTruckOwnerLine,
@@ -226,6 +227,8 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareIsLowStock({ qty: 0, reorderLevel: 2, receivedQty: 0 })).toBe(true);
     expect(spareIsLowStock({ qty: 1, reorderLevel: 2, receivedQty: 4 })).toBe(true);
     expect(spareIsLowStock({ qty: 6, reorderLevel: 4, receivedQty: 20 })).toBe(false);
+    expect(spareNeedPriceMessage(1)).toBe("1 part needs a selling price");
+    expect(spareNeedPriceMessage(2)).toBe("2 parts need a selling price");
     expect(spareNotYetStocked(0)).toBe(true);
     expect(spareNotYetStocked(4)).toBe(false);
     expect(spareOwnerKey(" cargoking express ltd ")).toBe("CARGOKING EXPRESS LTD");

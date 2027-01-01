@@ -229,6 +229,11 @@ export function sparePendingPriceLabel(pendingKes: number, costKes?: number | nu
 
 export const SPARE_NO_PRICE_YET = "No price yet";
 
+export function spareNeedPriceMessage(count: number): string {
+  const n = Math.max(0, Math.round(Number(count) || 0));
+  return `${n} part${n === 1 ? "" : "s"} ${n === 1 ? "needs" : "need"} a selling price`;
+}
+
 export function spareQtyLabel(qty: number): string {
   return Math.round(Number(qty) || 0).toLocaleString("en-KE");
 }
