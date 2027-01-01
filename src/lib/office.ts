@@ -1145,12 +1145,19 @@ export function entryYearPrefix(today = nairobiToday()): string {
   return today.slice(2, 4);
 }
 
-/** Blank is allowed. An unchanged stored number stays allowed. A new or edited number must start with the current Nairobi year. */
+/** Previous Nairobi calendar year, so a December entry can still be recorded in January. */
+export function previousEntryYearPrefix(today = nairobiToday()): string {
+  const year = Number(today.slice(0, 4));
+  return String((year - 1) % 100).padStart(2, "0");
+}
+
+/** Blank is allowed. An unchanged stored number stays allowed. A new or edited number must start with the current or previous Nairobi year. */
 export function entryNumberIssue(value: string | null | undefined, previous?: string | null, today = nairobiToday()): string | null {
   const trimmed = (value ?? "").trim();
   if (!trimmed) return null;
   if (trimmed === (previous ?? "").trim()) return null;
-  return trimmed.startsWith(entryYearPrefix(today)) ? null : ENTRY_NUMBER_MESSAGE;
+  const allowed = [entryYearPrefix(today), previousEntryYearPrefix(today)];
+  return allowed.some((prefix) => trimmed.startsWith(prefix)) ? null : ENTRY_NUMBER_MESSAGE;
 }
 
 export function entryIssues(input: { status: string; entryNumber?: string | null; station?: string | null; previousEntryNumber?: string | null; today?: string }): string[] {

@@ -4,6 +4,8 @@ import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, 
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
 import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { looksLikeFieldCode, type FieldSearchRecord } from "@/lib/field-loading-search";
+import { compactCode } from "@/lib/module-search";
 import { canonicalOwnerCompanyName, ownerKey, storeOwnerName, truckOwnerName } from "@/lib/transport";
 import { canonicalOwnerKey, conflictingOwnerMessage, fieldOwnerConflictIssue, findTruckByPlate, truckOwnerFieldsIssue } from "@/lib/truck-registry";
 import { registeredTruckIdentity } from "@/lib/truck-owner-lock";
@@ -245,6 +247,68 @@ export const countPendingFieldLoading = cache(async (): Promise<number> => {
   });
   return pending.length;
 });
+
+/**
+ * One BL/container lookup for Field Loading search. Space and case are ignored.
+ * Prisma loads the matching files and their loading lines in a single include, not per row.
+ */
+export async function lookupFieldLoadingFiles(query: string): Promise<FieldSearchRecord[]> {
+  if (!looksLikeFieldCode(query)) return [];
+  const needle = compactCode(query);
+  const like = `%${needle}%`;
+  const ids = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM (
+      SELECT id FROM "BillOfLading"
+      WHERE replace(upper("blNumber"), ' ', '') LIKE ${like}
+      UNION
+      SELECT "blId" AS id FROM "Container"
+      WHERE replace(upper(number), ' ', '') LIKE ${like}
+    ) hits
+    LIMIT 20
+  `;
+  if (!ids.length) return [];
+  const rows = await prisma.billOfLading.findMany({
+    where: { id: { in: ids.map((row) => row.id) } },
+    select: {
+      id: true,
+      blNumber: true,
+      officeClient: true,
+      officeClientOther: true,
+      entryStatus: true,
+      officeEntryNumber: true,
+      entryStation: true,
+      clearanceStation: true,
+      clearanceStationOther: true,
+      cfsOrPort: true,
+      gateInDate: true,
+      dischargeDate: true,
+      client: { select: { name: true } },
+      consignee: { select: { name: true } },
+      containers: { select: { number: true, gatedInDate: true, dischargeDate: true } },
+      doRecord: { select: { issued: true } },
+      fieldLoadings: { select: { gateOutAt: true, lines: { select: { containerNumber: true, gateOutAt: true } } } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    blNumber: row.blNumber,
+    officeClient: row.officeClient,
+    officeClientOther: row.officeClientOther,
+    clientName: row.client.name,
+    consigneeName: row.consignee.name,
+    entryStatus: row.entryStatus,
+    officeEntryNumber: row.officeEntryNumber,
+    entryStation: row.entryStation,
+    clearanceStation: row.clearanceStation,
+    clearanceStationOther: row.clearanceStationOther,
+    cfsOrPort: row.cfsOrPort,
+    gateInDate: row.gateInDate,
+    dischargeDate: row.dischargeDate,
+    issued: row.doRecord?.issued ?? false,
+    containers: row.containers,
+    fieldLoadings: row.fieldLoadings,
+  }));
+}
 
 export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRow[]; pending: FieldQueueRow[]; gateOut: FieldGatePassView[]; gateDone: FieldGatePassView[]; delivered: FieldQueueRow[] }> => {
   const today = nairobiToday();

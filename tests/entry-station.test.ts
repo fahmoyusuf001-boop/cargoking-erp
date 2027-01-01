@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nairobiToday } from "../src/lib/dates";
 import { clearanceStationFromEntry, effectiveClearance, entryLocksClearance } from "../src/lib/office";
 import { fieldClearancePlace } from "../src/lib/field-loading";
 import { planLocationsMixed } from "../src/lib/field-loading-plan";
@@ -149,7 +150,26 @@ describe("saving entry and file station", () => {
       entryStation: null,
       clearanceStation: "CNT/PORT CLEARANCE",
     }) as never);
-    await saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: "26MBAIM0102", station: "FOCUS", gates: [] });
+    await saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: `${nairobiToday().slice(2, 4)}MBAIM0102`, station: "FOCUS", gates: [] });
+    expect(prisma.billOfLading.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        entryStatus: "REGISTERED",
+        entryStation: "FOCUS",
+        clearanceStation: "FOCUS",
+        clearanceStationOther: null,
+      }),
+    }));
+  });
+
+  it("accepts a previous-year entry number when the year has just rolled over", async () => {
+    const previousYear = String((Number(nairobiToday().slice(0, 4)) - 1) % 100).padStart(2, "0");
+    vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue(registeredFile({
+      entryStatus: null,
+      officeEntryNumber: null,
+      entryStation: null,
+      clearanceStation: "CNT/PORT CLEARANCE",
+    }) as never);
+    await saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: `${previousYear}MBAIM0102`, station: "FOCUS", gates: [] });
     expect(prisma.billOfLading.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         entryStatus: "REGISTERED",
@@ -162,7 +182,7 @@ describe("saving entry and file station", () => {
 
   it("applies a later entry station edit", async () => {
     vi.mocked(prisma.billOfLading.findUnique).mockResolvedValue(registeredFile() as never);
-    await saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: "26MBAIM0102", station: "MCT", gates: [] });
+    await saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: `${nairobiToday().slice(2, 4)}MBAIM0102`, station: "MCT", gates: [] });
     expect(prisma.billOfLading.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ entryStation: "MCT", clearanceStation: "MCT" }),
     }));
@@ -173,7 +193,7 @@ describe("saving entry and file station", () => {
       entryStation: null,
       clearanceStation: "MCT",
     }) as never);
-    await expect(saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: "26MBAIM0102", station: "", gates: [] })).rejects.toMatchObject({
+    await expect(saveEntry("updates-1", "bl-102", { status: "REGISTERED", entryNumber: `${nairobiToday().slice(2, 4)}MBAIM0102`, station: "", gates: [] })).rejects.toMatchObject({
       message: "Station of registration is required",
     });
     expect(prisma.billOfLading.update).not.toHaveBeenCalled();
