@@ -38,6 +38,7 @@ export const readSession = cache(async (): Promise<SessionRead> => {
       permissions: permissionsFor(roleKeys),
       updatesEditor: user.updatesEditor,
       ownFleetAllocator: user.ownFleetAllocator,
+      sparesManager: user.sparesManager,
       grants,
     },
   };

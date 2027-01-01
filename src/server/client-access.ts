@@ -100,7 +100,7 @@ export const viewerPrincipal = cache(async (actorId: string): Promise<Principal 
     ...user.roles.flatMap((row) => row.role.grants.map((grant) => grant.key)),
     ...user.userPermissions.map((grant) => grant.key),
   ])];
-  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, ownFleetAllocator: user.ownFleetAllocator, grants };
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, ownFleetAllocator: user.ownFleetAllocator, sparesManager: user.sparesManager, grants };
 });
 
 export function parseClientList(value: string): string[] {

@@ -11,6 +11,7 @@ import { listTransportPayRoles } from "@/server/transport-store";
 import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 import { readDailyLimit } from "@/server/ai-chat";
 import { readOwnFleetSettings } from "@/server/own-fleet-loads";
+import { readSpareRepeatSettings } from "@/server/spares";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -18,14 +19,15 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const superAdmin = isSuperAdmin(user);
   const query = await searchParams;
   if (superAdmin) await ensureOfficeRoles();
-  const [people, depositRoles, payRoles, dailyLimit, ownFleet] = await Promise.all([
+  const [people, depositRoles, payRoles, dailyLimit, ownFleet, spareRepeat] = await Promise.all([
     listPeople(),
     superAdmin ? listDepositGrantRoles() : Promise.resolve([]),
     superAdmin ? listTransportPayRoles() : Promise.resolve([]),
     readDailyLimit(),
     readOwnFleetSettings(),
+    readSpareRepeatSettings(),
   ]);
-  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
+  const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
     <>
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
@@ -37,6 +39,21 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <p>{superAdmin ? "You can approve accounts and change roles and client access." : "You can view accounts. Only a Super Admin can approve, reject, or change a role or client access."}</p>
         </div>
       </div>
+      <section className="section">
+        <h2>AYG AUTO SPARES</h2>
+        <p>Same part code to the same truck plate inside the block window is held until a Spares manager or admin approves the repeat. Default block is 14 days. Between the block window and the warning window, the request is allowed and highlighted in amber. Default warning is 60 days.</p>
+        <form className="row" action="/api/spares" method="post">
+          <input type="hidden" name="action" value="duplicate-days" />
+          <input type="hidden" name="back" value="/admin" />
+          <label className="field">Block window (days)
+            <input name="duplicateDays" inputMode="numeric" defaultValue={spareRepeat.duplicateDays} required />
+          </label>
+          <label className="field">Warning window (days)
+            <input name="warningDays" inputMode="numeric" defaultValue={spareRepeat.warningDays} required />
+          </label>
+          <button className="btn" type="submit">Save windows</button>
+        </form>
+      </section>
       <section className="section">
         <h2>Own-fleet light loads</h2>
         <p>Destinations for CARGOKING EXPRESS LTD trucks. Athi River defaults to any weight. Nairobi defaults to under 25,000 kg. ICD Nairobi, Embakasi, and Athi River ICD spellings still match. Assign Own-fleet allocator on a user below so they see the dashboard panel and receive the emails.</p>
@@ -129,6 +146,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   {isOwnerEmail(person.email) ? <span className="owner-badge">Owner</span> : null}
                   {person.updatesEditor ? <span className="pill ink">Updates editor</span> : null}
                   {person.ownFleetAllocator ? <span className="pill ink">Own-fleet allocator</span> : null}
+                  {person.sparesManager ? <span className="pill ink">Spares manager</span> : null}
                 </td>
                 <td>{person.active ? <span className="pill green">Active</span> : person.signupRejectReason ? <span className="pill red">Rejected</span> : <span className="pill amber">Waiting</span>}</td>
                 <td>
@@ -138,6 +156,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="userId" value={person.id} />
                       <input type="hidden" name="enabled" value={person.ownFleetAllocator ? "0" : "1"} />
                       <button className="btn secondary tiny" type="submit">{person.ownFleetAllocator ? "Remove Own-fleet allocator" : "Make Own-fleet allocator"}</button>
+                    </form>
+                  ) : null}
+                  {person.active ? (
+                    <form action="/api/spares" method="post">
+                      <input type="hidden" name="action" value="manager" />
+                      <input type="hidden" name="userId" value={person.id} />
+                      <input type="hidden" name="enabled" value={person.sparesManager ? "0" : "1"} />
+                      <button className="btn secondary tiny" type="submit">{person.sparesManager ? "Remove Spares manager" : "Make Spares manager"}</button>
                     </form>
                   ) : null}
                   {person.active && person.ownFleetAllocator ? (

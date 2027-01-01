@@ -131,6 +131,7 @@ model User {
   entryAlertSeenAt   DateTime?
   updatesEditor      Boolean        @default(false)
   ownFleetAllocator  Boolean        @default(false)
+  sparesManager      Boolean        @default(false)
   alertEmail         String?
   signupRejectReason String?
   deletedAt          DateTime?
@@ -516,6 +517,7 @@ model Truck {
   fieldLoads       FieldLoadingTruck[]
   delays           TruckDelay[]
   fuelRecords      FuelRecord[]
+  spareIssues      SpareIssue[]
 }
 
 model Driver {
@@ -1814,4 +1816,204 @@ model OwnFleetStageNotice {
 
   @@unique([containerId, stage])
   @@index([stage, sentAt])
+}
+
+/// AYG spares shop. One store now; more stores can be added later.
+model SpareStore {
+  id        String   @id @default(cuid())
+  name      String
+  location  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  stock     SpareStock[]
+  orders    SparePurchaseOrder[]
+  receipts  SpareReceipt[]
+  issues    SpareIssue[]
+  counts    SpareStockCount[]
+}
+
+model SparePart {
+  id                 String   @id @default(cuid())
+  code               String   @unique
+  name               String
+  category           String
+  unit               String
+  reorderLevel       Int      @default(0)
+  barcode            String?
+  costKes            Int      @default(0)
+  sellPriceKes       Int      @default(0)
+  pendingSellPriceKes Int?
+  pendingPriceById   String?
+  pendingPriceAt     DateTime?
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  stock              SpareStock[]
+  orderLines         SparePurchaseLine[]
+  issueLines         SpareIssueLine[]
+  countLines         SpareStockCountLine[]
+}
+
+model SpareStock {
+  id      String     @id @default(cuid())
+  storeId String
+  partId  String
+  qty     Int        @default(0)
+  store   SpareStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  part    SparePart  @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, partId])
+}
+
+model SpareSupplier {
+  id         String   @id @default(cuid())
+  name       String
+  phone      String?
+  balanceKes Int      @default(0)
+  createdAt  DateTime @default(now())
+  orders     SparePurchaseOrder[]
+  payments   SparePayment[]
+}
+
+model SpareCustomer {
+  id         String   @id @default(cuid())
+  name       String
+  phone      String?
+  balanceKes Int      @default(0)
+  createdAt  DateTime @default(now())
+  issues     SpareIssue[]
+  payments   SparePayment[]
+}
+
+model SparePurchaseOrder {
+  id          String   @id @default(cuid())
+  storeId     String
+  supplierId  String
+  status      String   @default("ORDERED")
+  notes       String?
+  createdById String
+  createdAt   DateTime @default(now())
+  store       SpareStore @relation(fields: [storeId], references: [id])
+  supplier    SpareSupplier @relation(fields: [supplierId], references: [id])
+  lines       SparePurchaseLine[]
+  receipts    SpareReceipt[]
+}
+
+model SparePurchaseLine {
+  id          String @id @default(cuid())
+  orderId     String
+  partId      String
+  qtyOrdered  Int
+  qtyReceived Int    @default(0)
+  unitCostKes Int
+  order       SparePurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  part        SparePart @relation(fields: [partId], references: [id])
+}
+
+model SpareReceipt {
+  id            String   @id @default(cuid())
+  orderId       String
+  storeId       String
+  invoiceNumber String
+  invoiceMime   String?
+  invoiceName   String?
+  invoiceBytes  Bytes?
+  receivedById  String
+  receivedAt    DateTime @default(now())
+  order         SparePurchaseOrder @relation(fields: [orderId], references: [id])
+  store         SpareStore @relation(fields: [storeId], references: [id])
+  lines         SpareReceiptLine[]
+}
+
+model SpareReceiptLine {
+  id          String @id @default(cuid())
+  receiptId   String
+  partId      String
+  qty         Int
+  unitCostKes Int
+  receipt     SpareReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+}
+
+model SpareIssue {
+  id               String    @id @default(cuid())
+  storeId          String
+  customerId       String
+  truckId          String?
+  plate            String
+  jobCardNo        String?
+  kind             String
+  status           String    @default("PENDING")
+  payMode          String
+  invoiceStatus    String    @default("NONE")
+  invoiceNo        String?
+  mpesaCode        String?
+  creditTerm       String?
+  dueDate          DateTime?
+  creditApprovedById String?
+  creditApprovedAt DateTime?
+  creditRequestedById String?
+  paidKes          Int       @default(0)
+  invoicedAt       DateTime?
+  invoicedById     String?
+  duplicateHold    Boolean   @default(false)
+  duplicateOk      Boolean   @default(false)
+  requestedById    String
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionNote     String?
+  createdAt        DateTime  @default(now())
+  store            SpareStore @relation(fields: [storeId], references: [id])
+  customer         SpareCustomer @relation(fields: [customerId], references: [id])
+  truck            Truck?    @relation(fields: [truckId], references: [id])
+  lines            SpareIssueLine[]
+
+  @@index([plate, createdAt])
+  @@index([status, createdAt])
+  @@index([invoicedAt])
+}
+
+model SpareIssueLine {
+  id           String @id @default(cuid())
+  issueId      String
+  partId       String
+  qty          Int
+  unitCostKes  Int    @default(0)
+  unitPriceKes Int    @default(0)
+  issue        SpareIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  part         SparePart @relation(fields: [partId], references: [id])
+}
+
+model SparePayment {
+  id           String   @id @default(cuid())
+  customerId   String?
+  supplierId   String?
+  amountKes    Int
+  method       String
+  reference    String?
+  note         String?
+  recordedById String
+  recordedAt   DateTime @default(now())
+  customer     SpareCustomer? @relation(fields: [customerId], references: [id])
+  supplier     SpareSupplier? @relation(fields: [supplierId], references: [id])
+}
+
+model SpareStockCount {
+  id          String    @id @default(cuid())
+  storeId     String
+  status      String    @default("PENDING")
+  countedById String
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  store       SpareStore @relation(fields: [storeId], references: [id])
+  lines       SpareStockCountLine[]
+}
+
+model SpareStockCountLine {
+  id         String @id @default(cuid())
+  countId    String
+  partId     String
+  systemQty  Int
+  countedQty Int
+  count      SpareStockCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  part       SparePart @relation(fields: [partId], references: [id])
 }

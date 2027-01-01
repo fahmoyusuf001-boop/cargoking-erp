@@ -408,7 +408,7 @@ async function principalOf(actorId: string): Promise<Principal> {
   const user = await prisma.user.findUnique({ where: { id: actorId }, include: { roles: { include: { role: true } } } });
   if (!user) throw new OfficeError("Sign in required", 401);
   const roleKeys = user.roles.map((row) => row.role.key);
-  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, ownFleetAllocator: user.ownFleetAllocator };
+  return { id: user.id, name: user.name, email: user.email, roleKeys, permissions: permissionsFor(roleKeys), updatesEditor: user.updatesEditor, ownFleetAllocator: user.ownFleetAllocator, sparesManager: user.sparesManager };
 }
 
 export async function saveFinalDestinationTown(actorId: string, blId: string, town: string) {
