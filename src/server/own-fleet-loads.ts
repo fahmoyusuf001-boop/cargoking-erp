@@ -5,10 +5,12 @@ import {
   displayBlNumber,
   fieldClearancePlace,
   fieldClientName,
+  fieldConsigneeName,
   fieldLoadPack,
   missingPiece,
   queueBucket,
 } from "@/lib/field-loading";
+import { lookupGatePassWeightKg } from "@/lib/gate-pass-weight";
 import { destinationLabel } from "@/lib/office";
 import { canReleaseOwnFleetReservation, canSeeOwnFleetLoads, isAdmin, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -19,6 +21,9 @@ import {
   OWN_FLEET_DIGEST_SLOT,
   OWN_FLEET_SETTINGS_KEY,
   containerWeightKg,
+  ownFleetEntryLabel,
+  ownFleetPartyLabel,
+  ownFleetStationBadge,
   containersNeedingStageMail,
   destinationRuleFor,
   ownFleetDigestDue,
@@ -30,6 +35,7 @@ import {
   ownFleetStageLabel,
   parseOwnFleetSettings,
   normalizeDestinationRules,
+  normalizeAllowedTruckOwners,
   alertEmailIssue,
   normalizeAlertEmail,
   sortOwnFleetMatches,
@@ -89,7 +95,8 @@ export async function saveOwnFleetSettings(actor: Principal, input: { destinatio
       throw new OfficeError(`Enter a weight threshold in kg for ${rule.name}, or tick Any weight`);
     }
   }
-  const value = { destinations };
+  const current = await readOwnFleetSettings();
+  const value = { destinations, allowedTruckOwners: current.allowedTruckOwners };
   await prisma.setting.upsert({
     where: { key: OWN_FLEET_SETTINGS_KEY },
     create: { key: OWN_FLEET_SETTINGS_KEY, value },
@@ -102,6 +109,29 @@ export async function saveOwnFleetSettings(actor: Principal, input: { destinatio
     entityId: OWN_FLEET_SETTINGS_KEY,
     module: "ADMIN",
     summary: `Own-fleet loads: ${destinations.map((rule) => `${rule.name} ${rule.anyWeight ? "any weight" : `under ${rule.weightThresholdKg} kg`}`).join("; ")}. By ${actor.name}.`,
+    after: value,
+  });
+  return value;
+}
+
+export async function saveOwnFleetTruckOwners(actor: Principal, input: unknown): Promise<OwnFleetSettings> {
+  if (!isAdmin(actor)) throw new OfficeError("Only an admin can change own-fleet load settings", 403);
+  const allowedTruckOwners = normalizeAllowedTruckOwners(input);
+  if (!allowedTruckOwners.length) throw new OfficeError("Enter at least one allowed truck owner");
+  const current = await readOwnFleetSettings();
+  const value = { destinations: current.destinations, allowedTruckOwners };
+  await prisma.setting.upsert({
+    where: { key: OWN_FLEET_SETTINGS_KEY },
+    create: { key: OWN_FLEET_SETTINGS_KEY, value },
+    update: { value },
+  });
+  await writeAudit({
+    userId: actor.id,
+    action: "UPDATE",
+    entity: "Setting",
+    entityId: OWN_FLEET_SETTINGS_KEY,
+    module: "ADMIN",
+    summary: `Own-fleet reserved truck owners: ${allowedTruckOwners.join("; ")}. By ${actor.name}.`,
     after: value,
   });
   return value;
@@ -206,13 +236,23 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
     if (bucket === "out") continue;
     const packs = bl.fieldLoadings.map((loading) => fieldLoadPack(loading));
     const missing = missingPiece(facts);
-    const station = fieldClearancePlace(bl).label;
+    const place = fieldClearancePlace(bl);
+    const station = place.label;
+    const stationKey = place.key;
+    const stationBadge = ownFleetStationBadge(place);
     const client = fieldClientName({ officeClient: bl.officeClient, officeClientOther: bl.officeClientOther, clientName: bl.client.name, consigneeName: bl.consignee.name });
+    const consignee = fieldConsigneeName(bl.consignee.name);
+    const partyLabel = ownFleetPartyLabel(consignee === "—" ? "" : consignee, client);
+    const entryLabel = ownFleetEntryLabel(bl.officeEntryNumber, bl.entryRegisteredAt);
     const days = daysSinceDo(bl.doRecord?.issuedAt, today);
     for (const container of bl.containers) {
       const stage = containerStage({ bucket, containerNumber: container.number, packs });
       if (stage !== "awaiting" && stage !== "pending" && stage !== "gateout") continue;
-      const weightKg = numWeight(container.weightKg);
+      const weightKg = lookupGatePassWeightKg({
+        containerNumber: container.number,
+        containers: bl.containers,
+        cargoType: bl.cargoType,
+      }) ?? numWeight(container.weightKg);
       if (!rule.anyWeight && weightKg == null) {
         unknownWeight += 1;
         continue;
@@ -225,6 +265,9 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
         blId: bl.id,
         blNumber: displayBlNumber(bl.blNumber),
         client,
+        consignee,
+        partyLabel,
+        entryLabel,
         weightKg,
         destination: destinationLabel(bl.finalDestinationTown),
         stage,
@@ -232,6 +275,8 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
         missing,
         noticeStage: ownFleetNoticeStage(stage, missing),
         station,
+        stationKey,
+        stationBadge,
         daysSinceDo: days,
         reservedByName: reservation?.reservedBy.name ?? null,
         reservedAt: reservation?.reservedAt ?? null,

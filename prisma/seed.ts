@@ -72,6 +72,10 @@ async function main() {
       { registration: "KDA100A", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "BULLE CKING", ownerOther: "BULLE CKING", truckCompany: "BULLE CKING", transporterName: "BULLE CKING", ownerPhone: "0700000001", status: "AVAILABLE", demo: true },
       { registration: "KDA200B", truckType: "Skeleton", ownFleet: true, ownerCompany: "CARGOKING", ownerName: "CARGOKING EXPRESS LTD", truckCompany: "CARGOKING EXPRESS LTD", transporterName: "CARGOKING EXPRESS LTD", ownerPhone: "0700000002", status: "AVAILABLE", demo: true },
       { registration: "KDA300C", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "ANZAL(CKING)", ownerOther: "ANZAL(CKING)", truckCompany: "ANZAL(CKING)", transporterName: "ANZAL(CKING)", ownerPhone: "0700000003", status: "AVAILABLE", demo: true },
+      { registration: "KDA400D", truckType: "Skeleton", ownFleet: false, ownerCompany: "OTHER", ownerName: "YUSUF ABDULLAHI NEXUS", ownerOther: "YUSUF ABDULLAHI NEXUS", truckCompany: "YUSUF ABDULLAHI NEXUS", transporterName: "YUSUF ABDULLAHI NEXUS", ownerPhone: "0700000004", status: "AVAILABLE", demo: true },
+      { registration: "KDA500E", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "MERYAM/CKING", ownerOther: "MERYAM/CKING", truckCompany: "MERYAM/CKING", transporterName: "MERYAM/CKING", ownerPhone: "0700000005", status: "AVAILABLE", demo: true },
+      { registration: "KDA600F", truckType: "Skeleton", ownFleet: false, ownerCompany: "OTHER", ownerName: "BULLE/CKING", ownerOther: "BULLE/CKING", truckCompany: "BULLE/CKING", transporterName: "BULLE/CKING", ownerPhone: "0700000006", status: "AVAILABLE", demo: true },
+      { registration: "KDA700G", truckType: "Flatbed", ownFleet: false, ownerCompany: "OTHER", ownerName: "YUSSUF J. ABDI", ownerOther: "YUSSUF J. ABDI", truckCompany: "YUSSUF J. ABDI", transporterName: "YUSSUF J. ABDI", ownerPhone: "0700000007", status: "AVAILABLE", demo: true },
     ],
   });
 
@@ -212,6 +216,7 @@ async function main() {
     entry?: boolean;
     issued?: boolean;
     reserved?: boolean;
+    station?: string | null;
   }) {
     const saved = await file({
       blNumber: input.blNumber,
@@ -231,9 +236,9 @@ async function main() {
       data: {
         finalDestinationTown: input.destination,
         entryStatus: input.entry ? "REGISTERED" : null,
-        officeEntryNumber: input.entry ? `ENT-${input.container.slice(-4)}` : null,
-        entryRegisteredAt: input.entry ? new Date(`${addDays(today, -2)}T08:00:00.000Z`) : null,
-        entryStation: input.entry ? "MCT" : null,
+        officeEntryNumber: input.entry ? `26MBAIM4068908${input.container.slice(-3)}` : null,
+        entryRegisteredAt: input.entry ? new Date("2026-12-31T08:00:00.000Z") : null,
+        entryStation: input.entry ? (input.station === undefined ? "MCT" : input.station) : null,
       },
     });
     if (input.weightKg == null) {
@@ -255,13 +260,13 @@ async function main() {
     return saved;
   }
 
-  await ownFleetFile({ blNumber: "DEMOBL-CK-READY", container: "DMOU2100001", destination: "ICD NAIROBI", weightKg: 18400, client: "KAISH", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-LIGHT", container: "DMOU2100002", destination: "EMBAKASI", weightKg: 16200, client: "SMART", entry: true, issued: true, reserved: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-HEAVY", container: "DMOU2100003", destination: "NAIROBI", weightKg: 28600, client: "ORIENT", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-ATHI", container: "DMOU2100004", destination: "ATHI RIVER ICD", weightKg: 31200, client: "SUMMER", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-ENTRY", container: "DMOU2100005", destination: "NAIROBI", weightKg: 19800, client: "BASHIR", entry: true, issued: false });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-NOWT", container: "DMOU2100006", destination: "NAIROBI", weightKg: null, client: "KAISH", entry: true, issued: true });
-  await ownFleetFile({ blNumber: "DEMOBL-CK-MSA", container: "DMOU2100007", destination: "MOMBASA", weightKg: 17000, client: "SMART", entry: true, issued: true });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-READY", container: "DMOU2100001", destination: "ICD NAIROBI", weightKg: 18400, client: "KAISH", entry: true, issued: true, station: "FOC" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-LIGHT", container: "DMOU2100002", destination: "EMBAKASI", weightKg: 16200, client: "SMART", entry: true, issued: true, reserved: true, station: "MCT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-HEAVY", container: "DMOU2100003", destination: "NAIROBI", weightKg: 28600, client: "ORIENT", entry: true, issued: true, station: "MCT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ATHI", container: "DMOU2100004", destination: "ATHI RIVER ICD", weightKg: 31200, client: "SUMMER", entry: true, issued: true, station: "PORT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-ENTRY", container: "DMOU2100005", destination: "NAIROBI", weightKg: 19800, client: "BASHIR", entry: true, issued: false, station: "AUT" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-NOWT", container: "DMOU2100006", destination: "NAIROBI", weightKg: null, client: "KAISH", entry: true, issued: true, station: "ICD" });
+  await ownFleetFile({ blNumber: "DEMOBL-CK-MSA", container: "DMOU2100007", destination: "MOMBASA", weightKg: 17000, client: "SMART", entry: true, issued: true, station: "MCT" });
 
   console.log(`Seeded DEMO office for ${today}. Password Demo#2026.`);
 }

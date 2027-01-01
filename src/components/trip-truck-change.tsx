@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 import { DRIVER_MILEAGE_AMOUNTS, truckMileageLocked } from "@/lib/driver-mileage";
 import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
+import { reservedTruckIssue, trucksForReservedContainer } from "@/lib/own-fleet-loads";
 
 type Preview = {
   tripId: string;
@@ -15,10 +16,12 @@ type Preview = {
   fieldLoading: { plate: string; owner: string } | null;
   fieldMismatch: boolean;
   fuel: { linked: boolean; fuelTotal: number; fuelPending: boolean; records: { id: string; truckNumber: string; truckOwner: string; litres: number }[] };
-  trucks: { id: string; plate: string; owner: string; driverId: string | null; driverName: string; open: boolean; mileageLocked?: boolean }[];
+  trucks: { id: string; plate: string; owner: string; ownerName?: string; driverId: string | null; driverName: string; open: boolean; mileageLocked?: boolean }[];
   drivers: { id: string; name: string }[];
   driverMileage?: boolean;
   driverMileageAmount?: number;
+  reservedByName?: string;
+  allowedTruckOwners?: string[];
 };
 
 export function TripTruckChangeButton({
@@ -60,12 +63,21 @@ export function TripTruckChangeButton({
     ? truckMileageLocked({ ownerName, truckCompany: truckCompany || ownerName, transporterName: ownerName, ownerOther: truckCompany || ownerName }, ["cargoking", "nexus", "anzal", "anzal cking", "maryam", "maryam cking", "meryam", "meryam cking", "suleiman abdi", "adan reys", "yusuf abdullahi nexus", "yusuf nexus", "cargoking express ltd"])
     : Boolean(selected?.mileageLocked);
   const needsMileage = Boolean(proposedLocked && !preview?.driverMileage);
+  const reserved = Boolean(preview?.reservedByName);
+  const visibleTrucks = trucksForReservedContainer(preview?.trucks || [], reserved, preview?.allowedTruckOwners || []);
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!preview) return [];
-    if (!needle) return preview.trucks.slice(0, 8);
-    return preview.trucks.filter((truck) => truck.plate.toLowerCase().includes(needle) || truck.owner.toLowerCase().includes(needle)).slice(0, 8);
-  }, [preview, query]);
+    if (!needle) return visibleTrucks.slice(0, 8);
+    return visibleTrucks.filter((truck) => truck.plate.toLowerCase().includes(needle) || truck.owner.toLowerCase().includes(needle)).slice(0, 8);
+  }, [preview, query, visibleTrucks]);
+  const reserveError = reservedTruckIssue({
+    containerNumber: preview?.container,
+    reservedByName: preview?.reservedByName,
+    ownerName: selected?.ownerName,
+    otherTruck: Boolean(registerNew || (truckId && !selected)),
+    allowedOwners: preview?.allowedTruckOwners,
+  });
 
   async function openModal() {
     setError("");
@@ -111,6 +123,7 @@ export function TripTruckChangeButton({
             method="post"
             onSubmit={(event) => {
               if (registerNew && similarNameBlocksSave(ownerName, existingNames, canConfirmSimilar, confirmSimilar)) event.preventDefault();
+              if (reserveError) event.preventDefault();
             }}
             role="dialog"
             aria-modal="true"
@@ -125,6 +138,8 @@ export function TripTruckChangeButton({
             {preview ? (
               <>
                 <p><b>{preview.container}</b> · {preview.blNumber}</p>
+                {preview.reservedByName ? <p className="muted">Reserved for CK trucks by {preview.reservedByName}</p> : null}
+                {reserveError ? <p className="flash bad" role="alert">{reserveError}</p> : null}
                 <div className="compare-grid">
                   <div>
                     <p className="label">Current truck</p>
@@ -158,10 +173,12 @@ export function TripTruckChangeButton({
                     )}
                   </div>
                 ) : null}
+                {reserved ? null : (
                 <div className="row" role="group" aria-label="Truck source">
                   <button className={!registerNew ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => setRegisterNew(false)}>Registered truck</button>
                   <button className={registerNew ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => { setRegisterNew(true); setTruckId(""); }}>Register new truck</button>
                 </div>
+                )}
                 {!registerNew ? (
                   <>
                     <label className="field">Search plate or owner

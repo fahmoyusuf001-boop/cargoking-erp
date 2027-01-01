@@ -5,12 +5,13 @@ import { addDays } from "@/lib/dates";
 import Link from "next/link";
 import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, normaliseContainer, rateOverridden } from "@/lib/transport";
 import { DRIVER_MILEAGE_AMOUNTS, DRIVER_MILEAGE_AMOUNT_REQUIRED, DRIVER_MILEAGE_LOCKED, truckMileageLocked } from "@/lib/driver-mileage";
+import { reservedTruckIssue, trucksForReservedContainer } from "@/lib/own-fleet-loads";
 
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; ownerName?: string; ownerOther?: string; truckCompany?: string; transporterName?: string; ownerCompany?: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
-type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number };
+type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number; reservedByName?: string };
 type LooseBl = { blNumber: string; consignee: string };
 
-export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mileageLocks = [], initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; mileageLocks?: { nameKey: string; label: string }[]; initialContainer?: string; initialBl?: string }) {
+export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mileageLocks = [], allowedTruckOwners = [], initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; mileageLocks?: { nameKey: string; label: string }[]; allowedTruckOwners?: string[]; initialContainer?: string; initialBl?: string }) {
   const [cargoType, setCargoType] = useState<"CONTAINERIZED" | "LOOSE">("CONTAINERIZED");
   const [plate, setPlate] = useState("");
   const [container, setContainer] = useState(initialContainer);
@@ -30,13 +31,24 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mile
   const [mileageAmount, setMileageAmount] = useState("");
   const [mileageError, setMileageError] = useState("");
   const loose = cargoType === "LOOSE";
-  const truck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
-  const mileageLocked = Boolean(truck && truckMileageLocked(truck, mileageLocks));
   const box = containers.find((item) => item.number === normaliseContainer(container));
+  const reserved = Boolean(box?.reservedByName);
+  const visibleTrucks = trucksForReservedContainer(trucks, reserved, allowedTruckOwners);
+  const truck = visibleTrucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase())
+    || (!reserved ? trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase()) : undefined);
+  const mileageLocked = Boolean(truck && truckMileageLocked(truck, mileageLocks));
   const looseBl = looseBls.find((item) => item.blNumber.replace(/\s+/g, "").toUpperCase() === blNumber.replace(/\s+/g, "").toUpperCase());
   const blMatches = looseBls.filter((item) => !blNumber.trim() || item.blNumber.toLowerCase().includes(blNumber.trim().toLowerCase())).slice(0, 8);
   const containerError = !loose && container && (!containerShapeOk(container) || !box) ? CONTAINER_MISSING : "";
-  const truckError = plate && !truck ? TRUCK_MISSING : truck?.open ? TRUCK_OPEN : "";
+  const typedTruck = trucks.find((item) => item.plate.toUpperCase() === plate.replace(/\s+/g, "").toUpperCase());
+  const reserveError = plate ? reservedTruckIssue({
+    containerNumber: box?.raw || container,
+    reservedByName: box?.reservedByName,
+    ownerName: typedTruck?.ownerName,
+    otherTruck: Boolean(!typedTruck),
+    allowedOwners: allowedTruckOwners,
+  }) : null;
+  const truckError = plate && !typedTruck ? TRUCK_MISSING : typedTruck?.open ? TRUCK_OPEN : reserveError || "";
   const due = loading ? addDays(loading, 14) : "";
   useEffect(() => {
     if (loose || !container.trim() || !plate.trim() || !loading) {
@@ -103,6 +115,7 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mile
           event.preventDefault();
           setMileageError(mileageLocked ? DRIVER_MILEAGE_LOCKED : DRIVER_MILEAGE_AMOUNT_REQUIRED);
         }
+        if (reserveError) event.preventDefault();
       }}
     >
       <fieldset className="field" style={{ gridColumn: "1 / -1" }}>
@@ -133,6 +146,7 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mile
           </label>
           {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
           {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
+          {box?.reservedByName ? <p className="muted">Reserved for CK trucks by {box.reservedByName}</p> : null}
           <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
         </>
       )}
@@ -140,7 +154,7 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mile
       <label className="field">Truck
         <input name="truck" required list="trucks" value={plate} onChange={(event) => setPlate(event.target.value)} />
       </label>
-      <datalist id="trucks">{trucks.map((item) => <option key={item.id} value={item.plate}>{item.type} · {item.owner}</option>)}</datalist>
+      <datalist id="trucks">{visibleTrucks.map((item) => <option key={item.id} value={item.plate}>{item.type} · {item.owner}</option>)}</datalist>
       {truckError ? <p className="field-error" role="alert">{truckError}</p> : null}
       {fieldWarn ? <p className="warn" role="status">{fieldWarn} Saving is not blocked.</p> : null}
       <p>Owner {truck?.owner || "—"}</p>

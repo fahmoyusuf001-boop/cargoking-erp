@@ -67,6 +67,8 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     trip: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     truck: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    ownFleetReservation: { findUnique: vi.fn(async () => null) },
+    setting: { findUnique: vi.fn(async () => null) },
     driver: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     fuelRecord: { findMany: vi.fn(), updateMany: vi.fn() },
     fieldLoading: { findMany: vi.fn() },

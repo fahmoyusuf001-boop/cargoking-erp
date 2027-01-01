@@ -6,17 +6,26 @@ import {
   containersNeedingStageMail,
   destinationMatchesOwnFleet,
   destinationRuleFor,
+  groupOwnFleetByStation,
   groupOwnFleetDigest,
   isLightOwnFleetWeight,
   ownFleetDigestDue,
   ownFleetDigestMail,
+  ownFleetEntryLabel,
   ownFleetEntryPendingMail,
+  ownFleetPartyLabel,
   alertEmailIssue,
   ownFleetMailRecipients,
   ownFleetRecipientEmails,
   ownFleetNoticeStage,
   ownFleetReadyMail,
   ownFleetStageLabel,
+  ownFleetStationBadge,
+  reservedTruckIssue,
+  truckOwnerNameAllowed,
+  trucksForReservedContainer,
+  DEFAULT_OWN_FLEET_TRUCK_OWNERS,
+  ownFleetStationChips,
   parseOwnFleetSettings,
   sortOwnFleetMatches,
   weightFitsOwnFleetRule,
@@ -29,12 +38,17 @@ function row(partial: Partial<OwnFleetMatchRow> & Pick<OwnFleetMatchRow, "contai
     blId: "bl1",
     blNumber: "BL1",
     client: "KAISH",
+    consignee: "DEMO Inland Mills",
+    partyLabel: "DEMO Inland Mills",
+    entryLabel: "26MBAIM406890800 - 31/12/2026",
     weightKg: 18000,
     destination: "NAIROBI",
     stageLabel: ownFleetStageLabel(partial.stage, partial.missing ?? null),
     missing: null,
     noticeStage: ownFleetNoticeStage(partial.stage, partial.missing ?? null),
     station: "MCT",
+    stationKey: "mct",
+    stationBadge: "MCT",
     daysSinceDo: 1,
     reservedByName: null,
     reservedAt: null,
@@ -95,6 +109,44 @@ describe("own-fleet per-destination weight", () => {
     const legacy = parseOwnFleetSettings({ destinations: ["ATHI RIVER", "NAIROBI"], weightThresholdKg: 24000 });
     expect(legacy.destinations.find((rule) => rule.name === "ATHI RIVER")?.anyWeight).toBe(true);
     expect(legacy.destinations.find((rule) => rule.name === "NAIROBI")?.weightThresholdKg).toBe(24000);
+    expect(legacy.allowedTruckOwners).toEqual(DEFAULT_OWN_FLEET_TRUCK_OWNERS);
+  });
+});
+
+describe("reserved container truck owners", () => {
+  it("matches Truck.ownerName exactly after trim and case, and hides other trucks", () => {
+    expect(truckOwnerNameAllowed(" cargoking express ltd ")).toBe(true);
+    expect(truckOwnerNameAllowed("ANZAL(CKING)")).toBe(true);
+    expect(truckOwnerNameAllowed("BULLE/CKING")).toBe(true);
+    expect(truckOwnerNameAllowed("BULLE CKING")).toBe(false);
+    expect(truckOwnerNameAllowed("YUSSUF J. ABDI")).toBe(false);
+    expect(truckOwnerNameAllowed("NEXUS")).toBe(false);
+    const trucks = [
+      { plate: "KDA200B", ownerName: "CARGOKING EXPRESS LTD" },
+      { plate: "KDA100A", ownerName: "BULLE CKING" },
+      { plate: "KDA700G", ownerName: "YUSSUF J. ABDI" },
+    ];
+    expect(trucksForReservedContainer(trucks, true, DEFAULT_OWN_FLEET_TRUCK_OWNERS).map((truck) => truck.plate)).toEqual(["KDA200B"]);
+    expect(trucksForReservedContainer(trucks, false, DEFAULT_OWN_FLEET_TRUCK_OWNERS)).toHaveLength(3);
+    expect(reservedTruckIssue({ reservedByName: null, ownerName: "BULLE CKING" })).toBeNull();
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", ownerName: "CARGOKING EXPRESS LTD" })).toBeNull();
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", ownerName: "BULLE CKING" })).toMatch(/reserved for CK trucks by Reene Wanjiku/);
+    expect(reservedTruckIssue({ containerNumber: "DMOU2100002", reservedByName: "Reene Wanjiku", otherTruck: true })).toMatch(/Release the reservation first/);
+  });
+});
+
+describe("own-fleet consignee and entry labels", () => {
+  it("shows the consignee, and falls back to a labelled client", () => {
+    expect(ownFleetPartyLabel("Northline Commodities", "KAISH")).toBe("Northline Commodities");
+    expect(ownFleetPartyLabel("", "KAISH")).toBe("Client: KAISH");
+    expect(ownFleetPartyLabel("—", "SMART")).toBe("Client: SMART");
+  });
+
+  it("formats a registered entry as number and DD/MM/YYYY in Nairobi", () => {
+    expect(ownFleetEntryLabel("26MBAIM406890800", "2026-12-31")).toBe("26MBAIM406890800 - 31/12/2026");
+    expect(ownFleetEntryLabel("26MBAIM406890800", new Date("2026-12-30T21:30:00.000Z"))).toBe("26MBAIM406890800 - 31/12/2026");
+    expect(ownFleetEntryLabel("", "2026-12-31")).toBe("No entry yet");
+    expect(ownFleetEntryLabel(null, null)).toBe("No entry yet");
   });
 });
 
@@ -161,10 +213,49 @@ describe("own-fleet stages, sort and mail dedupe", () => {
       row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do" }),
     ], "2027-01-01", "https://erp.cargokingexp.co.ke");
     expect(digest.html).toContain("Ready to load");
+    expect(digest.html).toContain("Consignee");
+    expect(digest.html).toContain("26MBAIM406890800 - 31/12/2026");
     expect(digest.html).toContain("Entry registered — D.O. pending, push for D.O.");
     expect(digest.html).toContain("/brand/logo.png");
+    expect(digest.html).toContain("Station: MCT");
     expect(ownFleetReadyMail(row({ containerId: "1", containerNumber: "R1", stage: "pending" }), "https://erp.cargokingexp.co.ke").subject).toMatch(/ready/i);
     expect(ownFleetEntryPendingMail(row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do" }), "https://erp.cargokingexp.co.ke").subject).toMatch(/D\.O\. pending/);
+  });
+
+  it("uses Field Loading station chips and groups the digest by station", () => {
+    expect(ownFleetStationBadge({ key: "foc", label: "FOC" })).toBe("FOCUS");
+    expect(ownFleetStationBadge({ key: "port", label: "PORT / CNT" })).toBe("PORT / CNT");
+    const chips = ownFleetStationChips([
+      { stationKey: "foc", station: "FOC" },
+      { stationKey: "foc", station: "FOC" },
+      { stationKey: "mct", station: "MCT" },
+      { stationKey: "unassigned", station: "Unassigned" },
+    ]);
+    expect(chips.map((chip) => `${chip.label}:${chip.count}`)).toEqual([
+      "All:4",
+      "PORT / CNT:0",
+      "MCT:1",
+      "FOC:2",
+      "AUT:0",
+      "ICD:0",
+      "Unassigned:1",
+    ]);
+    const grouped = groupOwnFleetByStation([
+      row({ containerId: "1", containerNumber: "R1", stage: "pending", station: "FOC", stationKey: "foc", stationBadge: "FOCUS" }),
+      row({ containerId: "2", containerNumber: "R2", stage: "pending", station: "MCT", stationKey: "mct", stationBadge: "MCT" }),
+    ]);
+    expect(grouped.map((group) => group.label)).toEqual(["MCT", "FOCUS"]);
+    const digest = ownFleetDigestMail([
+      row({ containerId: "1", containerNumber: "R1", stage: "pending", station: "FOC", stationKey: "foc", stationBadge: "FOCUS" }),
+      row({ containerId: "2", containerNumber: "R2", stage: "pending", station: "MCT", stationKey: "mct", stationBadge: "MCT" }),
+      row({ containerId: "3", containerNumber: "E1", stage: "awaiting", missing: "do", station: "PORT / CNT", stationKey: "port", stationBadge: "PORT / CNT" }),
+    ], "2027-01-01", "https://erp.cargokingexp.co.ke");
+    expect(digest.html).toContain("Station: FOCUS");
+    expect(digest.html).toContain("Station: MCT");
+    expect(digest.html).toContain("Station: PORT / CNT");
+    expect(digest.text).toContain("Station: FOCUS");
+    expect(ownFleetReadyMail(row({ containerId: "1", containerNumber: "R1", stage: "pending", stationBadge: "FOCUS" }), "https://erp.cargokingexp.co.ke").html).toContain("Station: FOCUS");
+    expect(ownFleetEntryPendingMail(row({ containerId: "2", containerNumber: "E1", stage: "awaiting", missing: "do", stationBadge: "AUT" }), "https://erp.cargokingexp.co.ke").html).toContain("Station: AUT");
   });
 });
 

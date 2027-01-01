@@ -231,6 +231,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .own-fleet-card.ready { box-shadow: inset 4px 0 0 var(--green); }
 .own-fleet-card.pending-do { box-shadow: inset 4px 0 0 #d0891f; }
 .own-fleet-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.own-fleet-card-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.own-fleet-station { font-size: 13px; letter-spacing: 0.03em; }
 .own-fleet-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; }
 .own-fleet-card dt { color: var(--muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
 .own-fleet-card dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }

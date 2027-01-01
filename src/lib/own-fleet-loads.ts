@@ -1,4 +1,5 @@
-import { nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { formatDisplayDate, isoDate, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
+import { FIELD_YARDS, UNASSIGNED_YARD, fieldYardTabs } from "@/lib/field-loading";
 import { destinationLabel } from "@/lib/office";
 
 export const OWN_FLEET_SETTINGS_KEY = "ownFleetLightLoads";
@@ -20,7 +21,17 @@ export type OwnFleetDestinationRule = {
 
 export type OwnFleetSettings = {
   destinations: OwnFleetDestinationRule[];
+  allowedTruckOwners: string[];
 };
+
+/** Exact Truck.ownerName values allowed on a reserved CK container. */
+export const DEFAULT_OWN_FLEET_TRUCK_OWNERS = [
+  "CARGOKING EXPRESS LTD",
+  "YUSUF ABDULLAHI NEXUS",
+  "ANZAL(CKING)",
+  "MERYAM/CKING",
+  "BULLE/CKING",
+];
 
 export type OwnFleetStage = "awaiting" | "pending" | "gateout";
 
@@ -30,6 +41,9 @@ export type OwnFleetMatchRow = {
   blId: string;
   blNumber: string;
   client: string;
+  consignee: string;
+  partyLabel: string;
+  entryLabel: string;
   weightKg: number | null;
   destination: string;
   stage: OwnFleetStage;
@@ -37,6 +51,8 @@ export type OwnFleetMatchRow = {
   missing: "do" | "entry" | null;
   noticeStage: OwnFleetNoticeStage | null;
   station: string;
+  stationKey: string;
+  stationBadge: string;
   daysSinceDo: number | null;
   reservedByName: string | null;
   reservedAt: Date | string | null;
@@ -50,6 +66,7 @@ export const DEFAULT_OWN_FLEET_DESTINATIONS: OwnFleetDestinationRule[] = [
 
 export const DEFAULT_OWN_FLEET_SETTINGS: OwnFleetSettings = {
   destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+  allowedTruckOwners: [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
 };
 
 export function defaultRuleForDestination(name: string): OwnFleetDestinationRule {
@@ -59,11 +76,64 @@ export function defaultRuleForDestination(name: string): OwnFleetDestinationRule
 }
 
 export function parseOwnFleetSettings(value: unknown): OwnFleetSettings {
-  if (!value || typeof value !== "object") return { destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })) };
-  const raw = value as { destinations?: unknown; weightThresholdKg?: unknown };
+  if (!value || typeof value !== "object") {
+    return {
+      destinations: DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+      allowedTruckOwners: [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
+    };
+  }
+  const raw = value as { destinations?: unknown; weightThresholdKg?: unknown; allowedTruckOwners?: unknown };
   const fallbackThreshold = parseWeightThresholdKg(raw.weightThresholdKg) ?? DEFAULT_OWN_FLEET_WEIGHT_KG;
   const destinations = normalizeDestinationRules(raw.destinations, fallbackThreshold);
-  return { destinations: destinations.length ? destinations : DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })) };
+  const allowedTruckOwners = raw.allowedTruckOwners == null ? [...DEFAULT_OWN_FLEET_TRUCK_OWNERS] : normalizeAllowedTruckOwners(raw.allowedTruckOwners);
+  return {
+    destinations: destinations.length ? destinations : DEFAULT_OWN_FLEET_DESTINATIONS.map((row) => ({ ...row })),
+    allowedTruckOwners: allowedTruckOwners.length ? allowedTruckOwners : [...DEFAULT_OWN_FLEET_TRUCK_OWNERS],
+  };
+}
+
+export function normalizeAllowedTruckOwners(value: unknown): string[] {
+  const rows = Array.isArray(value) ? value : String(value ?? "").split(/[\n,;]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rows) {
+    const name = String(item ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+/** Match Truck.ownerName only: trimmed and case-insensitive, spelling otherwise exact. */
+export function truckOwnerNameAllowed(ownerName: string | null | undefined, allowed: string[] = DEFAULT_OWN_FLEET_TRUCK_OWNERS): boolean {
+  const key = (ownerName || "").trim().replace(/\s+/g, " ").toUpperCase();
+  if (!key) return false;
+  return allowed.some((name) => name.trim().replace(/\s+/g, " ").toUpperCase() === key);
+}
+
+export function reservedTruckIssue(input: {
+  containerNumber?: string | null;
+  reservedByName?: string | null;
+  ownerName?: string | null;
+  otherTruck?: boolean;
+  allowedOwners?: string[];
+}): string | null {
+  const reservedBy = (input.reservedByName || "").trim();
+  if (!reservedBy) return null;
+  const allowed = input.allowedOwners?.length ? input.allowedOwners : DEFAULT_OWN_FLEET_TRUCK_OWNERS;
+  const container = (input.containerNumber || "").trim() || "This container";
+  const owners = allowed.join(", ");
+  if (input.otherTruck || !truckOwnerNameAllowed(input.ownerName, allowed)) {
+    return `${container} is reserved for CK trucks by ${reservedBy}. Only trucks owned by ${owners} can be assigned. Release the reservation first to use another truck.`;
+  }
+  return null;
+}
+
+export function trucksForReservedContainer<T extends { ownerName?: string | null }>(trucks: T[], reserved: boolean, allowedOwners: string[]): T[] {
+  if (!reserved) return trucks;
+  const allowed = allowedOwners.length ? allowedOwners : DEFAULT_OWN_FLEET_TRUCK_OWNERS;
+  return trucks.filter((truck) => truckOwnerNameAllowed(truck.ownerName, allowed));
 }
 
 export function normalizeDestinationRules(value: unknown, fallbackThreshold = DEFAULT_OWN_FLEET_WEIGHT_KG): OwnFleetDestinationRule[] {
@@ -161,6 +231,24 @@ export function destinationRuleFor(destination: string | null | undefined, rules
 export function destinationMatchesOwnFleet(destination: string | null | undefined, configured: string[] | OwnFleetDestinationRule[] = DEFAULT_OWN_FLEET_DESTINATIONS): boolean {
   const rules = configured.map((item) => typeof item === "string" ? defaultRuleForDestination(item) : item);
   return destinationRuleFor(destination, rules) != null;
+}
+
+/** Consignee when present. Otherwise the client, labelled as client. */
+export function ownFleetPartyLabel(consignee: string | null | undefined, client: string | null | undefined): string {
+  const name = (consignee || "").trim();
+  if (name && name !== "—") return name;
+  const fallback = (client || "").trim();
+  if (!fallback || fallback === "—") return "Client: —";
+  return `Client: ${fallback}`;
+}
+
+/** Entry number and Nairobi registration date, or No entry yet. */
+export function ownFleetEntryLabel(entryNumber: string | null | undefined, registeredAt: Date | string | null | undefined): string {
+  const number = (entryNumber || "").trim();
+  if (!number) return "No entry yet";
+  const day = isoDate(registeredAt ?? null);
+  if (!day) return number;
+  return `${number} - ${formatDisplayDate(day)}`;
 }
 
 export function containerWeightKg(value: unknown): number | null {
@@ -292,6 +380,27 @@ export function groupOwnFleetDigest(rows: OwnFleetMatchRow[]): { ready: OwnFleet
   };
 }
 
+/** Card and email station name. FOCUS is the friendly label for the FOC yard. */
+export function ownFleetStationBadge(place: { key: string; label: string }): string {
+  if (place.key === "foc") return "FOCUS";
+  return place.label || "Unassigned";
+}
+
+export function ownFleetStationChips(rows: { stationKey: string; station: string }[]): { key: string; label: string; count: number }[] {
+  return fieldYardTabs(rows.map((row) => ({ locationKey: row.stationKey, location: row.station })));
+}
+
+export function groupOwnFleetByStation(rows: OwnFleetMatchRow[]): { key: string; label: string; rows: OwnFleetMatchRow[] }[] {
+  const groups = new Map<string, { label: string; rows: OwnFleetMatchRow[] }>();
+  for (const row of rows) {
+    const current = groups.get(row.stationKey) ?? { label: row.stationBadge, rows: [] };
+    current.rows.push(row);
+    groups.set(row.stationKey, current);
+  }
+  const order = [...FIELD_YARDS.map((yard) => yard.key), ...[...groups.keys()].filter((key) => key !== UNASSIGNED_YARD && !FIELD_YARDS.some((yard) => yard.key === key)).sort(), UNASSIGNED_YARD];
+  return order.filter((key) => groups.has(key)).map((key) => ({ key, label: groups.get(key)!.label, rows: groups.get(key)!.rows }));
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] || char);
 }
@@ -323,18 +432,20 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
   const body = rows.map((row) => `<tr>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.containerNumber)}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;"><a href="${escapeHtml(appUrl)}/field-loading?q=${encodeURIComponent(row.blNumber)}" style="color:#12315c;">${escapeHtml(row.blNumber)}</a></td>
-    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.client)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.partyLabel)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.entryLabel)}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;text-align:right;">${escapeHtml(kgLabel(row.weightKg))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(destinationLabel(row.destination))}</td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.stageLabel)}</td>
-    <td style="padding:8px;border-bottom:1px solid #d5e1ee;">${escapeHtml(row.station)}</td>
+    <td style="padding:8px;border-bottom:1px solid #d5e1ee;"><b>Station: ${escapeHtml(row.stationBadge)}</b></td>
     <td style="padding:8px;border-bottom:1px solid #d5e1ee;text-align:right;">${escapeHtml(daysLabel(row.daysSinceDo))}</td>
   </tr>`).join("");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:12px;font-size:13px;">
     <thead><tr>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Container</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">BL</th>
-      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Client</th>
+      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Consignee</th>
+      <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Entry</th>
       <th align="right" style="padding:8px;background:#f3f8fd;color:#12315c;">Weight</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Destination</th>
       <th align="left" style="padding:8px;background:#f3f8fd;color:#12315c;">Stage</th>
@@ -348,7 +459,7 @@ function mailRowsHtml(rows: OwnFleetMatchRow[], appUrl: string): string {
 function mailShell(input: { title: string; intro: string; bodyHtml: string; appUrl: string; logoUrl: string }): string {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f4f7fb;font-family:Segoe UI,sans-serif;color:#102033;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7fb;padding:24px 12px;"><tr><td align="center">
-      <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d5e1ee;border-radius:16px;padding:28px;max-width:640px;">
+      <table role="presentation" width="720" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d5e1ee;border-radius:16px;padding:28px;max-width:720px;">
         <tr><td><img src="${escapeHtml(input.logoUrl)}" alt="CargoKing Express" width="220" style="display:block;max-width:220px;height:auto;" /></td></tr>
         <tr><td style="padding-top:18px;font-size:20px;font-weight:700;color:#12315c;">${escapeHtml(input.title)}</td></tr>
         <tr><td style="padding-top:8px;font-size:15px;line-height:1.5;">${escapeHtml(input.intro)}</td></tr>
@@ -362,13 +473,13 @@ function mailShell(input: { title: string; intro: string; bodyHtml: string; appU
 
 function mailTextLines(rows: OwnFleetMatchRow[]): string[] {
   return rows.map((row) =>
-    `${row.containerNumber} | ${row.blNumber} | ${row.client} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | ${row.station} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
+    `${row.containerNumber} | ${row.blNumber} | ${row.partyLabel} | ${row.entryLabel} | ${kgLabel(row.weightKg)} | ${destinationLabel(row.destination)} | ${row.stageLabel} | Station: ${row.stationBadge} | ${daysLabel(row.daysSinceDo)} days since D.O.`,
   );
 }
 
 export function ownFleetReadyMail(row: OwnFleetMatchRow, appUrl: string): { subject: string; text: string; html: string } {
   const subject = ownFleetReadySubject(row);
-  const intro = `${row.containerNumber} is ready to load for a Cargoking truck. Destination ${destinationLabel(row.destination)}, ${kgLabel(row.weightKg)}.`;
+  const intro = `Station: ${row.stationBadge}. ${row.containerNumber} is ready to load for a Cargoking truck. Destination ${destinationLabel(row.destination)}, ${kgLabel(row.weightKg)}.`;
   const root = appUrl.replace(/\/$/, "");
   return {
     subject,
@@ -379,7 +490,7 @@ export function ownFleetReadyMail(row: OwnFleetMatchRow, appUrl: string): { subj
 
 export function ownFleetEntryPendingMail(row: OwnFleetMatchRow, appUrl: string): { subject: string; text: string; html: string } {
   const subject = ownFleetEntryPendingSubject(row);
-  const intro = `${row.containerNumber} has a registered entry, but the D.O. is not issued yet. Push for the D.O. so this load can be planned for a CK truck.`;
+  const intro = `Station: ${row.stationBadge}. ${row.containerNumber} has a registered entry, but the D.O. is not issued yet. Push for the D.O. so this load can be planned for a CK truck.`;
   const root = appUrl.replace(/\/$/, "");
   return {
     subject,
@@ -394,26 +505,37 @@ export function ownFleetDigestMail(rows: OwnFleetMatchRow[], today: string, appU
   const extra = unknownWeight > 0 ? ` ${unknownWeight} container${unknownWeight === 1 ? "" : "s"} with no weight.` : "";
   const intro = `Daily 8:00 AM Nairobi digest of inland loads for CARGOKING EXPRESS LTD trucks.${extra}`;
   const root = appUrl.replace(/\/$/, "");
+  const stationBlock = (rowsForStage: OwnFleetMatchRow[]) => {
+    if (!rowsForStage.length) return { text: ["None right now."], html: mailRowsHtml([], root) };
+    const stations = groupOwnFleetByStation(rowsForStage);
+    return {
+      text: stations.flatMap((station) => [`Station: ${station.label}`, ...mailTextLines(station.rows)]),
+      html: stations.map((station) => `<p style="margin:12px 0 0;font-weight:700;color:#12315c;">Station: ${escapeHtml(station.label)}</p>${mailRowsHtml(station.rows, root)}`).join(""),
+    };
+  };
+  const ready = stationBlock(groups.ready);
+  const entryPending = stationBlock(groups.entryPending);
+  const other = stationBlock(groups.other);
   const text = [
     subject,
     "",
     intro,
     "",
     OWN_FLEET_READY_LABEL,
-    ...(groups.ready.length ? mailTextLines(groups.ready) : ["None right now."]),
+    ...ready.text,
     "",
     OWN_FLEET_ENTRY_PENDING_LABEL,
-    ...(groups.entryPending.length ? mailTextLines(groups.entryPending) : ["None right now."]),
-    ...(groups.other.length ? ["", "Other matching loads", ...mailTextLines(groups.other)] : []),
+    ...entryPending.text,
+    ...(groups.other.length ? ["", "Other matching loads", ...other.text] : []),
     "",
     "Open the dashboard to reserve a load for a CK truck.",
   ].join("\n");
   const bodyHtml = `
     <h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">${OWN_FLEET_READY_LABEL}</h3>
-    ${mailRowsHtml(groups.ready, root)}
+    ${ready.html}
     <h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">${OWN_FLEET_ENTRY_PENDING_LABEL}</h3>
-    ${mailRowsHtml(groups.entryPending, root)}
-    ${groups.other.length ? `<h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">Other matching loads</h3>${mailRowsHtml(groups.other, root)}` : ""}
+    ${entryPending.html}
+    ${groups.other.length ? `<h3 style="margin:18px 0 0;color:#12315c;font-size:16px;">Other matching loads</h3>${other.html}` : ""}
   `;
   return {
     subject,

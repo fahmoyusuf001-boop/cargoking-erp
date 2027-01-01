@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_TRUCK_PLATE_MESSAGE, otherTruckPlateIssue, plateKey } from "@/lib/field-loading";
+import { reservedTruckIssue, trucksForReservedContainer } from "@/lib/own-fleet-loads";
 import { TWO_NAMES_MESSAGE, twoNameIssue } from "@/lib/truck-registry";
 import { SimilarNameNotice, similarNameBlocksSave } from "@/components/similar-name-notice";
 
-export function TruckPick({ index, trucks, initial, hideOwner, existingNames, canConfirmSimilar }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean; existingNames?: string[]; canConfirmSimilar?: boolean }) {
+export function TruckPick({ index, trucks, initial, hideOwner, existingNames, canConfirmSimilar, reservedBy, allowedOwners, containerNumber }: { index: number; trucks: { id: string; plate: string; label: string; owner?: string; company?: string; ownerName?: string }[]; initial?: { mode: "registered" | "other"; plate: string; truckId: string; ownerName?: string }; hideOwner?: boolean; existingNames?: string[]; canConfirmSimilar?: boolean; reservedBy?: string; allowedOwners?: string[]; containerNumber?: string }) {
   const [loadedNames, setLoadedNames] = useState<string[]>(existingNames || []);
   const [loadedConfirm, setLoadedConfirm] = useState(Boolean(canConfirmSimilar));
   useEffect(() => {
@@ -18,23 +19,53 @@ export function TruckPick({ index, trucks, initial, hideOwner, existingNames, ca
     }).catch(() => undefined);
     return () => { active = false; };
   }, [existingNames]);
-  const [mode, setMode] = useState<"registered" | "other">(initial?.mode || "registered");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const reserved = Boolean((reservedBy || "").trim());
+  const visibleTrucks = trucksForReservedContainer(trucks, reserved, allowedOwners || []);
+  const [mode, setMode] = useState<"registered" | "other">(reserved ? "registered" : (initial?.mode || "registered"));
   const [query, setQuery] = useState("");
-  const initialTruck = initial?.mode === "registered" ? trucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
-  const [picked, setPicked] = useState<{ id: string; plate: string; owner?: string; company?: string } | null>(initialTruck ? { id: initialTruck.id, plate: initialTruck.plate, owner: initialTruck.owner, company: initialTruck.company } : initial?.mode === "registered" && initial.plate ? { id: initial.truckId, plate: initial.plate } : null);
+  const [reserveError, setReserveError] = useState("");
+  const initialTruck = initial?.mode === "registered" ? visibleTrucks.find((truck) => truck.id === initial.truckId || plateKey(truck.plate) === plateKey(initial.plate)) : null;
+  const [picked, setPicked] = useState<{ id: string; plate: string; owner?: string; company?: string; ownerName?: string } | null>(initialTruck ? { id: initialTruck.id, plate: initialTruck.plate, owner: initialTruck.owner, company: initialTruck.company, ownerName: initialTruck.ownerName } : initial?.mode === "registered" && initial.plate && !reserved ? { id: initial.truckId, plate: initial.plate } : null);
   const matches = useMemo(() => {
     const key = plateKey(query);
     if (!key) return [];
-    return trucks.filter((truck) => plateKey(truck.plate).includes(key) || truck.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8);
-  }, [query, trucks]);
+    return visibleTrucks.filter((truck) => plateKey(truck.plate).includes(key) || truck.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8);
+  }, [query, visibleTrucks]);
+  useEffect(() => {
+    if (!reserved) return;
+    const form = rootRef.current?.closest("form");
+    if (!form) return;
+    const block = (event: Event) => {
+      const issue = reservedTruckIssue({
+        containerNumber,
+        reservedByName: reservedBy,
+        ownerName: picked?.ownerName,
+        otherTruck: mode === "other" || !picked,
+        allowedOwners,
+      });
+      if (!issue) {
+        setReserveError("");
+        return;
+      }
+      event.preventDefault();
+      setReserveError(issue);
+    };
+    form.addEventListener("submit", block);
+    return () => form.removeEventListener("submit", block);
+  }, [reserved, reservedBy, allowedOwners, containerNumber, picked, mode, index]);
 
   return (
-    <div>
+    <div ref={rootRef}>
       <input type="hidden" name={`truckMode_${index}`} value={mode} />
+      {reserved ? <p className="muted">Reserved for CK trucks by {reservedBy}</p> : null}
+      {reserveError ? <p className="flash bad" role="alert">{reserveError}</p> : null}
+      {reserved ? null : (
       <div className="row" role="group" aria-label="Truck source">
         <button className={mode === "registered" ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => setMode("registered")}>Registered truck</button>
         <button className={mode === "other" ? "btn tiny" : "btn secondary tiny"} type="button" onClick={() => setMode("other")}>Other truck</button>
       </div>
+      )}
       {mode === "registered" ? (
         <>
           <input type="hidden" name={`truck_${index}`} value={picked?.plate || ""} />
@@ -51,12 +82,12 @@ export function TruckPick({ index, trucks, initial, hideOwner, existingNames, ca
                 matches.length ? (
                   <div className="row">
                     {matches.map((truck) => (
-                      <button key={truck.id} className="btn secondary tiny" type="button" onClick={() => { setPicked({ id: truck.id, plate: truck.plate, owner: truck.owner, company: truck.company }); setQuery(truck.plate); }}>
+                      <button key={truck.id} className="btn secondary tiny" type="button" onClick={() => { setPicked({ id: truck.id, plate: truck.plate, owner: truck.owner, company: truck.company, ownerName: truck.ownerName }); setQuery(truck.plate); setReserveError(""); }}>
                         {truck.plate}{truck.label ? ` · ${truck.label}` : ""}
                       </button>
                     ))}
                   </div>
-                ) : <p className="muted">No registered truck matches. Use Other truck for a plate that is not on the fleet.</p>
+                ) : <p className="muted">{reserved ? "No allowed CK truck matches that plate." : "No registered truck matches. Use Other truck for a plate that is not on the fleet."}</p>
               ) : <p className="muted">Pick a truck from the fleet. A typed plate that is not registered will not be saved.</p>}
             </>
           )}

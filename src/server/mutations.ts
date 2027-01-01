@@ -361,6 +361,16 @@ export async function addTrip(user: Principal, blId: string, fields: Record<stri
   if (fields.amount) throw new AppError("You do not have access to this module", 403);
   const destination = await prisma.destination.findFirst({ where: { name: fields.destinationName } });
   const outside = fields.outsideNairobi ? fields.outsideNairobi === "yes" : destination ? destination.outsideNairobi : false;
+  if (fields.containerId) {
+    const { assertReservedContainerTruck } = await import("@/server/own-fleet-reserve-truck");
+    const { OfficeError } = await import("@/server/office-store");
+    try {
+      await assertReservedContainerTruck({ containerId: fields.containerId, truckId: fields.truckId || null, otherTruck: !fields.truckId });
+    } catch (error) {
+      if (error instanceof OfficeError) throw new AppError(error.message, error.status);
+      throw error;
+    }
+  }
   await prisma.trip.create({
     data: {
       blId,
