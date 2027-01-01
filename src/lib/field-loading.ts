@@ -426,10 +426,95 @@ export function gatePassReference(day: string, seq: number): string {
   return `CGP-${day.replace(/-/g, "")}-${String(seq).padStart(3, "0")}`;
 }
 
-/** Download name starts with the approved slip title so WhatsApp shows the gate pass. */
-export function gatePassFileName(reference: string): string {
+export type GatePassFileNameLine = {
+  consignee?: string | null;
+  blNumber?: string | null;
+  container?: string | null;
+  truck?: string | null;
+};
+
+const GATE_PASS_FILE_NAME_MAX = 120;
+
+function gatePassFallbackFileName(reference: string): string {
   const ref = (reference || "").trim();
   return ref ? `CARGOKING DELIVERY GATE PASS ${ref}.pdf` : "CARGOKING DELIVERY GATE PASS.pdf";
+}
+
+function gatePassSafeText(value: string): string {
+  return value.toUpperCase().replace(/[\/\\:*?"<>|]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function gatePassConsigneeFirstWord(consignee: string | null | undefined): string {
+  const name = fieldConsigneeName(consignee);
+  if (!name || name === "—") return "";
+  return gatePassSafeText(name).split(" ")[0] || "";
+}
+
+function gatePassPlateToken(plate: string | null | undefined): string {
+  const cleaned = gatePassSafeText(plate || "").replace(/\s+/g, "");
+  return !cleaned || cleaned === "—" ? "" : cleaned;
+}
+
+function gatePassContainerToken(container: string | null | undefined): string {
+  const cleaned = gatePassSafeText(container || "").replace(/\s+/g, "");
+  return cleaned || "LOOSE";
+}
+
+function gatePassShareKey(line: GatePassFileNameLine): string {
+  return `${gatePassConsigneeFirstWord(line.consignee)}|${blLastDigits(line.blNumber)}`;
+}
+
+function gatePassSharePart(line: GatePassFileNameLine): string {
+  const plate = gatePassPlateToken(line.truck);
+  return plate ? `${gatePassContainerToken(line.container)} - ${plate}` : "";
+}
+
+function fitGatePassShareStem(prefix: string, parts: string[]): string {
+  if (!parts.length) return "";
+  let included = 1;
+  let stem = `${prefix} ${parts[0]}`;
+  for (let index = 1; index < parts.length; index += 1) {
+    const next = `${stem}, ${parts[index]}`;
+    const omitted = parts.length - (index + 1);
+    const candidate = omitted ? `${next} +${omitted} more` : next;
+    if (candidate.length > GATE_PASS_FILE_NAME_MAX) break;
+    stem = next;
+    included += 1;
+  }
+  const omitted = parts.length - included;
+  if (!omitted) return stem.length <= GATE_PASS_FILE_NAME_MAX ? stem : stem.slice(0, GATE_PASS_FILE_NAME_MAX).trim();
+  let fitted = `${stem} +${omitted} more`;
+  while (fitted.length > GATE_PASS_FILE_NAME_MAX && included > 1) {
+    included -= 1;
+    stem = `${prefix} ${parts.slice(0, included).join(", ")}`;
+    fitted = `${stem} +${parts.length - included} more`;
+  }
+  return fitted.length <= GATE_PASS_FILE_NAME_MAX ? fitted : fitted.slice(0, GATE_PASS_FILE_NAME_MAX).trim();
+}
+
+/** Shared/download name: NAVAL 032 CSNU2488260 - KDW217W. Empty when required fields are missing. */
+export function gatePassShareStem(lines: GatePassFileNameLine[] | null | undefined): string {
+  const rows = lines || [];
+  if (!rows.length) return "";
+  const first = rows[0];
+  const firstWord = gatePassConsigneeFirstWord(first.consignee);
+  const digits = blLastDigits(first.blNumber);
+  const firstPart = gatePassSharePart(first);
+  if (!firstWord || !digits || !firstPart) return "";
+  const prefix = `${firstWord} ${digits}`;
+  const same = rows.every((line) => gatePassShareKey(line) === gatePassShareKey(first));
+  if (!same) {
+    const extra = rows.length - 1;
+    return fitGatePassShareStem(prefix, extra ? [`${firstPart} +${extra} more`] : [firstPart]);
+  }
+  const parts = rows.map(gatePassSharePart).filter(Boolean);
+  return fitGatePassShareStem(prefix, parts.length ? parts : [firstPart]);
+}
+
+/** Download, share and PDF title. Falls back to the slip title when consignee, BL digits or plate are missing. */
+export function gatePassFileName(reference: string, lines?: GatePassFileNameLine[] | null): string {
+  const stem = gatePassShareStem(lines);
+  return stem ? `${stem}.pdf` : gatePassFallbackFileName(reference);
 }
 
 export function gatePassHref(id: string, download = false): string {

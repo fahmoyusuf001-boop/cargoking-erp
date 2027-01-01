@@ -54,7 +54,7 @@ export function GateOutBoard({
           <h2>{pass.location}</h2>
           <p className="muted">{pass.preparedByName} · {formatNairobiDateTime(pass.preparedAt)} · {pass.waiting} waiting</p>
           <p>{pass.notes || "Load in the order listed. Ground team to sign after loading."}</p>
-          <GatePassActions id={pass.id} reference={pass.reference} />
+          <GatePassActions id={pass.id} reference={pass.reference} fileName={pass.fileName} />
           <div className="table-scroll">
             <table>
               <thead>

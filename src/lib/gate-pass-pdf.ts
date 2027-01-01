@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { formatDisplayDate, formatNairobiDateTime, isoDate } from "@/lib/dates";
+import { gatePassFileName } from "@/lib/field-loading";
 import { formatGatePassWeightKg, GATE_PASS_WEIGHT_COLOR, gatePassContainerNumber } from "@/lib/gate-pass-weight";
 
 export const GATE_PASS_TITLE = "CARGOKING DELIVERY GATE PASS";
@@ -69,7 +70,8 @@ function containerPieces(line: GatePassPdfLine): PdfPiece[] {
 
 /** Portrait gate pass styled like the fuel slip: logo, title, reference, table, signatures. */
 export function gatePassPdf(input: GatePassPdfInput): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", margin: GATE_PASS_PAGE.margin, bufferPages: true });
+  const shareName = gatePassFileName(input.reference, input.lines).replace(/\.pdf$/i, "");
+  const doc = new PDFDocument({ size: "A4", margin: GATE_PASS_PAGE.margin, bufferPages: true, info: { Title: shareName, Author: "CARGOKING EXPRESS LIMITED" } });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));

@@ -3,7 +3,7 @@ import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
 import { writeAudit } from "@/lib/audit";
-import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
+import { alreadyLoadedIssue, confirmLoadingIssues, containerKey, containerSelectionIssue, containerSummary, containerWeightLabel, daysSinceDo, deliveredCovered, displayBlNumber, driverPhoneDisplay, fieldClearancePlace, fieldClientName, fieldConsigneeName, fieldDriverPhone, fieldLoadPack, fieldShippingLine, followUpIssues, gatePassConsigneeLabel, gatePassFileName, gatePassLocationLabel, gatePassReference, loadedByChoice, loadingEligible, loadingLate, matchListedTruck, missingPiece, normalizeOtherTruckPlate, openContainerNumbers, pickedContainers, plannedCovered, plateKey, queueBucket, registeredTruckId, truckChoiceIssue, truckRecordText, trucksFromFields, undoLoadingIssue, waitingSince } from "@/lib/field-loading";
 import { lookupGatePassWeightKg } from "@/lib/gate-pass-weight";
 import { looksLikeFieldCode, type FieldSearchRecord } from "@/lib/field-loading-search";
 import { compactCode } from "@/lib/module-search";
@@ -84,6 +84,7 @@ export type FieldQueueRow = {
   location: string;
   gatePassId: string;
   gatePassReference: string;
+  gatePassFileName: string;
 };
 
 const include = {
@@ -198,6 +199,7 @@ function toRow(bl: {
     location: place.label,
     gatePassId: loadings.find((loading) => loading.gatePass?.id)?.gatePass?.id || "",
     gatePassReference: loadings.find((loading) => loading.gatePass?.reference)?.gatePass?.reference || "",
+    gatePassFileName: "",
     ...portStamp(bl),
   };
 }
@@ -348,6 +350,7 @@ export const listFieldLoading = cache(async (): Promise<{ awaiting: FieldQueueRo
   for (const row of delivered) {
     row.truckLines = row.truckLines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.plate, deliveredPhones) }));
     row.editLines = row.editLines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.plate, deliveredPhones) }));
+    row.gatePassFileName = passes.find((pass) => pass.id === row.gatePassId)?.fileName || gatePassFileName(row.gatePassReference);
   }
   void ensureFieldAlerts(pending.map((row) => ({ id: row.id, blNumber: row.blNumber }))).catch((error) => {
     console.warn("Field loading alert failed.", error instanceof Error ? error.message : error);
@@ -409,6 +412,7 @@ export type FieldGatePassView = {
   preparedByName: string;
   lines: FieldGatePassLine[];
   waiting: number;
+  fileName: string;
 };
 
 async function driverPhonesByPlate(plates: string[]): Promise<Map<string, string>> {
@@ -489,13 +493,14 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
       preparedByName: pass.preparedBy.name,
       lines,
       waiting: lines.filter((line) => !line.gatedOut).length,
+      fileName: gatePassFileName(pass.reference, lines),
     };
   });
   const phones = await driverPhonesByPlate(mapped.flatMap((pass) => pass.lines.filter((line) => line.driverPhone === "—").map((line) => line.truck)));
-  return mapped.map((pass) => ({
-    ...pass,
-    lines: pass.lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) })),
-  }));
+  return mapped.map((pass) => {
+    const lines = pass.lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) }));
+    return { ...pass, lines, fileName: gatePassFileName(pass.reference, lines) };
+  });
 }
 
 export async function gatePassDocument(id: string) {
@@ -541,6 +546,7 @@ export async function gatePassDocument(id: string) {
     preparedBy: pass.preparedBy.name,
     notes: pass.notes,
     lines: lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) })),
+    fileName: gatePassFileName(pass.reference, lines.map((line) => ({ ...line, driverPhone: phoneForPlate(line.driverPhone, line.truck, phones) }))),
   };
 }
 
