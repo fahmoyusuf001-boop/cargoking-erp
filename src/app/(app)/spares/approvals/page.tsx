@@ -31,10 +31,11 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
           {issue.jobCardId && !issue.oldPartReady ? <p className="flash bad">Record the old part return, or approve No old part, before approving.</p> : null}
           {issue.contactName || issue.contactPhone ? <p>Contact {issue.contactName || "—"} · {issue.contactPhone || "—"}</p> : null}
           {issue.duplicateHold ? <p className="flash bad">{issue.duplicateWarning || `Same part to this truck within ${board.duplicateDays} days.`} Tick manager OK to approve.</p> : null}
+          {issue.tyreSerialHold ? <p className="flash bad">{issue.tyreSerialWarning || "This tyre serial is already fitted on another truck."} Tick manager OK to approve.</p> : null}
           {!issue.duplicateHold && issue.softWarning ? <p className="spares-repeat-warn">{issue.softWarning}</p> : null}
           <ul>
             {issue.lines.map((line) => (
-              <li key={`${issue.id}-${line.code}`}>{line.name} · {line.code} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}</li>
+              <li key={`${issue.id}-${line.code}`}>{line.name} · {line.code} · {line.qty} · price {line.sellPriceKes.toLocaleString("en-KE")}{line.tyres?.length ? ` · ${line.tyres.join("; ")}` : ""}</li>
             ))}
           </ul>
           <form className="row" action="/api/spares" method="post">
@@ -42,6 +43,7 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
             <input type="hidden" name="back" value="/spares/approvals" />
             <input type="hidden" name="issueId" value={issue.id} />
             {issue.duplicateHold ? <label className="own-fleet-check"><input type="checkbox" name="duplicateOk" value="1" /> Manager OK for repeat issue</label> : null}
+            {issue.tyreSerialHold ? <label className="own-fleet-check"><input type="checkbox" name="tyreSerialOk" value="1" /> Manager OK for tyre serial already on another truck</label> : null}
             <button className="btn" name="decision" value="approve" type="submit">Approve</button>
             <button className="btn secondary" name="decision" value="reject" type="submit">Reject</button>
           </form>

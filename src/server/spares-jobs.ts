@@ -13,6 +13,7 @@ import {
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { spareIsOutsideTruck, spareHasApprovedPrice, SPARE_NO_PRICE_YET } from "@/lib/spares";
+import { spareNeedsTyreSerial } from "@/lib/tyres";
 import {
   spareIsConsumablePart,
   spareJobCardNumber,
@@ -119,15 +120,22 @@ export async function jobCardLookups() {
     where: { status: "OPEN", deletedAt: null },
     select: { id: true, number: true, truckId: true, plate: true },
   });
+  const visible = trucks
+    .map((truck) => ({
+      id: truck.id,
+      registration: truck.registration,
+      ownerName: truck.ownerName || truck.truckCompany || truck.transporterName || "",
+      trailerNo: truck.trailerPlate || "",
+    }))
+    .filter((truck) => !spareIsOutsideTruck({ ownerName: truck.ownerName }));
+  const { lastDriversByTruck } = await import("@/server/last-drivers");
+  const lastDrivers = await lastDriversByTruck(visible.map((truck) => truck.id));
   return {
-    trucks: trucks
-      .map((truck) => ({
-        id: truck.id,
-        registration: truck.registration,
-        ownerName: truck.ownerName || truck.truckCompany || truck.transporterName || "",
-        trailerNo: truck.trailerPlate || "",
-      }))
-      .filter((truck) => !spareIsOutsideTruck({ ownerName: truck.ownerName })),
+    trucks: visible.map((truck) => ({
+      ...truck,
+      lastDriverName: lastDrivers[truck.id]?.lastDriverName || "",
+      lastDriverPhone: lastDrivers[truck.id]?.lastDriverPhone || "",
+    })),
     drivers,
     people,
     openCards,
@@ -290,7 +298,7 @@ async function loadCard(id: string) {
     include: {
       photos: { select: { id: true, kind: true, name: true, mime: true } },
       signatures: true,
-      issues: { include: { lines: { include: { part: true } } }, orderBy: { createdAt: "asc" } },
+      issues: { include: { lines: { include: { part: true, tyres: true } } }, orderBy: { createdAt: "asc" } },
       changeRequests: { where: { status: "PENDING" } },
       stepEvents: { orderBy: { createdAt: "asc" }, take: 40 },
     },
@@ -329,6 +337,9 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     noOldPartApproved: line.noOldPartApproved,
     hasOldPartPhoto: Boolean(line.oldPartPhotoBytes),
     consumable: spareIsConsumablePart(line.part.code),
+    tyre: spareNeedsTyreSerial(line.part),
+    tyres: line.tyres,
+    oldTyreSerial: line.oldTyreSerial,
     ...(seeCost ? { costKes: line.unitCostKes || line.part.costKes } : {}),
   })));
   const step = spareJobCurrentStep({
@@ -428,7 +439,7 @@ export async function confirmSpareJobParts(user: Principal, id: string) {
   await audit(user, "UPDATE", card.id, `Parts step finished on ${card.number}`);
 }
 
-export async function requestSpareJobPart(user: Principal, input: { jobCardId: string; partId: string; qty: string; customerId?: string }) {
+export async function requestSpareJobPart(user: Principal, input: { jobCardId: string; partId: string; qty: string; customerId?: string; tyres?: { serial: string; position: string; condition: string }[] }) {
   if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot request parts for this job card", 403);
   const card = await loadCard(input.jobCardId);
   assertOpen(card);
@@ -452,7 +463,7 @@ export async function requestSpareJobPart(user: Principal, input: { jobCardId: s
     ownerName: card.ownerName,
     kind: "ISSUE",
     payMode: "CREDIT",
-    lines: [{ partId: part.id, qty: String(qty) }],
+    lines: [{ partId: part.id, qty: String(qty), tyres: input.tyres }],
     allowJobCardClerk: true,
   });
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { noPartsNeeded: false, partsDone: false } });
@@ -467,6 +478,7 @@ export async function recordSpareOldPart(user: Principal, input: {
   noOldPart: boolean;
   reason: string;
   photo?: { bytes: Buffer; mime: string; name: string } | null;
+  oldTyreSerial?: string;
 }) {
   if (!canWorkSpareJobCard(user)) throw new OfficeError("You cannot record an old part", 403);
   const line = await prisma.spareIssueLine.findUnique({ where: { id: input.lineId }, include: { issue: true, part: true } });
@@ -487,6 +499,9 @@ export async function recordSpareOldPart(user: Principal, input: {
   const qty = Math.round(Number(input.qty) || 0);
   if (qty <= 0) throw new OfficeError("Enter the old part quantity");
   if (!input.photo) throw new OfficeError("Add a photo of the old part");
+  const { normalizeTyreSerial } = await import("@/lib/tyres");
+  const oldTyreSerial = spareNeedsTyreSerial(line.part) ? normalizeTyreSerial(input.oldTyreSerial || "") : "";
+  if (spareNeedsTyreSerial(line.part) && !oldTyreSerial) throw new OfficeError("Enter the old tyre serial");
   await prisma.spareIssueLine.update({
     where: { id: line.id },
     data: {
@@ -495,6 +510,7 @@ export async function recordSpareOldPart(user: Principal, input: {
       noOldPart: false,
       noOldPartReason: null,
       noOldPartApproved: false,
+      oldTyreSerial: oldTyreSerial || null,
       oldPartPhotoMime: input.photo.mime,
       oldPartPhotoName: input.photo.name,
       oldPartPhotoBytes: Uint8Array.from(input.photo.bytes),
@@ -628,7 +644,7 @@ export async function approveSpareJobParts(user: Principal, jobCardId: string) {
     for (const line of issue.lines) {
       if (line.noOldPart && !line.noOldPartApproved) await approveSpareNoOldPart(user, line.id);
     }
-    await decideSpareIssue(user, issue.id, "approve", true);
+    await decideSpareIssue(user, issue.id, "approve", true, "", true);
   }
   await prisma.spareJobCard.update({
     where: { id: card.id },

@@ -24,11 +24,12 @@ export default async function InspectionDetailPage({ params, searchParams }: { p
         <p>Driver {row.driverName} · {row.driverPhone || "—"}</p>
         <p>Odometer {row.odometerKm.toLocaleString("en-KE")} km</p>
         <p>Inspected by {row.inspectedByName}</p>
-        <p className="spare-job-links"><DocLink href={pdf} name={`${row.plate} inspection.pdf`}>Share PDF</DocLink></p>
+        <p className="spare-job-links"><DocLink href={pdf} name={`${row.plate} inspection.pdf`}>Share PDF</DocLink> · <a href={`/spares/tyres/${row.truckId}`}>Tyres</a></p>
       </section>
       {row.items.map((item) => (
         <article key={item.id} className="section">
           <p><b>{item.label}</b> · {item.status}</p>
+          {item.expectedSerial ? <p>Expected {item.expectedSerial} · {item.expectedCondition}{item.serialMatches ? " · serial matches" : item.serialSeen ? ` · found ${item.serialSeen} ${item.conditionSeen}` : ""}</p> : null}
           {item.note ? <p>{item.note}</p> : null}
           {item.photoMime ? <img className="spare-job-thumb" src={`/api/inspection/file?item=${item.id}`} alt={item.label} /> : null}
         </article>

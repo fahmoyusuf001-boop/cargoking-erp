@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { sparePlateQueryReady, spareTruckMatchesQuery } from "@/lib/spares";
 
 export type SpareTruckChoice = { id: string; registration: string; ownerName?: string | null };
@@ -9,23 +9,35 @@ export function SpareTruckSearch({
   trucks,
   name = "truckId",
   allowOutside = false,
+  allowEmpty = false,
   required = true,
+  initial = null,
+  emptyHint = "",
   onPick,
 }: {
   trucks: SpareTruckChoice[];
   name?: string;
   allowOutside?: boolean;
+  allowEmpty?: boolean;
   required?: boolean;
+  initial?: SpareTruckChoice | null;
+  emptyHint?: string;
   onPick?: (truck: SpareTruckChoice | null, typedPlate: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<SpareTruckChoice | null>(null);
+  const [query, setQuery] = useState(initial?.registration || "");
+  const [picked, setPicked] = useState<SpareTruckChoice | null>(initial);
   const [outsidePlate, setOutsidePlate] = useState("");
   const matches = useMemo(() => {
     if (!sparePlateQueryReady(query) || picked || outsidePlate) return [];
     return trucks.filter((truck) => spareTruckMatchesQuery(truck.registration, query)).slice(0, 8);
   }, [trucks, query, picked, outsidePlate]);
   const showOutside = allowOutside && sparePlateQueryReady(query) && !picked && !outsidePlate && matches.length === 0;
+
+  useEffect(() => {
+    setQuery(initial?.registration || "");
+    setPicked(initial);
+    setOutsidePlate("");
+  }, [initial?.id]);
 
   function choose(truck: SpareTruckChoice) {
     setPicked(truck);
@@ -66,9 +78,10 @@ export function SpareTruckSearch({
           }}
           placeholder="Type part of the plate"
           autoComplete="off"
-          required={required && !picked && !outsidePlate}
+          required={required && !allowEmpty && !picked && !outsidePlate}
         />
       </label>
+      {emptyHint && !picked ? <p className="muted">{emptyHint}</p> : null}
       {picked || outsidePlate ? (
         <p>
           {picked ? `${picked.registration} · ${picked.ownerName || "—"}` : `Outside truck: ${outsidePlate}`}

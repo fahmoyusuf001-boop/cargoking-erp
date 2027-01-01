@@ -83,6 +83,11 @@ export async function POST(req: Request) {
         jobCardId,
         partId: String(form.get("partId") || ""),
         qty: String(form.get("qty") || ""),
+        tyres: form.getAll("tyreSerial").map((serial, tyreIndex) => ({
+          serial: String(serial),
+          position: String(form.getAll("tyrePosition")[tyreIndex] || ""),
+          condition: String(form.getAll("tyreCondition")[tyreIndex] || ""),
+        })),
       });
       return respond(req, 200, "Part requested. Record the old part before approval.", dest);
     }
@@ -93,6 +98,7 @@ export async function POST(req: Request) {
         noOldPart: String(form.get("noOldPart") || "") === "1",
         reason: String(form.get("reason") || ""),
         photo: await readJobPhoto(form.get("photo")),
+        oldTyreSerial: String(form.get("oldTyreSerial") || ""),
       });
       return respond(req, 200, "Old part step saved", dest);
     }

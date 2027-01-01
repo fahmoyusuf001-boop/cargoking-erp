@@ -133,9 +133,17 @@ export async function POST(req: Request) {
         dueDate: String(form.get("dueDate") || ""),
         kind: String(form.get("kind") || "ISSUE"),
         payMode: String(form.get("payMode") || ""),
-        lines: partIds.map((partId, index) => ({ partId, qty: String(form.getAll("qty")[index] || "") })),
+        lines: partIds.map((partId, index) => ({
+          partId,
+          qty: String(form.getAll("qty")[index] || ""),
+          tyres: form.getAll("tyreSerial").map((serial, tyreIndex) => ({
+            serial: String(serial),
+            position: String(form.getAll("tyrePosition")[tyreIndex] || ""),
+            condition: String(form.getAll("tyreCondition")[tyreIndex] || ""),
+          })),
+        })),
       });
-      const message = result.duplicateHold || result.softWarning ? result.warning : "Request sent for approval";
+      const message = result.duplicateHold || result.softWarning || result.tyreSerialHold ? result.warning : "Request sent for approval";
       return respond(req, 200, message, dest);
     }
     if (action === "duplicate-days") {
@@ -143,7 +151,7 @@ export async function POST(req: Request) {
       return respond(req, 200, `Repeat windows saved: block ${saved.duplicateDays} days, warning ${saved.warningDays} days`, dest);
     }
     if (action === "decide-issue") {
-      await decideSpareIssue(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("duplicateOk") || "") === "1", String(form.get("note") || ""));
+      await decideSpareIssue(user, String(form.get("issueId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("duplicateOk") || "") === "1", String(form.get("note") || ""), String(form.get("tyreSerialOk") || "") === "1");
       return respond(req, 200, "Request decided", dest);
     }
     if (action === "count") {

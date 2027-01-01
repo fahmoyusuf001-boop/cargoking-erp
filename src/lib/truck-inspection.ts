@@ -1,19 +1,18 @@
 import { spareJobOdometerIssue, spareJobOdometerJumpWarn } from "@/lib/spares-jobs";
+import { TYRE_POSITIONS } from "@/lib/tyres";
 
 export const INSPECTION_REPORT_MIN = 20;
 export const INSPECTION_STATUSES = ["GOOD", "FAIR", "DAMAGED"] as const;
 export type InspectionStatus = (typeof INSPECTION_STATUSES)[number];
 
+export const TRUCK_INSPECTION_TYRE_ITEMS = TYRE_POSITIONS.map((position) => ({
+  key: `tyre-${position.key}`,
+  label: `${position.label} tyre (tread, cuts, pressure)`,
+  position: position.key,
+}));
+
 export const TRUCK_INSPECTION_ITEMS = [
-  { key: "tyre-steer-left", label: "Steer left tyre (tread, cuts, pressure)" },
-  { key: "tyre-steer-right", label: "Steer right tyre (tread, cuts, pressure)" },
-  { key: "tyre-drive-left", label: "Drive left tyre (tread, cuts, pressure)" },
-  { key: "tyre-drive-right", label: "Drive right tyre (tread, cuts, pressure)" },
-  { key: "tyre-trailer-left-front", label: "Trailer left front tyre (tread, cuts, pressure)" },
-  { key: "tyre-trailer-right-front", label: "Trailer right front tyre (tread, cuts, pressure)" },
-  { key: "tyre-trailer-left-rear", label: "Trailer left rear tyre (tread, cuts, pressure)" },
-  { key: "tyre-trailer-right-rear", label: "Trailer right rear tyre (tread, cuts, pressure)" },
-  { key: "tyre-spare", label: "Spare tyre (tread, cuts, pressure)" },
+  ...TRUCK_INSPECTION_TYRE_ITEMS,
   { key: "wheel-nuts", label: "Wheel nuts and studs" },
   { key: "brakes", label: "Brakes and air leaks" },
   { key: "lights", label: "Lights: headlights, brake lights, indicators, reflectors" },
@@ -29,6 +28,10 @@ export const TRUCK_INSPECTION_ITEMS = [
   { key: "mudguards", label: "Mudguards and number plates" },
   { key: "safety", label: "Fire extinguisher, triangles and tools" },
 ] as const;
+
+export function inspectionTyrePosition(itemKey: string): string | null {
+  return TRUCK_INSPECTION_TYRE_ITEMS.find((item) => item.key === itemKey)?.position || null;
+}
 
 export function inspectionReportIssue(report: string): string | null {
   if (report.trim().length < INSPECTION_REPORT_MIN) return `Write the inspection report, at least ${INSPECTION_REPORT_MIN} characters`;
@@ -49,4 +52,16 @@ export function inspectionOdometerIssue(odometerKm: number, lastKm: number | nul
 
 export function inspectionOdometerJumpWarn(odometerKm: number, lastKm: number | null): boolean {
   return spareJobOdometerJumpWarn(odometerKm, lastKm);
+}
+
+export function inspectionListMatchesQuery(row: {
+  driverName: string;
+  inspectedByName: string;
+  items?: { label: string; note: string; status: string }[];
+}, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  if (row.driverName.toLowerCase().includes(needle)) return true;
+  if (row.inspectedByName.toLowerCase().includes(needle)) return true;
+  return (row.items || []).some((item) => item.status === "DAMAGED" && (`${item.label} ${item.note}`.toLowerCase().includes(needle)));
 }

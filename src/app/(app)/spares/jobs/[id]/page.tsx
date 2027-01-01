@@ -9,7 +9,7 @@ import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareSignPad } from "@/components/spare-sign-pad";
 import { SparePrintButton } from "@/components/spare-print-button";
 import { DocLink } from "@/components/file-link";
-import { SparePartSearch } from "@/components/spare-part-search";
+import { SpareJobPartRequest } from "@/components/spare-job-part-request";
 import { SpareJobDraftClear } from "@/components/spare-job-draft-clear";
 
 function oldPartWaiting(line: { oldPartReturned: boolean; noOldPart: boolean; noOldPartReason: string | null }) {
@@ -102,6 +102,11 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
                     <label className="field">Old part qty
                       <input name="qty" inputMode="numeric" defaultValue={String(waitingLine.qty)} />
                     </label>
+                    {waitingLine.tyre ? (
+                      <label className="field">Old tyre serial
+                        <input name="oldTyreSerial" required autoCapitalize="characters" />
+                      </label>
+                    ) : null}
                     <label className="field">Old part photo
                       <input className="spare-job-camera" name="photo" type="file" accept="image/*" capture="environment" required />
                     </label>
@@ -127,21 +132,11 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           ) : (
             <>
               {card.lines.filter((line) => line.status !== "REJECTED").map((line) => (
-                <p key={line.id}>{line.name} · {line.code} · {line.qty}{line.oldPartReturned ? " · old part back" : ""}{line.noOldPart ? ` · no old part: ${line.noOldPartReason}` : ""}</p>
+                <p key={line.id}>{line.name} · {line.code} · {line.qty}{line.tyres?.length ? ` · ${line.tyres.map((tyre) => `${tyre.serial} ${tyre.position} ${tyre.condition}`).join(", ")}` : ""}{line.oldPartReturned ? " · old part back" : ""}{line.oldTyreSerial ? ` · old serial ${line.oldTyreSerial}` : ""}{line.noOldPart ? ` · no old part: ${line.noOldPartReason}` : ""}</p>
               ))}
               {card.canWork ? (
                 <>
-                  <form className="spares-form" action="/api/spares/jobs" method="post">
-                    <input type="hidden" name="action" value="request-part" />
-                    <input type="hidden" name="back" value={back} />
-                    <input type="hidden" name="jobCardId" value={card.id} />
-                    <input type="hidden" name="partId" value="" />
-                    <SparePartSearch pickPart requirePrice />
-                    <label className="field">Quantity
-                      <input name="qty" inputMode="numeric" required />
-                    </label>
-                    <div className="spare-job-sticky"><button className="btn spares-big" type="submit">Next</button></div>
-                  </form>
+                  <SpareJobPartRequest jobCardId={card.id} back={back} />
                   {card.lines.length === 0 ? (
                     <form action="/api/spares/jobs" method="post">
                       <input type="hidden" name="action" value="no-parts" />
@@ -200,6 +195,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           {card.lines.filter((line) => line.status !== "REJECTED").map((line) => (
             <p key={line.id}>{line.name} · {line.code} · {line.qty} · {line.status}{line.noOldPart && !line.noOldPartApproved ? " · no old part waiting" : ""}</p>
           ))}
+          {card.issues.some((issue) => issue.tyreSerialHold && issue.status === "PENDING") ? <p className="flash bad">A tyre serial is already fitted on another truck. Approving confirms the manager OK.</p> : null}
           {card.canApprove && partsWaiting ? (
             <form action="/api/spares/jobs" method="post">
               <input type="hidden" name="action" value="approve-parts" />
