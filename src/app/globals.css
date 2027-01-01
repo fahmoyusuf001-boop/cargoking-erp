@@ -109,6 +109,8 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .fuel-search input { min-height: 48px; width: 100%; font-size: 16px; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll table { min-width: 1100px; }
+.spare-desktop-table table { min-width: 0; width: 100%; }
+.spare-desktop-table th, .spare-desktop-table td { white-space: normal; overflow-wrap: anywhere; }
 .fuel-desk .table-scroll table { min-width: 1480px; }
 .fuel-slip-back { position: fixed; inset: 0; background: rgba(6, 18, 40, 0.55); display: flex; align-items: center; justify-content: center; z-index: 90; padding: 8px; }
 .fuel-slip-wrap { width: min(390px, 100%); max-height: calc(100dvh - 16px); display: flex; flex-direction: column; gap: 10px; }
@@ -285,8 +287,40 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-more { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .spare-more summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 .spare-more .field { margin-top: 10px; }
+.spare-mobile-cards { display: none; }
+.spare-mobile-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: white; display: flex; flex-direction: column; gap: 8px; }
+.spare-price-fill { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.spare-balance-come { display: block; margin-top: 4px; color: var(--navy); font-size: 16px; font-weight: 800; }
+.spare-pending-check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 700; }
+.spare-job-progress { height: 10px; background: #e7eef6; border-radius: 999px; overflow: hidden; margin: 8px 0 10px; }
+.spare-job-progress span { display: block; height: 100%; background: var(--navy); }
+.spare-job-step { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
+.spare-job-next { font-size: 16px; font-weight: 800; color: var(--navy); }
+.spare-sign-pad { display: flex; flex-direction: column; gap: 8px; }
+.spare-sign-pad { width: 100%; }
+.spare-sign-pad canvas { width: 100%; height: 180px; border: 1px solid var(--line); border-radius: 12px; background: white; touch-action: none; }
+.spare-job-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.spare-job-tabs .btn { min-height: 48px; justify-content: center; width: 100%; }
+.spare-job-list-card { display: flex; flex-direction: column; gap: 4px; min-height: 72px; padding: 14px; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 12px; background: white; color: inherit; text-decoration: none; }
+.spare-job-list-card b { font-size: 20px; }
+.spare-job-sticky { position: sticky; bottom: 0; z-index: 4; background: rgba(255, 255, 255, 0.96); padding: 10px 0 12px; }
+.spare-job-camera { min-height: 52px; font-size: 16px; }
+.spare-job-screen { padding-bottom: 12px; }
+.spare-job-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; }
+.spare-job-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 13px; }
+.spare-job-links a, .spare-job-links button { font-size: 13px; }
+.spares-form textarea { min-height: 88px; font-size: 16px; }
+.spare-pending-check input { width: 20px; height: 20px; }
+.waiting-role-list { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; }
+.waiting-role-list p { flex: 1 0 100%; margin: 4px 0 0; font-weight: 700; }
+.waiting-role-list label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 @media (min-width: 769px) {
   .spares-actions { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 768px) {
+  .spare-desktop-table { display: none; }
+  .spare-mobile-cards { display: flex; flex-direction: column; gap: 10px; }
+  .spare-price-fill { grid-template-columns: 1fr; }
 }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .field-error { color: var(--red); font-size: 13px; font-weight: 650; }
@@ -509,6 +543,10 @@ label.field input, label.field select, label.field textarea, .input { border: 1p
   .shell.nav-open .nav-backdrop { display: block; pointer-events: auto; }
   .tab { min-height: 40px; }
   .section { max-width: 100%; overflow-x: auto; }
+  .top { padding: 10px; gap: 8px; min-width: 0; }
+  .search { min-width: 0; }
+  .search input { min-width: 0; width: 100%; }
+  .header-mark { height: 32px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   label.field input, label.field select, label.field textarea { width: 100%; max-width: 100%; }
 }

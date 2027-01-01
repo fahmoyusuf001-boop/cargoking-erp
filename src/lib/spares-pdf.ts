@@ -3,6 +3,7 @@ import path from "path";
 import PDFDocument from "pdfkit";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
+import { SPARE_JOB_SIGNATURES, SPARE_SIGNED_ON_PAPER } from "@/lib/spares-jobs";
 
 const NAVY = "#12315c";
 const INK = "#1b1f24";
@@ -75,6 +76,8 @@ export function spareStatementPdf(input: {
 export function spareIssueReceiptPdf(input: {
   kind: string;
   plate: string;
+  ownerName?: string | null;
+  outsideTruck?: boolean;
   customer: string;
   jobCardNo: string | null;
   payMode: string;
@@ -89,7 +92,9 @@ export function spareIssueReceiptPdf(input: {
   const done = collect(doc);
   const pay = `${input.payMode}${input.mpesaCode ? ` · ${input.mpesaCode}` : ""}${input.dueDate ? ` · Due ${input.dueDate}` : ""}${input.creditApprovedBy ? ` · Credit approved by ${input.creditApprovedBy}` : ""}`;
   drawHead(doc, input.kind === "SALE" ? "Sales invoice" : `${input.kind} receipt`, `${input.invoiceNo ? `${input.invoiceNo} · ` : ""}${input.customer} · ${input.plate}${input.jobCardNo ? ` · Job ${input.jobCardNo}` : ""} · ${pay} · ${formatNairobiDateTime(input.decidedAt)}`);
-  let y = 156;
+  doc.font("Helvetica").fontSize(10).fillColor(INK).text(`Truck: ${input.plate} · Owner: ${(input.ownerName || "").trim() || "—"}`, 40, 146);
+  if (input.outsideTruck) doc.font("Helvetica-Bold").fontSize(10).fillColor("#b42318").text("Outside truck", 40, 160);
+  let y = input.outsideTruck ? 180 : 166;
   let total = 0;
   for (const line of input.lines) {
     const amount = line.qty * line.unitPriceKes;
@@ -207,6 +212,124 @@ export function spareFrequentRepeatsPdf(input: { from: string; to: string; rows:
     y += 16;
   }
   if (!input.rows.length) doc.text("No truck and part was repeated in this period.", 40, y);
+  doc.end();
+  return done;
+}
+
+export function spareJobCardPdf(input: {
+  blank?: boolean;
+  detail: {
+    number: string;
+    plate: string;
+    ownerName: string;
+    trailerNo: string;
+    driverName: string;
+    driverPhone: string;
+    mechanicName: string;
+    mechanicPhone: string;
+    supervisorName: string;
+    supervisorPhone: string;
+    odometerKm: number;
+    complaint: string;
+    findings: string;
+    workDone: string;
+    timeIn: Date;
+    timeOut: Date | null;
+    openedByName: string;
+    openedAt: Date;
+    approvedByName: string;
+    approvedAt: Date | null;
+    closedByName: string;
+    closedAt: Date | null;
+    lines: { name: string; code: string; qty: number; unitPriceKes: number; oldPartReturned: boolean; oldPartQty: number; noOldPart: boolean; noOldPartReason: string | null }[];
+  };
+  photos: { kind: string; bytes: Buffer | Uint8Array }[];
+  signatures: { role: string; signerName: string; signedAt: Date; paper: boolean; imageBytes: Buffer | Uint8Array | null }[];
+}): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `${SPARES_STORE_NAME} ${input.detail.number}`, Author: SPARES_STORE_NAME } });
+  const done = collect(doc);
+  const card = input.detail;
+  drawHead(doc, input.blank ? "Job card" : `Job card ${card.number}`, `${card.number} · ${card.plate} · ${formatNairobiDateTime(card.timeIn)}`);
+  let y = 156;
+  const line = (text: string) => {
+    doc.font("Helvetica").fontSize(10).fillColor(INK).text(text, 40, y, { width: 515 });
+    y += 16;
+  };
+  line(`Truck: ${card.plate} · Owner: ${card.ownerName}`);
+  line(`Trailer: ${card.trailerNo || "—"} · Driver: ${card.driverName} · ${card.driverPhone}`);
+  line(`Odometer: ${card.odometerKm.toLocaleString("en-KE")} km`);
+  line(`Complaint: ${card.complaint}`);
+  line(`Opened by ${card.openedByName} · ${formatNairobiDateTime(card.openedAt)}`);
+  if (card.approvedByName) line(`Approved by ${card.approvedByName}${card.approvedAt ? ` · ${formatNairobiDateTime(card.approvedAt)}` : ""}`);
+  if (card.closedByName) line(`Closed by ${card.closedByName}${card.closedAt ? ` · ${formatNairobiDateTime(card.closedAt)}` : ""}`);
+  if (card.timeOut) line(`Time out: ${formatNairobiDateTime(card.timeOut)}`);
+  y += 6;
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text("Findings and work", 40, y);
+  y += 16;
+  if (input.blank) {
+    for (let i = 0; i < 4; i += 1) {
+      doc.moveTo(40, y + 14).lineTo(555, y + 14).strokeColor(LINE).stroke();
+      y += 20;
+    }
+  } else {
+    line(`Mechanic: ${card.mechanicName || "—"} · ${card.mechanicPhone || "—"}`);
+    line(`Findings: ${card.findings || "—"}`);
+    line(`Work done: ${card.workDone || "—"}`);
+    line(`Supervisor: ${card.supervisorName || "—"} · ${card.supervisorPhone || "—"}`);
+  }
+  y += 6;
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text("Parts and old part returned", 40, y);
+  y += 16;
+  if (input.blank || !card.lines.length) {
+    for (let i = 0; i < 5; i += 1) {
+      doc.font("Helvetica").fontSize(9).fillColor(MUTED).text("Part ________  Qty ____  Old part returned ____", 40, y);
+      y += 16;
+    }
+  } else {
+    for (const row of card.lines) {
+      const old = row.oldPartReturned ? `old part ${row.oldPartQty}` : row.noOldPart ? `no old part: ${row.noOldPartReason || ""}` : "old part missing";
+      line(`${row.name} · ${row.code} · ${row.qty} · KES ${row.unitPriceKes.toLocaleString("en-KE")} · ${old}`);
+    }
+  }
+  if (!input.blank) {
+    const thumbs = input.photos.filter((photo) => photo.kind === "BEFORE" || photo.kind === "AFTER").slice(0, 4);
+    if (thumbs.length) {
+      y += 6;
+      doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text("Photos", 40, y);
+      y += 16;
+      thumbs.forEach((photo, index) => {
+        try {
+          doc.image(Buffer.from(photo.bytes), 40 + index * 120, y, { fit: [110, 70] });
+        } catch {
+          /* Skip a photo the PDF engine cannot read. */
+        }
+      });
+      y += 78;
+    }
+  }
+  y += 8;
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(NAVY).text("Signatures", 40, y);
+  y += 18;
+  for (const row of SPARE_JOB_SIGNATURES) {
+    if (y > 700) {
+      doc.addPage();
+      y = 48;
+    }
+    const sig = input.signatures.find((item) => item.role === row.role);
+    doc.font("Helvetica").fontSize(9).fillColor(INK).text(row.label, 40, y);
+    if (!input.blank && sig?.imageBytes) {
+      try {
+        doc.image(Buffer.from(sig.imageBytes), 180, y - 4, { fit: [120, 36] });
+      } catch {
+        /* Keep the name line if the signature image cannot be drawn. */
+      }
+    } else {
+      doc.moveTo(180, y + 12).lineTo(340, y + 12).strokeColor(LINE).stroke();
+    }
+    const who = input.blank ? "Name ________  Date ________" : sig ? `${sig.paper ? SPARE_SIGNED_ON_PAPER : sig.signerName} · ${formatNairobiDateTime(sig.signedAt)}` : "Waiting";
+    doc.text(who, 350, y, { width: 200 });
+    y += 36;
+  }
   doc.end();
   return done;
 }

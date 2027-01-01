@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { canApproveSpares } from "@/lib/permissions";
+import { canApproveSpares, isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/account-guards";
+import { SPARE_OUTSIDE_TRUCK, spareTruckOwnerLine } from "@/lib/spares";
 import { SPARE_CREDIT_TERMS } from "@/lib/spares";
 import { getCurrentUser } from "@/lib/session";
 import { listOverdueSpareInvoices, listPendingSaleCredit } from "@/server/spares";
@@ -12,6 +14,7 @@ export default async function SparesCreditPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const pending = await listPendingSaleCredit(user);
   const overdue = await listOverdueSpareInvoices(user);
+  const admin = isAdmin(user) || isSuperAdmin(user);
   return (
     <>
       <SparesNav user={user} title="Credit approval" />
@@ -23,7 +26,11 @@ export default async function SparesCreditPage({ searchParams }: { searchParams:
           <input type="hidden" name="action" value="decide-credit" />
           <input type="hidden" name="issueId" value={row.id} />
           <h2>{row.customer} · {row.plate}</h2>
+          <p>{spareTruckOwnerLine(row.plate, row.ownerName)}</p>
+          {row.outsideTruck ? <p className="flash bad">{SPARE_OUTSIDE_TRUCK}</p> : null}
+          {row.contactName || row.contactPhone ? <p>Contact {row.contactName || "—"} · {row.contactPhone || "—"}</p> : null}
           <p>{row.lines} · KES {row.totalKes.toLocaleString("en-KE")}</p>
+          {row.outsideTruck && !admin ? <p className="flash bad">Outside truck credit needs Admin approval.</p> : null}
           <p>Requested term {row.creditTerm || "—"} · due {row.dueDate ? row.dueDate.toISOString().slice(0, 10) : "—"}</p>
           <label className="field">Due term
             <select name="creditTerm" defaultValue={row.creditTerm || "1W"}>
@@ -33,7 +40,7 @@ export default async function SparesCreditPage({ searchParams }: { searchParams:
           <label className="field">Custom due date
             <input type="date" name="customDate" defaultValue={row.dueDate ? row.dueDate.toISOString().slice(0, 10) : ""} />
           </label>
-          <button className="btn spares-big" name="decision" value="approve" type="submit">Approve credit</button>
+          {row.outsideTruck && !admin ? null : <button className="btn spares-big" name="decision" value="approve" type="submit">Approve credit</button>}
           <button className="btn secondary" name="decision" value="reject" type="submit">Reject credit</button>
         </form>
       ))}

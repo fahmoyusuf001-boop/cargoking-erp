@@ -1,6 +1,7 @@
 import { writeAudit } from "@/lib/audit";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { canRequestSpareDelete, type Principal } from "@/lib/permissions";
+import { canRequestSpareDelete, canSeeSpareProfit, type Principal } from "@/lib/permissions";
+import { sparePendingPriceLabel } from "@/lib/spares";
 import { prisma } from "@/lib/prisma";
 import {
   SPARE_DELETE_WAITING,
@@ -372,7 +373,11 @@ export async function listSpareDeleteTargets(user: Principal) {
     returns: issues.filter((row) => row.kind === "RETURN").map((row) => ({ id: row.id, label: `RETURN ${row.plate} · ${row.customer.name}`, waiting: mark("RETURN", row.id) })),
     payments: payments.map((row) => ({ id: row.id, label: `KES ${row.amountKes} · ${row.customer?.name || row.supplier?.name || "—"}`, waiting: mark("PAYMENT", row.id) })),
     counts: counts.map((row) => ({ id: row.id, label: `Count ${row.status}`, waiting: mark("COUNT", row.id) })),
-    prices: prices.map((row) => ({ id: row.id, label: `${row.code} pending ${row.pendingSellPriceKes}`, waiting: mark("PRICE", row.id) })),
+    prices: prices.map((row) => ({
+      id: row.id,
+      label: `${row.code} · ${sparePendingPriceLabel(row.pendingSellPriceKes || 0, row.costKes, canSeeSpareProfit(user))}`,
+      waiting: mark("PRICE", row.id),
+    })),
   };
 }
 

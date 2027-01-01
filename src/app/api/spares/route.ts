@@ -1,6 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
 import { canSeeSpares } from "@/lib/permissions";
+import { spareNeedPriceMessage } from "@/lib/spares";
 import { OfficeError } from "@/server/office-store";
 import {
   addSpareCustomer,
@@ -10,7 +11,9 @@ import {
   decideSpareCount,
   decideSpareIssue,
   decideSparePrice,
+  decideSparePrices,
   proposeSparePrice,
+  proposeSparePrices,
   receiveSpareOrder,
   recordSparePayment,
   requestSpareIssue,
@@ -33,11 +36,16 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const action = String(form.get("action") || "");
   const dest = back(form, "/spares");
-  if (action !== "manager" && !canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
+  if (action !== "manager" && action !== "job-clerk" && !canSeeSpares(user)) return respond(req, 403, "AYG AUTO SPARES is not on your account", "/");
   try {
     if (action === "manager") {
       await setSparesManager(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
       return respond(req, 200, "Spares manager updated", "/admin");
+    }
+    if (action === "job-clerk") {
+      const { setJobCardClerk } = await import("@/server/spares-jobs");
+      await setJobCardClerk(user, String(form.get("userId") || ""), String(form.get("enabled") || "") === "1");
+      return respond(req, 200, "Job card clerk updated", "/admin");
     }
     if (action === "part") {
       await saveSparePart(user, {
@@ -94,13 +102,18 @@ export async function POST(req: Request) {
         ? { bytes: Buffer.from(await photo.arrayBuffer()), mime: photo.type || "image/jpeg", name: photo.name || "invoice" }
         : null;
       const lineIds = form.getAll("lineId").map((value) => String(value));
-      await receiveSpareOrder(user, {
+      const received = await receiveSpareOrder(user, {
         orderId: String(form.get("orderId") || ""),
         invoiceNumber: String(form.get("invoiceNumber") || ""),
         photo: file,
         lines: lineIds.map((lineId) => ({ lineId, qty: String(form.get(`qty_${lineId}`) || "0") })),
       });
-      return respond(req, 200, "Stock received", dest);
+      const needPrice = received.needPriceCount;
+      const receiveBack = needPrice > 0 ? `${dest}${dest.includes("?") ? "&" : "?"}needPrice=${needPrice}` : dest;
+      const receiveMessage = needPrice > 0
+        ? `Stock received. ${spareNeedPriceMessage(needPrice)}`
+        : "Stock received";
+      return respond(req, 200, receiveMessage, receiveBack);
     }
     if (action === "customer") {
       await addSpareCustomer(user, String(form.get("name") || ""), String(form.get("phone") || ""));
@@ -113,8 +126,13 @@ export async function POST(req: Request) {
         truckId: String(form.get("truckId") || ""),
         plate: String(form.get("plate") || ""),
         jobCardNo: String(form.get("jobCardNo") || ""),
+        jobCardId: String(form.get("jobCardId") || ""),
+        ownerName: String(form.get("ownerName") || ""),
+        contactName: String(form.get("contactName") || ""),
+        contactPhone: String(form.get("contactPhone") || ""),
+        dueDate: String(form.get("dueDate") || ""),
         kind: String(form.get("kind") || "ISSUE"),
-        payMode: String(form.get("payMode") || "CREDIT"),
+        payMode: String(form.get("payMode") || ""),
         lines: partIds.map((partId, index) => ({ partId, qty: String(form.getAll("qty")[index] || "") })),
       });
       const message = result.duplicateHold || result.softWarning ? result.warning : "Request sent for approval";
@@ -141,9 +159,36 @@ export async function POST(req: Request) {
       await proposeSparePrice(user, String(form.get("partId") || ""), String(form.get("sellPriceKes") || ""));
       return respond(req, 200, "Price sent for admin approval", dest);
     }
+    if (action === "price-all") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      const result = await proposeSparePrices(user, partIds.map((partId) => ({
+        partId,
+        sellPriceKes: String(form.get(`sellPriceKes_${partId}`) || ""),
+      })));
+      if (result.errors.length) {
+        const fail = result.errors.map((row) => `${row.partId}:${row.message}`).join("|");
+        const next = `${dest}${dest.includes("?") ? "&" : "?"}priceFail=${encodeURIComponent(fail)}`;
+        const message = result.saved
+          ? `${result.saved} price${result.saved === 1 ? "" : "s"} sent for admin approval. ${result.errors.length} row${result.errors.length === 1 ? "" : "s"} rejected.`
+          : result.errors[0]?.message || "Could not save those prices";
+        return respond(req, result.saved ? 200 : 400, message, next);
+      }
+      return respond(req, 200, `${result.saved} price${result.saved === 1 ? "" : "s"} sent for admin approval`, dest);
+    }
     if (action === "decide-price") {
       await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
       return respond(req, 200, "Price decided", dest);
+    }
+    if (action === "decide-prices") {
+      const partIds = form.getAll("partId").map((value) => String(value));
+      const decided = await decideSparePrices(user, partIds, "approve");
+      if (decided.errors.length) {
+        const message = decided.decided
+          ? `${decided.decided} price${decided.decided === 1 ? "" : "s"} approved. ${decided.errors[0]}`
+          : decided.errors[0];
+        return respond(req, decided.decided ? 200 : 400, message, dest);
+      }
+      return respond(req, 200, `${decided.decided} price${decided.decided === 1 ? "" : "s"} approved`, dest);
     }
     if (action === "pay") {
       await recordSparePayment(user, {
@@ -163,9 +208,11 @@ export async function POST(req: Request) {
         mpesaCode: String(form.get("mpesaCode") || ""),
         creditTerm: String(form.get("creditTerm") || ""),
         customDate: String(form.get("customDate") || ""),
+        contactName: String(form.get("contactName") || ""),
+        contactPhone: String(form.get("contactPhone") || ""),
       });
       const issueId = String(form.get("issueId") || "");
-      return respond(req, 200, result.creditPending ? "Credit sent for manager approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
+      return respond(req, 200, result.creditPending ? "Credit sent for approval. The clerk cannot approve it." : "Invoice ready", result.creditPending ? "/spares/sales" : `/spares/sales/${issueId}`);
     }
     if (action === "delete-request") {
       await requestSpareDelete(user, {

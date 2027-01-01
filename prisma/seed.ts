@@ -280,6 +280,20 @@ async function main() {
   await prisma.userRole.create({ data: { userId: sparesClerk.id, roleId: sparesRole.id } });
   const sparesManager = await user("spares.manager@demo.cargoking.test", "DEMO AYG Spares Manager", "OTHER");
   await prisma.user.update({ where: { id: sparesManager.id }, data: { sparesManager: true } });
+  const jobClerkRole = await prisma.role.upsert({
+    where: { key: "JOB_CARD_CLERK" },
+    update: { name: "Job card clerk", description: "AYG AUTO SPARES job cards" },
+    create: { key: "JOB_CARD_CLERK", name: "Job card clerk", description: "AYG AUTO SPARES job cards", system: true },
+  });
+  const jobClerk = await user("jobcard.clerk@demo.cargoking.test", "DEMO AYG Job Card Clerk", "OTHER");
+  await prisma.userRole.deleteMany({ where: { userId: jobClerk.id } });
+  await prisma.userRole.create({ data: { userId: jobClerk.id, roleId: jobClerkRole.id } });
+  await prisma.user.update({ where: { id: jobClerk.id }, data: { jobCardClerk: true } });
+  const jobClerkTwo = await user("jobcard.clerk2@demo.cargoking.test", "DEMO AYG Job Card Clerk 2", "OTHER");
+  await prisma.userRole.deleteMany({ where: { userId: jobClerkTwo.id } });
+  await prisma.userRole.create({ data: { userId: jobClerkTwo.id, roleId: jobClerkRole.id } });
+  await prisma.user.update({ where: { id: jobClerkTwo.id }, data: { jobCardClerk: true } });
+  await prisma.driver.create({ data: { name: "DEMO Job Driver", phone: "0711000001", demo: true } });
   const store = await prisma.spareStore.create({ data: { name: "AYG AUTO SPARES", location: "Mazeras" } });
   for (const category of SPARE_CATEGORY_SEED) {
     await prisma.spareCategory.create({ data: { id: category.id, name: category.name, prefix: category.prefix, defaultFits: category.defaultFits } });
@@ -293,12 +307,16 @@ async function main() {
   const tyre = await prisma.sparePart.create({ data: { code: "TYR-0001", name: "Tyre", category: "Tyres & wheels", categoryId: "sparecat_tyr", fits: "BOTH", partType: "Tyre", shelfLocation: "Y1", unit: "pcs", reorderLevel: 1, costKes: 9500, sellPriceKes: 14000, codeLocked: true } });
   const landing = await prisma.sparePart.create({ data: { code: "TRL-T-0001", name: "Landing leg", category: "Trailer twist locks, landing legs & cargo securing", categoryId: "sparecat_trl", fits: "TRAILER", partType: "Landing leg", aliases: ["mguu"], shelfLocation: "T1", unit: "pcs", reorderLevel: 1, costKes: 12000, sellPriceKes: 18000 } });
   const airbag = await prisma.sparePart.create({ data: { code: "SUS-B-0001", name: "Air bag", category: "Suspension (air bags, shocks, bushes, arms, springs)", categoryId: "sparecat_sus", fits: "BOTH", partType: "Air bag", aliases: ["airbag"], shelfLocation: "S2", unit: "pcs", reorderLevel: 1, costKes: 6500, sellPriceKes: 9800 } });
-  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: emptyFilter.id, qty: 0 }, { storeId: store.id, partId: brake.id, qty: 4 }, { storeId: store.id, partId: tyre.id, qty: 3 }, { storeId: store.id, partId: landing.id, qty: 2 }, { storeId: store.id, partId: airbag.id, qty: 2 }] });
+  const unpriced = await prisma.sparePart.create({ data: { code: "FLT-B-0001", name: "Air cleaner – Isuzu FVZ", category: "Filters", categoryId: "sparecat_flt", fits: "BOTH", partType: "Air cleaner", makeModel: "Isuzu FVZ", shelfLocation: "A3", unit: "pcs", reorderLevel: 1, costKes: 1800, sellPriceKes: 0 } });
+  await prisma.spareStock.createMany({ data: [{ storeId: store.id, partId: filter.id, qty: 6 }, { storeId: store.id, partId: emptyFilter.id, qty: 0 }, { storeId: store.id, partId: brake.id, qty: 4 }, { storeId: store.id, partId: tyre.id, qty: 3 }, { storeId: store.id, partId: landing.id, qty: 2 }, { storeId: store.id, partId: airbag.id, qty: 2 }, { storeId: store.id, partId: unpriced.id, qty: 4 }] });
   const ckCustomer = await prisma.spareCustomer.create({ data: { name: "DEMO Cargoking Express", balanceKes: 1400 } });
   const outside = await prisma.spareCustomer.create({ data: { name: "DEMO Outside Hauliers", balanceKes: 6800 } });
   const supplier = await prisma.spareSupplier.create({ data: { name: "DEMO Mazeras Parts Ltd", balanceKes: 8500 } });
   const order = await prisma.sparePurchaseOrder.create({
-    data: { storeId: store.id, supplierId: supplier.id, createdById: sparesManager.id, status: "ORDERED", lines: { create: { partId: filter.id, qtyOrdered: 10, unitCostKes: 850 } } },
+    data: { storeId: store.id, supplierId: supplier.id, createdById: sparesManager.id, status: "ORDERED", lines: { create: [
+      { partId: filter.id, qtyOrdered: 10, unitCostKes: 850 },
+      { partId: unpriced.id, qtyOrdered: 6, unitCostKes: 1800 },
+    ] } },
   });
   const receivedOrder = await prisma.sparePurchaseOrder.create({
     data: {
@@ -311,6 +329,7 @@ async function main() {
         { partId: filter.id, qtyOrdered: 20, qtyReceived: 20, unitCostKes: 850 },
         { partId: brake.id, qtyOrdered: 8, qtyReceived: 8, unitCostKes: 4200 },
         { partId: tyre.id, qtyOrdered: 3, qtyReceived: 3, unitCostKes: 9500 },
+        { partId: unpriced.id, qtyOrdered: 4, qtyReceived: 4, unitCostKes: 1800 },
       ] },
     },
   });
@@ -325,6 +344,7 @@ async function main() {
         { partId: filter.id, qty: 20, unitCostKes: 850 },
         { partId: brake.id, qty: 8, unitCostKes: 4200 },
         { partId: tyre.id, qty: 3, unitCostKes: 9500 },
+        { partId: unpriced.id, qty: 4, unitCostKes: 1800 },
       ] },
     },
   });

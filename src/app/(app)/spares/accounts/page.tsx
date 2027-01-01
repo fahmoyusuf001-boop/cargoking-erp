@@ -17,7 +17,6 @@ export default async function SparesAccountsPage({ searchParams }: { searchParam
   const canDelete = canRequestSpareDelete(user);
   const waitingCustomers = canDelete ? await pendingSpareDeleteIds("CUSTOMER", board.customers.map((row) => row.id)) : new Set<string>();
   const waitingSuppliers = canDelete ? await pendingSpareDeleteIds("SUPPLIER", board.suppliers.map((row) => row.id)) : new Set<string>();
-  const waitingReceipts = canDelete ? await pendingSpareDeleteIds("RECEIPT", board.receipts.map((row) => row.id)) : new Set<string>();
   const waitingPayments = canDelete ? await pendingSpareDeleteIds("PAYMENT", board.payments.map((row) => row.id)) : new Set<string>();
   return (
     <>
@@ -56,10 +55,9 @@ export default async function SparesAccountsPage({ searchParams }: { searchParam
         <h2>Supplier invoices</h2>
         {board.receipts.map((receipt) => (
           <div key={receipt.id}>
-            <p>{receipt.invoiceNumber} · {receipt.supplier} · KES {receipt.amountKes.toLocaleString("en-KE")}
+            <p><a href={`/spares/receipts/${receipt.id}`}>{receipt.invoiceNumber}</a> · {receipt.supplier} · KES {receipt.amountKes.toLocaleString("en-KE")}
               {receipt.hasPhoto ? <> · <a href={`/api/spares/invoice?id=${receipt.id}`}>Invoice photo</a></> : null}
             </p>
-            {canDelete ? <SpareDeleteRequest entity="RECEIPT" entityId={receipt.id} back="/spares/accounts" waiting={waitingReceipts.has(receipt.id)} canRequest /> : null}
           </div>
         ))}
       </section>

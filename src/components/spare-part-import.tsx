@@ -66,7 +66,8 @@ export function SparePartImport() {
       <button className="btn" type="button" disabled={busy} onClick={() => send("preview")}>Preview</button>
       {message ? <p className={message.startsWith("Imported") || message.includes("ready") ? "flash good" : "flash bad"}>{message}</p> : null}
       {rows.length ? (
-        <div className="table-scroll">
+        <>
+        <div className="spare-desktop-table table-scroll">
           <table>
             <thead>
               <tr>
@@ -91,6 +92,19 @@ export function SparePartImport() {
             </tbody>
           </table>
         </div>
+        <div className="spare-mobile-cards">
+          {rows.map((row) => (
+            <article key={row.rowNumber} className="spare-mobile-card">
+              <p>Row {row.rowNumber}</p>
+              <p><b>{row.displayName || "—"}</b> {row.assignedCode || ""}</p>
+              <p>Fits {row.fitsValue} · Amount {row.amountKes == null ? "—" : row.amountKes.toLocaleString("en-KE")}</p>
+              {row.errors.map((error) => <p key={error} className="flash bad">{error}</p>)}
+              {row.notes.map((note) => <p key={note} className="spares-repeat-warn">{note}</p>)}
+              {!row.errors.length && !row.notes.length ? <p className="muted">Ready</p> : null}
+            </article>
+          ))}
+        </div>
+        </>
       ) : null}
       {rows.some((row) => !row.skip) ? (
         <button className="btn spares-big" type="button" disabled={busy} onClick={() => send("import")}>Import</button>

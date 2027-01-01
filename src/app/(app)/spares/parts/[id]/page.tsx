@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
-import { canReceiveSpares, canSeeSpares } from "@/lib/permissions";
+import { canReceiveSpares, canRequestSpareDelete, canSeeSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { sparePartDetail } from "@/server/spares-catalog";
+import { pendingSpareDeleteIds } from "@/server/spares-delete";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SpareDeleteRequest } from "@/components/spare-delete-request";
 import { spareFitsLabel } from "@/lib/spares-catalog";
 
 export default async function SparePartPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -14,6 +16,8 @@ export default async function SparePartPage({ params, searchParams }: { params: 
   const query = await searchParams;
   const part = await sparePartDetail(user, id);
   const canAlias = canReceiveSpares(user);
+  const canDelete = canRequestSpareDelete(user);
+  const waiting = canDelete ? await pendingSpareDeleteIds("PART", [part.id]) : new Set<string>();
   return (
     <>
       <SparesNav user={user} title="Part" />
@@ -33,6 +37,11 @@ export default async function SparePartPage({ params, searchParams }: { params: 
           </label>
           <button className="btn" type="submit">Save alias</button>
         </form>
+      ) : null}
+      {canDelete ? (
+        <section className="section">
+          <SpareDeleteRequest entity="PART" entityId={part.id} back={`/spares/parts/${part.id}`} waiting={waiting.has(part.id)} canRequest />
+        </section>
       ) : null}
     </>
   );

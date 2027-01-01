@@ -3,6 +3,27 @@ import {
   hideSpareCost,
   nextSpareCode,
   normalizeSparePlate,
+  spareBalanceToCome,
+  spareBelowCostMessage,
+  spareFloorCostKes,
+  spareCurrentPriceLabel,
+  spareGrossMarginPercent,
+  spareHasApprovedPrice,
+  spareIsLowStock,
+  spareIsOutsideTruck,
+  spareNeedPriceMessage,
+  spareNotYetStocked,
+  spareOwnerKey,
+  spareTruckOwnerLine,
+  spareMarginPercent,
+  sparePendingPriceLabel,
+  spareNeedsSellingPrice,
+  sparePriceBelowCost,
+  sparePriceFromMargin,
+  sparePriceOverFiveTimesCost,
+  spareQtyLabel,
+  spareReceiveLineLabel,
+  SPARE_PRICE_OVER_FIVE,
   spareDuplicateWarning,
   spareIssueIsDuplicate,
   sparePreviousIssue,
@@ -24,6 +45,10 @@ import {
   canSeeSpares,
   canSeeSparesSummary,
   canRequestSpareDelete,
+  canCloseSpareJobCard,
+  canOpenSpareJobCard,
+  canWorkSpareJobCard,
+  isJobCardClerk,
   isSparesOnlyUser,
   makePrincipal,
   officeLinks,
@@ -158,6 +183,139 @@ describe("AYG AUTO SPARES rules", () => {
     expect(isSparesOnlyUser(clerk)).toBe(true);
     expect(officeLinks(clerk).map((link) => link.label)).toEqual(["AYG AUTO SPARES"]);
     expect(hideSpareCost({ code: "FLT-0012", costKes: 850, marginKes: 550 }, false)).toEqual({ code: "FLT-0012" });
+  });
+
+  it("fills a whole selling price from margin and flags received parts with no price", () => {
+    expect(spareHasApprovedPrice(0)).toBe(false);
+    expect(spareHasApprovedPrice(1400)).toBe(true);
+    expect(sparePriceFromMargin(1800, 40)).toBe(2520);
+    expect(sparePriceFromMargin(850, 64.7)).toBe(1400);
+    expect(spareMarginPercent(2520, 1800)).toBe(40);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 0, pendingSellPriceKes: null })).toBe(true);
+    expect(spareNeedsSellingPrice({ receivedQty: 0, sellPriceKes: 0, pendingSellPriceKes: null })).toBe(false);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 0, pendingSellPriceKes: 2500 })).toBe(false);
+    expect(spareNeedsSellingPrice({ receivedQty: 4, sellPriceKes: 2500, pendingSellPriceKes: null })).toBe(false);
+    expect(spareBalanceToCome(10000, 500)).toBe(9500);
+    expect(spareQtyLabel(9500)).toBe("9,500");
+    expect(spareReceiveLineLabel({ name: "Bearing – Small", code: "BRG-B-0002", qtyOrdered: 10000, qtyReceived: 500 })).toBe("Bearing – Small · BRG-B-0002 · ordered 10,000 · received 500 · balance to come 9,500");
+  });
+
+  it("blocks selling at or below cost and flags a price more than 5x cost", () => {
+    const floor = spareFloorCostKes({
+      stockQty: 5,
+      receipts: [
+        { qty: 4, unitCostKes: 1800, receivedAt: "2026-12-01T08:00:00.000Z" },
+        { qty: 4, unitCostKes: 2200, receivedAt: "2026-11-01T08:00:00.000Z" },
+      ],
+      latestReceiptCostKes: 1800,
+      partCostKes: 2000,
+    });
+    expect(floor).toBe(2200);
+    expect(spareFloorCostKes({ stockQty: 0, receipts: [{ qty: 4, unitCostKes: 2200, receivedAt: "2026-11-01T08:00:00.000Z" }], latestReceiptCostKes: 1800 })).toBe(1800);
+    expect(sparePriceBelowCost(2200, 2200)).toBe(true);
+    expect(sparePriceBelowCost(2199, 2200)).toBe(true);
+    expect(sparePriceBelowCost(2201, 2200)).toBe(false);
+    expect(spareBelowCostMessage(1800)).toBe("Price is below cost (KES 1,800). Check for a typo.");
+    expect(sparePriceFromMargin(1800, 0)).toBe(1800);
+    expect(sparePriceBelowCost(sparePriceFromMargin(1800, 0), 1800)).toBe(true);
+    expect(sparePriceBelowCost(sparePriceFromMargin(1800, -5), 1800)).toBe(true);
+    expect(sparePriceOverFiveTimesCost(9001, 1800)).toBe(true);
+    expect(sparePriceOverFiveTimesCost(9000, 1800)).toBe(false);
+    expect(SPARE_PRICE_OVER_FIVE).toBe("Check: price is more than 5x cost");
+    expect(spareCurrentPriceLabel(0)).toBe("No price yet");
+    expect(spareCurrentPriceLabel(1400)).toBe("Current price KES 1,400");
+    expect(spareGrossMarginPercent(150, 100)).toBe(33);
+    expect(sparePendingPriceLabel(150, 100, true)).toBe("Pending 150 · margin 50 (33%)");
+    expect(sparePendingPriceLabel(150, 100, false)).toBe("Pending 150");
+    expect(spareIsLowStock({ qty: 0, reorderLevel: 0, receivedQty: 0 })).toBe(false);
+    expect(spareIsLowStock({ qty: 0, reorderLevel: 2, receivedQty: 0 })).toBe(true);
+    expect(spareIsLowStock({ qty: 1, reorderLevel: 2, receivedQty: 4 })).toBe(true);
+    expect(spareIsLowStock({ qty: 6, reorderLevel: 4, receivedQty: 20 })).toBe(false);
+    expect(spareNeedPriceMessage(1)).toBe("1 part needs a selling price");
+    expect(spareNeedPriceMessage(2)).toBe("2 parts need a selling price");
+    expect(spareNotYetStocked(0)).toBe(true);
+    expect(spareNotYetStocked(4)).toBe(false);
+    expect(spareOwnerKey(" cargoking express ltd ")).toBe("CARGOKING EXPRESS LTD");
+    expect(spareIsOutsideTruck({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(false);
+    expect(spareIsOutsideTruck({ ownerName: "yusuf abdullahi nexus" })).toBe(false);
+    expect(spareIsOutsideTruck({ ownerName: "OTHER HAULIER" })).toBe(true);
+    expect(spareIsOutsideTruck({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
+    expect(spareTruckOwnerLine("KDT071R", "CARGOKING EXPRESS LTD")).toBe("Truck: KDT071R · Owner: CARGOKING EXPRESS LTD");
+  });
+
+  it("runs job cards as a guided CK/NEXUS flow", async () => {
+    const {
+      spareJobCardNumber,
+      spareJobCurrentStep,
+      spareJobNeedsCard,
+      spareJobOdometerIssue,
+      spareJobOdometerJumpWarn,
+      spareJobSameOpenerCloser,
+      spareIsConsumablePart,
+      spareOldPartReady,
+      sparePartsPerTenThousandKm,
+    } = await import("../src/lib/spares-jobs");
+    const clerk = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
+    const manager = makePrincipal(["OTHER"], { sparesManager: true });
+    expect(spareJobCardNumber(2027, 1)).toBe("JC-2027-0001");
+    expect(spareJobNeedsCard({ ownerName: "CARGOKING EXPRESS LTD" })).toBe(true);
+    expect(spareJobNeedsCard({ ownerName: "YUSUF ABDULLAHI NEXUS" })).toBe(true);
+    expect(spareJobNeedsCard({ ownerName: "OTHER HAULIER" })).toBe(false);
+    expect(spareJobNeedsCard({ typedPlate: true, ownerName: "CARGOKING EXPRESS LTD" })).toBe(false);
+    expect(spareJobOdometerIssue(100, 120)).toContain("at least");
+    expect(spareJobOdometerJumpWarn(7000, 1000)).toBe(true);
+    expect(spareIsConsumablePart("LUB-B-0001")).toBe(true);
+    expect(spareIsConsumablePart("FLT-0012")).toBe(false);
+    expect(spareOldPartReady({ oldPartReturned: true, oldPartQty: 1 })).toBe(true);
+    expect(spareOldPartReady({ noOldPart: true, noOldPartReason: "Consumable", noOldPartApproved: false })).toBe(false);
+    expect(spareOldPartReady({ noOldPart: true, noOldPartReason: "Consumable", noOldPartApproved: true })).toBe(true);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "",
+      workDone: "",
+      noPartsNeeded: false,
+      partsDone: false,
+      signatures: [],
+      lines: [],
+    })).toBe(2);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "Pads worn",
+      workDone: "Replaced pads",
+      noPartsNeeded: false,
+      partsDone: false,
+      signatures: [{ role: "DRIVER_HANDOVER" }],
+      lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
+    })).toBe(4);
+    expect(spareJobCurrentStep({
+      status: "OPEN",
+      findings: "Pads worn",
+      workDone: "Replaced pads",
+      noPartsNeeded: false,
+      partsDone: true,
+      signatures: [{ role: "DRIVER_HANDOVER" }],
+      lines: [{ status: "PENDING", oldPartReturned: true, oldPartQty: 1 }],
+    })).toBe(5);
+    expect(spareJobSameOpenerCloser("a", "a")).toBe(true);
+    const { spareJobListTab, spareJobOpenFor, spareJobWaitingForAli } = await import("../src/lib/spares-jobs");
+    expect(spareJobListTab("ali")).toBe("ali");
+    expect(spareJobListTab("nope")).toBe("mine");
+    expect(spareJobOpenFor(new Date("2027-01-01T08:00:00.000Z"), new Date("2027-01-01T08:25:00.000Z"))).toBe("25 min");
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 6 })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 7, driverCollected: true })).toBe(true);
+    expect(spareJobWaitingForAli({ status: "OPEN", step: 4 })).toBe(false);
+    const clerkTwo = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
+    expect(canOpenSpareJobCard(clerkTwo)).toBe(true);
+    expect(canWorkSpareJobCard(clerkTwo)).toBe(true);
+    expect(sparePartsPerTenThousandKm(4, 20000)).toBe(2);
+    expect(isJobCardClerk(clerk)).toBe(true);
+    expect(canOpenSpareJobCard(clerk)).toBe(true);
+    expect(canCloseSpareJobCard(clerk)).toBe(false);
+    expect(canCloseSpareJobCard(manager)).toBe(true);
+    expect(canSeeSpareCost(clerk)).toBe(false);
+    expect(canSeeSpares(clerk)).toBe(true);
+    expect(isSparesOnlyUser(clerk)).toBe(true);
+    expect(sparesHomeTitle(clerk)).toBe("Job card home");
   });
 
   it("prints the store name on a customer statement", async () => {
