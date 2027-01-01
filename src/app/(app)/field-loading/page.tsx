@@ -5,6 +5,7 @@ import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { FieldLoadingEdit } from "@/components/field-loading-edit";
 import { FieldLoadingPlan } from "@/components/field-loading-plan";
+import { FieldSearchNoticeList } from "@/components/field-search-notice";
 import { DriverPhone } from "@/components/driver-phone";
 import { GateOutBoard } from "@/components/gate-out-board";
 import { GatePassActions } from "@/components/gate-pass-actions";
@@ -13,9 +14,11 @@ import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate, formatNairobiDateTime, nairobiDateTimeLocal, nairobiToday } from "@/lib/dates";
 import { daysSinceDo, fieldLoadingTab, fieldRowMatches, fieldYardMatches, fieldYardTabs, loadingLate } from "@/lib/field-loading";
+import { fieldCodeMatches, fieldSearchNotices } from "@/lib/field-loading-search";
+import { compactCode } from "@/lib/module-search";
 import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canSeeFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { fieldStaff, fieldTruckChoices, listFieldLoading, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
+import { fieldStaff, fieldTruckChoices, listFieldLoading, lookupFieldLoadingFiles, type FieldGatePassView, type FieldQueueRow } from "@/server/field-loading";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +27,10 @@ function passMatches(pass: FieldGatePassView, q: string, client: string): boolea
   const query = q.trim().toLowerCase();
   if (!query) return true;
   const hay = [pass.reference, pass.location, pass.notes, pass.preparedByName, ...pass.lines.flatMap((line) => [line.blNumber, line.entryNumber, line.client, line.consignee, line.container, line.destination, line.truck, line.notes])].join(" ").toLowerCase();
-  return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
+  if (query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part))) return true;
+  const compact = compactCode(q);
+  if (compact.length < 3) return false;
+  return pass.lines.some((line) => fieldCodeMatches(line.blNumber, q) || fieldCodeMatches(line.container, q) || fieldCodeMatches(line.entryNumber, q));
 }
 
 export default async function FieldLoadingPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; client?: string; missing?: string; yard?: string; ok?: string; error?: string }> }) {
@@ -36,10 +42,11 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const client = (query.client || "").trim();
   const missing = query.missing === "do" || query.missing === "entry" ? query.missing : "";
   const yard = (query.yard || "").trim();
-  const [{ awaiting, pending, gateOut, gateDone, delivered }, staff, trucks] = await Promise.all([
+  const [{ awaiting, pending, gateOut, gateDone, delivered }, staff, trucks, searchHits] = await Promise.all([
     listFieldLoading(),
     canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldStaff() : Promise.resolve([]),
     canConfirmFieldLoading(user) || canEditFieldLoading(user) ? fieldTruckChoices() : Promise.resolve([]),
+    q ? lookupFieldLoadingFiles(q) : Promise.resolve([]),
   ]);
   const queue = tab === "delivered" ? delivered : tab === "pending" ? pending : awaiting;
   const passSource = tab === "gateout" ? gateOut : [];
@@ -50,6 +57,15 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const activeYard = yards.some((item) => item.key === yard) ? yard : "";
   const shown = matchedRows.filter((row) => fieldYardMatches(row, activeYard));
   const shownPasses = matchedPasses.filter((pass) => fieldYardMatches(pass, activeYard));
+  const notices = q ? fieldSearchNotices(q, searchHits, {
+    tab,
+    q,
+    client,
+    yard: activeYard,
+    missing,
+    shownBlNumbers: tab === "gateout" ? shownPasses.flatMap((pass) => pass.lines.map((line) => line.blNumber)) : shown.map((row) => row.blNumber),
+    shownContainers: tab === "gateout" ? shownPasses.flatMap((pass) => pass.lines.map((line) => line.container)) : shown.flatMap((row) => row.containers),
+  }) : [];
   const today = nairobiToday();
   const canConfirm = canConfirmFieldLoading(user);
   const canUndo = canUndoFieldLoading(user);
@@ -94,7 +110,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
         { href: tabHref("delivered"), label: "Delivered", count: delivered.length, active: tab === "delivered" },
       ]} />
       <Tabs className="yards" tabs={yards.map((item) => ({ href: queryOf({ yard: item.key === "all" ? "" : item.key }), label: item.label, count: item.count, active: item.key === "all" ? !activeYard : item.key === activeYard }))} />
-      <form className="search-line" action="/field-loading" method="get">
+      <form className="search-line field-search" action="/field-loading" method="get">
         {tab !== "pending" ? <input type="hidden" name="tab" value={tab} /> : null}
         {activeYard ? <input type="hidden" name="yard" value={activeYard} /> : null}
         <label className="field" style={{ flex: 1 }}>Search
@@ -118,6 +134,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
         <button className="btn" type="submit">Search</button>
         <DocLink className="btn secondary" href={printHref}>Print PDF</DocLink>
       </form>
+      <FieldSearchNoticeList notices={notices} />
       {!canConfirm ? <p className="muted">You can look. Logging a follow-up, preparing a loading plan, and confirming Gate Out need Delivery Order access, or Admin or Super Admin.</p> : null}
       {tab === "pending" ? (
         <FieldLoadingPlan
@@ -238,9 +255,9 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
           <button className="btn secondary tiny" type="submit" value="Undo loading">Undo partial {row.blNumber}</button>
         </ConfirmForm>
       )) : null}
-      {tab !== "pending" && tab !== "gateout" && !shown.length ? <p className="muted">{tab === "delivered" ? "No delivered loads match." : "No files are waiting on a D.O. or an entry."}</p> : null}
-      {tab === "pending" && !shown.length ? <p className="muted">No files are waiting to load.</p> : null}
-      {tab === "gateout" && !shownPasses.length ? <p className="muted">No loading plans are waiting for Gate Out.</p> : null}
+      {tab !== "pending" && tab !== "gateout" && !shown.length && !notices.length ? <p className="muted">{tab === "delivered" ? "No delivered loads match." : "No files are waiting on a D.O. or an entry."}</p> : null}
+      {tab === "pending" && !shown.length && !notices.length ? <p className="muted">No files are waiting to load.</p> : null}
+      {tab === "gateout" && !shownPasses.length && !notices.length ? <p className="muted">No loading plans are waiting for Gate Out.</p> : null}
       {tab === "awaiting" ? <p className="muted">A row is red when the entry or the D.O., whichever came first, is more than 2 days old. When the missing piece is saved, the file moves to Pending Loading.</p> : null}
       {tab === "pending" ? <p className="muted">A row older than 2 days since the D.O. is highlighted. Pending Loading needs a registered entry and a D.O. Issued tick, the same issued files as Delivery Order. The menu count is how many are waiting to load.</p> : null}
       {tab === "gateout" ? <p className="muted">Printing or reprinting the gate pass does not mark anything delivered. Confirm Gate Out after the loading team has finished.</p> : null}

@@ -89,6 +89,17 @@ tr.priority td { border-bottom-color: #e7c4be; }
 .pill.note { display: inline-block; text-transform: none; letter-spacing: 0; font-weight: 600; white-space: normal; border-radius: 8px; line-height: 1.35; width: 22rem; max-width: none; }
 .search-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 12px 0; }
 .search-line input { min-height: 44px; width: 100%; }
+.field-search-notice { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.field-search-notice .flash { overflow-wrap: anywhere; }
+.field-search-notice .flash p { margin: 0; }
+.field-search-notice .flash p + p { margin-top: 6px; }
+.field-search-notice .flash.bad, .field-search-notice .flash.bad p { color: var(--red); font-weight: 650; }
+.field-search-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.field-search-links a { font-weight: 700; }
+@media (max-width: 860px) {
+  .search-line.field-search .field:first-of-type { flex: 1 1 100%; min-width: 100%; }
+  .search-line.field-search .btn { min-height: 44px; }
+}
 .comment-cell, .comment-full { white-space: normal; min-width: 16rem; max-width: 28rem; line-height: 1.35; }
 .comment-full { max-width: none; }
 .fuel-search { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 12px 0; }

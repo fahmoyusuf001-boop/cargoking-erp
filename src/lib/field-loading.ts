@@ -1,5 +1,6 @@
 import { clockTime, daysBetween, isoDate, nairobiToday } from "@/lib/dates";
 import { clientLabel } from "@/lib/office";
+import { compactCode } from "@/lib/module-search";
 import { shippingLineLabel } from "@/lib/shipping-due";
 import { normalizeTruckPlate, twoNameIssue } from "@/lib/truck-registry";
 
@@ -545,7 +546,10 @@ export function fieldRowMatches(row: {
   const query = q.trim().toLowerCase();
   if (!query) return true;
   const hay = [row.blNumber, row.client, row.consignee, row.entryNumber, row.containerText, row.shippingLine, row.loadedByName, row.trucks, row.confirmedByName, row.notes, row.location || "", row.destination || "", ...row.followUps.map((item) => `${item.chasedByName} ${item.note}`)].join(" ").toLowerCase();
-  return query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part));
+  if (query.split(/\s+/).filter(Boolean).every((part) => hay.includes(part))) return true;
+  const compact = compactCode(q);
+  if (compact.length < 3) return false;
+  return [row.blNumber, row.entryNumber, row.containerText].some((value) => compactCode(value).includes(compact));
 }
 
 /** Larger type for a short list, down to 7pt when the page is full. Wider tables step down half a point. */
