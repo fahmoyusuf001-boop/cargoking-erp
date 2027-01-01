@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { isoDate, nairobiToday } from "@/lib/dates";
+import { guaranteeShareFileName } from "@/lib/guarantee-share";
 import { clientLabel, containerReturned, containerSummary, eirSlot, GUARANTEE_SLOT } from "@/lib/office";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { TRANSPORT_PAY, canEditTripRates, canPayTransport, isAdmin, type Principal } from "@/lib/permissions";
@@ -1308,18 +1309,26 @@ export async function releaseGuarantee(actor: Principal, blId: string, date: str
   await writeAudit({ userId: actor.id, action: "UPDATE", entity: "DoRecord", entityId: blId, blId, module: "EMPTY", summary: "Guarantee released" });
 }
 
-export async function logGuaranteeDownload(actor: Principal, blId: string, truckPlate: string) {
+export async function logGuaranteeDownload(actor: Principal, blId: string, truckPlate: string, action: "downloaded" | "shared" = "downloaded") {
   assertEmpty(actor);
   const plate = truckPlate.trim();
   if (!plate) throw new OfficeError("Enter the truck that is collecting the guarantee");
   const file = await prisma.attachment.findFirst({
     where: { blId, slotKey: GUARANTEE_SLOT, superseded: false, missingNote: null },
-    include: { storedFile: true },
+    include: { storedFile: true, bl: { select: { blNumber: true, consignee: { select: { name: true } }, doRecord: { select: { guaranteeNumber: true } } } } },
     orderBy: { version: "desc" },
   });
   if (!file?.storedFile) throw new OfficeError("No guarantee copy is stored on this file", 404);
-  await prisma.guaranteeDownload.create({ data: { blId, userId: actor.id, userName: actor.name, truckPlate: plate } });
-  return file;
+  await prisma.guaranteeDownload.create({ data: { blId, userId: actor.id, userName: actor.name, truckPlate: plate, action } });
+  return {
+    ...file,
+    fileName: guaranteeShareFileName({
+      consignee: file.bl.consignee.name,
+      blNumber: file.bl.blNumber,
+      guaranteeNumber: file.bl.doRecord?.guaranteeNumber,
+      truckPlate: plate,
+    }),
+  };
 }
 
 export async function emptyFile(actor: Principal, id: string) {

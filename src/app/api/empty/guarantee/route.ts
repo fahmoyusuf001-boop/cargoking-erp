@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const url = new URL(req.url);
   try {
-    const file = await logGuaranteeDownload(user, url.searchParams.get("bl") || "", url.searchParams.get("truck") || "");
+    const file = await logGuaranteeDownload(user, url.searchParams.get("bl") || "", url.searchParams.get("truck") || "", url.searchParams.get("share") === "1" ? "shared" : "downloaded");
     return new NextResponse(new Uint8Array(file.storedFile!.bytes), {
       headers: {
         "Content-Type": file.storedFile!.mimeType || "application/pdf",

@@ -1608,6 +1608,7 @@ model GuaranteeDownload {
   userId     String?
   userName   String
   truckPlate String?
+  action     String   @default("downloaded")
   at         DateTime @default(now())
 
   @@index([blId, at])

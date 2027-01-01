@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { DocLink } from "@/components/file-link";
+import { GuaranteeCopyActions } from "@/components/guarantee-copy-actions";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
 import { eirSlot } from "@/lib/office";
@@ -39,14 +40,10 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
         <h2>Delivery order</h2>
         <p>Guarantee number {row.guaranteeNumber || "—"} · Depot {row.guaranteeDepot || "—"} · Expiry {formatDisplayDate(row.guaranteeExpiry) || "—"}</p>
         {row.hasGuarantee ? (
-          <form action="/api/empty/guarantee" method="get" className="row" target="_blank">
-            <input type="hidden" name="bl" value={row.id} />
-            <label className="field">Truck collecting the copy<input name="truck" required /></label>
-            <button className="btn secondary" type="submit">Download / print guarantee</button>
-          </form>
+          <GuaranteeCopyActions blId={row.id} consignee={row.consignee} blNumber={row.blNumber} guaranteeNumber={row.guaranteeNumber} />
         ) : <p className="muted">No guarantee copy has been stored on the delivery order yet.</p>}
         <h3>Downloads</h3>
-        <ul>{downloads.map((item) => <li key={item.id}>{formatNairobiStamp(item.at)} · {item.userName} · truck {item.truckPlate || "—"}</li>)}</ul>
+        <ul>{downloads.map((item) => <li key={item.id}>{formatNairobiStamp(item.at)} · {item.userName} · truck {item.truckPlate || "—"}{item.action === "shared" ? " · shared" : ""}</li>)}</ul>
       </section>
       {row.allDropped && !row.released && editable ? (
         <form action="/api/empty/release" method="post" className="row">
