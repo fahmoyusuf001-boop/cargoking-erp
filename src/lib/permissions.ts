@@ -485,6 +485,20 @@ export function canSeeSpareSummaryCost(user: Principal | null | undefined): bool
   return isSuperAdmin(user) || isAdmin(user) || can(user, "ACCOUNTS", "view");
 }
 
+/** Empty Return team with no other office module. */
+export function isEmptyOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; email?: string | null } | null | undefined): boolean {
+  if (!user) return false;
+  if (user.roleKeys?.includes("OWNER") || user.roleKeys?.includes("SUPER_ADMIN") || user.roleKeys?.includes("CLIENT")) return false;
+  const permissions = user.permissions ?? permissionsFor(user.roleKeys || []);
+  if (!permissions.EMPTY?.view) return false;
+  return !MODULES.some((moduleKey) => moduleKey !== "EMPTY" && permissions[moduleKey]?.view);
+}
+
+/** Fuel, spares, job-card and empty-return only logins do not see the special cargo card. */
+export function hidesSpecialCargoCard(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; jobCardClerk?: boolean; email?: string | null } | null | undefined): boolean {
+  return isFuelOnlyUser(user) || isSparesOnlyUser(user) || isEmptyOnlyUser(user);
+}
+
 /** Spares clerk or manager with no other office module. */
 export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; jobCardClerk?: boolean; email?: string | null } | null | undefined): boolean {
   if (!user) return false;

@@ -79,3 +79,16 @@ describe("transport rate card", () => {
     expect(specialCargoCounts([{ label: "OPEN TOP" }, { label: "DG" }, { label: "OPEN TOP" }]).text).toBe("Special cargo: 2 Open Top, 1 Dangerous (DG)");
   });
 });
+
+describe("special cargo card scope", () => {
+  it("hides the card for fuel, spares, job-card and empty-return only logins", async () => {
+    const { hidesSpecialCargoCard, makePrincipal } = await import("../src/lib/permissions");
+    expect(hidesSpecialCargoCard(makePrincipal(["PUMP_ATTENDANT"]))).toBe(true);
+    expect(hidesSpecialCargoCard(makePrincipal(["SPARES_CLERK"]))).toBe(true);
+    expect(hidesSpecialCargoCard(makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true }))).toBe(true);
+    expect(hidesSpecialCargoCard(makePrincipal(["OTHER"], { sparesManager: true }))).toBe(true);
+    expect(hidesSpecialCargoCard(makePrincipal(["EMPTY"]))).toBe(true);
+    expect(hidesSpecialCargoCard(makePrincipal(["TRANSPORT_CLERK"]))).toBe(false);
+    expect(hidesSpecialCargoCard(makePrincipal(["SUPER_ADMIN"]))).toBe(false);
+  });
+});

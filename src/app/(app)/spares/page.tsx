@@ -5,7 +5,6 @@ import { SPARE_NO_PRICE_YET, spareHasApprovedPrice, spareNeedPriceMessage } from
 import { getCurrentUser } from "@/lib/session";
 import { sparesHome } from "@/server/spares";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { SparePartSearch } from "@/components/spare-part-search";
 import { spareFitsLabel } from "@/lib/spares-catalog";
 import { SparePartLabel } from "@/components/spare-part-label";
@@ -19,7 +18,6 @@ export default async function SparesHomePage({ searchParams }: { searchParams: P
   const overdueJobs = canWorkSpareJobCard(user) || canOpenSpareJobCard(user) ? await countOverdueJobCards() : 0;
   return (
     <>
-      <SpecialCargoBanner />
       <SparesNav user={user} title={sparesHomeTitle(user)} />
       <SparesFlash ok={query.ok} error={query.error} />
       {canSeeSparesSummary(user) ? (
