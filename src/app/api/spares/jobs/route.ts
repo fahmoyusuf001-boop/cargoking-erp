@@ -9,6 +9,7 @@ import {
   approveSpareNoOldPart,
   closeSpareJobCard,
   finishSpareJobCard,
+  openSpareOilChangeJob,
   confirmSpareJobPaper,
   decideSpareJobChange,
   confirmSpareJobParts,
@@ -167,8 +168,24 @@ async function guardedPost(req: Request) {
       await saveSpareJobInspectionReport(user, jobCardId, String(form.get("inspectionReport") || ""), form);
       return respond(req, 200, "Inspection report saved", dest);
     }
+    if (action === "open-oil-change") {
+      const raised = await openSpareOilChangeJob(user, {
+        jobCardId,
+        report: String(form.get("inspectionReport") || ""),
+        odometerKm: String(form.get("odometerKm") || ""),
+        engineHours: String(form.get("engineHours") || ""),
+        lastServiceDate: String(form.get("lastServiceDate") || ""),
+        lastServiceOdometerKm: String(form.get("lastServiceOdometerKm") || ""),
+        serviceNote: String(form.get("serviceNote") || ""),
+        dashboardPhoto: await readJobPhoto(form.get("dashboardPhoto")),
+      });
+      const message = raised.linkedExisting
+        ? `Oil Change already open: ${raised.oilChange.number}`
+        : `Service raised: ${raised.oilChange.number}`;
+      return respond(req, 200, message, dest);
+    }
     if (action === "finish") {
-      await finishSpareJobCard(user, jobCardId, String(form.get("inspectionReport") || ""));
+      await finishSpareJobCard(user, jobCardId, String(form.get("inspectionReport") || ""), form);
       return respond(req, 200, "Job card closed", dest);
     }
     if (action === "close") {

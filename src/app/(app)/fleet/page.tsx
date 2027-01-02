@@ -4,6 +4,7 @@ import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { FleetTruckAddForm } from "@/components/fleet-truck-add";
+import { openServicePendingTruckIds } from "@/server/spares-jobs";
 
 export default async function FleetPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -15,6 +16,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
     prisma.driver.findMany({ orderBy: { name: "asc" } }),
     prisma.trip.findMany({ where: { deletedAt: null }, include: { bl: true, truck: true, driver: true }, take: 40 }),
   ]);
+  const servicePending = await openServicePendingTruckIds().catch(() => new Set<string>());
   return (
     <>
       {query.error ? <p className="flash bad">{query.error}</p> : null}
@@ -28,7 +30,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
               const insurance = isoDate(truck.insuranceExpiry);
               return (
                 <tr key={truck.id}>
-                  <td>{truck.registration}</td>
+                  <td>{truck.registration}{servicePending.has(truck.id) ? <> · <span className="spare-service-pending">Service pending</span></> : null}</td>
                   <td>{truck.truckType}</td>
                   <td>{truck.ownFleet ? "Own" : truck.transporterName || "Hired"}</td>
                   <td>{truck.status}</td>

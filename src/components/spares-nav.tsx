@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SPARES_LOGO_SRC, SPARES_STORE_NAME } from "@/lib/spares";
+import { spareVisibleBadge } from "@/lib/spares-badges";
 import {
   canApproveSparePrice,
   canApproveSpares,
@@ -15,8 +16,10 @@ import {
   canUseTyresTab,
   type Principal,
 } from "@/lib/permissions";
+import { spareTabBadges } from "@/server/spares-badges";
 
-export function SparesNav({ user, title }: { user: Principal; title: string }) {
+export async function SparesNav({ user, title }: { user: Principal; title: string }) {
+  const badges = await spareTabBadges(user);
   const links = [
     { href: "/spares", label: "Home", show: canSeeSpares(user) },
     { href: "/spares/summary", label: "Summary", show: canSeeSparesSummary(user) },
@@ -49,7 +52,15 @@ export function SparesNav({ user, title }: { user: Principal; title: string }) {
         </div>
       </div>
       <nav className="spares-nav">
-        {links.map((link) => <Link key={link.href} className="btn secondary tiny" href={link.href}>{link.label}</Link>)}
+        {links.map((link) => {
+          const count = spareVisibleBadge(badges, link.href);
+          return (
+            <Link key={link.href} className="btn secondary tiny spares-tab" href={link.href}>
+              {link.label}
+              {count > 0 ? <span className="spares-tab-badge" aria-label={`${count} waiting`}>{count}</span> : null}
+            </Link>
+          );
+        })}
       </nav>
     </div>
   );

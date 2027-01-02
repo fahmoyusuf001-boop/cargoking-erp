@@ -19,8 +19,8 @@ export const SPARE_JOB_STEPS = [
   { step: 1, title: "Truck and work", actor: "Job card clerk" },
   { step: 2, title: "Work and parts", actor: "Job card clerk and store clerk" },
   { step: 3, title: "Signatures", actor: "Driver, mechanic, supervisor or assistant, and Ali" },
-  { step: 4, title: "Finish job", actor: "Spares manager" },
-  { step: 5, title: "Closed", actor: "Spares manager" },
+  { step: 4, title: "Finish job", actor: "Job card clerk or supervisor" },
+  { step: 5, title: "Closed", actor: "Job card clerk or supervisor" },
 ] as const;
 
 export const SPARE_JOB_STEP_COUNT = 4;
@@ -115,6 +115,116 @@ export function spareJobOdometerIssue(odometerKm: number, lastKm: number | null)
   return null;
 }
 
+export const SPARE_JOB_INSPECTION_GUIDE = "Please highlight the condition of the vehicle and what is to be checked on next visit.";
+/** Flip to true, or set SPARE_REQUIRE_LAST_SERVICE_MILEAGE=1, when last service km must be filled. */
+export const SPARE_REQUIRE_LAST_SERVICE_MILEAGE = false;
+
+export function spareRequireLastServiceMileage(flag = SPARE_REQUIRE_LAST_SERVICE_MILEAGE, env = process.env.SPARE_REQUIRE_LAST_SERVICE_MILEAGE): boolean {
+  return flag || env === "1";
+}
+export const SPARE_JOB_OIL_CHANGE_WORK = "Oil Change";
+
+export function spareJobInspectionIssue(report: string): string | null {
+  const text = (report || "").trim();
+  if (text.length < 20) return "Write the inspection report, at least 20 characters";
+  return null;
+}
+
+export function spareJobEngineHoursIssue(hours: number | null, lastHours: number | null): string | null {
+  if (hours == null) return null;
+  if (!Number.isFinite(hours) || hours < 0) return "Enter engine hours, or leave them blank";
+  if (lastHours != null && hours < lastHours) return `Engine hours must be at least ${lastHours.toLocaleString("en-KE")}, the last reading for this truck.`;
+  return null;
+}
+
+export function spareServiceDateIssue(value: string, today: string): string | null {
+  const date = (value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "Enter when the last service was done";
+  if (today && date > today) return "Last service date cannot be in the future";
+  return null;
+}
+
+export function spareServiceSince(input: {
+  currentKm: number;
+  lastServiceKm: number | null;
+  lastServiceDate: string;
+  today: string;
+}): { km: number | null; days: number | null } {
+  const km = input.lastServiceKm != null && input.currentKm >= input.lastServiceKm
+    ? input.currentKm - input.lastServiceKm
+    : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.lastServiceDate) || !/^\d{4}-\d{2}-\d{2}$/.test(input.today)) {
+    return { km, days: null };
+  }
+  const days = Math.round((Date.parse(`${input.today}T00:00:00Z`) - Date.parse(`${input.lastServiceDate}T00:00:00Z`)) / 86400000);
+  return { km, days: days >= 0 ? days : null };
+}
+
+export function spareServiceFormIssue(input: {
+  lastServiceDate: string;
+  lastServiceKm: number | null;
+  currentKm: number;
+  lastRecordedKm: number | null;
+  today: string;
+}): string | null {
+  const dateIssue = spareServiceDateIssue(input.lastServiceDate, input.today);
+  if (dateIssue) return dateIssue;
+  const odo = spareJobOdometerIssue(input.currentKm, input.lastRecordedKm);
+  if (odo) return odo;
+  if (input.lastServiceKm != null && input.currentKm < input.lastServiceKm) {
+    return `Current odometer must be at least ${input.lastServiceKm.toLocaleString("en-KE")} km, the last service reading.`;
+  }
+  return null;
+}
+
+export function spareJobFinishIssue(input: {
+  report: string;
+  serviceDue: boolean | null;
+  confirmedBy: string;
+  serviceJobCardId: string | null;
+  odometerKm: number | null;
+  lastKm: number | null;
+  lastServiceDate?: string;
+  lastServiceKm?: number | null;
+  today?: string;
+}): string | null {
+  const reportIssue = spareJobInspectionIssue(input.report);
+  if (reportIssue) return reportIssue;
+  if (input.serviceDue == null) return "Choose whether service is due";
+  if (input.serviceDue) {
+    const odo = spareJobOdometerIssue(input.odometerKm || 0, input.lastKm);
+    if (odo) return odo;
+    const dateIssue = spareServiceDateIssue(input.lastServiceDate || "", input.today || "");
+    if (dateIssue) return dateIssue;
+    if (!input.serviceJobCardId) return "Open the Oil Change job card before finishing";
+    return null;
+  }
+  const dateIssue = spareServiceDateIssue(input.lastServiceDate || "", input.today || "");
+  if (dateIssue) return dateIssue;
+  if (spareRequireLastServiceMileage() && !(input.lastServiceKm && input.lastServiceKm > 0)) {
+    return "Enter the mileage reading at that service";
+  }
+  if (!(input.confirmedBy || "").trim()) return "Enter who confirmed that service is not due";
+  return null;
+}
+
+export function spareLastServiceLine(input: { date: string; daysAgo: number; km: number | null }): string {
+  const km = input.km != null && input.km > 0 ? `, ${input.km.toLocaleString("en-KE")} km` : "";
+  const days = input.daysAgo === 1 ? "1 day ago" : `${input.daysAgo} days ago`;
+  return `Last service: ${input.date} (${days})${km}`;
+}
+
+export function spareJobServiceRaisedLabel(number: string): string {
+  return `Service raised: ${number}`;
+}
+
+export const SPARE_SERVICE_OVERDUE_MS = 24 * 60 * 60 * 1000;
+
+export function spareServiceOverdue(openedAt: Date | string, status: string, now = new Date()): boolean {
+  if (status !== "OPEN") return false;
+  return now.getTime() - new Date(openedAt).getTime() >= SPARE_SERVICE_OVERDUE_MS;
+}
+
 export function spareJobOdometerJumpWarn(odometerKm: number, lastKm: number | null): boolean {
   if (lastKm == null) return false;
   return Math.round(odometerKm) - lastKm > SPARE_JOB_ODOMETER_JUMP_KM;
@@ -150,7 +260,7 @@ export type SpareJobStepInput = {
   partsDone?: boolean;
   timeOut?: Date | string | null;
   inspectionReport?: string;
-  signatures: { role: string; paper?: boolean; paperConfirmed?: boolean }[];
+  signatures: { role: string; paper?: boolean; paperConfirmed?: boolean; signerName?: string }[];
   lines: {
     status: string;
     oldPartReturned?: boolean;

@@ -262,8 +262,26 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 }
 .spares-brand { display: flex; gap: 12px; align-items: center; }
 .spares-logo { width: 52px; height: 52px; object-fit: contain; }
-.spares-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.spares-nav { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 8px; }
 .spares-nav .btn { min-height: 44px; }
+.spares-nav .spares-tab { position: relative; overflow: visible; }
+.spares-tab-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  border: 1.5px solid var(--navy);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
 .spares-pay { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
 .spares-pay input { width: 22px; height: 22px; }
 .spares-overdue { color: #b42318; background: #fdecec; border-radius: 10px; padding: 8px 10px; font-weight: 700; }
@@ -305,6 +323,8 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
 .spare-job-progress span { display: block; height: 100%; background: var(--navy); }
 .spare-job-step { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
 .spare-job-next { font-size: 16px; font-weight: 800; color: var(--navy); }
+.spare-finish-guide { font-size: 16px; font-weight: 700; color: var(--navy); }
+.spare-service-pending { display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; border-radius: 999px; padding: 2px 8px; background: var(--red); color: #fff; border: 1.5px solid var(--navy); font-size: 12px; font-weight: 800; }
 .spare-sign-pad { display: flex; flex-direction: column; gap: 8px; }
 .spare-sign-pad { width: 100%; }
 .spare-sign-pad canvas { width: 100%; height: 180px; border: 1px solid var(--line); border-radius: 12px; background: white; touch-action: none; }
