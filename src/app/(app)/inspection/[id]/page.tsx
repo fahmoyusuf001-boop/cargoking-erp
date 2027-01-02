@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { canSeeTruckInspection } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { getCurrentUser } from "@/lib/session";
+import { spareInspectionPdfFileName } from "@/lib/spares-jobs";
 import { truckInspectionDetail, truckInspectionHistory } from "@/server/truck-inspection";
 import { DocLink } from "@/components/file-link";
 import { SubmitButton } from "@/components/submit-button";
@@ -25,7 +26,7 @@ export default async function InspectionDetailPage({ params, searchParams }: { p
         <p>Driver {row.driverName} · {row.driverPhone || "—"}</p>
         <p>Odometer {row.odometerKm.toLocaleString("en-KE")} km</p>
         <p>Inspected by {row.inspectedByName}</p>
-        <p className="spare-job-links"><DocLink href={pdf} name={`${row.plate} inspection.pdf`}>Share PDF</DocLink> · <a href={`/spares/tyres/${row.truckId}`}>Tyres</a></p>
+        <p className="spare-job-links"><DocLink href={pdf} name={spareInspectionPdfFileName({ plate: row.plate, inspectedAt: row.inspectedAt })}>Share PDF</DocLink> · <a href={`/spares/tyres/${row.truckId}`}>Tyres</a></p>
       </section>
       {row.items.map((item) => (
         <article key={item.id} className="section">

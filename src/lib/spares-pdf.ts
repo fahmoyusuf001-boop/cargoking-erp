@@ -3,7 +3,7 @@ import path from "path";
 import PDFDocument from "pdfkit";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARE_PENDING_UNPAID, SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
-import { SPARE_JOB_SIGNATURES, SPARE_SIGNED_ON_PAPER } from "@/lib/spares-jobs";
+import { SPARE_JOB_SIGNATURES, SPARE_SIGNED_ON_PAPER, spareCleanJobCardNumber, spareJobCardPdfFileName, spareJobPdfParts, spareJobPdfTotal } from "@/lib/spares-jobs";
 
 const NAVY = "#12315c";
 const INK = "#1b1f24";
@@ -281,14 +281,15 @@ export function spareJobCardPdf(input: {
     closedByName: string;
     closedAt: Date | null;
     inspectionReport?: string;
-    lines: { name: string; code: string; qty: number; unitPriceKes: number; oldPartReturned: boolean; oldPartQty: number; noOldPart: boolean; noOldPartReason: string | null }[];
+    lines: { name: string; code: string; qty: number; unitPriceKes: number; oldPartReturned: boolean; oldPartQty: number; noOldPart: boolean; noOldPartReason: string | null; status?: string; handedOverAt?: Date | string | null }[];
   };
   photos: { kind: string; bytes: Buffer | Uint8Array }[];
   signatures: { role: string; signerName: string; signedAt: Date; paper: boolean; imageBytes: Buffer | Uint8Array | null }[];
 }): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `${SPARES_STORE_NAME} ${input.detail.number}`, Author: SPARES_STORE_NAME } });
+  const card = { ...input.detail, number: spareCleanJobCardNumber(input.detail.number) };
+  const fileName = spareJobCardPdfFileName({ plate: card.plate, openedAt: card.openedAt, number: card.number, blank: input.blank });
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: fileName.replace(/\.pdf$/i, ""), Author: SPARES_STORE_NAME } });
   const done = collect(doc);
-  const card = input.detail;
   drawHead(doc, input.blank ? "Job card" : `Job card ${card.number}`, `${card.number} · ${card.plate} · ${formatNairobiDateTime(card.timeIn)}`);
   let y = 156;
   const line = (text: string) => {
@@ -327,9 +328,22 @@ export function spareJobCardPdf(input: {
       y += 16;
     }
   } else {
-    for (const row of card.lines) {
+    const parts = spareJobPdfParts(card.lines);
+    if (!parts.billed.length) line("No approved parts.");
+    for (const row of parts.billed) {
       const old = row.oldPartReturned ? `old part ${row.oldPartQty}` : row.noOldPart ? `no old part: ${row.noOldPartReason || ""}` : "old part missing";
-      line(`${row.name} · ${row.code} · ${row.qty} · KES ${row.unitPriceKes.toLocaleString("en-KE")} · ${old}`);
+      const handed = row.handedOverAt ? " · handed over" : "";
+      line(`${row.name} · ${row.code} · ${row.qty} · KES ${row.unitPriceKes.toLocaleString("en-KE")} · ${old}${handed}`);
+    }
+    if (parts.billed.length) line(`Total KES ${spareJobPdfTotal(card.lines).toLocaleString("en-KE")}`);
+    if (parts.rejected.length) {
+      y += 4;
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(NAVY).text("Rejected requests", 40, y);
+      y += 14;
+      for (const row of parts.rejected) {
+        doc.font("Helvetica").fontSize(9).fillColor(MUTED).text(`${row.name} · ${row.code} · ${row.qty} · rejected`, 40, y, { width: 515 });
+        y += 14;
+      }
     }
   }
   if (!input.blank) {
@@ -371,6 +385,53 @@ export function spareJobCardPdf(input: {
     doc.text(who, 350, y, { width: 200 });
     y += 36;
   }
+  doc.end();
+  return done;
+}
+
+export function spareAntiTheftPdf(input: {
+  perTruck: { plate: string; qty: number; km: number; perTenThousand: number | null }[];
+  repeats: { number: string; plate: string; code: string }[];
+  missingOld: { number: string; plate: string; code: string; name: string }[];
+  mechanics: { name: string; count: number }[];
+  open: { number: string; plate: string; overdue: boolean }[];
+  samePerson: { number: string; plate: string; name: string }[];
+}): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: "Anti-theft report", Author: SPARES_STORE_NAME } });
+  const done = collect(doc);
+  drawHead(doc, "Anti-theft report", formatNairobiDateTime(new Date()));
+  let y = 156;
+  const line = (text: string, bold = false) => {
+    if (y > 760) {
+      doc.addPage();
+      y = 48;
+    }
+    doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(10).fillColor(INK).text(text, 40, y, { width: 515 });
+    y += 16;
+  };
+  line("Parts per truck per 10,000 km", true);
+  if (!input.perTruck.length) line("No job cards yet.");
+  for (const row of input.perTruck) line(`${row.plate} · ${row.qty} parts · ${row.km.toLocaleString("en-KE")} km · ${row.perTenThousand == null ? "—" : `${row.perTenThousand} per 10,000 km`}`);
+  y += 6;
+  line("Repeat parts", true);
+  if (!input.repeats.length) line("No repeat parts on job cards.");
+  for (const row of input.repeats) line(`${row.plate} · ${row.code} · ${row.number}`);
+  y += 6;
+  line("Missing old-part returns", true);
+  if (!input.missingOld.length) line("No missing old-part returns.");
+  for (const row of input.missingOld) line(`${row.number} · ${row.plate} · ${row.name} · ${row.code}`);
+  y += 6;
+  line("Job cards per mechanic", true);
+  if (!input.mechanics.length) line("No mechanic recorded yet.");
+  for (const row of input.mechanics) line(`${row.name} · ${row.count}`);
+  y += 6;
+  line("Open and overdue job cards", true);
+  if (!input.open.length) line("No open job cards.");
+  for (const row of input.open) line(`${row.number} · ${row.plate}${row.overdue ? " · overdue" : ""}`);
+  y += 6;
+  line("Same person opened and closed", true);
+  if (!input.samePerson.length) line("No job card was opened and closed by the same person.");
+  for (const row of input.samePerson) line(`${row.number} · ${row.plate} · ${row.name}`);
   doc.end();
   return done;
 }

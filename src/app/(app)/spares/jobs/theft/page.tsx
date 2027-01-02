@@ -2,8 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canSeeSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { spareAntiTheftPdfFileName } from "@/lib/spares-jobs";
 import { spareJobAntiTheftReport } from "@/server/spares-jobs";
 import { SparesNav } from "@/components/spares-nav";
+import { DocLink } from "@/components/file-link";
 
 export default async function SpareJobTheftPage() {
   const user = await getCurrentUser();
@@ -13,6 +15,7 @@ export default async function SpareJobTheftPage() {
   return (
     <>
       <SparesNav user={user} title="Anti-theft report" />
+      <p className="spare-job-links"><DocLink href="/api/spares/jobs/theft/pdf" name={spareAntiTheftPdfFileName()}>Share PDF</DocLink></p>
       <section className="section">
         <h2>Parts per truck per 10,000 km</h2>
         {report.perTruck.map((row) => (

@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARES_PDF_HEADER, SPARES_STORE_NAME } from "@/lib/spares";
+import { spareInspectionPdfFileName } from "@/lib/spares-jobs";
 
 export async function truckInspectionPdf(input: {
   plate: string;
@@ -11,7 +12,8 @@ export async function truckInspectionPdf(input: {
   inspectedAt: Date;
   items: { label: string; status: string; note: string }[];
 }): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `${SPARES_STORE_NAME} inspection ${input.plate}`, Author: SPARES_STORE_NAME } });
+  const fileName = spareInspectionPdfFileName({ plate: input.plate, inspectedAt: input.inspectedAt });
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: fileName.replace(/\.pdf$/i, ""), Author: SPARES_STORE_NAME } });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
