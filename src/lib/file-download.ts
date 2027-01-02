@@ -26,7 +26,8 @@ export function downloadRequested(url: string): boolean {
 export function contentDisposition(contentType: string, filename: string, download: boolean): string {
   const safe = filename.replace(/["\r\n]/g, "");
   const inlineOk = contentType === "application/pdf" || contentType.startsWith("image/");
-  return `${download || !inlineOk ? "attachment" : "inline"}; filename="${safe}"`;
+  const encoded = encodeURIComponent(safe).replace(/['()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${download || !inlineOk ? "attachment" : "inline"}; filename="${safe}"; filename*=UTF-8''${encoded}`;
 }
 
 /** The name the server put on the file, used for the title, the download and the share. */

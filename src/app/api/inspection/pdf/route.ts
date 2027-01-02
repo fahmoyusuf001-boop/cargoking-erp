@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { contentDisposition, downloadRequested } from "@/lib/file-download";
 import { truckInspectionPdf } from "@/lib/inspection-pdf";
+import { spareInspectionPdfFileName } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
 import { truckInspectionDetail } from "@/server/truck-inspection";
 
@@ -14,7 +15,7 @@ export async function GET(req: Request) {
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": contentDisposition("application/pdf", `${row.plate} inspection.pdf`, downloadRequested(req.url)),
+        "Content-Disposition": contentDisposition("application/pdf", spareInspectionPdfFileName({ plate: row.plate, inspectedAt: row.inspectedAt }), downloadRequested(req.url)),
       },
     });
   } catch (error) {

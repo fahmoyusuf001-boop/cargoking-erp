@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { contentDisposition, downloadRequested } from "@/lib/file-download";
-import { SPARES_STORE_NAME } from "@/lib/spares";
+import { spareJobCardPdfFileName } from "@/lib/spares-jobs";
 import { spareJobCardPdf } from "@/lib/spares-pdf";
 import { canSeeSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   try {
     const data = await spareJobCardPdfData(user, id);
     const pdf = await spareJobCardPdf({ ...data, blank });
-    const fileName = `${SPARES_STORE_NAME} ${data.detail.number}${blank ? " blank" : ""}.pdf`;
+    const fileName = spareJobCardPdfFileName({ plate: data.detail.plate, openedAt: data.detail.openedAt, number: data.detail.number, blank });
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",

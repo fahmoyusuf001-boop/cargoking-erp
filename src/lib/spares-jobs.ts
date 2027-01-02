@@ -29,6 +29,53 @@ export function spareJobCardNumber(year: number, seq: number): string {
   return `JC-${year}-${String(Math.max(1, Math.round(seq))).padStart(4, "0")}`;
 }
 
+/** Drop a stray J if a job card number was ever written as JC-J2027-0001. */
+export function spareCleanJobCardNumber(number: string): string {
+  return (number || "").trim().replace(/^JC-J(?=\d{4}-)/i, "JC-");
+}
+
+/** DD-MM-YYYY in East Africa Time. */
+export function spareEatFileDay(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("day")}-${part("month")}-${part("year")}`;
+}
+
+function spareFilePlate(plate: string): string {
+  return (plate || "").trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ") || "TRUCK";
+}
+
+/** Share, print and download name: KDT071R 01-01-2027 JC-2027-0001.pdf */
+export function spareJobCardPdfFileName(input: { plate: string; openedAt: Date | string; number: string; blank?: boolean }): string {
+  const number = spareCleanJobCardNumber(input.number);
+  return `${spareFilePlate(input.plate)} ${spareEatFileDay(input.openedAt)} ${number}${input.blank ? " blank" : ""}.pdf`;
+}
+
+export function spareInspectionPdfFileName(input: { plate: string; inspectedAt: Date | string }): string {
+  return `${spareFilePlate(input.plate)} ${spareEatFileDay(input.inspectedAt)} Inspection.pdf`;
+}
+
+export function spareAntiTheftPdfFileName(day: Date | string = new Date()): string {
+  return `Anti-theft ${spareEatFileDay(day)}.pdf`;
+}
+
+export function spareJobPdfParts<T extends { status?: string }>(lines: T[]): { billed: T[]; rejected: T[] } {
+  return {
+    billed: lines.filter((line) => line.status === "APPROVED"),
+    rejected: lines.filter((line) => line.status === "REJECTED"),
+  };
+}
+
+export function spareJobPdfTotal(lines: { status?: string; qty: number; unitPriceKes: number }[]): number {
+  return spareJobPdfParts(lines).billed.reduce((sum, line) => sum + line.qty * line.unitPriceKes, 0);
+}
+
 export function spareJobNeedsCard(input: { typedPlate?: boolean; ownerName?: string | null }): boolean {
   return !spareIsOutsideTruck(input);
 }

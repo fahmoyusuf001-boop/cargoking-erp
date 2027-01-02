@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { canSeeSpareJobCardRequests, canSeeSpares } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
-import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobActorLine, spareJobNextLine, spareJobOldPartStatus, spareJobOldPartWaitingLine } from "@/lib/spares-jobs";
+import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobActorLine, spareJobCardPdfFileName, spareJobNextLine, spareJobOldPartStatus, spareJobOldPartWaitingLine, spareJobPdfParts, spareJobPdfTotal } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
 import { jobCardConfirmNames, jobCardPeople, spareJobCardDetail } from "@/server/spares-jobs";
 import { SpareJobFinishForm } from "@/components/spare-job-finish-form";
@@ -28,6 +28,8 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
   const title = SPARE_JOB_STEPS.find((row) => row.step === step)?.title || "Job card";
   const pdf = `/api/spares/jobs/pdf?id=${card.id}`;
   const blank = `/api/spares/jobs/pdf?id=${card.id}&blank=1`;
+  const pdfName = spareJobCardPdfFileName({ plate: card.plate, openedAt: card.openedAt, number: card.number });
+  const pdfParts = spareJobPdfParts(card.lines);
   const back = `/spares/jobs/${card.id}`;
   const paperWaiting = card.signatures.some((sig) => sig.paper && !sig.paperConfirmed);
   const waitingLine = spareJobOldPartWaitingLine(card.lines);
@@ -219,6 +221,36 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
         </section>
       ) : null}
 
+      {card.status !== "CLOSED" && step !== 2 ? (
+        <section className="section">
+          <h2>Parts and old part returned</h2>
+          {pdfParts.billed.map((line) => (
+            <p key={line.id}>{line.name} · {line.code} · {line.qty} · KES {line.unitPriceKes.toLocaleString("en-KE")} · {spareJobOldPartStatus(line)}{line.handedOverAt ? " · Handed over" : " · Approved"}</p>
+          ))}
+          {pdfParts.billed.length ? <p><b>Total KES {spareJobPdfTotal(card.lines).toLocaleString("en-KE")}</b></p> : <p className="muted">No approved parts yet.</p>}
+          {pendingLines.map((line) => (
+            <p key={line.id}>{line.name} · {line.code} · {line.qty} · waiting for approval</p>
+          ))}
+          {pdfParts.rejected.length ? (
+            <>
+              <p className="muted">Rejected requests</p>
+              {pdfParts.rejected.map((line) => (
+                <p key={line.id} className="muted">{line.name} · {line.code} · {line.qty} · rejected</p>
+              ))}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {card.status !== "CLOSED" && step === 2 && pdfParts.rejected.length ? (
+        <section className="section">
+          <p className="muted">Rejected requests</p>
+          {pdfParts.rejected.map((line) => (
+            <p key={line.id} className="muted">{line.name} · {line.code} · {line.qty} · rejected</p>
+          ))}
+        </section>
+      ) : null}
+
       {card.status === "CLOSED" ? (
         <section className="section">
           <p className="flash good">Closed</p>
@@ -226,6 +258,19 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
           {card.approvedByName ? <p>Approved by {card.approvedByName} · {card.approvedAt ? formatNairobiDateTime(card.approvedAt) : ""}</p> : null}
           {card.closedByName ? <p>Closed by {card.closedByName} · {card.closedAt ? formatNairobiDateTime(card.closedAt) : ""}</p> : null}
           {card.sameOpenerCloser ? <p className="flash bad">Same person opened and closed this job card.</p> : null}
+          <h2>Parts and old part returned</h2>
+          {pdfParts.billed.map((line) => (
+            <p key={line.id}>{line.name} · {line.code} · {line.qty} · KES {line.unitPriceKes.toLocaleString("en-KE")} · {spareJobOldPartStatus(line)}{line.handedOverAt ? " · Handed over" : ""}</p>
+          ))}
+          {pdfParts.billed.length ? <p><b>Total KES {spareJobPdfTotal(card.lines).toLocaleString("en-KE")}</b></p> : <p className="muted">No approved parts.</p>}
+          {pdfParts.rejected.length ? (
+            <>
+              <p className="muted">Rejected requests</p>
+              {pdfParts.rejected.map((line) => (
+                <p key={line.id} className="muted">{line.name} · {line.code} · {line.qty} · rejected</p>
+              ))}
+            </>
+          ) : null}
           {card.pendingChange ? <p className="flash bad">Change requested, waiting for Super Admin</p> : (
             <details className="spare-more">
               <summary>Request a change</summary>
@@ -257,7 +302,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
 
       <p className="spare-job-links">
         <SparePrintButton href={blank} />
-        <DocLink href={pdf} name={`${card.number}.pdf`}>Share PDF</DocLink>
+        <DocLink href={pdf} name={pdfName}>Share PDF</DocLink>
         <a href="/spares/jobs/theft">Anti-theft report</a>
       </p>
       {card.status !== "CLOSED" ? (
