@@ -32,6 +32,7 @@ export async function SparesNav({ user, title }: { user: Principal; title: strin
     { href: "/spares/count", label: "Stock count", show: canReceiveSpares(user) },
     { href: "/spares/approvals", label: "Approvals", show: canApproveSpares(user) },
     { href: "/spares/orders", label: "Orders", show: canApproveSpares(user) },
+    { href: "/spares/invoice", label: "Supplier invoice", show: canReceiveSpares(user) || canApproveSpares(user) },
     { href: "/spares/parts/new", label: "Add part", show: canProposeSparePrice(user) },
     { href: "/spares/parts/import", label: "Import parts from Excel", show: canProposeSparePrice(user) },
     { href: "/spares/categories", label: "Categories", show: canApproveSparePrice(user) },
