@@ -494,11 +494,6 @@ export function isEmptyOnlyUser(user: { roleKeys?: string[]; permissions?: Princ
   return !MODULES.some((moduleKey) => moduleKey !== "EMPTY" && permissions[moduleKey]?.view);
 }
 
-/** Fuel, spares, job-card and empty-return only logins do not see the special cargo card. */
-export function hidesSpecialCargoCard(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; jobCardClerk?: boolean; email?: string | null } | null | undefined): boolean {
-  return isFuelOnlyUser(user) || isSparesOnlyUser(user) || isEmptyOnlyUser(user);
-}
-
 /** Spares clerk or manager with no other office module. */
 export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Principal["permissions"]; sparesManager?: boolean; jobCardClerk?: boolean; email?: string | null } | null | undefined): boolean {
   if (!user) return false;
@@ -509,7 +504,7 @@ export function isSparesOnlyUser(user: { roleKeys?: string[]; permissions?: Prin
 }
 
 export function sparesOnlyPathAllowed(path: string): boolean {
-  return path === "/spares" || path.startsWith("/spares/") || path.startsWith("/api/spares") || path === "/inspection" || path.startsWith("/inspection/") || path.startsWith("/api/inspection") || path === "/tyres" || path.startsWith("/tyres/") || path.startsWith("/api/tyres") || path.startsWith("/api/auth/") || path === "/login" || path === "/view" || path.startsWith("/brand/");
+  return path === "/" || path === "/spares" || path.startsWith("/spares/") || path.startsWith("/api/spares") || path === "/inspection" || path.startsWith("/inspection/") || path.startsWith("/api/inspection") || path === "/tyres" || path.startsWith("/tyres/") || path.startsWith("/api/tyres") || path.startsWith("/api/auth/") || path === "/login" || path === "/view" || path.startsWith("/brand/");
 }
 
 /** Admin and Transport office staff can register trucks. Pump Attendants cannot. */
@@ -520,7 +515,7 @@ export function canRegisterFuelTruck(user: Principal | null | undefined): boolea
 }
 
 export function fuelOnlyPathAllowed(path: string): boolean {
-  return path === "/transport/fuel" || path.startsWith("/transport/fuel/") || path === "/api/fuel" || path.startsWith("/api/fuel/") || path.startsWith("/api/auth/") || path === "/login" || path === "/ayg-energy-logo.png";
+  return path === "/" || path === "/transport/fuel" || path.startsWith("/transport/fuel/") || path === "/api/fuel" || path.startsWith("/api/fuel/") || path.startsWith("/api/auth/") || path === "/login" || path === "/ayg-energy-logo.png";
 }
 
 /** Same gate as the Delivery Order page, plus Admin and Super Admin. */
@@ -610,10 +605,16 @@ export function officeLinks(user: Principal): OfficeLink[] {
     ];
   }
   if (isFuelOnlyUser(user)) {
-    return [{ href: "/transport/fuel", label: "FUEL RECORDS", exact: true }];
+    return [
+      { href: "/", label: "Dashboard", exact: true },
+      { href: "/transport/fuel", label: "FUEL RECORDS", exact: true },
+    ];
   }
   if (isSparesOnlyUser(user)) {
-    const links: OfficeLink[] = [{ href: "/spares", label: "AYG AUTO SPARES", exact: true, icon: "/ayg-auto-spares-logo.png" }];
+    const links: OfficeLink[] = [
+      { href: "/", label: "Dashboard", exact: true },
+      { href: "/spares", label: "AYG AUTO SPARES", exact: true, icon: "/ayg-auto-spares-logo.png" },
+    ];
     if (canSeeTruckInspection(user as Principal)) links.push({ href: "/inspection", label: "Inspection", exact: true });
     if (canUseTyresTab(user as Principal)) links.push({ href: "/tyres", label: "Tyres", exact: true });
     return links;

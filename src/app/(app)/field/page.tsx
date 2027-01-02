@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/session";
 import { filesFor } from "@/server/queries";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 
 export default async function FieldPage() {
   const user = (await getCurrentUser())!;
@@ -9,7 +8,6 @@ export default async function FieldPage() {
   const mine = rows.filter((row) => row.full.allocatedToId === user.id || !row.full.allocatedToId);
   return (
     <div className="field-list">
-      <SpecialCargoBanner />
       <div>
         <p className="label">Today on the ground</p>
         <h1>Your files</h1>

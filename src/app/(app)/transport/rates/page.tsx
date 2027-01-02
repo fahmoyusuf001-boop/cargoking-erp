@@ -4,7 +4,6 @@ import { formatNairobiDateTime } from "@/lib/dates";
 import { can, canEditTripRates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listTripRates } from "@/server/transport-store";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { listTransportRateCards } from "@/server/transport-rates";
 import { TRANSPORT_TYPE_LABEL } from "@/lib/transport-rates";
 
@@ -39,7 +38,6 @@ export default async function CurrentRatesPage({ searchParams }: { searchParams:
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head"><div><p className="label">Transport</p><h1>Current Rates</h1><p>The amount payable per trip. A change applies to new trips only. Updates can only choose a Destination City/Town that is already on this list.</p></div></div>
       <TransportTabs active="rates" />
-      <SpecialCargoBanner />
       <RateCardNotes />
       {editor ? (
         <form className="row" action="/api/transport/rates" method="post">

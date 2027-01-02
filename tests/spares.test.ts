@@ -208,7 +208,7 @@ describe("AYG AUTO SPARES rules", () => {
     expect(canRequestSpareDelete(manager)).toBe(true);
     expect(canRequestSpareDelete(admin)).toBe(true);
     expect(isSparesOnlyUser(clerk)).toBe(true);
-    expect(officeLinks(clerk).map((link) => link.label)).toEqual(["AYG AUTO SPARES"]);
+    expect(officeLinks(clerk).map((link) => link.label)).toEqual(["Dashboard", "AYG AUTO SPARES"]);
     expect(hideSpareCost({ code: "FLT-0012", costKes: 850, marginKes: 550 }, false)).toEqual({ code: "FLT-0012" });
   });
 
