@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BlMark } from "@/components/bl-mark";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { ClearDoEntryAlert } from "@/components/clear-do-alert";
 import { ShippingLineEdit } from "@/components/shipping-line-edit";
 import { Tabs } from "@/components/tabs";
@@ -126,7 +125,6 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
       <SearchBanner notice={notice} />
       {entryAlerts > 0 ? <p className="warn">{entryAlerts} file{entryAlerts === 1 ? "" : "s"} entry registered - D.O pending</p> : null}
       <ClearDoEntryAlert show={entryAlerts > 0} />
-      <SpecialCargoBanner />
       <div className="page-head">
         <div>
           <p className="label">Delivery Order</p>

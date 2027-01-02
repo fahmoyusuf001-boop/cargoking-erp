@@ -81,14 +81,19 @@ describe("transport rate card", () => {
 });
 
 describe("special cargo card scope", () => {
-  it("hides the card for fuel, spares, job-card and empty-return only logins", async () => {
-    const { hidesSpecialCargoCard, makePrincipal } = await import("../src/lib/permissions");
-    expect(hidesSpecialCargoCard(makePrincipal(["PUMP_ATTENDANT"]))).toBe(true);
-    expect(hidesSpecialCargoCard(makePrincipal(["SPARES_CLERK"]))).toBe(true);
-    expect(hidesSpecialCargoCard(makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true }))).toBe(true);
-    expect(hidesSpecialCargoCard(makePrincipal(["OTHER"], { sparesManager: true }))).toBe(true);
-    expect(hidesSpecialCargoCard(makePrincipal(["EMPTY"]))).toBe(true);
-    expect(hidesSpecialCargoCard(makePrincipal(["TRANSPORT_CLERK"]))).toBe(false);
-    expect(hidesSpecialCargoCard(makePrincipal(["SUPER_ADMIN"]))).toBe(false);
+  it("shows the card only on the dashboard for every office role", async () => {
+    const { readFileSync, readdirSync } = await import("fs");
+    const { fuelOnlyPathAllowed, officeLinks, makePrincipal, sparesOnlyPathAllowed } = await import("../src/lib/permissions");
+    const pages = readdirSync("src/app", { recursive: true }).filter((name) => String(name).endsWith("page.tsx"));
+    const withBanner = pages.filter((name) => readFileSync(`src/app/${name}`, "utf8").includes("SpecialCargoBanner"));
+    expect(withBanner).toEqual(["(app)/page.tsx"]);
+    expect(readFileSync("src/app/(app)/layout.tsx", "utf8")).not.toContain("SpecialCargoBanner");
+    expect(readFileSync("src/components/special-cargo-banner.tsx", "utf8")).not.toContain("hidesSpecialCargoCard");
+    expect(officeLinks(makePrincipal(["PUMP_ATTENDANT"])).map((link) => link.href)).toContain("/");
+    expect(officeLinks(makePrincipal(["SPARES_CLERK"])).map((link) => link.href)).toContain("/");
+    expect(fuelOnlyPathAllowed("/")).toBe(true);
+    expect(sparesOnlyPathAllowed("/")).toBe(true);
+    expect(fuelOnlyPathAllowed("/transport")).toBe(false);
+    expect(sparesOnlyPathAllowed("/customs")).toBe(false);
   });
 });

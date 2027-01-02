@@ -11,7 +11,6 @@ import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { SearchBanner } from "@/components/search-banner";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { specialCargoLabel } from "@/lib/transport-rates";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
@@ -199,7 +198,6 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   );
   return (
     <UpdatesAccordion>
-      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />
