@@ -12,7 +12,7 @@ export function SpareCostFlags({
   const flags = spareCostFlags({ costKes, sellPriceKes, lastPoCostKes });
   return (
     <div>
-      <p>Buying cost KES {costKes.toLocaleString("en-KE")} · Margin {spareMarginPercent(sellPriceKes, costKes)}%</p>
+      <p>Buying cost KES {costKes.toLocaleString("en-KE")}{sellPriceKes > 0 ? ` · Margin ${spareMarginPercent(sellPriceKes, costKes)}%` : ""}</p>
       {flags.map((flag) => <p key={flag} className="flash bad">{flag}</p>)}
     </div>
   );

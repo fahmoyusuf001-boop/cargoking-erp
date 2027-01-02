@@ -67,7 +67,7 @@ export function SparePartImport() {
       {message ? <p className={message.includes("new part") || message.includes("ready") ? "flash good" : "flash bad"}>{message}</p> : null}
       {rows.length ? (
         <>
-        <div className="spare-desktop-table table-scroll">
+        <div className="spare-desktop-table spare-import-table table-scroll">
           <table>
             <thead>
               <tr>
