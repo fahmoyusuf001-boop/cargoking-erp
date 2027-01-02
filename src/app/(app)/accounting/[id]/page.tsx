@@ -83,6 +83,8 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           })()}
         </section>
       ) : null}
+      {row.draft.transportBlock ? <p className="flash bad">{row.draft.transportBlock}</p> : null}
+      {row.draft.transportLabel ? <p>{row.draft.transportLabel}</p> : null}
       {can(user, "ACCOUNTS", "edit") ? (
         <AccountingForm
           id={row.id}

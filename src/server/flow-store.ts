@@ -7,9 +7,11 @@ import { writeAudit } from "@/lib/audit";
 import { LAST_ADMIN_MESSAGE, OWNER_LOCK_MESSAGE, SUPER_ADMIN_USER_MESSAGE, deactivateRefusal, isAdminRole, isOwnerEmail, isSuperAdmin, ownerMutationRefusal, roleChangeRefusal } from "@/lib/account-guards";
 import { ALL_CLIENTS, normalizeClientKey } from "@/lib/client-access";
 import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
-import { TRANSPORT_PAY, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
+import { TRANSPORT_PAY, can, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
 import { listPendingGateTruckChanges } from "@/server/field-loading";
 import { tripStatementLines } from "@/server/transport-store";
+import { applyQuotedTransport, assertTransportRateAllowed } from "@/server/transport-rates";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import { findUserByEmail } from "@/lib/users";
 import {
   blWithContainers,
@@ -254,7 +256,7 @@ export async function listDelivery(user: Principal, tab: "fresh" | "approval" | 
       openTop: hasOpenTop(bl.containers.map((container) => container.containerType)),
       reefer: bl.containers.some((container) => normalizeContainerKind(container.containerType) === "REEFER"),
       summary: bl.cargoType === "LOOSE" ? "LOOSE CARGO" : `${bl.containers.length} container${bl.containers.length === 1 ? "" : "s"}`,
-      containers: bl.containers.map((container) => ({ size: container.size, number: container.number })),
+      containers: bl.containers.map((container) => ({ size: container.size, number: container.number, specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg, dangerousCargo: bl.dangerousCargo }) })),
       issuedByName: bl.doRecord?.issuedByName || "",
       issuedAt: bl.doRecord?.issuedAt ?? null,
       paidByName: bl.doRecord?.paidByName || "",
@@ -930,7 +932,7 @@ export async function listStatements(user?: Principal) {
     const gateIn = facts.gate || "";
     const monthKey = monthKeyFromDate(gateIn);
     const state = await monthState(monthKey);
-    const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
+    const draft = await applyQuotedTransport(bl.id, draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length));
     if (payment) {
       draft.shippingAmount = num(payment.amount);
       draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
@@ -985,7 +987,7 @@ export async function getStatement(id: string, actor: Principal) {
   if (!bl) return null;
   const settings = await getSettings();
   const payment = doPayment(bl)!;
-  const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
+  const draft = await applyQuotedTransport(bl.id, draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length));
   draft.shippingAmount = num(payment.amount);
   draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
   const monthKey = monthKeyFromDate(containerFacts(bl).gate);
@@ -1065,6 +1067,11 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
     draft.destination = bl.finalDestinationTown;
   } else {
     draft.destination = normalizeTown(listedDestination(draft.destination, towns) || draft.destination);
+  }
+  const quoted = await assertTransportRateAllowed(actor, bl.id, draft.destination, draft.transportPerContainer ?? 0);
+  if (!quoted.blocked && quoted.perContainer != null && draft.transportPerContainer === quoted.perContainer) {
+    draft.transportation = quoted.total;
+    draft.transportLabel = quoted.label;
   }
   const issues = statementIssues(draft, { portCfs: hasCfs });
   if (issues.length) throw new OfficeError(issues[0]);
@@ -1266,6 +1273,12 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
         detail: `${change.currentPlate || "—"} to ${change.requestedPlate}. Requested by ${change.requestedBy.name}. The original truck stays until you approve or reject.`,
         href: "/field-loading?tab=gateout",
       });
+    }
+  }
+  if (can(user, "TRANSPORT", "view") || isAdmin(user) || isSuperAdmin(user)) {
+    const special = await prisma.officeAlert.findMany({ where: { module: "TRANSPORT", kind: "SPECIAL_CARGO", status: "OPEN" }, orderBy: { createdAt: "desc" }, take: 20 });
+    for (const note of special) {
+      items.push({ tone: "amber", title: "Special cargo", detail: note.message, href: note.blId ? `/bls/${note.blId}` : "/transport/alerts" });
     }
   }
   return items;

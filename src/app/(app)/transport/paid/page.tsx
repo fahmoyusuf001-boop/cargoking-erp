@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { TransportTabs } from "@/components/transport-tabs";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { formatDisplayDate, nairobiToday } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { paidTripGroups, paymentModeLabel } from "@/lib/transport";
@@ -79,7 +80,7 @@ export default async function PaidTripsPage({ searchParams }: { searchParams: Pr
                   <tr key={row.id}>
                     <td>{row.date || "—"}</td>
                     <td>{row.truckLabel}</td>
-                    <td><span className="pill ink">{row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</span> {row.container}{row.cargoType !== "LOOSE" && fuelPaid[fuelContainerKey(row.container)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(row.container)])}</span> : null}</td>
+                    <td><span className="pill ink">{row.cargoType === "LOOSE" ? "Loose Cargo" : "Containerized"}</span> {row.container}<SpecialCargoTag label={row.specialTag} />{row.rateNote ? <small style={{ display: "block" }}>{row.rateNote}</small> : null}{row.cargoType !== "LOOSE" && fuelPaid[fuelContainerKey(row.container)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(row.container)])}</span> : null}</td>
                     <td>{row.cargoType === "LOOSE" ? "N/A (Loose Cargo)" : row.emptyReturn}</td>
                     <td>{row.blNumber}{row.cargoType === "LOOSE" && row.loadNote ? ` · ${row.loadNote}` : ""}{row.containerBadge ? ` ${row.containerBadge}` : ""}</td>
                     <td>{row.client}</td>

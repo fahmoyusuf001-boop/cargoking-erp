@@ -11,6 +11,7 @@ import { SESSION_EXPIRED_PATH, readSession } from "@/lib/session";
 import { countPendingFieldLoading, countPendingGateTruckChanges } from "@/server/field-loading";
 import { countPendingTripTruckChanges } from "@/server/trip-truck-change";
 import { countPendingTripDeletes } from "@/server/trip-delete";
+import { countPendingTransportRateOverrides } from "@/server/transport-rates";
 import { countPendingChargeCorrections } from "@/server/charge-correction";
 import { countPendingDeleteRequests, countUnseenDoEntryAlerts } from "@/server/flow-store";
 import { countPendingAccounts, countPendingClientRequests } from "@/lib/users";
@@ -32,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (isClientUser(user) && path && !path.startsWith("/client")) redirect("/client");
   if (isFuelOnlyUser(user) && path && !fuelOnlyPathAllowed(path)) redirect("/transport/fuel");
   if (isSparesOnlyUser(user) && path && !sparesOnlyPathAllowed(path)) redirect("/spares");
-  const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections, truckChanges, tripTruckChanges, tripDeletes] = await Promise.all([
+  const [pendingAccounts, pendingClients, deleteRequests, doAlerts, fieldWaiting, corrections, truckChanges, tripTruckChanges, tripDeletes, underRates] = await Promise.all([
     isAdmin(user) ? countPendingAccounts() : Promise.resolve(0),
     isAdmin(user) ? countPendingClientRequests() : Promise.resolve(0),
     isSuperAdmin(user) ? countPendingDeleteRequests() : Promise.resolve(0),
@@ -42,9 +43,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     canDecideGateTruckChange(user) ? countPendingGateTruckChanges() : Promise.resolve(0),
     isAdmin(user) ? countPendingTripTruckChanges() : Promise.resolve(0),
     isAdmin(user) ? countPendingTripDeletes() : Promise.resolve(0),
+    isAdmin(user) ? countPendingTransportRateOverrides() : Promise.resolve(0),
   ]);
   const links = officeLinks(user).map((link) => {
-    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts + tripTruckChanges + tripDeletes };
+    if (link.href === "/admin/approvals") return { ...link, count: pendingAccounts + tripTruckChanges + tripDeletes + underRates };
     if (link.href === "/admin/client-portal") return { ...link, count: pendingClients };
     if (link.href === "/accounting") return { ...link, count: corrections };
     if (link.href === "/admin/deleted") return { ...link, count: deleteRequests };

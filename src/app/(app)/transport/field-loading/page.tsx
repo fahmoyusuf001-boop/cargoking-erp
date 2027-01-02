@@ -4,6 +4,8 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { TransportTabs } from "@/components/transport-tabs";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { canRecordTransportFieldCheck, canSeeTransportFieldCheck, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -38,6 +40,7 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
   };
   return (
     <>
+      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">
@@ -93,7 +96,7 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
                 <td>{line.blNumber}</td>
                 <td>{line.client}</td>
                 <td>{line.consignee}</td>
-                <td>{line.container}</td>
+                <td>{line.container}<SpecialCargoTag label={line.specialTag} /></td>
                 <td>{formatDisplayDate(line.loadedOn)}</td>
                 <td>{line.loadedByName}</td>
                 <td><TruckRecord plate={line.plate === "—" ? "" : line.plate} ownerName={line.ownerName} source={line.source} truckId={line.truckId} />{line.warning ? <div><span className="pill amber">Mismatch</span></div> : null}</td>

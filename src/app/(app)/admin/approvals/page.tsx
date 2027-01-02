@@ -13,6 +13,7 @@ import { listPendingTripDeletes } from "@/server/trip-delete";
 import { listPendingSpareDeletes } from "@/server/spares-delete";
 import { listPendingSpareJobChanges } from "@/server/spares-jobs";
 import { listPendingInspectionChanges } from "@/server/truck-inspection";
+import { listPendingTransportRateOverrides } from "@/server/transport-rates";
 import { formatNairobiDateTime } from "@/lib/dates";
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -26,6 +27,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const spareDeletes = await listPendingSpareDeletes();
   const jobChanges = await listPendingSpareJobChanges(user);
   const inspectionChanges = await listPendingInspectionChanges(user);
+  const underRates = await listPendingTransportRateOverrides();
   const roleChoices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "JOB_CARD_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   const requested = (value: string) => value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
   return (
@@ -40,6 +42,31 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           <p>{superAdmin ? "Self-registered accounts stay inactive until you approve them. They cannot sign in before that." : "You can see who is waiting. Only a Super Admin can approve or reject an account."}</p>
         </div>
       </div>
+      <section className="section">
+        <h2>Transport rates below the rate card</h2>
+        <p className="muted">A statement rate below the rate card for that container type and destination waits here. Approving lets Accounts save that lower rate.</p>
+        {underRates.map((row) => (
+          <article key={row.id} className="field-card" style={{ marginBottom: 12 }}>
+            <p><b>{row.bl.blNumber}</b> · {row.destination}</p>
+            <p>Entered KSH {Number(row.enteredRate).toLocaleString("en-KE")} · rate card KSH {Number(row.cardRate).toLocaleString("en-KE")}</p>
+            <div className="row">
+              <form action="/api/admin/transport-rates" method="post">
+                <input type="hidden" name="action" value="decide" />
+                <input type="hidden" name="id" value={row.id} />
+                <input type="hidden" name="decision" value="APPROVE" />
+                <button className="btn" type="submit">Approve</button>
+              </form>
+              <form action="/api/admin/transport-rates" method="post">
+                <input type="hidden" name="action" value="decide" />
+                <input type="hidden" name="id" value={row.id} />
+                <input type="hidden" name="decision" value="REJECT" />
+                <button className="btn secondary" type="submit">Reject</button>
+              </form>
+            </div>
+          </article>
+        ))}
+        {underRates.length === 0 ? <p className="muted">No under-rate transport requests are waiting.</p> : null}
+      </section>
       <section className="section">
         <h2>Truck change requests</h2>
         <p className="muted">Transport staff can ask to move an unpaid trip onto another truck. Approving applies the change. Paid trips stay blocked.</p>

@@ -2,6 +2,7 @@
 
 import { Fragment, memo, useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContainerSummaryText } from "@/components/container-summary";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { SelectedPdfActions } from "@/components/selected-pdf-actions";
 import { TruckPick } from "@/components/truck-pick";
 import {
@@ -26,6 +27,7 @@ export type PlanRow = {
   containers: string[];
   containerLabels: string[];
   containerReservations?: Record<string, string>;
+  specialTags?: Record<string, string>;
   containerBadge: string;
   doDate: string | null;
   daysWaiting: number | null;
@@ -142,6 +144,7 @@ const PendingPlanRow = memo(function PendingPlanRow({
               />
             ) : null}
             <ContainerSummaryText text={row.containerLabels[index] || number} />
+            <SpecialCargoTag label={row.specialTags?.[number]} />
             {row.containerReservations?.[number] ? <span className="pill amber">Reserved · {row.containerReservations[number]}</span> : null}
           </label>
         )) : (

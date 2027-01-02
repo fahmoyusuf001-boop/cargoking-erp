@@ -5,6 +5,8 @@ type TripRow = {
   id: string;
   date: string | null;
   container: string;
+  specialTag?: string | null;
+  rateNote?: string | null;
   cargoType: string;
   blNumber: string;
   containerBadge?: string;
@@ -48,6 +50,8 @@ export function payableTripRows(
     id: row.id,
     date: row.date || "—",
     container: row.container,
+    specialTag: row.specialTag,
+    rateNote: row.rateNote,
     cargoType: row.cargoType,
     fuelBadge: extras.fuelBadge(row.container, row.cargoType),
     pumpFuelBlock: extras.pumpBlock(row),

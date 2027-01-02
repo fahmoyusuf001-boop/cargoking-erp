@@ -13,7 +13,7 @@ export type IssuedDoView = {
   consignee: string;
   destination: string;
   station?: string;
-  containers: { size: string; number: string }[];
+  containers: { size: string; number: string; specialTag?: string | null }[];
   shippingLine: string;
   gateIn: string | null;
   discharge: string | null;
@@ -57,7 +57,7 @@ function when(at: Date | string | null | undefined, who?: string): string {
 
 export function IssuedDoRecord({ record, mark }: { record: IssuedDoView; mark?: DoScore | null }) {
   const containers = record.containers.length
-    ? record.containers.map((container) => `${container.size} ${container.number}`).join(", ")
+    ? record.containers.map((container) => `${container.size} ${container.number}${container.specialTag ? ` ${container.specialTag}` : ""}`).join(", ")
     : "—";
   return (
     <article className="section" id={`do-card-${record.blNumber}`}>

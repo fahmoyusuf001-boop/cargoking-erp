@@ -15,6 +15,8 @@ import { getCurrentUser } from "@/lib/session";
 import { auditTrail, blDeleteRequested } from "@/server/flow-store";
 import { getUpdate, listActiveDestinationCities } from "@/server/office-store";
 import { UploadSlot } from "@/components/upload-slot";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import { GUARANTEE_SLOT } from "@/lib/office";
 import { prisma } from "@/lib/prisma";
 
@@ -39,6 +41,7 @@ export default async function EditUpdatePage({ params, searchParams }: { params:
           <p className="label">{row.discharged ? "Discharged" : row.priority ? "Priority — awaiting discharge" : "Awaiting discharge"}</p>
           <h1>{row.blNumber}{row.containers?.length ? ` ${containerSummary(row.containers)}` : ""} {deleteRequested ? <span className="pill amber">Delete requested</span> : null} {editable ? null : <span className="pill ink">Read only</span>} {(() => { const flag = blNumberFlag(row.blNumber, row.consigneeName, row.clientKey, row.clientOther); return flag ? <span className={flag.tone === "red" ? "pill red" : "pill amber"} title={flag.text}>{flag.text}</span> : null; })()}</h1>
           <p>{row.consigneeName} · {row.summary}</p>
+          <p>{row.containers.map((container) => <span key={container.id}>{container.number} <SpecialCargoTag label={specialCargoLabel({ transportType: container.transportType, containerType: container.kind, dg: container.dg, dangerousCargo: row.dangerousCargo })} /> </span>)}</p>
           <p>Final Destination Town: {row.finalDestinationTown || "—"}</p>
           <p>{row.vessel || "Vessel not set"}{row.voyage ? ` / ${row.voyage}` : ""}{row.shippingLine ? ` · ${row.shippingLine}` : ""}{row.vesselCheck ? ` · ${row.vesselCheck}` : ""}</p>
           {row.vesselArrival ? <p>{row.vesselArrival}</p> : <p className="muted">Vessel not confirmed arrived at Mombasa. Discharge and gate-in stay blank until it is.</p>}

@@ -1,4 +1,14 @@
 import { Prisma } from "@prisma/client";
+import { rateCardAmount, specialCargoLabel, transportTypeFromStored } from "@/lib/transport-rates";
+import { listTransportRateCards } from "@/server/transport-rates";
+
+function rateNoteFor(container: { transportType?: string | null; containerType?: string | null; dg?: boolean | null }, destination: string, rates: Awaited<ReturnType<typeof listTransportRateCards>>) {
+  const type = transportTypeFromStored(container);
+  const amount = rateCardAmount(rates, type, destination);
+  const permit = rates.find((row) => row.containerType === type && row.destinationKey === destination.trim().toLowerCase())?.permitKes || 0;
+  if (amount == null) return type === "NORMAL" ? null : `No rate card for ${type} to ${destination}`;
+  return `Rate card KSH ${amount.toLocaleString("en-KE")}${permit ? ` including permit KSH ${permit.toLocaleString("en-KE")}` : ""}`;
+}
 import { writeAudit } from "@/lib/audit";
 import { isoDate, nairobiToday } from "@/lib/dates";
 import { guaranteeShareFileName } from "@/lib/guarantee-share";
@@ -296,6 +306,8 @@ async function containerCatalog() {
       total: container.bl.containers.length,
       loaded: container.bl.containers.filter((item) => loaded.has(item.id)).length,
       reservedByName: container.ownFleetReservation?.reservedBy.name || "",
+      specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg }),
+      destination: container.bl.finalDestinationTown || "",
     };
   });
 }
@@ -332,7 +344,7 @@ export async function listUnrecordedTrips() {
       consignee: bl.consignee.name,
       dischargeDate,
       expectedCount: bl.accounting?.containerCount ?? null,
-      containers: bl.containers.map((container) => ({ id: container.id, number: container.number, size: container.size })),
+      containers: bl.containers.map((container) => ({ id: container.id, number: container.number, size: container.size, specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg }) })),
       trips: bl.trips.map((trip) => ({
         containerId: trip.containerId,
         containerNumber: trip.container?.number || "",
@@ -639,6 +651,7 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
   const { driverMileageLockKeys } = await import("@/server/driver-mileage-store");
   const { truckMileageLocked } = await import("@/lib/driver-mileage");
   const mileageLocks = await driverMileageLockKeys();
+  const rateCards = await listTransportRateCards();
   const rows = trips.map((trip) => {
     const base = num(trip.baseRate);
     const extra = num(trip.extraTransport);
@@ -658,6 +671,8 @@ export async function monthlyTrips(month: string, filters: { client?: string; tr
       date: isoDate(trip.loadingDate),
       due: isoDate(trip.paymentDue),
       container: trip.cargoType === "LOOSE" ? `Loose Cargo${trip.loadNote ? ` · ${trip.loadNote}` : ""}` : (trip.container?.number || "—"),
+      specialTag: trip.container ? specialCargoLabel({ transportType: trip.container.transportType, containerType: trip.container.containerType, dg: trip.container.dg }) : null,
+      rateNote: trip.container ? rateNoteFor(trip.container, trip.destinationName, rateCards) : null,
       cargoType: trip.cargoType === "LOOSE" ? "LOOSE" : "CONTAINERIZED",
       loadNote: trip.loadNote || "",
       blNumber: trip.bl.blNumber,
@@ -1044,6 +1059,7 @@ type EmptyContainer = {
   id: string;
   number: string;
   size: string;
+  specialTag?: string | null;
   returned: boolean;
   offloaded: string | null;
   dropped: string | null;
@@ -1207,6 +1223,7 @@ async function loadEmptyRows() {
         id: container.id,
         number: container.number,
         size: container.size,
+        specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg }),
         returned,
         offloaded: isoDate(container.emptyReturn?.offloadedDate),
         dropped: isoDate(container.emptyReturn?.dateReturned),
@@ -1427,6 +1444,7 @@ export async function globalFind(query: string) {
       id: container.id,
       number: container.number,
       size: container.size,
+      specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg }),
       eir: bl.attachments.find((file) => file.slotKey === eirSlot(container.id) && !file.superseded && !file.missingNote)?.id || "",
       truck: container.trips[0]?.truck?.registration || "",
       loading: isoDate(container.trips[0]?.loadingDate),

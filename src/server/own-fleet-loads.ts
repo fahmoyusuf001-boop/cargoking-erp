@@ -12,6 +12,7 @@ import {
 } from "@/lib/field-loading";
 import { lookupGatePassWeightKg } from "@/lib/gate-pass-weight";
 import { destinationLabel } from "@/lib/office";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import { canReleaseOwnFleetReservation, canSeeOwnFleetLoads, isAdmin, type Principal } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { appUrl, sendMail } from "@/lib/mail";
@@ -208,6 +209,9 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
           id: true,
           number: true,
           weightKg: true,
+          transportType: true,
+          containerType: true,
+          dg: true,
           gatedInDate: true,
           dischargeDate: true,
           ownFleetReservation: { include: { reservedBy: { select: { id: true, name: true } } } },
@@ -262,6 +266,7 @@ export async function listOwnFleetLoads(now = new Date()): Promise<OwnFleetBoard
       matches.push({
         containerId: container.id,
         containerNumber: container.number,
+        specialTag: specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg }),
         blId: bl.id,
         blNumber: displayBlNumber(bl.blNumber),
         client,

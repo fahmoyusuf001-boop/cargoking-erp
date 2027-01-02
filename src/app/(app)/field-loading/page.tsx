@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ContainerSummaryText } from "@/components/container-summary";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
 import { FieldLoadingEdit } from "@/components/field-loading-edit";
@@ -96,6 +98,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const printHref = `/api/field-loading/pdf?${printParams.toString()}`;
   return (
     <>
+      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">
@@ -151,6 +154,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
             containers: row.containers,
             containerLabels: row.containerLabels,
             containerReservations: row.containerReservations,
+            specialTags: row.specialTags,
             containerBadge: row.containerBadge,
             doDate: row.doDate ? formatDisplayDate(row.doDate) : null,
             daysWaiting: row.daysWaiting,
@@ -203,6 +207,7 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
                       <td className="destination-cell">{row.destination}</td>
                       <td>
                         <ContainerSummaryText text={row.containerText} />
+                        {Object.entries(row.specialTags || {}).map(([number, label]) => <div key={number}>{number} <SpecialCargoTag label={label} /></div>)}
                         {Object.entries(row.containerReservations).map(([number, name]) => <div key={number}><span className="pill amber">Reserved · {number} · {name}</span></div>)}
                       </td>
                       <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>
@@ -320,6 +325,7 @@ function DeliveredTable({ rows, canUndo, canEdit, staff, trucks, back, done }: {
               <td className="destination-cell">{row.destination}</td>
               <td>
                 <ContainerSummaryText text={row.containerText} />
+                {Object.entries(row.specialTags || {}).map(([number, label]) => <div key={number}>{number} <SpecialCargoTag label={label} /></div>)}
                 {Object.entries(row.containerReservations).map(([number, name]) => <div key={number}><span className="pill amber">Reserved · {number} · {name}</span></div>)}
               </td>
               <td><EstDate value={row.portDate} estimated={row.portEstimated} /></td>

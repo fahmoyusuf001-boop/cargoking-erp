@@ -260,6 +260,11 @@ th.pick, td.pick { width: 44px; padding: 0; text-align: center; }
   .admin-users-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .admin-users-table .btn.tiny { white-space: normal; min-width: 9.5rem; min-height: 44px; }
 }
+.special-cargo-banner { margin: 0 0 12px; padding: 10px 12px; border: 1.5px solid #d0891f; border-radius: 10px; background: #fff7ea; }
+.special-cargo-banner summary { cursor: pointer; font-weight: 700; color: #8a4b08; }
+.special-cargo-banner ul { margin: 8px 0 0; padding-left: 18px; }
+.special-cargo-banner li { margin: 4px 0; }
+.special-cargo-tag { margin-left: 6px; }
 .spares-brand { display: flex; gap: 12px; align-items: center; }
 .spares-logo { width: 52px; height: 52px; object-fit: contain; }
 .spares-nav { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 8px; }

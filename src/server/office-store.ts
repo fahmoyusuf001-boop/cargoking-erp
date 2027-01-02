@@ -135,7 +135,7 @@ type BlWithBits = {
   clearanceStationOther?: string | null;
   finalDestinationTown?: string | null;
   consignee: { name: string };
-  containers: { id: string; number: string; size: string; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
+  containers: { id: string; number: string; size: string; containerType?: string | null; transportType?: string | null; dg?: boolean | null; weightKg?: { toString(): string } | number | null; gatedInDate?: Date | null; gateEstimated?: boolean; dischargeDate?: Date | null; dischargeEstimated?: boolean }[];
   accounting: null | {
     portCfs: { toString(): string } | number;
     shippingAmount: { toString(): string } | number;
@@ -204,7 +204,7 @@ export type UpdateRow = {
   entryRegistered: boolean;
   weightKg: number | null;
   cbm: number | null;
-  containers: { id: string; size: string; number: string; kind: string; warning: string | null; gatedInDate: string | null; gateEstimated: boolean; dischargeDate: string | null; dischargeEstimated: boolean; weightKg: number | null }[];
+  containers: { id: string; size: string; number: string; kind: string; transportType?: string | null; dg?: boolean | null; warning: string | null; gatedInDate: string | null; gateEstimated: boolean; dischargeDate: string | null; dischargeEstimated: boolean; weightKg: number | null }[];
   reefer: boolean;
   plugDays: number | null;
   plugSince: string | null;
@@ -248,6 +248,8 @@ function toUpdate(bl: BlWithBits, today: string): UpdateRow {
     size: container.size,
     number: container.number,
     kind: parseContainerKind(container.containerType) || "",
+    transportType: container.transportType,
+    dg: container.dg,
     warning: isoContainerWarning(container.number),
     gatedInDate: isoDate(container.gatedInDate),
     gateEstimated: Boolean(container.gateEstimated && container.gatedInDate),
@@ -752,6 +754,7 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       number: line.number,
       size: line.size,
       containerType: line.kind,
+      transportType: line.kind === "OPEN_TOP" || line.kind === "FLAT_RACK" || line.kind === "REEFER" ? line.kind : "NORMAL",
       weightKg: text ? Number(text) : null,
     };
   };
@@ -781,6 +784,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
       if (existing) await prisma.container.update({ where: { id: existing.id }, data: containerData(line) });
       else await prisma.container.create({ data: { blId: existingId, ...containerData(line) } });
     }
+    const { raiseSpecialCargoAlertsForBl } = await import("@/server/special-cargo");
+    await raiseSpecialCargoAlertsForBl(existingId);
     const vesselChanged = vesselKey(previous.vessel, previous.voyage) !== vesselKey(data.vessel, data.voyage);
     await prisma.billOfLading.update({
       where: { id: existingId },
@@ -877,6 +882,8 @@ export async function saveUpdateFile(input: FileInput & { demo?: boolean }, exis
     module: "CLEARING",
     summary: `Created ${blNumber}. Dangerous cargo confirmed by ${created.dangerousConfirmedBy || "Updates"}, ${nairobiToday(created.dangerousConfirmedAt ?? new Date())}: ${dangerous ? `Yes, Class ${data.imdgClass}` : "No"}. Discharge status ${dischargeStatus === "DISCHARGED" ? `DISCHARGED, ${dischargedCount} of ${containers.length}` : "NONE DISCHARGED"}.`,
   });
+  const { raiseSpecialCargoAlertsForBl } = await import("@/server/special-cargo");
+  await raiseSpecialCargoAlertsForBl(created.id);
   const { applyEstimatedPortDates } = await import("@/server/vessel-arrival");
   await applyEstimatedPortDates(created.id, staffDates);
   return { id: created.id, warnings, tab: updatesStage({ eta: input.eta, dischargeDate: earliestDischarge, today: nairobiToday() }) };

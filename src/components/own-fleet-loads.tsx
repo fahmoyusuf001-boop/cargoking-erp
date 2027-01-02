@@ -7,6 +7,7 @@ import { ownFleetStationChips, type OwnFleetMatchRow, type OwnFleetSettings } fr
 import { canReleaseOwnFleetReservation, type Principal } from "@/lib/permissions";
 import { OwnFleetPrintActions } from "@/components/own-fleet-print";
 import { Tabs } from "@/components/tabs";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 
 function kgText(weightKg: number | null): string {
   if (weightKg == null) return "—";
@@ -83,6 +84,7 @@ export function OwnFleetLoadsPanel({
               <label className="own-fleet-check">
                 <input type="checkbox" checked={selectedVisible.includes(row.containerId)} onChange={() => toggle(row.containerId)} />
                 <b>{row.containerNumber}</b>
+                <SpecialCargoTag label={row.specialTag} />
               </label>
               <div className="own-fleet-card-badges">
                 <span className="pill ink own-fleet-station">{row.stationBadge}</span>
@@ -150,7 +152,7 @@ export function OwnFleetLoadsPanel({
                     <input type="checkbox" checked={selectedVisible.includes(row.containerId)} onChange={() => toggle(row.containerId)} aria-label={`Select ${row.containerNumber}`} />
                   </label>
                 </td>
-                <td>{row.containerNumber}</td>
+                <td>{row.containerNumber} <SpecialCargoTag label={row.specialTag} /></td>
                 <td>{row.blNumber}</td>
                 <td>{row.partyLabel}</td>
                 <td>{row.entryLabel}</td>

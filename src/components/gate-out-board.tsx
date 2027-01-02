@@ -6,6 +6,7 @@ import { FieldLoadingEdit } from "@/components/field-loading-edit";
 import { GateOutChoice, TruckChangeDecision } from "@/components/gate-out-choice";
 import { GatePassActions } from "@/components/gate-pass-actions";
 import { SelectedPdfActions } from "@/components/selected-pdf-actions";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { formatNairobiDateTime } from "@/lib/dates";
 import type { FieldGatePassView } from "@/server/field-loading";
 
@@ -90,6 +91,7 @@ export function GateOutBoard({
                     <td>{line.entryNumber || "—"}</td>
                     <td>
                       {line.container || "Loose cargo"}
+                      <SpecialCargoTag label={line.specialTag} />
                       {line.reservedByName ? <div><span className="pill amber">Reserved · {line.reservedByName}</span></div> : null}
                     </td>
                     <td className="consignee-cell">{line.consignee}</td>
