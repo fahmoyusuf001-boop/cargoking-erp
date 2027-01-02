@@ -45,7 +45,7 @@ async function guardedPost(req: Request) {
     const preview = await previewSparePartImport(user, buffer, amountMode);
     return NextResponse.json(preview);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not read that Excel file";
+    const message = error instanceof OfficeError ? error.message : "Could not read that Excel file. Save it as .xlsx and try again.";
     const status = error instanceof OfficeError ? error.status : 400;
     return NextResponse.json({ error: message }, { status });
   }

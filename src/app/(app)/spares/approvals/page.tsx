@@ -40,6 +40,8 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
               sellPriceKes: part.sellPriceKes,
               pendingSellPriceKes: part.pendingSellPriceKes || 0,
               floorCostKes: part.floorCostKes,
+              costKes: "costKes" in part ? part.costKes : part.floorCostKes,
+              latestReceiptCostKes: part.latestReceiptCostKes,
               pendingMarginPercent: "pendingMarginPercent" in part ? part.pendingMarginPercent : undefined,
             }))}
           />

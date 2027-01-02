@@ -35,7 +35,7 @@ export function SparePartImport() {
     body.set("amountMode", amountMode);
     body.set("mode", mode);
     const response = await fetch("/api/spares/parts-import", { method: "POST", body });
-    const data = await response.json() as { error?: string; rows?: PreviewRow[]; imported?: number; skipped?: number };
+    const data = await response.json() as { error?: string; rows?: PreviewRow[]; imported?: number; skipped?: number; summary?: string; alreadyExists?: number };
     setBusy(false);
     if (!response.ok) {
       setMessage(data.error || "Could not read that Excel file");
@@ -46,7 +46,7 @@ export function SparePartImport() {
       setMessage(`${(data.rows || []).filter((row) => !row.skip).length} rows ready to import`);
       return;
     }
-    setMessage(`Imported ${data.imported || 0} parts. Skipped ${data.skipped || 0}. Stock stays at 0 until Receive.`);
+    setMessage(`${data.summary || `Imported ${data.imported || 0} parts`}. Stock stays at 0 until Receive.`);
     setRows([]);
   }
 
@@ -62,9 +62,9 @@ export function SparePartImport() {
           <option value="SELL">Selling price</option>
         </select>
       </label>
-      <p className="muted">Imported parts start at 0 stock. Stock only comes in through Receive. A selling price still waits for admin approval.</p>
+      <p className="muted">Imported parts start at 0 stock. Stock only comes in through Receive. Amount (KES) is optional. A blank amount creates the part with cost 0 and no selling price. Existing parts are skipped as already exists. Selling prices stay on Prices and Approvals.</p>
       <button className="btn" type="button" disabled={busy} onClick={() => send("preview")}>Preview</button>
-      {message ? <p className={message.startsWith("Imported") || message.includes("ready") ? "flash good" : "flash bad"}>{message}</p> : null}
+      {message ? <p className={message.includes("new part") || message.includes("ready") ? "flash good" : "flash bad"}>{message}</p> : null}
       {rows.length ? (
         <>
         <div className="spare-desktop-table table-scroll">

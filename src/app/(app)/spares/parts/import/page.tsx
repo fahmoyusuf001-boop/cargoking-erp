@@ -13,7 +13,7 @@ export default async function SparePartImportPage({ searchParams }: { searchPara
     <>
       <SparesNav user={user} title="Import parts from Excel" />
       <SparesFlash ok={query.ok} error={query.error} />
-      <p>Columns: Code (optional), Category prefix or name, Fits (P/T/B, default B), Part type, Position, Make/model, Spec, Unit, Amount (KES), As written on list (optional alias).</p>
+      <p>Columns: Code (optional), Category prefix or name, Fits (P/T/B, default B), Part type, Position, Make/model, Spec, Unit, Amount (KES, optional), As written on list (optional alias). A blank amount creates the part with cost 0.</p>
       <SparePartImport />
     </>
   );

@@ -324,6 +324,17 @@ export function spareFloorCostKes(input: {
   return found ? highest : fallback;
 }
 
+export function spareCostFlags(input: { costKes: number; sellPriceKes: number; lastPoCostKes?: number | null }): string[] {
+  const flags: string[] = [];
+  if (input.costKes <= 0) flags.push("Cost is 0");
+  if (input.sellPriceKes > 0 && input.costKes > 0 && spareMarginPercent(input.sellPriceKes, input.costKes) > 300) flags.push("Margin above 300%");
+  if (input.lastPoCostKes && input.lastPoCostKes > 0 && input.costKes > 0) {
+    const gap = Math.abs(input.costKes - input.lastPoCostKes) / input.lastPoCostKes;
+    if (gap > 0.5) flags.push(`Cost is far from last PO unit cost KES ${Math.round(input.lastPoCostKes).toLocaleString("en-KE")}`);
+  }
+  return flags;
+}
+
 export function sparePriceBelowCost(priceKes: number, costKes: number): boolean {
   return costKes > 0 && Math.round(priceKes) <= Math.round(costKes);
 }

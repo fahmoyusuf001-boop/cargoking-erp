@@ -1469,6 +1469,7 @@ export async function listSparePrices(user: Principal) {
         pendingSellPriceKes: part.pendingSellPriceKes,
       }),
       floorCostKes,
+      latestReceiptCostKes: seeCost ? latestReceiptCostKes : undefined,
       ...(seeCost ? { costKes: part.costKes, latestReceiptCostKes } : {}),
       ...((seeProfit || canApproveSparePrice(user)) ? {
         marginKes: spareMarginKes(part.sellPriceKes, part.costKes),
