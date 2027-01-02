@@ -17,6 +17,13 @@ async function guardedPost(req: Request) {
   try {
     const saved = await saveCustomsJob(user, { id: body.id, kind: body.kind || "DUTY", clientKey: body.clientKey || "", consignee: body.consignee || "", blNumber: body.blNumber || "", payload: body.payload });
     try {
+      const payload = body.payload && typeof body.payload === "object" ? body.payload as { lines?: Array<{ desc?: string; hs?: string; duty?: number }>; header?: { bl?: string } } : {};
+      const { notifyDutyWarnings } = await import("@/server/duty-warnings");
+      await notifyDutyWarnings(user, { id: saved.id, header: { bl: body.blNumber || payload.header?.bl }, lines: payload.lines || [] }, "save");
+    } catch (error) {
+      console.warn("Duty warning alert failed.", error instanceof Error ? error.message : error);
+    }
+    try {
       const payload = body.payload && typeof body.payload === "object" ? body.payload as { lines?: unknown[]; params?: Record<string, number> } : {};
       const { rowsFromDutyJob } = await import("@/lib/previous-capture");
       const { rememberPreviousRows } = await import("@/server/previous-values");

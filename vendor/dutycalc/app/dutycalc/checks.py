@@ -174,6 +174,10 @@ def line_checks(i, l, store, online=False, cache_path=None, rl=None, fx=None, gl
     ce = cet_line(hs) if len(hs) == 8 and hs.isdigit() else None
     if len(hs) == 8 and hs.isdigit() and not ce:
         add("warn", "hs_not_in_cet", f"HS {hs} is not a tariff line in the EAC CET 2022. Check the last digits.")
+    from .hswarn import named_warning
+    named = named_warning(desc, hs, duty)
+    if named:
+        add("warn", "hs_named", named)
     d = hscheck.check_description(desc, hs)
     if d:
         lvl, msg, sugg = d

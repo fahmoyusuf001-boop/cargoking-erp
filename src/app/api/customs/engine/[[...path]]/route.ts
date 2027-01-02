@@ -10,6 +10,8 @@ import { dutyFetch } from "@/server/duty-host";
 import { rememberPreviousRows } from "@/server/previous-values";
 import { crossCheckOriginalsError } from "@/lib/crosscheck-originals";
 
+type DutyComment = { line?: number; level?: string; code?: string; raw?: string; msg?: string; confirmed?: unknown };
+
 export const dynamic = "force-dynamic";
 
 async function proxy(req: Request, path: string[]) {
@@ -130,6 +132,27 @@ async function proxy(req: Request, path: string[]) {
       }
     } catch (error) {
       console.warn("Previous values auto-save failed.", error instanceof Error ? error.message : error);
+    }
+    if (joined === "jobs" || joined === "export" || joined === "estimate") {
+      try {
+        const { dutyJobFromRequest, notifyDutyWarnings } = await import("@/server/duty-warnings");
+        const job = dutyJobFromRequest(raw, joined);
+        if (job) {
+          const saved = joined === "jobs" ? JSON.parse(new TextDecoder().decode(body)) as { id?: string } : {};
+          let comments = job.comments;
+          try {
+            const calcBody = Buffer.from(JSON.stringify({ job, online: false }));
+            const calcReq = new Request(req.url, { method: "POST", headers: { "content-type": "application/json" }, body: calcBody });
+            const calcRes = await dutyFetch("/api/calc", calcReq, user.name, admin, calcBody);
+            if (calcRes.ok) comments = ((await calcRes.json()) as { comments?: DutyComment[] }).comments || comments;
+          } catch (error) {
+            console.warn("Duty warning calc failed.", error instanceof Error ? error.message : error);
+          }
+          await notifyDutyWarnings(user, { ...job, id: saved.id || job.id, comments }, joined === "jobs" ? "save" : joined === "export" ? "export" : "estimate");
+        }
+      } catch (error) {
+        console.warn("Duty warning alert failed.", error instanceof Error ? error.message : error);
+      }
     }
   }
   const headers = new Headers();

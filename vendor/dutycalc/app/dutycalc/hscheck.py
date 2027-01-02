@@ -125,19 +125,19 @@ def check_hs_format(hs):
     if not hs:
         return ("warn", "No HS code entered.")
     if not re.fullmatch(r"\d+", hs):
-        return ("error", f"HS code '{hs}' must be digits only (no dots or spaces).")
+        return ("warn", f"HS code '{hs}' must be digits only (no dots or spaces).")
     bare = hs
     if bare in INVALID_HS:
-        return ("error", INVALID_HS[bare]["message"])
+        return ("warn", INVALID_HS[bare]["message"])
     if len(hs) < 8:
-        return ("error", f"HS code {hs} is too short: KRA entries use 8 digits (EAC CET).")
+        return ("warn", f"HS code {hs} is too short: KRA entries use 8 digits (EAC CET).")
     if len(hs) > 8:
         return ("warn", f"HS code {hs} has {len(hs)} digits (looks like a Chinese export code). The template uses 8 digits: check the EAC CET code, e.g. {hs[:8]}.")
     _load()
     if hs[:2] not in NOMEN or hs[:2] in ("77",):
-        return ("error", f"HS code {hs}: chapter {hs[:2]} does not exist.")
+        return ("warn", f"HS code {hs}: chapter {hs[:2]} does not exist.")
     if hs[:4] not in NOMEN:
-        return ("error", f"HS code {hs}: heading {hs[:4]} does not exist in HS 2022.")
+        return ("warn", f"HS code {hs}: heading {hs[:4]} does not exist in HS 2022.")
     if hs[:6] not in NOMEN and not hs[4:6] == "00":
         return ("warn", f"HS code {hs}: subheading {hs[:6]} is not in the HS 2022 list (it may be national or outdated). Confirm.")
     return None

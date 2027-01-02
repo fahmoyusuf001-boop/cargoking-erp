@@ -1281,6 +1281,12 @@ export async function dashboardFor(user: Principal): Promise<AlertItem[]> {
       items.push({ tone: "amber", title: "Special cargo", detail: note.message, href: note.blId ? `/bls/${note.blId}` : "/transport/alerts" });
     }
   }
+  if (isSuperAdmin(user)) {
+    const duty = await prisma.officeAlert.findMany({ where: { module: "CUSTOMS", kind: "DUTY_HS_WARNING", status: "OPEN" }, orderBy: { createdAt: "desc" }, take: 20 });
+    for (const note of duty) {
+      items.push({ tone: "amber", title: "Duty HS warning", detail: note.message.replace(/\s*\[[0-9a-f]{16}\]\s*$/, ""), href: note.blId ? `/bls/${note.blId}` : "/customs" });
+    }
+  }
   return items;
 }
 

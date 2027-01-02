@@ -486,12 +486,19 @@ function advisePrices(kind) {
 }
 function paintComments(cs) {
   $$("#grid td").forEach(td => td.classList.remove("flag-error", "flag-warn"));
+  $$("#grid .hs-inline").forEach(el => el.remove());
   $$("[id^=bd]").forEach(b => b.innerHTML = "");
   const per = {};
   cs.forEach(c => {
     if (!c.line || c.confirmed || c.level === "info") return;
     const i = c.line - 1, cell = c.code.startsWith("hs") ? "#hs" + i : c.code.startsWith("duty") || c.code.startsWith("spec") ? (c.code.startsWith("spec") ? "#specc" + i : "#dutyc" + i) : c.code === "gw_missing" ? "#gw" + i : null;
     if (cell && $(cell)) $(cell).classList.add("flag-" + c.level);
+    if (String(c.code || "").startsWith("hs") && $( "#hs" + i )) {
+      const note = document.createElement("div");
+      note.className = "hs-inline";
+      note.textContent = c.raw || c.msg;
+      $("#hs" + i).appendChild(note);
+    }
     per[i] = per[i] || {}; per[i][c.level] = (per[i][c.level] || 0) + 1;
   });
   for (const [i, o] of Object.entries(per)) { const b = $("#bd" + i); if (b) b.innerHTML = Object.entries(o).map(([l, n]) => `<span class="badge ${l}">${n}</span>`).join(""); }
@@ -642,10 +649,26 @@ $("#openBtn").onclick = async () => {
   $("#jobsDlg").classList.remove("hidden");
 };
 $("#jobsList").onclick = async e => { const d = e.target.closest("[data-job]"); if (!d) return; job = await api("/api/jobs/" + d.dataset.job); job.confirmations = job.confirmations || {}; loadForm(); renderGrid(); scheduleCalc(0); $("#jobsDlg").classList.add("hidden"); };
+document.addEventListener("click", e => {
+  if (e.target && e.target.id === "exportAnywayBtn") {
+    const banner = $("#exportWarn");
+    if (banner) banner.dataset.proceed = "1";
+    $("#exportBtn").click();
+  }
+});
 $("#exportBtn").onclick = async () => {
   readDom(); await runCalc();
   if (last && last.freight_missing) { toast(FR_MSG, 5000); const f = $("[data-p=freight]"); if (f) f.focus(); return; }
-  if (last) { const open = last.comments.filter(c => !c.confirmed && c.level !== "info"); if (open.length && !confirm(`${open.length} check(s) are still open. They will be printed as OPEN on the sheet. Export anyway?`)) return; }
+  if (last) {
+    const open = last.comments.filter(c => !c.confirmed && c.level !== "info");
+    const banner = $("#exportWarn");
+    if (open.length && banner && banner.dataset.proceed !== "1") {
+      banner.classList.remove("hidden");
+      banner.innerHTML = `${open.length} check(s) are still open. They will be printed as OPEN on the sheet. <button type="button" id="exportAnywayBtn">Export anyway</button>`;
+      return;
+    }
+    if (banner) { banner.dataset.proceed = ""; banner.classList.add("hidden"); banner.innerHTML = ""; }
+  }
   $("#exportBody").innerHTML = "Creating Excel and PDF…"; $("#exportDlg").classList.remove("hidden");
   try {
     const r = await post("/api/export", {job});
