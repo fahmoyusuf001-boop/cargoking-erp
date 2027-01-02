@@ -1,0 +1,24 @@
+{
+  "rules": [
+    {
+      "hs": "84631000",
+      "duty": 0,
+      "unless": "wire drawing machine|draw bench|wire-drawing",
+      "message": "84631000 at 0% is for wire drawing machines; accessories/consumables usually classify elsewhere."
+    },
+    {
+      "hs": "72171000",
+      "unless": "steel wire|iron wire|wire of iron|wire of steel",
+      "message": "72171000 is for steel wire only."
+    },
+    {
+      "hs": "73079200",
+      "unless": "sleeve",
+      "message": "73079200 is for sleeves only."
+    },
+    {
+      "hs": "84229000",
+      "message": "84229000 is a catch-all — check. Wire drawing lubricant is 3403 at 25% or 2710.19 at 35%."
+    }
+  ]
+}

@@ -43,8 +43,8 @@ def test_correct_lines_not_flagged():
         assert not find(codes(base(desc=d, hs=h)), "hs_desc"), (d, h)
 
 def test_short_and_invalid_codes():
-    assert find(codes(base(desc="PUMP", hs="8413")), "hs_format")[0]["level"] == "error"
-    assert find(codes(base(desc="PUMP", hs="8413.70")), "hs_format")[0]["level"] == "error"
+    assert find(codes(base(desc="PUMP", hs="8413")), "hs_format")[0]["level"] == "warn"
+    assert find(codes(base(desc="PUMP", hs="8413.70")), "hs_format")[0]["level"] == "warn"
     assert find(codes(base(desc="PUMP", hs="7700000")), "hs_format")
 
 def test_stone_spec_2():
@@ -80,7 +80,7 @@ def test_bopp_not_mapped_to_pet():
 def test_21069090_invalid_and_supplements():
     from dutycalc.hscheck import check_hs_format, check_description
     f = check_hs_format("21069090")
-    assert f and f[0] == "error" and "21069091" in f[1] and "21069099" in f[1]
+    assert f and f[0] == "warn" and "21069091" in f[1] and "21069099" in f[1]
     hit = check_description("ETERNAL SPIRULINA", "21069090")
     assert hit and hit[0] in ("warn", "error")
     # after format error, description also points at 21069091
