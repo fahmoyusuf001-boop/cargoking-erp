@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { canApproveSpares, canRequestSpareDelete } from "@/lib/permissions";
+import { canApproveSparePrice, canApproveSpares, canRequestSpareDelete } from "@/lib/permissions";
+import { listSparePrices } from "@/server/spares";
+import { SparePendingPrices } from "@/components/spare-pending-prices";
 import { getCurrentUser } from "@/lib/session";
 import { listSpareApprovals } from "@/server/spares";
 import { pendingSpareDeleteIds } from "@/server/spares-delete";
@@ -15,6 +17,9 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
   if (!canApproveSpares(user)) redirect("/spares");
   const query = await searchParams;
   const board = await listSpareApprovals(user);
+  const pendingPrices = canApproveSparePrice(user)
+    ? (await listSparePrices(user)).filter((part) => part.pendingSellPriceKes != null)
+    : [];
   const canDelete = canRequestSpareDelete(user);
   const waitingIssues = canDelete ? await pendingSpareDeleteIds("ISSUE", board.issues.filter((row) => row.kind !== "RETURN").map((row) => row.id)) : new Set<string>();
   const waitingReturns = canDelete ? await pendingSpareDeleteIds("RETURN", board.issues.filter((row) => row.kind === "RETURN").map((row) => row.id)) : new Set<string>();
@@ -23,6 +28,23 @@ export default async function SparesApprovalsPage({ searchParams }: { searchPara
     <>
       <SparesNav user={user} title="Manager approvals" />
       <SparesFlash ok={query.ok} error={query.error} />
+      {canApproveSparePrice(user) ? (
+        <section className="section" id="pending-prices">
+          <h2>Pending prices</h2>
+          <p className="muted">Review cost, proposed price and margin. Approve all after the review, or edit one price before approving it.</p>
+          <SparePendingPrices
+            rows={pendingPrices.map((part) => ({
+              id: part.id,
+              code: part.code,
+              name: part.name,
+              sellPriceKes: part.sellPriceKes,
+              pendingSellPriceKes: part.pendingSellPriceKes || 0,
+              floorCostKes: part.floorCostKes,
+              pendingMarginPercent: "pendingMarginPercent" in part ? part.pendingMarginPercent : undefined,
+            }))}
+          />
+        </section>
+      ) : null}
       {board.issues.length === 0 ? <SpareEmpty>No issue or sale requests waiting. New requests from Issue / Sale and job cards will show here.</SpareEmpty> : null}
       {board.issues.map((issue) => (
         <article key={issue.id} className="section">

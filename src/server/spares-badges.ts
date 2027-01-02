@@ -92,7 +92,7 @@ export async function spareTabBadges(user: Principal): Promise<SpareTabBadges> {
         },
       }) : Promise.resolve([]),
       canApproveSparePrice(user) ? prisma.sparePart.count({ where: { pendingSellPriceKes: { not: null }, deletedAt: null } }) : Promise.resolve(0),
-      wantsPrices && !canApproveSparePrice(user) ? countSparePartsNeedingPrice() : Promise.resolve(0),
+      wantsPrices ? countSparePartsNeedingPrice() : Promise.resolve(0),
       wantsDeletes ? prisma.spareDeleteRequest.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
       wantsDeletes ? prisma.spareJobChangeRequest.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
       wantsApprovals ? prisma.spareJobCard.count({

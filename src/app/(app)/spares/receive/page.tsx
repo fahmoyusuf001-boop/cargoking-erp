@@ -46,6 +46,7 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
               <b className="spare-balance-come">Balance to come: {spareQtyLabel(line.qtyBalance)}</b>
               <input type="hidden" name="lineId" value={line.id} />
               <input name={`qty_${line.id}`} inputMode="numeric" placeholder="Qty received now" />
+              {canProposeSparePrice(user) ? <input name={`sellPrice_${line.id}`} inputMode="numeric" placeholder="Proposed selling price, if none yet" /> : null}
               {spareNeedsTyreSerial(line) ? (
                 <>
                   <textarea name={`serials_${line.id}`} rows={2} placeholder="One serial per tyre. No serial, no stock." />

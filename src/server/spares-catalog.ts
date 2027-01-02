@@ -268,7 +268,7 @@ export async function saveCatalogSparePart(user: Principal, input: {
   reorderLevel: string;
   barcode?: string;
 }) {
-  if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager or admin can add a part", 403);
+  if (!canProposeSparePrice(user)) throw new OfficeError("Only a spares clerk, manager or admin can add a part", 403);
   await ensureSpareCatalog();
   const categories = await prisma.spareCategory.findMany({ where: { active: true } });
   const category = categories.find((item) => item.name === input.category.trim() || item.prefix === input.category.trim().toUpperCase());
