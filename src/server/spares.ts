@@ -299,6 +299,86 @@ export async function createSpareOrder(user: Principal, input: { supplierName: s
   return order;
 }
 
+export async function spareOrderForEdit(user: Principal, id: string) {
+  if (!isSuperAdmin(user)) throw new OfficeError("Only a Super Admin can edit a purchase order", 403);
+  const order = await prisma.sparePurchaseOrder.findUnique({
+    where: { id },
+    include: { supplier: true, lines: { include: { part: true } } },
+  });
+  if (!order || order.deletedAt) throw new OfficeError("Purchase order not found", 404);
+  const { spareOrderStillOpen } = await import("@/lib/spare-order-edit");
+  if (!spareOrderStillOpen(order.status, order.lines)) throw new OfficeError("This purchase order has nothing left to receive");
+  return {
+    id: order.id,
+    supplier: order.supplier.name,
+    status: order.status,
+    lines: order.lines.map((line) => ({
+      id: line.id,
+      code: line.part.code,
+      name: line.part.name,
+      qtyOrdered: line.qtyOrdered,
+      qtyReceived: line.qtyReceived,
+      unitCostKes: line.unitCostKes,
+    })),
+  };
+}
+
+export async function editSpareOrder(user: Principal, input: { orderId: string; supplierName: string; lines: { id: string; qtyOrdered: string; unitCostKes: string }[] }) {
+  if (!isSuperAdmin(user)) throw new OfficeError("Only a Super Admin can edit a purchase order", 403);
+  const { spareOrderEditIssue, spareOrderLineLocked, spareOrderStillOpen } = await import("@/lib/spare-order-edit");
+  const order = await prisma.sparePurchaseOrder.findUnique({
+    where: { id: input.orderId },
+    include: { supplier: true, lines: { include: { part: true } } },
+  });
+  if (!order || order.deletedAt) throw new OfficeError("Purchase order not found", 404);
+  if (!spareOrderStillOpen(order.status, order.lines)) throw new OfficeError("This purchase order has nothing left to receive");
+  const issue = spareOrderEditIssue({
+    supplier: input.supplierName,
+    lines: order.lines.map((line) => ({ id: line.id, qtyOrdered: line.qtyOrdered, qtyReceived: line.qtyReceived, unitCostKes: line.unitCostKes })),
+    next: input.lines,
+  });
+  if (issue) throw new OfficeError(issue);
+  const supplierName = input.supplierName.trim();
+  const supplier = (await prisma.spareSupplier.findFirst({ where: { name: supplierName, deletedAt: null } }))
+    || await prisma.spareSupplier.create({ data: { name: supplierName } });
+  const changes: { field: string; before: unknown; after: unknown }[] = [];
+  if (supplier.id !== order.supplierId) changes.push({ field: "supplier", before: order.supplier.name, after: supplier.name });
+  await prisma.$transaction(async (tx) => {
+    if (supplier.id !== order.supplierId) {
+      await tx.sparePurchaseOrder.update({ where: { id: order.id }, data: { supplierId: supplier.id } });
+    }
+    for (const line of order.lines) {
+      if (spareOrderLineLocked(line)) continue;
+      const asked = input.lines.find((row) => row.id === line.id);
+      if (!asked) continue;
+      const qtyOrdered = Math.round(Number(asked.qtyOrdered));
+      const unitCostKes = Math.round(Number(asked.unitCostKes));
+      if (qtyOrdered !== line.qtyOrdered) changes.push({ field: `${line.part.code} qty ordered`, before: line.qtyOrdered, after: qtyOrdered });
+      if (unitCostKes !== line.unitCostKes) changes.push({ field: `${line.part.code} unit cost`, before: line.unitCostKes, after: unitCostKes });
+      if (qtyOrdered !== line.qtyOrdered || unitCostKes !== line.unitCostKes) {
+        await tx.sparePurchaseLine.update({ where: { id: line.id }, data: { qtyOrdered, unitCostKes } });
+      }
+    }
+    const fresh = await tx.sparePurchaseLine.findMany({ where: { orderId: order.id } });
+    const done = fresh.every((line) => line.qtyReceived >= line.qtyOrdered);
+    const any = fresh.some((line) => line.qtyReceived > 0);
+    await tx.sparePurchaseOrder.update({ where: { id: order.id }, data: { status: done ? "RECEIVED" : any ? "PARTIAL" : "ORDERED" } });
+    for (const change of changes) {
+      await writeAudit({
+        userId: user.id,
+        action: "UPDATE",
+        entity: "SparePurchaseOrder",
+        entityId: order.id,
+        summary: `${user.name} changed ${change.field} on purchase order ${order.id} from ${change.before} to ${change.after}`,
+        before: { [change.field]: change.before },
+        after: { [change.field]: change.after },
+        moneyRecord: true,
+      }, tx);
+    }
+  });
+  return { id: order.id, changes: changes.length };
+}
+
 export async function listOpenSpareOrders(user: Principal) {
   if (!canReceiveSpares(user) && !canUseSparesAccounts(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
   const seeCost = canSeeSpareCost(user) || canUseSparesAccounts(user);

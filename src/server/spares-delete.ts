@@ -1,6 +1,13 @@
 import { writeAudit } from "@/lib/audit";
 import { isSuperAdmin } from "@/lib/account-guards";
-import { canRequestSpareDelete, canSeeSpareProfit, type Principal } from "@/lib/permissions";
+import { canRequestSpareDelete, canSeeSpareCost, canSeeSpareProfit, type Principal } from "@/lib/permissions";
+import {
+  spareCountRecordLabel,
+  spareIssueRecordLabel,
+  spareOrderRecordLabel,
+  sparePaymentRecordLabel,
+  spareReceiptRecordLabel,
+} from "@/lib/spares-records";
 import { sparePendingPriceLabel } from "@/lib/spares";
 import { prisma } from "@/lib/prisma";
 import {
@@ -351,9 +358,9 @@ export async function listSpareDeleteTargets(user: Principal) {
     prisma.sparePart.findMany({ where: LIVE, orderBy: { code: "asc" }, take: 80 }),
     prisma.spareSupplier.findMany({ where: LIVE, orderBy: { name: "asc" }, take: 40 }),
     prisma.spareCustomer.findMany({ where: LIVE, orderBy: { name: "asc" }, take: 40 }),
-    prisma.sparePurchaseOrder.findMany({ where: LIVE, include: { supplier: true }, orderBy: { createdAt: "desc" }, take: 40 }),
-    prisma.spareReceipt.findMany({ where: LIVE, include: { order: { include: { supplier: true } } }, orderBy: { receivedAt: "desc" }, take: 40 }),
-    prisma.spareIssue.findMany({ where: LIVE, include: { customer: true }, orderBy: { createdAt: "desc" }, take: 60 }),
+    prisma.sparePurchaseOrder.findMany({ where: LIVE, include: { supplier: true, lines: { include: { part: true } } }, orderBy: { createdAt: "desc" }, take: 40 }),
+    prisma.spareReceipt.findMany({ where: LIVE, include: { order: { include: { supplier: true } }, lines: true }, orderBy: { receivedAt: "desc" }, take: 40 }),
+    prisma.spareIssue.findMany({ where: LIVE, include: { customer: true, lines: { include: { part: true } } }, orderBy: { createdAt: "desc" }, take: 60 }),
     prisma.sparePayment.findMany({ where: LIVE, include: { customer: true, supplier: true }, orderBy: { recordedAt: "desc" }, take: 40 }),
     prisma.spareStockCount.findMany({ where: LIVE, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.sparePart.findMany({ where: { ...LIVE, pendingSellPriceKes: { not: null } }, orderBy: { code: "asc" } }),
@@ -361,18 +368,58 @@ export async function listSpareDeleteTargets(user: Principal) {
   const pending = await prisma.spareDeleteRequest.findMany({ where: { status: "PENDING" }, select: { entity: true, entityId: true } });
   const waiting = new Set(pending.map((row) => `${row.entity}:${row.entityId}`));
   const mark = (entity: SpareDeleteEntity, id: string) => waiting.has(`${entity}:${id}`);
+  const seeCost = canSeeSpareCost(user);
+  const receiptPartIds = [...new Set(receipts.flatMap((row) => row.lines.map((line) => line.partId)))];
+  const receiptParts = receiptPartIds.length
+    ? await prisma.sparePart.findMany({ where: { id: { in: receiptPartIds } }, select: { id: true, code: true, name: true } })
+    : [];
+  const receiptPart = new Map(receiptParts.map((part) => [part.id, part]));
+  const orderLines = (lines: { qtyOrdered: number; unitCostKes: number; part: { code: string; name: string } }[]) =>
+    lines.map((line) => ({ code: line.part.code, name: line.part.name, qty: line.qtyOrdered, unitCostKes: line.unitCostKes }));
+  const issueLines = (lines: { qty: number; part: { code: string; name: string } }[]) =>
+    lines.map((line) => ({ code: line.part.code, name: line.part.name, qty: line.qty }));
   return {
     waitingText: SPARE_DELETE_WAITING,
     parts: parts.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}`, waiting: mark("PART", row.id) })),
     suppliers: suppliers.map((row) => ({ id: row.id, label: row.name, waiting: mark("SUPPLIER", row.id) })),
     customers: customers.map((row) => ({ id: row.id, label: row.name, waiting: mark("CUSTOMER", row.id) })),
-    orders: orders.map((row) => ({ id: row.id, label: `${row.supplier.name} · ${row.status}`, waiting: mark("ORDER", row.id) })),
-    receipts: receipts.map((row) => ({ id: row.id, label: `${row.invoiceNumber} · ${row.order.supplier.name}`, waiting: mark("RECEIPT", row.id) })),
-    issues: issues.filter((row) => row.kind !== "RETURN" && row.invoiceStatus !== "INVOICED").map((row) => ({ id: row.id, label: `${row.kind} ${row.plate} · ${row.customer.name}`, waiting: mark("ISSUE", row.id) })),
-    invoices: issues.filter((row) => row.invoiceStatus === "INVOICED").map((row) => ({ id: row.id, label: `${row.invoiceNo || row.plate} · ${row.customer.name}`, waiting: mark("INVOICE", row.id) })),
-    returns: issues.filter((row) => row.kind === "RETURN").map((row) => ({ id: row.id, label: `RETURN ${row.plate} · ${row.customer.name}`, waiting: mark("RETURN", row.id) })),
-    payments: payments.map((row) => ({ id: row.id, label: `KES ${row.amountKes} · ${row.customer?.name || row.supplier?.name || "—"}`, waiting: mark("PAYMENT", row.id) })),
-    counts: counts.map((row) => ({ id: row.id, label: `Count ${row.status}`, waiting: mark("COUNT", row.id) })),
+    orders: orders.map((row) => ({
+      id: row.id,
+      label: spareOrderRecordLabel({ supplier: row.supplier.name, status: row.status, lines: orderLines(row.lines), createdAt: row.createdAt, seeCost }),
+      waiting: mark("ORDER", row.id),
+      editable: row.status === "ORDERED" || row.status === "PARTIAL",
+    })),
+    receipts: receipts.map((row) => ({
+      id: row.id,
+      label: spareReceiptRecordLabel({
+        invoiceNumber: row.invoiceNumber,
+        supplier: row.order.supplier.name,
+        lines: row.lines.map((line) => ({ code: receiptPart.get(line.partId)?.code || "", name: receiptPart.get(line.partId)?.name || "Part", qty: line.qty })),
+        receivedAt: row.receivedAt,
+      }),
+      waiting: mark("RECEIPT", row.id),
+    })),
+    issues: issues.filter((row) => row.kind !== "RETURN" && row.invoiceStatus !== "INVOICED").map((row) => ({
+      id: row.id,
+      label: spareIssueRecordLabel({ kind: row.kind, plate: row.plate, customer: row.customer.name, lines: issueLines(row.lines), createdAt: row.createdAt }),
+      waiting: mark("ISSUE", row.id),
+    })),
+    invoices: issues.filter((row) => row.invoiceStatus === "INVOICED").map((row) => ({
+      id: row.id,
+      label: spareIssueRecordLabel({ kind: row.kind, plate: row.plate, customer: row.customer.name, lines: issueLines(row.lines), createdAt: row.invoicedAt || row.createdAt, invoiceNo: row.invoiceNo }),
+      waiting: mark("INVOICE", row.id),
+    })),
+    returns: issues.filter((row) => row.kind === "RETURN").map((row) => ({
+      id: row.id,
+      label: spareIssueRecordLabel({ kind: "RETURN", plate: row.plate, customer: row.customer.name, lines: issueLines(row.lines), createdAt: row.createdAt }),
+      waiting: mark("RETURN", row.id),
+    })),
+    payments: payments.map((row) => ({
+      id: row.id,
+      label: sparePaymentRecordLabel({ amountKes: row.amountKes, party: row.customer?.name || row.supplier?.name || "—", recordedAt: row.recordedAt }),
+      waiting: mark("PAYMENT", row.id),
+    })),
+    counts: counts.map((row) => ({ id: row.id, label: spareCountRecordLabel({ status: row.status, createdAt: row.createdAt }), waiting: mark("COUNT", row.id) })),
     prices: prices.map((row) => ({
       id: row.id,
       label: `${row.code} · ${sparePendingPriceLabel(row.pendingSellPriceKes || 0, row.costKes, canSeeSpareProfit(user))}`,

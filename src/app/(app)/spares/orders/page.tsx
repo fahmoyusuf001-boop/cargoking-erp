@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { canApproveSpares } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listSpareOrders, spareLookups } from "@/server/spares";
@@ -47,6 +48,7 @@ export default async function SparesOrdersPage({ searchParams }: { searchParams:
         {orders.map((order) => (
           <article key={order.id} className="spare-mobile-card">
             <p><a href={`/spares/orders/${order.id}`}><b>{order.supplier}</b></a> · {order.status}</p>
+            {isSuperAdmin(user) && (order.status === "ORDERED" || order.status === "PARTIAL") ? <p><a className="btn secondary" href={`/spares/orders/${order.id}/edit?back=/spares/orders`}>Edit order</a></p> : null}
             {order.status === "PARTIAL" ? <p><b>Balance to come: {spareQtyLabel(order.qtyBalance)}</b></p> : null}
             {order.lines.map((line) => (
               <p key={line.id}>
