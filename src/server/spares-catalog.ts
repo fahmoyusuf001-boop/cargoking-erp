@@ -226,7 +226,41 @@ export async function sparePartDetail(user: Principal, id: string) {
     aliases: part.aliases,
     qty: part.stock[0]?.qty ?? 0,
     unit: part.unit,
+    costKes: part.costKes,
+    sellPriceKes: part.sellPriceKes,
   };
+}
+
+export async function updateSparePartMoney(user: Principal, input: { partId: string; costKes: string; unit: string }) {
+  const { canApproveSparePrice } = await import("@/lib/permissions");
+  if (!canApproveSparePrice(user)) throw new OfficeError("Only the Spares manager or an admin can edit buying cost or unit", 403);
+  const part = await prisma.sparePart.findUnique({ where: { id: input.partId } });
+  if (!part || part.deletedAt) throw new OfficeError("Part not found", 404);
+  const costKes = Math.round(Number(String(input.costKes).replace(/,/g, "")));
+  const unit = input.unit.trim();
+  if (!Number.isFinite(costKes) || costKes < 0) throw new OfficeError("Enter a buying cost of zero or more");
+  if (!unit) throw new OfficeError("Enter the unit");
+  if (part.sellPriceKes > 0 && costKes >= part.sellPriceKes) throw new OfficeError("Buying cost must stay below the selling price");
+  await prisma.sparePart.update({ where: { id: part.id }, data: { costKes, unit } });
+  await writeAudit({
+    userId: user.id,
+    action: "UPDATE",
+    entity: "SparePart",
+    entityId: part.id,
+    summary: `${user.name} changed ${part.code}: cost ${part.costKes} to ${costKes}, unit ${part.unit} to ${unit}`,
+    before: { costKes: part.costKes, unit: part.unit },
+    after: { costKes, unit },
+    moneyRecord: true,
+  });
+}
+
+export async function sparePartAudit(partId: string) {
+  return prisma.auditLog.findMany({
+    where: { entity: "SparePart", entityId: partId },
+    include: { user: { select: { name: true } } },
+    orderBy: { at: "desc" },
+    take: 12,
+  });
 }
 
 export async function addSparePartAlias(user: Principal, partId: string, aliasInput: string) {

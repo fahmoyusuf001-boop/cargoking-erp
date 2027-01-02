@@ -19,20 +19,41 @@ import {
   type SpareImportDraft,
   type SpareImportPreviewRow,
 } from "@/lib/spares-import";
+import { spareImportValuesOnlyWorkbook } from "@/lib/spares-import-xlsx";
 import { OfficeError } from "@/server/office-store";
 import { ensureSparesStore } from "@/server/spares";
 import { ensureSpareCatalog, findSparePartDuplicates } from "@/server/spares-catalog";
 
+const SPARE_IMPORT_READ_ERROR = "Could not read that Excel file. Save it as .xlsx and try again.";
+
 function cellText(value: unknown): string {
   if (value == null) return "";
+  if (typeof value === "object" && value && "richText" in value) {
+    return ((value as { richText: Array<{ text?: string }> }).richText || []).map((part) => part.text || "").join("");
+  }
   if (typeof value === "object" && value && "text" in value) return String((value as { text: unknown }).text ?? "");
   if (typeof value === "object" && value && "result" in value) return String((value as { result: unknown }).result ?? "");
   return String(value);
 }
 
-export async function readSpareImportWorkbook(buffer: Buffer): Promise<SpareImportDraft[]> {
+async function loadSpareImportWorkbook(buffer: Buffer) {
   const book = new ExcelJS.Workbook();
-  await book.xlsx.load(buffer as never);
+  try {
+    const valuesOnly = await spareImportValuesOnlyWorkbook(buffer);
+    await book.xlsx.load(valuesOnly as never);
+    return book;
+  } catch {
+    try {
+      await book.xlsx.load(buffer as never);
+      return book;
+    } catch {
+      throw new OfficeError(SPARE_IMPORT_READ_ERROR);
+    }
+  }
+}
+
+export async function readSpareImportWorkbook(buffer: Buffer): Promise<SpareImportDraft[]> {
+  const book = await loadSpareImportWorkbook(buffer);
   const sheet = book.worksheets[0];
   if (!sheet) throw new OfficeError("The Excel file has no sheet");
   const headerRow = sheet.getRow(1);
@@ -99,18 +120,16 @@ export async function previewSparePartImport(user: Principal, buffer: Buffer, am
     if (draft.amount.trim() && amountKes == null) errors.push("Amount must be a whole number of shillings");
     const displayName = spareImportDisplayName(draft);
     let assignedCode = draft.code.trim().toUpperCase();
-    if (assignedCode && usedCodes.some((code) => code.toUpperCase() === assignedCode)) {
-      errors.push(`Code ${assignedCode} is already used`);
-    }
     if (!assignedCode && category) {
       assignedCode = nextSpareFitsCode(category.prefix, fitsValue, usedCodes);
     }
     const exactExisting = existing.find((part) => spareExactDisplayName(part.name, displayName))
       || usedNames.find((name) => spareExactDisplayName(name, displayName));
+    const codeExisting = assignedCode ? existing.find((part) => part.code.toUpperCase() === assignedCode) : null;
     let skip = false;
-    if (exactExisting) {
-      const label = typeof exactExisting === "string" ? exactExisting : `${exactExisting.code} ${exactExisting.name}`;
-      notes.push(`Exact duplicate skipped: ${label}`);
+    if (codeExisting || exactExisting) {
+      const label = codeExisting ? `${codeExisting.code} ${codeExisting.name}` : typeof exactExisting === "string" ? exactExisting : `${exactExisting!.code} ${exactExisting!.name}`;
+      notes.push(`Already exists: ${label}`);
       skip = true;
     } else if (displayName) {
       const similar = existing.find((part) => spareNamesSimilar(part.name, displayName));
@@ -147,7 +166,8 @@ export async function importSpareParts(user: Principal, buffer: Buffer, amountMo
   const amountMode: SpareImportAmountMode = preview.amountMode;
   const store = await ensureSparesStore();
   const categories = await prisma.spareCategory.findMany({ where: { active: true } });
-  let imported = 0;
+  let created = 0;
+  const alreadyExists = preview.rows.filter((row) => row.notes.some((note) => note.startsWith("Already exists"))).length;
   for (const row of preview.rows) {
     if (row.skip) continue;
     const category = categories.find((item) => item.prefix.toLowerCase() === row.category.trim().toLowerCase() || item.name.toLowerCase() === row.category.trim().toLowerCase());
@@ -183,17 +203,18 @@ export async function importSpareParts(user: Principal, buffer: Buffer, amountMo
       },
     });
     await prisma.spareStock.create({ data: { storeId: store.id, partId: part.id, qty: 0 } });
-    imported += 1;
+    created += 1;
   }
+  const summary = `${created} new part${created === 1 ? "" : "s"}, ${alreadyExists} already exists`;
   await writeAudit({
     userId: user.id,
     action: "CREATE",
     entity: "SparePart",
     entityId: "import",
-    summary: `Imported ${imported} spare parts from Excel. Amount treated as ${amountMode === "SELL" ? "selling price" : "buying cost"}.`,
+    summary: `Imported spare parts from Excel. ${summary}. Amount treated as ${amountMode === "SELL" ? "selling price" : "buying cost"}.`,
     moneyRecord: true,
   });
-  return { imported, skipped: preview.skipped, amountMode };
+  return { imported: created, skipped: preview.skipped, alreadyExists, amountMode, summary };
 }
 
 export async function spareImportTemplate(): Promise<Buffer> {

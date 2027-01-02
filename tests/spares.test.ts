@@ -7,6 +7,7 @@ import {
   spareBelowCostMessage,
   spareFloorCostKes,
   spareCurrentPriceLabel,
+  spareCostFlags,
   spareGrossMarginPercent,
   spareHasApprovedPrice,
   spareIsLowStock,
@@ -92,6 +93,7 @@ import { spareSummaryWorkbook } from "../src/lib/spares-summary-xlsx";
 import { parseSpareImportAmount, spareImportHeaderKey } from "../src/lib/spares-import";
 import { readSpareImportWorkbook } from "../src/server/spares-import";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { execFileSync } from "child_process";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -112,6 +114,11 @@ describe("AYG AUTO SPARES rules", () => {
     expect(spareFitsFromInput("t")).toBe("TRAILER");
     expect(spareFitsFromInput("X")).toBeNull();
     expect(spareImportHeaderKey("Amount (KES)")).toBe("amount");
+    expect(spareImportHeaderKey("Selling price")).toBeNull();
+    expect(parseSpareImportAmount("")).toBeNull();
+    expect(spareCostFlags({ costKes: 0, sellPriceKes: 1400 })).toEqual(["Cost is 0"]);
+    expect(spareCostFlags({ costKes: 100, sellPriceKes: 500 })).toEqual(["Margin above 300%"]);
+    expect(spareCostFlags({ costKes: 400, sellPriceKes: 800, lastPoCostKes: 1800 })[0]).toMatch(/far from last PO unit cost KES 1,800/);
     expect(spareImportHeaderKey("Make/model")).toBe("makeModel");
     expect(spareImportHeaderKey("As written on list")).toBe("alias");
     expect(spareImportHeaderKey("Alias")).toBe("alias");
@@ -542,15 +549,114 @@ describe("AYG AUTO SPARES rules", () => {
     const sheet = book.addWorksheet("Parts");
     sheet.addRow(["Code", "Category", "Fits", "Part type", "Position", "Make/model", "Spec", "Unit", "Amount (KES)"]);
     sheet.addRow(["", "FLT", "", "Air cleaner", "", "Isuzu FVZ", "", "pcs", 1800]);
+    sheet.addRow(["", "HOS", "", "Hydraulic hose", "", "", "", "roll", ""]);
     const dir = mkdtempSync(join(tmpdir(), "spares-import-"));
     const file = join(dir, "parts.xlsx");
     writeFileSync(file, Buffer.from(await book.xlsx.writeBuffer()));
     const { readFileSync } = await import("fs");
     const rows = await readSpareImportWorkbook(readFileSync(file));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].category).toBe("FLT");
+    expect(rows[0].partType).toBe("Air cleaner");
+    expect(rows[0].makeModel).toBe("Isuzu FVZ");
+    expect(rows[0].amount).toBe("1800");
+    expect(rows[1].partType).toBe("Hydraulic hose");
+    expect(rows[1].amount).toBe("");
+    expect(parseSpareImportAmount(rows[1].amount)).toBeNull();
+  });
+
+  it("reads a commented openpyxl workbook and ignores notes, drawings and extra sheets", async () => {
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/comments/comment1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+    zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Parts" sheetId="1" r:id="rId1"/>
+    <sheet name="Notes" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>`);
+    zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`);
+    zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+  <fills count="1"><fill><patternFill patternType="none"/></fill></fills>
+  <borders count="1"><border/></borders>
+  <cellStyleXfs count="1"><xf/></cellStyleXfs>
+  <cellXfs count="1"><xf/></cellXfs>
+</styleSheet>`);
+    zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1">
+      <c r="A1" t="inlineStr"><is><t>Code</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>Category</t></is></c>
+      <c r="C1" t="inlineStr"><is><t>Fits</t></is></c>
+      <c r="D1" t="inlineStr"><is><t>Part type</t></is></c>
+      <c r="E1" t="inlineStr"><is><t>Position</t></is></c>
+      <c r="F1" t="inlineStr"><is><t>Make/model</t></is></c>
+      <c r="G1" t="inlineStr"><is><t>Spec</t></is></c>
+      <c r="H1" t="inlineStr"><is><t>Unit</t></is></c>
+      <c r="I1" t="inlineStr"><is><t>Amount (KES)</t></is></c>
+    </row>
+    <row r="2">
+      <c r="B2" t="inlineStr"><is><t>FLT</t></is></c>
+      <c r="D2" t="inlineStr"><is><t>Air cleaner</t></is></c>
+      <c r="F2" t="inlineStr"><is><t>Isuzu FVZ</t></is></c>
+      <c r="H2" t="inlineStr"><is><t>pcs</t></is></c>
+      <c r="I2"><v>1800</v></c>
+    </row>
+  </sheetData>
+</worksheet>`);
+    zip.file("xl/worksheets/_rels/sheet1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments/comment1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/commentsDrawing1.vml"/>
+</Relationships>`);
+    zip.file("xl/comments/comment1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <authors><author>AYG</author></authors>
+  <commentList>
+    <comment ref="D2" authorId="0"><text><t>Check this part type</t></text></comment>
+  </commentList>
+</comments>`);
+    zip.file("xl/drawings/commentsDrawing1.vml", `<?xml version="1.0" encoding="UTF-8"?>
+<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+  <v:shape id="note1"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>3</x:Column></x:ClientData></v:shape>
+</xml>`);
+    zip.file("xl/worksheets/sheet2.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Ignore this sheet</t></is></c></row>
+  </sheetData>
+</worksheet>`);
+    const commented = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const book = new ExcelJS.Workbook();
+    await expect(book.xlsx.load(commented as never)).rejects.toThrow(/comments/);
+    const rows = await readSpareImportWorkbook(commented);
     expect(rows).toHaveLength(1);
     expect(rows[0].category).toBe("FLT");
     expect(rows[0].partType).toBe("Air cleaner");
     expect(rows[0].makeModel).toBe("Isuzu FVZ");
     expect(rows[0].amount).toBe("1800");
+    await expect(readSpareImportWorkbook(Buffer.from("not an excel file"))).rejects.toThrow("Could not read that Excel file. Save it as .xlsx and try again.");
   });
 });

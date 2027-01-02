@@ -10,6 +10,7 @@ import {
   sparePriceOverFiveTimesCost,
 } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
+import { SpareCostFlags } from "@/components/spare-cost-fix";
 import { SubmitButton } from "@/components/submit-button";
 
 export type SpareNeedPriceRow = {
@@ -19,6 +20,9 @@ export type SpareNeedPriceRow = {
   qty: number;
   unit: string;
   floorCostKes: number;
+  costKes?: number;
+  sellPriceKes?: number;
+  lastPoCostKes?: number | null;
 };
 
 export function SparePriceNeeds({ rows, rowErrors = {}, seeCost = true }: { rows: SpareNeedPriceRow[]; rowErrors?: Record<string, string>; seeCost?: boolean }) {
@@ -34,7 +38,7 @@ export function SparePriceNeeds({ rows, rowErrors = {}, seeCost = true }: { rows
       setMargins((current) => ({ ...current, [row.id]: "" }));
       return;
     }
-    setMargins((current) => ({ ...current, [row.id]: String(spareMarginPercent(price, row.floorCostKes)) }));
+    setMargins((current) => ({ ...current, [row.id]: String(spareMarginPercent(price, row.costKes ?? row.floorCostKes)) }));
   }
 
   function setMargin(row: SpareNeedPriceRow, value: string) {
@@ -44,7 +48,7 @@ export function SparePriceNeeds({ rows, rowErrors = {}, seeCost = true }: { rows
       setPrices((current) => ({ ...current, [row.id]: "" }));
       return;
     }
-    setPrices((current) => ({ ...current, [row.id]: String(sparePriceFromMargin(row.floorCostKes, margin)) }));
+    setPrices((current) => ({ ...current, [row.id]: String(sparePriceFromMargin(row.costKes ?? row.floorCostKes, margin)) }));
   }
 
   if (!rows.length) return <p className="muted">No received parts are waiting for a selling price.</p>;
@@ -66,7 +70,8 @@ export function SparePriceNeeds({ rows, rowErrors = {}, seeCost = true }: { rows
           <article key={row.id} className="spare-mobile-card">
             <input type="hidden" name="partId" value={row.id} />
             <p><SparePartLabel name={row.name} code={row.code} /></p>
-            <p>Qty {row.qty} {row.unit}{seeCost ? ` · Cost KES ${row.floorCostKes.toLocaleString("en-KE")}` : ""}</p>
+            <p>Qty {row.qty} {row.unit}{seeCost ? ` · Cost KES ${(row.costKes ?? row.floorCostKes).toLocaleString("en-KE")}` : ""}</p>
+            {seeCost ? <SpareCostFlags costKes={row.costKes ?? row.floorCostKes} sellPriceKes={Number(prices[row.id] || row.sellPriceKes || 0)} lastPoCostKes={row.lastPoCostKes} /> : null}
             <div className="spare-price-fill">
               <label className="field">Selling price (KES)
                 <input

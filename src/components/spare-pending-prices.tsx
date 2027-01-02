@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { SPARE_NO_PRICE_YET, spareBelowCostMessage, spareCurrentPriceLabel, spareGrossMarginPercent, spareHasApprovedPrice, sparePriceBelowCost } from "@/lib/spares";
+import { SPARE_NO_PRICE_YET, spareBelowCostMessage, spareCurrentPriceLabel, spareHasApprovedPrice, spareMarginPercent, sparePriceBelowCost } from "@/lib/spares";
 import { SparePartLabel } from "@/components/spare-part-label";
 import { SubmitButton } from "@/components/submit-button";
+import { SpareCostFlags } from "@/components/spare-cost-fix";
 
 export type SparePendingPriceRow = {
   id: string;
@@ -24,11 +25,12 @@ export function SparePendingPrices({ rows, back = "/spares/approvals" }: { rows:
   return (
     <div className="spares-form">
       {rows.map((part) => {
-        const cost = part.floorCostKes ?? part.latestReceiptCostKes ?? part.costKes ?? 0;
+        const floor = part.floorCostKes ?? part.latestReceiptCostKes ?? part.costKes ?? 0;
+        const cost = part.costKes ?? floor;
         const typed = (edits[part.id] || "").trim();
         const price = typed ? Math.round(Number(typed)) : part.pendingSellPriceKes;
-        const below = sparePriceBelowCost(price, cost);
-        const margin = spareGrossMarginPercent(price, cost);
+        const below = sparePriceBelowCost(price, floor);
+        const margin = spareMarginPercent(price, cost);
         return (
           <article key={part.id} className="spare-mobile-card">
             <p><SparePartLabel name={part.name} code={part.code} /></p>
@@ -41,7 +43,8 @@ export function SparePendingPrices({ rows, back = "/spares/approvals" }: { rows:
             <label className="field">Edited price (optional)
               <input inputMode="numeric" value={edits[part.id] || ""} onChange={(event) => setEdits((current) => ({ ...current, [part.id]: event.target.value }))} placeholder={String(part.pendingSellPriceKes)} />
             </label>
-            {below ? <p className="flash bad">{spareBelowCostMessage(cost)}</p> : null}
+            <SpareCostFlags costKes={cost} sellPriceKes={price} lastPoCostKes={part.latestReceiptCostKes} />
+            {below ? <p className="flash bad">{spareBelowCostMessage(floor)}</p> : null}
             <div className="row">
               <form action="/api/spares" method="post">
                 <input type="hidden" name="action" value="decide-price" />

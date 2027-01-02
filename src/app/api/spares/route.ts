@@ -24,7 +24,7 @@ import {
   submitSpareCount,
 } from "@/server/spares";
 import { requestSpareDelete } from "@/server/spares-delete";
-import { addSparePartAlias, addSparePartType, saveSpareCategory } from "@/server/spares-catalog";
+import { addSparePartAlias, addSparePartType, saveSpareCategory, updateSparePartMoney } from "@/server/spares-catalog";
 import { guardFormPost } from "@/server/form-submit-guard";
 
 function back(form: FormData, fallback: string) {
@@ -75,6 +75,14 @@ async function guardedPost(req: Request) {
       const proposed = String(form.get("sellPriceKes") || "").trim();
       if (saved?.id && proposed) await proposeSparePrice(user, saved.id, proposed);
       return respond(req, 200, proposed ? "Part saved. Price sent for manager approval" : "Part saved", dest);
+    }
+    if (action === "part-edit") {
+      await updateSparePartMoney(user, {
+        partId: String(form.get("partId") || ""),
+        costKes: String(form.get("costKes") || ""),
+        unit: String(form.get("unit") || ""),
+      });
+      return respond(req, 200, "Part cost and unit saved", dest);
     }
     if (action === "alias") {
       await addSparePartAlias(user, String(form.get("partId") || ""), String(form.get("alias") || ""));

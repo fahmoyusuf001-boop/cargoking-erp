@@ -38,6 +38,9 @@ export default async function SparesPricesPage({ searchParams }: { searchParams:
               qty: part.qty,
               unit: part.unit,
               floorCostKes: part.floorCostKes,
+              costKes: "costKes" in part ? part.costKes : part.floorCostKes,
+              sellPriceKes: part.sellPriceKes,
+              lastPoCostKes: part.latestReceiptCostKes,
             }))}
           />
         </section>
