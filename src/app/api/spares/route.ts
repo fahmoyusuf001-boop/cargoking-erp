@@ -7,6 +7,7 @@ import {
   addSpareCustomer,
   chooseSalePayment,
   createSpareOrder,
+  editSpareOrder,
   decideSaleCredit,
   decideSpareCount,
   decideSpareIssue,
@@ -101,6 +102,19 @@ async function guardedPost(req: Request) {
         active: String(form.get("active") || "1"),
       });
       return respond(req, 200, "Category saved", dest);
+    }
+    if (action === "edit-order") {
+      const lineIds = form.getAll("lineId").map((value) => String(value));
+      await editSpareOrder(user, {
+        orderId: String(form.get("orderId") || ""),
+        supplierName: String(form.get("supplierName") || ""),
+        lines: lineIds.map((id) => ({
+          id,
+          qtyOrdered: String(form.get(`qty_${id}`) || ""),
+          unitCostKes: String(form.get(`cost_${id}`) || ""),
+        })),
+      });
+      return respond(req, 200, "Purchase order updated", dest);
     }
     if (action === "order") {
       await createSpareOrder(user, {

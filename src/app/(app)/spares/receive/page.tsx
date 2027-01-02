@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isSuperAdmin } from "@/lib/account-guards";
 import { canProposeSparePrice, canReceiveSpares, canSeeSpareCost } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listOpenSpareOrders } from "@/server/spares";
@@ -34,6 +35,7 @@ export default async function SparesReceivePage({ searchParams }: { searchParams
           <input type="hidden" name="orderId" value={order.id} />
           <h2><a href={`/spares/orders/${order.id}`}>{order.supplier}</a></h2>
           <p className="muted">{order.status}{order.status === "PARTIAL" ? ` · Balance to come: ${spareQtyLabel(order.qtyBalance)}` : ""}</p>
+          {isSuperAdmin(user) ? <p><a className="btn secondary" href={`/spares/orders/${order.id}/edit?back=/spares/receive`}>Edit order</a></p> : null}
           {order.lines.map((line) => (
             <label key={line.id} className="field" data-spare-receive-line="" data-code={line.code} data-name={line.name}>
               {spareReceiveLineLabel({
