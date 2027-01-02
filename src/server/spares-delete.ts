@@ -325,6 +325,10 @@ export async function decideSpareDelete(actor: Principal, input: Record<string, 
   return saved;
 }
 
+export async function countPendingSpareDeletes(): Promise<number> {
+  return prisma.spareDeleteRequest.count({ where: { status: "PENDING" } });
+}
+
 export async function listPendingSpareDeletes() {
   const rows = await prisma.spareDeleteRequest.findMany({
     where: { status: "PENDING" },
