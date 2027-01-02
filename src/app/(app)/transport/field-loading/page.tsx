@@ -5,7 +5,6 @@ import { TruckRecord } from "@/components/truck-record";
 import { Tabs } from "@/components/tabs";
 import { TransportTabs } from "@/components/transport-tabs";
 import { SpecialCargoTag } from "@/components/special-cargo-tag";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { formatDisplayDate, formatNairobiDateTime } from "@/lib/dates";
 import { canRecordTransportFieldCheck, canSeeTransportFieldCheck, canUndoFieldLoading } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -40,7 +39,6 @@ export default async function TransportFieldCheckPage({ searchParams }: { search
   };
   return (
     <>
-      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">

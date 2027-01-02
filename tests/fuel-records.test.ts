@@ -99,7 +99,8 @@ describe("Pump Attendant access", () => {
     expect(canSeeFuelRecords(pump)).toBe(true);
     expect(canCreateFuelRecord(pump)).toBe(true);
     expect(canManageFuelRecords(pump)).toBe(false);
-    expect(officeLinks(pump).map((link) => link.href)).toEqual(["/transport/fuel"]);
+    expect(officeLinks(pump).map((link) => link.href)).toEqual(["/", "/transport/fuel"]);
+    expect(fuelOnlyPathAllowed("/")).toBe(true);
     expect(fuelOnlyPathAllowed("/transport/fuel")).toBe(true);
     expect(fuelOnlyPathAllowed("/accounting")).toBe(false);
     expect(fuelOnlyPathAllowed("/api/transport/trip")).toBe(false);

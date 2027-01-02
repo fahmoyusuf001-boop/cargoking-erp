@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ContainerSummaryText } from "@/components/container-summary";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { DocLink } from "@/components/file-link";
 import { FieldInlineForm } from "@/components/field-inline-form";
@@ -98,7 +97,6 @@ export default async function FieldLoadingPage({ searchParams }: { searchParams:
   const printHref = `/api/field-loading/pdf?${printParams.toString()}`;
   return (
     <>
-      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">

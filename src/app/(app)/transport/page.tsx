@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TransportTabs } from "@/components/transport-tabs";
-import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { isSuperAdmin } from "@/lib/account-guards";
 import { can, isAdmin } from "@/lib/permissions";
 import { groupTruckOwners, ownerKey, truckMatchesQuery } from "@/lib/transport";
@@ -49,7 +48,6 @@ export default async function TransportPage({ searchParams }: { searchParams: Pr
   };
   return (
     <>
-      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />
