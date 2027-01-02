@@ -21,7 +21,7 @@ export type SpareNeedPriceRow = {
   floorCostKes: number;
 };
 
-export function SparePriceNeeds({ rows, rowErrors = {} }: { rows: SpareNeedPriceRow[]; rowErrors?: Record<string, string> }) {
+export function SparePriceNeeds({ rows, rowErrors = {}, seeCost = true }: { rows: SpareNeedPriceRow[]; rowErrors?: Record<string, string>; seeCost?: boolean }) {
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [margins, setMargins] = useState<Record<string, string>>({});
 
@@ -66,7 +66,7 @@ export function SparePriceNeeds({ rows, rowErrors = {} }: { rows: SpareNeedPrice
           <article key={row.id} className="spare-mobile-card">
             <input type="hidden" name="partId" value={row.id} />
             <p><SparePartLabel name={row.name} code={row.code} /></p>
-            <p>Qty {row.qty} {row.unit} · Cost KES {row.floorCostKes.toLocaleString("en-KE")}</p>
+            <p>Qty {row.qty} {row.unit}{seeCost ? ` · Cost KES ${row.floorCostKes.toLocaleString("en-KE")}` : ""}</p>
             <div className="spare-price-fill">
               <label className="field">Selling price (KES)
                 <input
@@ -76,22 +76,24 @@ export function SparePriceNeeds({ rows, rowErrors = {} }: { rows: SpareNeedPrice
                   onChange={(event) => setPrice(row, event.target.value)}
                 />
               </label>
-              <label className="field">Margin %
-                <input
-                  inputMode="decimal"
-                  value={margins[row.id] || ""}
-                  onChange={(event) => setMargin(row, event.target.value)}
-                />
-              </label>
+              {seeCost ? (
+                <label className="field">Margin %
+                  <input
+                    inputMode="decimal"
+                    value={margins[row.id] || ""}
+                    onChange={(event) => setMargin(row, event.target.value)}
+                  />
+                </label>
+              ) : null}
             </div>
-            {below ? <p className="flash bad">{spareBelowCostMessage(row.floorCostKes)}</p> : null}
+            {below ? <p className="flash bad">{spareBelowCostMessage(row.floorCostKes, seeCost)}</p> : null}
             {!below && over ? <p className="spares-repeat-warn">{SPARE_PRICE_OVER_FIVE}</p> : null}
             {rowErrors[row.id] ? <p className="flash bad">{rowErrors[row.id]}</p> : null}
           </article>
         );
       })}
       <SubmitButton className="btn spares-big">Save all</SubmitButton>
-      <p className="muted">{filled.length ? `${filled.length} filled row${filled.length === 1 ? "" : "s"} will be sent for admin approval. Empty rows are skipped.` : "Fill a selling price or margin, then Save all. Empty rows are skipped."}</p>
+      <p className="muted">{filled.length ? `${filled.length} filled row${filled.length === 1 ? "" : "s"} will be sent for manager approval. Empty rows are skipped.` : "Fill a selling price or margin, then Save all. Empty rows are skipped."}</p>
     </form>
   );
 }

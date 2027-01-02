@@ -84,8 +84,8 @@ describe("spares tab badges", () => {
       paperWaiting: 1,
       noOldPartWaiting: 1,
     };
-    expect(spareApprovalsBadge(manager, queues)).toBe(7);
-    expect(spareApprovalsBadge(manager, { ...queues, pendingIssues: 2 })).toBe(6);
+    expect(spareApprovalsBadge(manager, queues)).toBe(8);
+    expect(spareApprovalsBadge(manager, { ...queues, pendingIssues: 2 })).toBe(7);
     expect(spareApprovalsBadge(admin, queues)).toBe(8);
     expect(spareApprovalsBadge(admin, { ...queues, pendingPrices: 0 })).toBe(7);
     expect(spareApprovalsBadge(superAdmin, queues)).toBe(11);
@@ -125,6 +125,8 @@ describe("spares tab badges", () => {
     expect(spareTabBadgeMap(storeClerk, input)["/spares/receive"]).toBe(4);
     expect(spareTabBadgeMap(storeClerk, input)["/spares/issue"]).toBe(2);
     expect(spareTabBadgeMap(storeClerk, input)["/spares/approvals"]).toBeUndefined();
+    expect(spareTabBadgeMap(storeClerk, input)["/spares/prices"]).toBe(1);
+    expect(spareTabBadgeMap(jobClerk, input)["/spares/prices"]).toBe(1);
     expect(spareTabBadgeMap(storeClerk, input)["/tyres"]).toBeUndefined();
     expect(spareTabBadgeMap(jobClerk, input)["/spares/jobs"]).toBe(1);
     expect(spareTabBadgeMap(jobClerk, input)["/spares/receive"]).toBeUndefined();

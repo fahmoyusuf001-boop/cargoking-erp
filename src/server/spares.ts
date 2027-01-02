@@ -40,6 +40,7 @@ import {
   spareOwnerKey,
   spareMarginKes,
   spareNotYetStocked,
+  spareGrossMarginPercent,
   spareMarginPercent,
   spareNeedsSellingPrice,
   sparePriceBelowCost,
@@ -481,7 +482,7 @@ export async function receiveSpareOrder(user: Principal, input: { orderId: strin
     sellPriceKes: part.sellPriceKes,
     pendingSellPriceKes: part.pendingSellPriceKes,
   })).length;
-  return { needPriceCount };
+  return { needPriceCount, received: receiptLines.map((line) => ({ lineId: line.lineId, partId: line.partId })) };
 }
 
 async function resolveSpareBillTo(input: {
@@ -821,7 +822,7 @@ async function assertSpareLinesNotBelowCost(lines: { partId: string; code: strin
 }
 
 export async function proposeSparePrice(user: Principal, partId: string, sellPriceKes: string) {
-  if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager can propose a price", 403);
+  if (!canProposeSparePrice(user)) throw new OfficeError("Only a spares clerk or manager can propose a price", 403);
   const price = money(sellPriceKes);
   if (price <= 0) throw new OfficeError("Enter a selling price greater than zero");
   const part = await prisma.sparePart.findUnique({ where: { id: partId } });
@@ -832,7 +833,7 @@ export async function proposeSparePrice(user: Principal, partId: string, sellPri
 }
 
 export async function proposeSparePrices(user: Principal, rows: { partId: string; sellPriceKes: string }[]) {
-  if (!canProposeSparePrice(user)) throw new OfficeError("Only a Spares manager can propose a price", 403);
+  if (!canProposeSparePrice(user)) throw new OfficeError("Only a spares clerk or manager can propose a price", 403);
   const filled = rows.filter((row) => row.partId && String(row.sellPriceKes || "").trim());
   if (!filled.length) throw new OfficeError("Enter a selling price on at least one part");
   let saved = 0;
@@ -853,25 +854,29 @@ export async function proposeSparePrices(user: Principal, rows: { partId: string
   return { saved, errors };
 }
 
-export async function decideSparePrice(user: Principal, partId: string, decision: "approve" | "reject") {
-  if (!canApproveSparePrice(user)) throw new OfficeError("Only an admin can approve a price", 403);
+export async function decideSparePrice(user: Principal, partId: string, decision: "approve" | "reject", editedPrice?: string) {
+  if (!canApproveSparePrice(user)) throw new OfficeError("Only the Spares manager or an admin can approve a price", 403);
   const part = await prisma.sparePart.findUnique({ where: { id: partId } });
   if (!part || part.deletedAt || part.pendingSellPriceKes == null) throw new OfficeError("No price is waiting");
+  const proposer = part.pendingPriceById ? await prisma.user.findUnique({ where: { id: part.pendingPriceById }, select: { name: true } }) : null;
+  const proposedBy = proposer?.name || "a clerk";
   if (decision === "reject") {
     await prisma.sparePart.update({ where: { id: part.id }, data: { pendingSellPriceKes: null, pendingPriceById: null, pendingPriceAt: null } });
-    await audit(user, "REJECT", "SparePart", part.id, `Rejected price for ${part.code}`);
+    await audit(user, "REJECT", "SparePart", part.id, `Rejected price ${part.pendingSellPriceKes} for ${part.code}, proposed by ${proposedBy}`, { pendingSellPriceKes: part.pendingSellPriceKes, proposedBy }, { sellPriceKes: part.sellPriceKes });
     return;
   }
-  await assertSparePriceAboveCost(part.id, part.pendingSellPriceKes);
+  const approved = String(editedPrice || "").trim() ? money(editedPrice || "") : part.pendingSellPriceKes;
+  if (approved <= 0) throw new OfficeError("Enter a selling price greater than zero");
+  await assertSparePriceAboveCost(part.id, approved);
   await prisma.sparePart.update({
     where: { id: part.id },
-    data: { sellPriceKes: part.pendingSellPriceKes, pendingSellPriceKes: null, pendingPriceById: null, pendingPriceAt: null },
+    data: { sellPriceKes: approved, pendingSellPriceKes: null, pendingPriceById: null, pendingPriceAt: null },
   });
-  await audit(user, "APPROVE", "SparePart", part.id, `Approved price ${part.pendingSellPriceKes} for ${part.code}`, { sellPriceKes: part.sellPriceKes }, { sellPriceKes: part.pendingSellPriceKes });
+  await audit(user, "APPROVE", "SparePart", part.id, `Approved price ${approved} for ${part.code}, proposed by ${proposedBy}`, { sellPriceKes: part.sellPriceKes, pendingSellPriceKes: part.pendingSellPriceKes, proposedBy }, { sellPriceKes: approved, approvedBy: user.name });
 }
 
 export async function decideSparePrices(user: Principal, partIds: string[], decision: "approve" | "reject") {
-  if (!canApproveSparePrice(user)) throw new OfficeError("Only an admin can approve a price", 403);
+  if (!canApproveSparePrice(user)) throw new OfficeError("Only the Spares manager or an admin can approve a price", 403);
   const ids = [...new Set(partIds.map((id) => id.trim()).filter(Boolean))];
   if (!ids.length) throw new OfficeError("Select at least one pending price");
   let decided = 0;
@@ -1429,8 +1434,8 @@ export async function countSparePartsNeedingPrice(): Promise<number> {
 }
 
 export async function listSparePrices(user: Principal) {
-  if (!canProposeSparePrice(user) && !canApproveSparePrice(user)) throw new OfficeError("Price changes are for the Spares manager and admin", 403);
-  const seeCost = canSeeSpareCost(user);
+  if (!canProposeSparePrice(user) && !canApproveSparePrice(user)) throw new OfficeError("Price changes are for spares clerks, the Spares manager and admin", 403);
+  const seeCost = canSeeSpareCost(user) || canApproveSparePrice(user);
   const seeProfit = canSeeSpareProfit(user);
   const store = await ensureSparesStore();
   const { receivedQty, latestCost, receiptsByPart } = await spareReceiptStats();
@@ -1463,11 +1468,12 @@ export async function listSparePrices(user: Principal) {
         sellPriceKes: part.sellPriceKes,
         pendingSellPriceKes: part.pendingSellPriceKes,
       }),
-      ...(seeCost ? { costKes: part.costKes, latestReceiptCostKes, floorCostKes } : {}),
-      ...(seeProfit ? {
+      floorCostKes,
+      ...(seeCost ? { costKes: part.costKes, latestReceiptCostKes } : {}),
+      ...((seeProfit || canApproveSparePrice(user)) ? {
         marginKes: spareMarginKes(part.sellPriceKes, part.costKes),
         pendingMarginKes: part.pendingSellPriceKes != null ? spareMarginKes(part.pendingSellPriceKes, floorCostKes) : null,
-        pendingMarginPercent: part.pendingSellPriceKes != null ? spareMarginPercent(part.pendingSellPriceKes, floorCostKes) : null,
+        pendingMarginPercent: part.pendingSellPriceKes != null ? spareGrossMarginPercent(part.pendingSellPriceKes, floorCostKes) : null,
       } : {}),
     };
   });

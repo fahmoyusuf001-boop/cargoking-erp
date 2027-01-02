@@ -116,6 +116,9 @@ export function SparePartForm({ categories }: { categories: Category[] }) {
       <label className="field">Reorder level
         <input name="reorderLevel" defaultValue="2" />
       </label>
+      <label className="field">Proposed selling price (KES)
+        <input name="sellPriceKes" inputMode="numeric" placeholder="Optional. Stays pending until the manager approves." />
+      </label>
       <details className="spare-more">
         <summary>More details</summary>
         <label className="field">OEM number

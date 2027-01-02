@@ -43,6 +43,7 @@ import {
 } from "../src/lib/spares";
 import {
   canApproveSparePrice,
+  canProposeSparePrice,
   canSeeSpareCost,
   canSeeSpareProfit,
   canSeeSpareStockValue,
@@ -179,8 +180,11 @@ describe("AYG AUTO SPARES rules", () => {
     expect(canSeeSpareCost(clerk)).toBe(false);
     expect(canSeeSpareCost(manager)).toBe(true);
     expect(canSeeSpareCost(accounts)).toBe(false);
-    expect(canApproveSparePrice(manager)).toBe(false);
+    expect(canApproveSparePrice(manager)).toBe(true);
     expect(canApproveSparePrice(admin)).toBe(true);
+    expect(canProposeSparePrice(clerk)).toBe(true);
+    expect(canProposeSparePrice(manager)).toBe(true);
+    expect(canApproveSparePrice(clerk)).toBe(false);
     expect(canSeeSpareProfit(admin)).toBe(false);
     expect(canSeeSpareProfit(manager)).toBe(false);
     expect(canSeeSpareProfit(clerk)).toBe(false);

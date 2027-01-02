@@ -328,7 +328,8 @@ export function sparePriceBelowCost(priceKes: number, costKes: number): boolean 
   return costKes > 0 && Math.round(priceKes) <= Math.round(costKes);
 }
 
-export function spareBelowCostMessage(costKes: number): string {
+export function spareBelowCostMessage(costKes: number, showCost = true): string {
+  if (!showCost) return "Price is below cost. Check for a typo.";
   return `Price is below cost (KES ${Math.round(costKes).toLocaleString("en-KE")}). Check for a typo.`;
 }
 

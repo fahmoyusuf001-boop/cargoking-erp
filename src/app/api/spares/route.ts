@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/session";
 import { respond } from "@/lib/http";
-import { canSeeSpares } from "@/lib/permissions";
+import { canProposeSparePrice, canSeeSpares } from "@/lib/permissions";
 import { spareNeedPriceMessage } from "@/lib/spares";
 import { OfficeError } from "@/server/office-store";
 import {
@@ -18,6 +18,7 @@ import {
   recordSparePayment,
   requestSpareIssue,
   saveSpareDuplicateDays,
+  countSparePartsNeedingPrice,
   saveSparePart,
   setSparesManager,
   submitSpareCount,
@@ -53,7 +54,7 @@ async function guardedPost(req: Request) {
       return respond(req, 200, "Job card clerk updated", "/admin");
     }
     if (action === "part") {
-      await saveSparePart(user, {
+      const saved = await saveSparePart(user, {
         category: String(form.get("category") || ""),
         name: String(form.get("name") || ""),
         unit: String(form.get("unit") || ""),
@@ -71,7 +72,9 @@ async function guardedPost(req: Request) {
         aliases: String(form.get("aliases") || ""),
         shelfLocation: String(form.get("shelfLocation") || ""),
       });
-      return respond(req, 200, "Part saved", dest);
+      const proposed = String(form.get("sellPriceKes") || "").trim();
+      if (saved?.id && proposed) await proposeSparePrice(user, saved.id, proposed);
+      return respond(req, 200, proposed ? "Part saved. Price sent for manager approval" : "Part saved", dest);
     }
     if (action === "alias") {
       await addSparePartAlias(user, String(form.get("partId") || ""), String(form.get("alias") || ""));
@@ -114,7 +117,13 @@ async function guardedPost(req: Request) {
         lines: lineIds.map((lineId) => ({ lineId, qty: String(form.get(`qty_${lineId}`) || "0") })),
         form,
       });
-      const needPrice = received.needPriceCount;
+      if (canProposeSparePrice(user)) {
+        for (const line of received.received) {
+          const proposed = String(form.get(`sellPrice_${line.lineId}`) || "").trim();
+          if (proposed) await proposeSparePrice(user, line.partId, proposed);
+        }
+      }
+      const needPrice = (await countSparePartsNeedingPrice());
       const receiveBack = needPrice > 0 ? `${dest}${dest.includes("?") ? "&" : "?"}needPrice=${needPrice}` : dest;
       const receiveMessage = needPrice > 0
         ? `Stock received. ${spareNeedPriceMessage(needPrice)}`
@@ -189,10 +198,10 @@ async function guardedPost(req: Request) {
           : result.errors[0]?.message || "Could not save those prices";
         return respond(req, result.saved ? 200 : 400, message, next);
       }
-      return respond(req, 200, `${result.saved} price${result.saved === 1 ? "" : "s"} sent for admin approval`, dest);
+      return respond(req, 200, `${result.saved} price${result.saved === 1 ? "" : "s"} sent for manager approval`, dest);
     }
     if (action === "decide-price") {
-      await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve");
+      await decideSparePrice(user, String(form.get("partId") || ""), String(form.get("decision") || "") === "reject" ? "reject" : "approve", String(form.get("approvedPrice") || ""));
       return respond(req, 200, "Price decided", dest);
     }
     if (action === "decide-prices") {

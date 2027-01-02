@@ -420,12 +420,13 @@ export function canApproveSpares(user: Principal | null | undefined): boolean {
 }
 
 export function canProposeSparePrice(user: Principal | null | undefined): boolean {
-  return isSparesManager(user);
+  if (!user) return false;
+  return isSparesClerk(user) || isJobCardClerk(user) || isSparesManager(user);
 }
 
 export function canApproveSparePrice(user: Principal | null | undefined): boolean {
   if (!user) return false;
-  return isSuperAdmin(user) || isAdmin(user);
+  return isSparesManager(user);
 }
 
 export function canSeeSpareCost(user: Principal | null | undefined): boolean {

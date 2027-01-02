@@ -158,7 +158,7 @@ export function spareTabBadgeMap(user: Principal, input: {
   put("/spares/credit", input.creditWaiting + input.overdue, spareCreditVisibleTo(user));
   put("/spares/approvals", input.approvals, canApproveSpares(user));
   put("/spares/orders", input.openOrders, canApproveSpares(user));
-  put("/spares/prices", canApproveSparePrice(user) ? input.pendingPrices : input.needPrice, canProposeSparePrice(user) || canApproveSparePrice(user));
+  put("/spares/prices", input.needPrice, canProposeSparePrice(user) || canApproveSparePrice(user));
   put("/spares/records", input.pendingDeletes, isSuperAdmin(user));
   put("/spares/accounts", input.overdue, canUseSparesAccounts(user));
   return badges;
