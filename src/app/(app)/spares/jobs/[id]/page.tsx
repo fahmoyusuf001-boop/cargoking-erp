@@ -3,7 +3,9 @@ import { canSeeSpareJobCardRequests, canSeeSpares } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
 import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobNextLine, spareJobOldPartStatus, spareJobOldPartWaitingLine } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
-import { jobCardPeople, spareJobCardDetail } from "@/server/spares-jobs";
+import { jobCardConfirmNames, jobCardPeople, spareJobCardDetail } from "@/server/spares-jobs";
+import { SpareJobFinishForm } from "@/components/spare-job-finish-form";
+import { spareJobServiceRaisedLabel, spareRequireLastServiceMileage } from "@/lib/spares-jobs";
 import { SpareJobPersonPick } from "@/components/spare-job-person-pick";
 import { SparesFlash, SparesNav } from "@/components/spares-nav";
 import { SpareSignPad } from "@/components/spare-sign-pad";
@@ -22,6 +24,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
   const card = await spareJobCardDetail(user, id);
   const people = await jobCardPeople();
   const step = card.step;
+  const confirmNames = step === 4 || card.status === "CLOSED" ? await jobCardConfirmNames() : [];
   const title = SPARE_JOB_STEPS.find((row) => row.step === step)?.title || "Job card";
   const pdf = `/api/spares/jobs/pdf?id=${card.id}`;
   const blank = `/api/spares/jobs/pdf?id=${card.id}&blank=1`;
@@ -42,7 +45,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
       <div className="spare-job-progress" aria-label={`Step ${Math.min(step, 4)} of 4`}><span style={{ width: `${Math.min(step, 4) / 4 * 100}%` }} /></div>
       <p className="spare-job-step">Step {Math.min(step, 4)} of 4 · {title}</p>
       <p className="spare-job-next">{spareJobNextLine(step)}</p>
-      <p><b>{card.plate}</b> · Bill to {card.ownerName}</p>
+      <p><b>{card.plate}</b> · Bill to {card.ownerName}{card.jobType === "SERVICE" && card.status === "OPEN" ? <> · <span className="spare-service-pending">Service pending</span></> : null}</p>
       {card.overdue ? <p className="flash bad">Open more than 3 days.</p> : null}
 
       {query.parts === "1" && step !== 4 ? (
@@ -181,18 +184,36 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
         </section>
       ) : null}
 
+      {card.parentJobNumber ? <p>Raised from {card.parentJobNumber}</p> : null}
+      {card.serviceJobNumber ? <p className="flash good"><a href={`/spares/jobs/${card.serviceJobCardId}`}>{spareJobServiceRaisedLabel(card.serviceJobNumber)}</a></p> : null}
+
       {step === 4 && card.status !== "CLOSED" ? (
         <section className="section spares-form">
           {card.canClose ? (
-            <form className="spares-form" action="/api/spares/jobs" method="post">
-              <input type="hidden" name="action" value="finish" />
-              <input type="hidden" name="back" value={back} />
-              <input type="hidden" name="jobCardId" value={card.id} />
-              <label className="field">Inspection report
-                <textarea name="inspectionReport" required minLength={20} rows={4} defaultValue={card.inspectionReport || card.workDone || card.complaint} />
-              </label>
-              <div className="spare-job-sticky"><SubmitButton className="btn spares-big">Finish job</SubmitButton></div>
-            </form>
+            <SpareJobFinishForm
+              jobCardId={card.id}
+              back={back}
+              report={card.inspectionReport}
+              serviceDue={card.serviceDue}
+              odometerKm={card.jobType === "SERVICE" ? (card.serviceOdometerKm || card.odometerKm) : card.serviceOdometerKm}
+              jobType={card.jobType}
+              hasDashboardPhoto={card.hasDashboardPhoto}
+              engineHours={card.serviceEngineHours}
+              confirmedBy={card.serviceConfirmedBy}
+              defaultConfirmedBy={user.name}
+              names={confirmNames}
+              lastKm={card.lastRecordedKm}
+              lastEngineHours={card.lastEngineHours}
+              serviceJobCardId={card.serviceJobCardId}
+              serviceJobNumber={card.serviceJobNumber}
+              lastServiceDate={card.lastServiceDateInput}
+              lastServiceOdometerKm={card.lastServiceOdometerKm}
+              serviceNote={card.serviceNote}
+              prefillServiceDate={card.lastFinishedService.date}
+              prefillServiceKm={card.lastFinishedService.odometerKm}
+              today={card.today}
+              requireLastServiceKm={spareRequireLastServiceMileage()}
+            />
           ) : <p className="muted">Spares manager writes the inspection report and finishes this job card.</p>}
         </section>
       ) : null}

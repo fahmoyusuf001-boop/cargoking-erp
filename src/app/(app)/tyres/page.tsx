@@ -3,6 +3,7 @@ import { canUseTyresTab } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { listTyreRegister, tyreDeskLookups } from "@/server/tyre-desk";
 import { tyreStatusLabel } from "@/lib/tyre-desk";
+import { openServicePendingTruckIds } from "@/server/spares-jobs";
 import { SubmitButton } from "@/components/submit-button";
 
 export default async function TyresHomePage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; serial?: string }> }) {
@@ -10,7 +11,7 @@ export default async function TyresHomePage({ searchParams }: { searchParams: Pr
   if (!user) redirect("/login");
   if (!canUseTyresTab(user)) redirect("/");
   const query = await searchParams;
-  const [units, lookups] = await Promise.all([listTyreRegister(user), tyreDeskLookups(user)]);
+  const [units, lookups, servicePending] = await Promise.all([listTyreRegister(user), tyreDeskLookups(user), openServicePendingTruckIds().catch(() => new Set<string>())]);
   return (
     <>
       <div className="page-head"><div><p className="label">Fleet</p><h1>Tyres</h1></div></div>
@@ -31,7 +32,7 @@ export default async function TyresHomePage({ searchParams }: { searchParams: Pr
       <section className="section">
         <h2>Trucks</h2>
         {lookups.trucks.map((truck) => (
-          <p key={truck.id}><a href={`/tyres/${truck.id}`}>{truck.registration}</a> · {truck.ownerName || "—"}</p>
+          <p key={truck.id}><a href={`/tyres/${truck.id}`}>{truck.registration}</a> · {truck.ownerName || "—"}{servicePending.has(truck.id) ? <> · <span className="spare-service-pending">Service pending</span></> : null}</p>
         ))}
       </section>
       <section className="section">

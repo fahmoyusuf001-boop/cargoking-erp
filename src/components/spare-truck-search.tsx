@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { sparePlateQueryReady, spareTruckMatchesQuery } from "@/lib/spares";
 
-export type SpareTruckChoice = { id: string; registration: string; ownerName?: string | null };
+export type SpareTruckChoice = { id: string; registration: string; ownerName?: string | null; servicePending?: boolean };
 
 export function SpareTruckSearch({
   trucks,
@@ -85,6 +85,7 @@ export function SpareTruckSearch({
       {picked || outsidePlate ? (
         <p>
           {picked ? `${picked.registration} · ${picked.ownerName || "—"}` : `Outside truck: ${outsidePlate}`}
+          {picked?.servicePending ? <> · <span className="spare-service-pending">Service pending</span></> : null}
           {" "}
           <button className="btn secondary tiny" type="button" onClick={clear}>Change</button>
         </p>
@@ -94,7 +95,7 @@ export function SpareTruckSearch({
           {matches.map((truck) => (
             <button key={truck.id} className="spare-truck-hit" type="button" onClick={() => choose(truck)}>
               <b>{truck.registration}</b>
-              <span>{truck.ownerName || "—"}</span>
+              <span>{truck.ownerName || "—"}{truck.servicePending ? " · Service pending" : ""}</span>
             </button>
           ))}
         </div>

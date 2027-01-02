@@ -523,6 +523,21 @@ model Truck {
   inspections      TruckInspection[]
   tyreFitments     TyreFitment[]
   tyreChecks       TyreCheck[]
+  serviceRecords   TruckServiceRecord[]
+}
+
+/// Last service date and km for a truck, written from the job card YES and NO paths.
+model TruckServiceRecord {
+  id               String   @id @default(cuid())
+  truckId          String
+  lastServiceDate  DateTime
+  lastServiceKm    Int?
+  sourceJobCardId  String?
+  recordedById     String
+  recordedAt       DateTime @default(now())
+  truck            Truck    @relation(fields: [truckId], references: [id])
+
+  @@index([truckId, recordedAt])
 }
 
 model Driver {
@@ -1897,6 +1912,7 @@ model SparePart {
 
   @@index([fits])
   @@index([partType])
+  @@index([pendingSellPriceKes])
 }
 
 model SpareStock {
@@ -1948,6 +1964,8 @@ model SparePurchaseOrder {
   supplier    SpareSupplier @relation(fields: [supplierId], references: [id])
   lines       SparePurchaseLine[]
   receipts    SpareReceipt[]
+
+  @@index([status, deletedAt])
 }
 
 model SparePurchaseLine {
@@ -2033,6 +2051,7 @@ model SpareIssue {
 
   @@index([plate, createdAt])
   @@index([status, createdAt])
+  @@index([invoiceStatus, deletedAt])
   @@index([invoicedAt])
 }
 
@@ -2058,6 +2077,9 @@ model SpareIssueLine {
   issue        SpareIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   part         SparePart @relation(fields: [partId], references: [id])
   tyres        SpareIssueLineTyre[]
+
+  @@index([handedOverAt])
+  @@index([noOldPart, noOldPartApproved])
 }
 
 model SpareJobCardSeq {
@@ -2098,6 +2120,19 @@ model SpareJobCard {
   noPartsNeeded    Boolean   @default(false)
   partsDone        Boolean   @default(false)
   inspectionReport String    @default("")
+  jobType          String    @default("WORK")
+  serviceDue       Boolean?
+  serviceOdometerKm Int?
+  serviceEngineHours Int?
+  engineHours      Int?
+  lastServiceDate  DateTime?
+  lastServiceOdometerKm Int?
+  serviceKmSince   Int?
+  serviceDaysSince Int?
+  serviceNote      String    @default("")
+  serviceConfirmedBy String  @default("")
+  serviceJobCardId String?
+  parentJobCardId  String?
   status           String    @default("OPEN")
   timeIn           DateTime  @default(now())
   timeOut          DateTime?
@@ -2120,6 +2155,8 @@ model SpareJobCard {
   @@unique([year, seq])
   @@index([status, openedAt])
   @@index([plate, openedAt])
+  @@index([truckId, jobType, status])
+  @@index([serviceJobCardId])
 }
 
 model SpareJobPhoto {
@@ -2204,6 +2241,8 @@ model SpareStockCount {
   deletedById String?
   store       SpareStore @relation(fields: [storeId], references: [id])
   lines       SpareStockCountLine[]
+
+  @@index([status, deletedAt])
 }
 
 /// Soft-delete request for an AYG AUTO SPARES record. Super Admin approval applies it.
@@ -2424,4 +2463,5 @@ model TyreCheckLine {
   tyreUnit        TyreUnit? @relation(fields: [tyreUnitId], references: [id])
 
   @@index([checkId])
+  @@index([mismatch])
 }

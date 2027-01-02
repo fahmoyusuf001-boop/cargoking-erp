@@ -22,8 +22,19 @@ import {
   spareJobCardOldPartLabel,
   spareJobCardRequestStatus,
   spareJobCurrentStep,
+  spareJobEngineHoursIssue,
+  spareJobFinishIssue,
+  spareJobInspectionIssue,
+  spareServiceFormIssue,
+  spareServiceSince,
+  spareLastServiceLine,
+  spareRequireLastServiceMileage,
+  spareJobOdometerIssue,
   spareJobOdometerJumpWarn,
   spareJobOpenFor,
+  SPARE_JOB_OIL_CHANGE_WORK,
+  SPARE_SERVICE_OVERDUE_MS,
+  spareServiceOverdue,
   spareJobOverdue,
   spareJobSameOpenerCloser,
   spareJobWaitingForAli,
@@ -34,6 +45,7 @@ import {
   SPARE_JOB_SIGNATURES,
   type SpareJobSignatureRole,
 } from "@/lib/spares-jobs";
+import { nairobiToday } from "@/lib/dates";
 import { OfficeError } from "@/server/office-store";
 import { ensureSparesStore } from "@/server/spares";
 
@@ -103,6 +115,187 @@ async function lastOdometer(truckId: string, exceptId?: string): Promise<number 
   return row ? row.odometerKm : null;
 }
 
+/** Highest km already recorded for this truck on job cards, inspections, or tyres. */
+export async function lastTruckRecordedKm(truckId: string): Promise<number | null> {
+  const [job, inspection, fit, check] = await Promise.all([
+    prisma.spareJobCard.findMany({ where: { truckId, deletedAt: null }, select: { odometerKm: true, serviceOdometerKm: true } }),
+    prisma.truckInspection.findFirst({ where: { truckId, deletedAt: null }, orderBy: { odometerKm: "desc" }, select: { odometerKm: true } }),
+    prisma.tyreFitment.findFirst({ where: { truckId }, orderBy: { odometerKm: "desc" }, select: { odometerKm: true, removedOdometerKm: true } }),
+    prisma.tyreCheck.findFirst({ where: { truckId }, orderBy: { odometerKm: "desc" }, select: { odometerKm: true } }),
+  ]);
+  const values = [
+    ...job.flatMap((row) => [row.odometerKm, row.serviceOdometerKm]),
+    inspection?.odometerKm,
+    fit?.odometerKm,
+    fit?.removedOdometerKm,
+    check?.odometerKm,
+  ].filter((value): value is number => value != null && value > 0);
+  return values.length ? Math.max(...values) : null;
+}
+
+export async function lastTruckEngineHours(truckId: string): Promise<number | null> {
+  const rows = await prisma.spareJobCard.findMany({
+    where: { truckId, deletedAt: null, OR: [{ engineHours: { not: null } }, { serviceEngineHours: { not: null } }] },
+    select: { engineHours: true, serviceEngineHours: true },
+  });
+  const values = rows.flatMap((row) => [row.engineHours, row.serviceEngineHours]).filter((value): value is number => value != null);
+  return values.length ? Math.max(...values) : null;
+}
+
+export async function jobCardConfirmNames() {
+  const [people, users] = await Promise.all([
+    prisma.spareJobPerson.findMany({ select: { name: true }, orderBy: { name: "asc" }, take: 300 }),
+    prisma.user.findMany({ where: { active: true, deletedAt: null }, select: { name: true }, orderBy: { name: "asc" }, take: 300 }),
+  ]);
+  return [...new Set([...people.map((row) => row.name), ...users.map((row) => row.name)].map((name) => name.trim()).filter(Boolean))];
+}
+
+export async function lastFinishedService(truckId: string) {
+  const [record, row] = await Promise.all([
+    prisma.truckServiceRecord.findFirst({ where: { truckId }, orderBy: { recordedAt: "desc" } }),
+    prisma.spareJobCard.findFirst({
+      where: { truckId, deletedAt: null, status: "CLOSED", jobType: "SERVICE" },
+      orderBy: { closedAt: "desc" },
+      select: { closedAt: true, odometerKm: true, serviceOdometerKm: true },
+    }),
+  ]);
+  if (record) {
+    return { date: nairobiToday(record.lastServiceDate), odometerKm: record.lastServiceKm };
+  }
+  if (!row?.closedAt) return { date: "", odometerKm: null as number | null };
+  return {
+    date: nairobiToday(row.closedAt),
+    odometerKm: row.serviceOdometerKm || row.odometerKm || null,
+  };
+}
+
+export async function recordTruckService(input: {
+  truckId: string;
+  lastServiceDate: Date;
+  lastServiceKm: number | null;
+  sourceJobCardId: string;
+  recordedById: string;
+}) {
+  await prisma.truckServiceRecord.create({
+    data: {
+      truckId: input.truckId,
+      lastServiceDate: input.lastServiceDate,
+      lastServiceKm: input.lastServiceKm,
+      sourceJobCardId: input.sourceJobCardId,
+      recordedById: input.recordedById,
+    },
+  });
+}
+
+export async function truckServiceSummary(truckId: string) {
+  const record = await prisma.truckServiceRecord.findFirst({
+    where: { truckId },
+    orderBy: { recordedAt: "desc" },
+  });
+  if (!record) return null;
+  const today = nairobiToday();
+  const date = nairobiToday(record.lastServiceDate);
+  const daysAgo = Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000));
+  const tripCount = await prisma.trip.count({ where: { truckId, deletedAt: null } });
+  const tripsSince = tripCount > 0
+    ? await prisma.trip.count({
+      where: {
+        truckId,
+        deletedAt: null,
+        OR: [
+          { loadingDate: { gte: record.lastServiceDate } },
+          { loadingDate: null, recordedAt: { gte: record.lastServiceDate } },
+        ],
+      },
+    })
+    : null;
+  const latestKm = await lastTruckRecordedKm(truckId);
+  const kmSince = record.lastServiceKm != null && latestKm != null && latestKm >= record.lastServiceKm
+    ? latestKm - record.lastServiceKm
+    : null;
+  return {
+    line: spareLastServiceLine({ date, daysAgo, km: record.lastServiceKm }),
+    tripsSince,
+    kmSince,
+  };
+}
+
+export async function findOpenOilChangeCard(truckId: string, exceptId?: string) {
+  return prisma.spareJobCard.findFirst({
+    where: {
+      truckId,
+      status: "OPEN",
+      deletedAt: null,
+      jobType: "SERVICE",
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+    select: { id: true, number: true, status: true },
+    orderBy: { openedAt: "desc" },
+  });
+}
+
+export const SPARE_SERVICE_PENDING = "Service pending";
+
+export async function openServicePendingTruckIds(): Promise<Set<string>> {
+  const rows = await prisma.spareJobCard.findMany({
+    where: { status: "OPEN", deletedAt: null, jobType: "SERVICE" },
+    select: { truckId: true },
+  });
+  return new Set(rows.map((row) => row.truckId));
+}
+
+/** Raise one admin alert per Oil Change card that is still open after 24 hours. */
+export async function raiseOverdueServiceAlerts(now = new Date()) {
+  const cutoff = new Date(now.getTime() - SPARE_SERVICE_OVERDUE_MS);
+  const cards = await prisma.spareJobCard.findMany({
+    where: { status: "OPEN", deletedAt: null, jobType: "SERVICE", openedAt: { lte: cutoff } },
+    select: { id: true, number: true, plate: true, truckId: true, driverName: true, odometerKm: true, openedById: true },
+    take: 40,
+  });
+  if (!cards.length) return 0;
+  const { appUrl, ownerAlertEmails, sendMail } = await import("@/lib/mail");
+  let raised = 0;
+  for (const card of cards) {
+    const marker = `SERVICE_OVERDUE ${card.id}`;
+    const existing = await prisma.officeAlert.findFirst({ where: { kind: "SERVICE_OVERDUE", message: { contains: marker } }, select: { id: true } });
+    if (existing) continue;
+    const message = `${card.plate}: Oil Change ${card.number} is still open after 24 hours. ${marker}`;
+    const inspection = await prisma.truckInspection.create({
+      data: {
+        truckId: card.truckId,
+        plate: card.plate,
+        driverName: card.driverName || "Job card",
+        odometerKm: card.odometerKm || 0,
+        inspectedById: card.openedById,
+        hasDamage: true,
+        items: {
+          create: [{
+            itemKey: "service-pending",
+            label: "Service pending",
+            status: "DAMAGED",
+            note: message,
+          }],
+        },
+      },
+      include: { items: true },
+    });
+    await prisma.truckInspectionAlert.create({ data: { inspectionId: inspection.id, itemId: inspection.items[0].id, message } });
+    await prisma.officeAlert.create({ data: { module: "INSPECTION", kind: "SERVICE_OVERDUE", message: `${message}. /inspection/${inspection.id}`, status: "OPEN" } });
+    const to = ownerAlertEmails().join(", ");
+    if (to) {
+      await sendMail({
+        to,
+        subject: `${card.plate} service pending`,
+        text: `${message}\n${appUrl()}/spares/jobs/${card.id}`,
+        html: `<p>${message}</p><p><a href="${appUrl()}/spares/jobs/${card.id}">Open ${card.number}</a></p>`,
+        kind: "inspection_damage",
+      });
+    }
+    raised += 1;
+  }
+  return raised;
+}
+
 export async function readJobPhoto(file: FormDataEntryValue | null): Promise<{ bytes: Buffer; mime: string; name: string } | null> {
   if (!(file instanceof File) || file.size <= 0) return null;
   if (file.size > PHOTO_LIMIT) throw new OfficeError("Photo must be under 2 MB");
@@ -123,12 +316,14 @@ export async function jobCardLookups() {
     where: { status: "OPEN", deletedAt: null },
     select: { id: true, number: true, truckId: true, plate: true },
   });
+  const pendingService = await openServicePendingTruckIds();
   const visible = trucks
     .map((truck) => ({
       id: truck.id,
       registration: truck.registration,
       ownerName: truck.ownerName || truck.truckCompany || truck.transporterName || "",
       trailerNo: truck.trailerPlate || "",
+      servicePending: pendingService.has(truck.id),
     }))
     .filter((truck) => !spareIsOutsideTruck({ ownerName: truck.ownerName }));
   const { lastDriversByTruck } = await import("@/server/last-drivers");
@@ -159,6 +354,7 @@ export async function listOpenJobCardsForTruck(truckId: string) {
 
 export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = "all") {
   if (!canSeeSpares(user)) throw new OfficeError("AYG AUTO SPARES is not on your account", 403);
+  await raiseOverdueServiceAlerts().catch(() => 0);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const dayStart = new Date(`${today}T00:00:00+03:00`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
@@ -183,6 +379,7 @@ export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = 
       openedById: true,
       findings: true,
       workDone: true,
+      jobType: true,
       noPartsNeeded: true,
       partsDone: true,
       timeOut: true,
@@ -220,6 +417,8 @@ export async function listSpareJobCards(user: Principal, tab: SpareJobListTab = 
       openFor: spareJobOpenFor(row.openedAt, row.closedAt || new Date()),
       overdue: spareJobOverdue(row.openedAt, row.status),
       step,
+      jobType: row.jobType,
+      servicePending: row.status === "OPEN" && row.jobType === "SERVICE",
       waitingForAli: spareJobWaitingForAli({ status: row.status, step, driverCollected, paperWaiting }),
     };
   });
@@ -389,6 +588,18 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     canApprove: canApproveSpares(user),
     canClose: canCloseSpareJobCard(user),
     seeCost,
+    lastRecordedKm: await lastTruckRecordedKm(card.truckId),
+    lastEngineHours: await lastTruckEngineHours(card.truckId),
+    lastFinishedService: await lastFinishedService(card.truckId),
+    today: nairobiToday(),
+    lastServiceDateInput: card.lastServiceDate ? nairobiToday(card.lastServiceDate) : "",
+    hasDashboardPhoto: card.photos.some((photo) => photo.kind === "DASHBOARD"),
+    serviceJobNumber: card.serviceJobCardId
+      ? (await prisma.spareJobCard.findUnique({ where: { id: card.serviceJobCardId }, select: { number: true } }))?.number || ""
+      : "",
+    parentJobNumber: card.parentJobCardId
+      ? (await prisma.spareJobCard.findUnique({ where: { id: card.parentJobCardId }, select: { number: true } }))?.number || ""
+      : "",
   };
 }
 
@@ -668,14 +879,230 @@ export async function saveSpareJobInspectionReport(user: Principal, jobCardId: s
   const card = await loadCard(jobCardId);
   assertOpen(card);
   const inspectionReport = text(report);
-  if (inspectionReport.length < 20) throw new OfficeError("Write the inspection report, at least 20 characters");
+  const issue = spareJobInspectionIssue(inspectionReport);
+  if (issue) throw new OfficeError(issue);
   await prisma.spareJobCard.update({ where: { id: card.id }, data: { inspectionReport } });
   await recordStep(user, card.id, "Inspection report");
   await audit(user, "UPDATE", card.id, `Saved inspection report on ${card.number}`);
 }
 
-export async function finishSpareJobCard(user: Principal, jobCardId: string, report: string) {
-  if ((report || "").trim()) await saveSpareJobInspectionReport(user, jobCardId, report);
+export async function openSpareOilChangeJob(user: Principal, input: {
+  jobCardId: string;
+  report: string;
+  odometerKm: string;
+  engineHours: string;
+  lastServiceDate: string;
+  lastServiceOdometerKm: string;
+  serviceNote: string;
+  dashboardPhoto?: { bytes: Buffer; mime: string; name: string } | null;
+}) {
+  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can raise the Oil Change job card", 403);
+  const card = await loadCard(input.jobCardId);
+  assertOpen(card);
+  const inspectionReport = text(input.report) || card.inspectionReport;
+  const reportIssue = spareJobInspectionIssue(inspectionReport);
+  if (reportIssue) throw new OfficeError(reportIssue);
+  const lastKm = await lastTruckRecordedKm(card.truckId);
+  const odometerKm = Math.round(Number(input.odometerKm) || 0);
+  const lastServiceKmRaw = text(input.lastServiceOdometerKm);
+  const lastServiceKm = lastServiceKmRaw ? Math.round(Number(lastServiceKmRaw) || 0) : null;
+  const today = nairobiToday();
+  const formIssue = spareServiceFormIssue({
+    lastServiceDate: text(input.lastServiceDate),
+    lastServiceKm,
+    currentKm: odometerKm,
+    lastRecordedKm: lastKm,
+    today,
+  });
+  if (formIssue) throw new OfficeError(formIssue);
+  const hoursRaw = text(input.engineHours);
+  const engineHours = hoursRaw ? Math.round(Number(hoursRaw) || 0) : null;
+  const lastHours = await lastTruckEngineHours(card.truckId);
+  const hoursIssue = spareJobEngineHoursIssue(engineHours, lastHours);
+  if (hoursIssue) throw new OfficeError(hoursIssue);
+  if (!input.dashboardPhoto) throw new OfficeError("Add a dashboard photo showing the mileage");
+  const since = spareServiceSince({
+    currentKm: odometerKm,
+    lastServiceKm,
+    lastServiceDate: text(input.lastServiceDate),
+    today,
+  });
+  const serviceNote = text(input.serviceNote);
+  const lastServiceDate = new Date(`${text(input.lastServiceDate)}T12:00:00+03:00`);
+  const serviceFields = {
+    inspectionReport,
+    serviceDue: true as const,
+    serviceOdometerKm: odometerKm,
+    serviceEngineHours: engineHours,
+    engineHours: engineHours ?? card.engineHours,
+    odometerKm,
+    lastServiceDate,
+    lastServiceOdometerKm: lastServiceKm,
+    serviceKmSince: since.km,
+    serviceDaysSince: since.days,
+    serviceNote,
+    serviceConfirmedBy: "",
+  };
+
+  const existing = card.serviceJobCardId
+    ? await prisma.spareJobCard.findFirst({ where: { id: card.serviceJobCardId, deletedAt: null }, select: { id: true, number: true, status: true } })
+    : await findOpenOilChangeCard(card.truckId, card.id);
+  if (existing && existing.status !== "CLOSED") {
+    await prisma.spareJobCard.update({
+      where: { id: card.id },
+      data: { ...serviceFields, serviceJobCardId: existing.id },
+    });
+    if (input.dashboardPhoto) {
+      await prisma.spareJobPhoto.create({
+        data: { jobCardId: card.id, kind: "DASHBOARD", mime: input.dashboardPhoto.mime, name: input.dashboardPhoto.name, bytes: Uint8Array.from(input.dashboardPhoto.bytes) },
+      });
+    }
+    await recordTruckService({
+      truckId: card.truckId,
+      lastServiceDate,
+      lastServiceKm: lastServiceKm,
+      sourceJobCardId: card.id,
+      recordedById: user.id,
+    });
+    return { card, oilChange: existing, linkedExisting: true };
+  }
+
+  const year = new Date().getFullYear();
+  const numbered = await nextJobNumber(year);
+  const oilChange = await prisma.spareJobCard.create({
+    data: {
+      storeId: card.storeId,
+      number: numbered.number,
+      year,
+      seq: numbered.seq,
+      truckId: card.truckId,
+      plate: card.plate,
+      ownerName: card.ownerName,
+      trailerNo: card.trailerNo,
+      driverName: card.driverName,
+      driverPhone: card.driverPhone,
+      odometerKm,
+      engineHours,
+      odometerWarn: spareJobOdometerJumpWarn(odometerKm, lastKm),
+      complaint: serviceNote || SPARE_JOB_OIL_CHANGE_WORK,
+      findings: SPARE_JOB_OIL_CHANGE_WORK,
+      workDone: SPARE_JOB_OIL_CHANGE_WORK,
+      jobType: "SERVICE",
+      parentJobCardId: card.id,
+      openedById: user.id,
+      lastServiceDate,
+      lastServiceOdometerKm: lastServiceKm,
+      serviceOdometerKm: odometerKm,
+      serviceEngineHours: engineHours,
+      serviceKmSince: since.km,
+      serviceDaysSince: since.days,
+      serviceNote,
+      photos: input.dashboardPhoto ? { create: { kind: "DASHBOARD", mime: input.dashboardPhoto.mime, name: input.dashboardPhoto.name, bytes: Uint8Array.from(input.dashboardPhoto.bytes) } } : undefined,
+    },
+  });
+  await prisma.spareJobCard.update({
+    where: { id: card.id },
+    data: { ...serviceFields, serviceJobCardId: oilChange.id },
+  });
+  if (input.dashboardPhoto) {
+    await prisma.spareJobPhoto.create({
+      data: { jobCardId: card.id, kind: "DASHBOARD", mime: input.dashboardPhoto.mime, name: input.dashboardPhoto.name, bytes: Uint8Array.from(input.dashboardPhoto.bytes) },
+    });
+  }
+  await recordTruckService({
+    truckId: card.truckId,
+    lastServiceDate,
+    lastServiceKm: lastServiceKm,
+    sourceJobCardId: card.id,
+    recordedById: user.id,
+  });
+  await recordStep(user, card.id, `Service raised: ${oilChange.number}`);
+  await recordStep(user, oilChange.id, "Truck in");
+  await audit(user, "CREATE", oilChange.id, `Opened ${oilChange.number} Oil Change for ${oilChange.plate} from ${card.number}`);
+  return { card, oilChange, linkedExisting: false };
+}
+
+export async function finishSpareJobCard(user: Principal, jobCardId: string, report: string, form?: FormData) {
+  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can close a job card", 403);
+  const card = await loadCard(jobCardId);
+  assertOpen(card);
+  const inspectionReport = text(report) || card.inspectionReport;
+  if (card.jobType === "SERVICE") {
+    const reportIssue = spareJobInspectionIssue(inspectionReport);
+    if (reportIssue) throw new OfficeError(reportIssue);
+    const lastKm = await lastTruckRecordedKm(card.truckId);
+    const readingRaw = text(form ? String(form.get("odometerKm") || "") : "");
+    const reading = readingRaw ? Math.round(Number(readingRaw) || 0) : (card.serviceOdometerKm || card.odometerKm);
+    const odoIssue = spareJobOdometerIssue(reading, lastKm);
+    if (odoIssue) throw new OfficeError(odoIssue);
+    const photo = form ? await readJobPhoto(form.get("dashboardPhoto")) : null;
+    const existingPhoto = await prisma.spareJobPhoto.findFirst({ where: { jobCardId: card.id, kind: "DASHBOARD" }, select: { id: true } });
+    if (!photo && !existingPhoto) throw new OfficeError("Add a dashboard photo showing the mileage");
+    if (photo) {
+      await prisma.spareJobPhoto.create({
+        data: { jobCardId: card.id, kind: "DASHBOARD", mime: photo.mime, name: photo.name, bytes: Uint8Array.from(photo.bytes) },
+      });
+    }
+    await prisma.spareJobCard.update({
+      where: { id: card.id },
+      data: { inspectionReport, odometerKm: reading, serviceOdometerKm: reading },
+    });
+    await recordTruckService({
+      truckId: card.truckId,
+      lastServiceDate: new Date(`${nairobiToday()}T12:00:00+03:00`),
+      lastServiceKm: reading,
+      sourceJobCardId: card.id,
+      recordedById: user.id,
+    });
+    await closeSpareJobCard(user, jobCardId);
+    return;
+  }
+  const dueRaw = form ? String(form.get("serviceDue") || "") : "";
+  const serviceDue = dueRaw === "yes" ? true : dueRaw === "no" ? false : card.serviceDue;
+  const confirmedBy = text(form ? String(form.get("confirmedBy") || "") : "") || card.serviceConfirmedBy;
+  const lastKm = await lastTruckRecordedKm(card.truckId);
+  const lastServiceDateText = text(form ? String(form.get("lastServiceDate") || "") : "") || (card.lastServiceDate ? nairobiToday(card.lastServiceDate) : "");
+  const lastServiceKmRaw = text(form ? String(form.get("lastServiceOdometerKm") || "") : "");
+  const lastServiceKm = lastServiceKmRaw ? Math.round(Number(lastServiceKmRaw) || 0) : card.lastServiceOdometerKm;
+  const issue = spareJobFinishIssue({
+    report: inspectionReport,
+    serviceDue: serviceDue ?? null,
+    confirmedBy,
+    serviceJobCardId: card.serviceJobCardId,
+    odometerKm: card.serviceOdometerKm,
+    lastKm,
+    lastServiceDate: lastServiceDateText,
+    lastServiceKm,
+    today: nairobiToday(),
+  });
+  if (issue) throw new OfficeError(issue);
+  if (!serviceDue && spareRequireLastServiceMileage() && !(lastServiceKm && lastServiceKm > 0)) {
+    throw new OfficeError("Enter the mileage reading at that service");
+  }
+  if (serviceDue && card.serviceJobCardId) {
+    const linked = await prisma.spareJobCard.findFirst({ where: { id: card.serviceJobCardId, deletedAt: null }, select: { id: true } });
+    if (!linked) throw new OfficeError("Open the Oil Change job card before finishing");
+  }
+  await prisma.spareJobCard.update({
+    where: { id: card.id },
+    data: {
+      inspectionReport,
+      serviceDue,
+      serviceConfirmedBy: serviceDue ? "" : confirmedBy,
+      lastServiceDate: lastServiceDateText ? new Date(`${lastServiceDateText}T12:00:00+03:00`) : card.lastServiceDate,
+      lastServiceOdometerKm: lastServiceKm,
+    },
+  });
+  if (!serviceDue && lastServiceDateText) {
+    await recordTruckService({
+      truckId: card.truckId,
+      lastServiceDate: new Date(`${lastServiceDateText}T12:00:00+03:00`),
+      lastServiceKm: lastServiceKm && lastServiceKm > 0 ? lastServiceKm : null,
+      sourceJobCardId: card.id,
+      recordedById: user.id,
+    });
+  }
+  if (!serviceDue && confirmedBy) await rememberPerson("CONFIRMED", confirmedBy, "");
   await closeSpareJobCard(user, jobCardId);
 }
 
@@ -696,7 +1123,21 @@ export async function closeSpareJobCard(user: Principal, jobCardId: string, form
   if (detail.lines.some((line) => line.status !== "REJECTED" && !spareOldPartReady(line))) {
     throw new OfficeError("Record the old part return, or approve No old part, before closing");
   }
-  if ((card.inspectionReport || "").trim().length < 20) throw new OfficeError("Write the inspection report before closing");
+  const reportIssue = spareJobInspectionIssue(card.inspectionReport || "");
+  if (reportIssue) throw new OfficeError(reportIssue);
+  if (card.jobType === "SERVICE") {
+    if (!(card.serviceOdometerKm && card.serviceOdometerKm > 0)) throw new OfficeError("Enter the odometer at service");
+    const photo = await prisma.spareJobPhoto.findFirst({ where: { jobCardId: card.id, kind: "DASHBOARD" }, select: { id: true } });
+    if (!photo) throw new OfficeError("Add a dashboard photo showing the mileage");
+  } else {
+  if (card.serviceDue == null) throw new OfficeError("Choose whether service is due");
+  if (card.serviceDue && !card.serviceJobCardId) throw new OfficeError("Open the Oil Change job card before finishing");
+  if (!card.serviceDue && !(card.serviceConfirmedBy || "").trim()) throw new OfficeError("Enter who confirmed that service is not due");
+  if (!card.serviceDue && !card.lastServiceDate) throw new OfficeError("Enter when the last service was done");
+  if (!card.serviceDue && spareRequireLastServiceMileage() && !(card.lastServiceOdometerKm && card.lastServiceOdometerKm > 0)) {
+    throw new OfficeError("Enter the mileage reading at that service");
+  }
+  }
   await prisma.spareJobCard.update({
     where: { id: card.id },
     data: { status: "CLOSED", closedById: user.id, closedAt: new Date(), timeOut: card.timeOut || new Date() },

@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 
 const DRAFT_KEY = "spare-job-open";
 
-type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string; lastDriverName?: string; lastDriverPhone?: string };
+type TruckOption = { id: string; registration: string; ownerName: string; trailerNo: string; lastDriverName?: string; lastDriverPhone?: string; servicePending?: boolean };
 type DriverOption = { id: string; name: string; phone: string | null };
 type PersonOption = { kind: string; name: string; phone: string };
 type OpenCard = { id: string; number: string; truckId: string; plate: string };

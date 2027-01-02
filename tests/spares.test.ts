@@ -392,7 +392,7 @@ describe("AYG AUTO SPARES rules", () => {
     expect(readJobFile("src/components/spare-job-part-request.tsx", "utf8")).toContain("Add another part?");
     expect(readJobFile("src/components/spare-job-part-request.tsx", "utf8")).toContain("parts-done");
     expect(readJobFile("src/app/(app)/spares/jobs/[id]/page.tsx", "utf8")).not.toContain("New tyres fitted?");
-    expect(readJobFile("src/app/(app)/spares/jobs/[id]/page.tsx", "utf8")).toContain("Finish job");
+    expect(readJobFile("src/components/spare-job-finish-form.tsx", "utf8")).toContain("Finish job");
     const clerkTwo = makePrincipal(["JOB_CARD_CLERK"], { jobCardClerk: true });
     expect(canOpenSpareJobCard(clerkTwo)).toBe(true);
     expect(canWorkSpareJobCard(clerkTwo)).toBe(true);
