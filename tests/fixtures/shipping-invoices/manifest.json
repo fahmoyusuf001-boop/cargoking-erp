@@ -1,0 +1,447 @@
+{
+  "description": "Fully synthetic, anonymized replicas of shipping invoices for the shipping invoice amount check. Built from scratch with reportlab (scans rendered to image-only PDFs). No original PDF content, customer data or identifiers are included. All names, addresses, tax IDs, bank details, phone numbers, BL/container/invoice numbers and payment references are fake. Amounts are synthetic or generic tariff amounts with valid arithmetic.",
+  "currency_note": "All expected values are in USD. Several layouts also print KES equivalents; those are not the expected amount.",
+  "multi_invoice_note": "Where a PDF contains several invoices, expected_invoice_total is the sum of the individual invoice totals (see 'invoices').",
+  "samples": [
+    {
+      "file": "maersk-import-invoice-2page.pdf",
+      "shipping_line": "Maersk",
+      "layout": "IMPORT INVOICE, 2 pages: charges + totals on page 1, terms continuation and 'Tax specification - only for tax reporting' (DKK) on page 2",
+      "pages": 2,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 596.0,
+      "included_deposit": 0.0,
+      "expected_amount": 596.0,
+      "invoices": [
+        {
+          "invoice_no": "7599000101",
+          "total": 596.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned the DKK tax-reporting total instead of 'Total Payable Amount USD'",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "maersk-import-invoice-3page.pdf",
+      "shipping_line": "Maersk",
+      "layout": "IMPORT INVOICE, 3 pages: 20 containers overflow onto page 2, tax specification (DKK) on page 3",
+      "pages": 3,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 2968.0,
+      "included_deposit": 0.0,
+      "expected_amount": 2968.0,
+      "invoices": [
+        {
+          "invoice_no": "7599000202",
+          "total": 2968.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned the DKK tax-reporting total instead of 'Total Payable Amount USD'",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "cosco-proforma-invoice-with-deposit.pdf",
+      "shipping_line": "COSCO",
+      "layout": "Proforma Invoice, page 1 + blank page 2; columns Gross Amount (KES) / VAT% / VAT Amount (KES) / Total Amount in USD / in KES; 'CONTAINER DEPOSIT CHARGES' line inside the total; 'Total Amount:' row = VAT total, USD total, KES total",
+      "pages": 2,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 1434.8,
+      "included_deposit": 1000.0,
+      "expected_amount": 434.8,
+      "invoices": [
+        {
+          "invoice_no": null,
+          "total": 1434.8,
+          "deposit": 1000.0
+        }
+      ],
+      "actual_result_pattern": "parser returned the VAT amount (648.00) and did not subtract the deposit",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "cosco-tax-invoice-plus-invoice.pdf",
+      "shipping_line": "COSCO",
+      "layout": "Two invoices in one PDF: page 1 'TAX INVOICE' (VAT-bearing, Total Amount row = VAT KES, USD, KES; CU serial/invoice numbers at bottom), page 2 'INVOICE' (Total Amount row = USD, KES only). No deposit.",
+      "pages": 2,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 458.0,
+      "included_deposit": 0.0,
+      "expected_amount": 458.0,
+      "invoices": [
+        {
+          "invoice_no": "IN261209001",
+          "total": 58.0,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "INV261209002",
+          "total": 400.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned 40 (a single charge) instead of the sum of both invoices",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "pil-proforma-two-invoices-bank-pages.pdf",
+      "shipping_line": "PIL",
+      "layout": "PROFORMA INBOUND INVOICE, letter size, 4 pages: invoice 1 (page 1) + bank-details continuation (page 2), invoice 2 DO-fee with VAT (page 3) + bank-details continuation (page 4). Total shown as 'USD <total>' with KES equivalent on the same line; no 'Total Payable' label. Deposit note 'Deposit Amount of KSH PER CONTAINER would be collected' has no amount and is not in the total.",
+      "pages": 4,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 861.3,
+      "included_deposit": 0.0,
+      "expected_amount": 861.3,
+      "invoices": [
+        {
+          "invoice_no": "PRF0900285",
+          "total": 768.5,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "PRF0900276",
+          "total": 92.8,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "DEPOSIT_UNCLEAR (expected null)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "pil-proforma-total-payable-label-variant.pdf",
+      "shipping_line": "PIL",
+      "layout": "Variant with explicit 'Total Payable USD' / 'Total Payable KES' lines plus SubTotal/Total VAT/Total Amount; 4 pages, two invoices each followed by a bank-details page.",
+      "pages": 4,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 810.8,
+      "included_deposit": 0.0,
+      "expected_amount": 810.8,
+      "invoices": [
+        {
+          "invoice_no": "PRF0900681",
+          "total": 718.0,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "PRF0900682",
+          "total": 92.8,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "DEPOSIT_UNCLEAR (expected null)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "gulf-badr-proforma-invoice-with-deposit.pdf",
+      "shipping_line": "Gulf Badr",
+      "layout": "Proforma Invoice (agents for Evergreen Line), 1 page; 'Container Deposits' is a charge line inside the table; 'Total estimated charges till <date> USD <total>' includes the deposit; VAT column and KSH equivalents bottom-left.",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 2570.4,
+      "included_deposit": 2000.0,
+      "expected_amount": 570.4,
+      "invoices": [
+        {
+          "invoice_no": "SMPWRN",
+          "total": 2570.4,
+          "deposit": 2000.0
+        }
+      ],
+      "actual_result_pattern": "DEPOSIT_UNCLEAR or wrong number (e.g. 177656)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "cma-cgm-three-invoices-in-one-pdf.pdf",
+      "shipping_line": "CMA CGM",
+      "layout": "Three separate INVOICE pages in one PDF (each 'Page 1 of 1'): freight/THC invoice 431.00, DO-fee tax invoice with 16% VAT 81.20 (KRA CU numbers bottom-left), maintenance fee invoice 40.00. Each page has its own 'Total Amount: <x> USD' at bottom right.",
+      "pages": 3,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 552.2,
+      "included_deposit": 0.0,
+      "expected_amount": 552.2,
+      "invoices": [
+        {
+          "invoice_no": "KEIC0900453",
+          "total": 431.0,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "KEIC0900454",
+          "total": 81.2,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "KEIC0900455",
+          "total": 40.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned only the last invoice total (40)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "cma-cgm-two-invoices-in-one-pdf.pdf",
+      "shipping_line": "CMA CGM",
+      "layout": "Two INVOICE pages in one PDF: DO-fee tax invoice 81.20 then THC invoice 171.00.",
+      "pages": 2,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 252.2,
+      "included_deposit": 0.0,
+      "expected_amount": 252.2,
+      "invoices": [
+        {
+          "invoice_no": "KEIC0900511",
+          "total": 81.2,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "KEIC0900512",
+          "total": 171.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned 13235 (Marseille postcode from the footer)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "msc-tax-invoice-plus-invoice.pdf",
+      "shipping_line": "MSC",
+      "layout": "Two invoices in one PDF: page 1 'TAX INVOICE' issued by Oceanfreight (EA) Limited as agents of MSC (DO fee + 16% VAT, KES columns, CU serial numbers), page 2 'INVOICE' from Mediterranean Shipping Company SA (USD only). Each page ends with 'Grand total: <x> USD'.",
+      "pages": 2,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 412.2,
+      "included_deposit": 0.0,
+      "expected_amount": 412.2,
+      "invoices": [
+        {
+          "invoice_no": "KEMBAAM90001521",
+          "total": 81.2,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "KEMBAPM90001545",
+          "total": 331.0,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned only one of the two grand totals (331 or 10580.36)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "rais-proforma-invoice-with-deposit.pdf",
+      "shipping_line": "Rais",
+      "layout": "RAIS SHIPPING SERVICES (KENYA) LTD Proforma Invoice, letter, 1 page; columns Unit Rate / ROE / No. Of Units / Net Amount (KES) / VAT% / VAT Amount (KES) / Payable Amount in USD / in KES; 'Container Deposit Charges' line inside table; 'Total Amount:' = VAT total (KES), USD total, KES total.",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 1427.0,
+      "included_deposit": 1000.0,
+      "expected_amount": 427.0,
+      "invoices": [
+        {
+          "invoice_no": null,
+          "total": 1427.0,
+          "deposit": 1000.0
+        }
+      ],
+      "actual_result_pattern": "parser returned 620 (did not subtract deposit / wrong column)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "rhs-trident-proforma-invoice-with-deposit.pdf",
+      "shipping_line": "RHS Trident",
+      "layout": "RHS TRIDENT SHIPPING (KENYA) LIMITED Proforma Invoice, same RHS-group layout as Rais (letter, 1 page), deposit line inside table; 'Total Amount:' = VAT total (KES), USD total, KES total.",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 1427.0,
+      "included_deposit": 1000.0,
+      "expected_amount": 427.0,
+      "invoices": [
+        {
+          "invoice_no": null,
+          "total": 1427.0,
+          "deposit": 1000.0
+        }
+      ],
+      "actual_result_pattern": "parser returned 632 (did not subtract deposit / wrong column)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "blue-funnel-two-invoices-with-draft-pages.pdf",
+      "shipping_line": "Blue Funnel",
+      "layout": "BLUE FUNNEL LTD (as agents for Emirates Shipping Line) IMPORT INVOICE; 4 pages = two 2-page invoices, each invoice page followed by a near-empty 'Page 2 of 2' with a DRAFT watermark. Each invoice has 'Total USD: <x>'. Remarks contain a deposit tariff note ('Subject to Payment of Container Deposit: USD 500/20FT USD 1000/40FT ...') which is NOT part of the total.",
+      "pages": 4,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 361.8,
+      "included_deposit": 0.0,
+      "expected_amount": 361.8,
+      "invoices": [
+        {
+          "invoice_no": "BFLDFTINV900353",
+          "total": 240.0,
+          "deposit": 0.0
+        },
+        {
+          "invoice_no": "BFLDFTINV900351",
+          "total": 121.8,
+          "deposit": 0.0
+        }
+      ],
+      "actual_result_pattern": "parser returned only the second invoice total (121.80)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "diamond-shipping-proforma-invoice-with-deposit.pdf",
+      "shipping_line": "Diamond Shipping Services (other failing type)",
+      "layout": "SHIPPING PROFORMA INVOICE, odd page size 667x914; 'CONTAINER DEPOSIT' is the first charge line; columns VAT Amount / Taxable Amount / Amount USD / Amount(KSH); 'Grand Total' row includes the deposit. Text PDF (not scanned).",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 1345.2,
+      "included_deposit": 1000.0,
+      "expected_amount": 345.2,
+      "invoices": [
+        {
+          "invoice_no": "PIN/2026/090087",
+          "total": 1345.2,
+          "deposit": 1000.0
+        }
+      ],
+      "actual_result_pattern": "parser returned 45221.2",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "one-invoice-regression.pdf",
+      "shipping_line": "ONE",
+      "layout": "Working format kept for regression: single INVOICE page, 'GRAND TOTAL AMOUNT IN USD 303.00', no deposit.",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 303.0,
+      "included_deposit": 0.0,
+      "expected_amount": 303.0,
+      "invoices": [
+        {
+          "invoice_no": "KE0900836",
+          "total": 303.0,
+          "deposit": 0.0
+        }
+      ],
+      "regression": true,
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "sima-proforma-invoice-with-deposit-regression.pdf",
+      "shipping_line": "Sima",
+      "layout": "Working format kept for regression: Sima Marine Ltd Proforma Invoice - Imports, 1 page; 'CONTAINER DEPOSIT' line included in Sub Total USD / TOTAL USD.",
+      "pages": 1,
+      "scanned": false,
+      "currency": "USD",
+      "expected_invoice_total": 4845.2,
+      "included_deposit": 4000.0,
+      "expected_amount": 845.2,
+      "invoices": [
+        {
+          "invoice_no": null,
+          "total": 4845.2,
+          "deposit": 4000.0
+        }
+      ],
+      "regression": true,
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "scanned-diamond-shipping-camscanner.pdf",
+      "shipping_line": "Diamond Shipping Services (scanned)",
+      "layout": "Image-only CamScanner-style scan of the Diamond SHIPPING PROFORMA INVOICE (odd page size 667x914), slightly rotated; CONTAINER DEPOSIT 10 x 1,000 USD as first charge line; Grand Total USD 12,741.20 includes the deposit.",
+      "pages": 1,
+      "scanned": true,
+      "currency": "USD",
+      "expected_invoice_total": 12741.2,
+      "included_deposit": 10000.0,
+      "expected_amount": 2741.2,
+      "invoices": [
+        {
+          "invoice_no": "PIN/2026/090824",
+          "total": 12741.2,
+          "deposit": 10000.0
+        }
+      ],
+      "actual_result_pattern": "parser read the KSH grand total (e.g. 359097.2) instead of the USD amount",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "scanned-gulf-badr-camscanner.pdf",
+      "shipping_line": "Gulf Badr (scanned)",
+      "layout": "Image-only CamScanner-style scan of a Gulf Badr proforma invoice, 9 containers, 'Container Deposits' 9,000.00 line inside the table; 'Total estimated charges till <date> USD 11,597.60' includes the deposit; KSH Gross/VAT/Net amounts bottom-left.",
+      "pages": 1,
+      "scanned": true,
+      "currency": "USD",
+      "expected_invoice_total": 11597.6,
+      "included_deposit": 9000.0,
+      "expected_amount": 2597.6,
+      "invoices": [
+        {
+          "invoice_no": "SMPRMQ",
+          "total": 11597.6,
+          "deposit": 9000.0
+        }
+      ],
+      "actual_result_pattern": "parser read a KSH amount (e.g. 4684070) or failed",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "scanned-gulf-badr-epson-scan.pdf",
+      "shipping_line": "Gulf Badr (scanned, Epson scan, letter size)",
+      "layout": "Image-only flatbed scan of a Gulf Badr proforma invoice, letter size, 2 containers, 'Container Deposits' 2,000.00; total 2,570.40 USD includes the deposit.",
+      "pages": 1,
+      "scanned": true,
+      "currency": "USD",
+      "expected_invoice_total": 2570.4,
+      "included_deposit": 2000.0,
+      "expected_amount": 570.4,
+      "invoices": [
+        {
+          "invoice_no": "SJQQU",
+          "total": 2570.4,
+          "deposit": 2000.0
+        }
+      ],
+      "actual_result_pattern": "DEPOSIT_UNCLEAR or KSH net amount read",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    },
+    {
+      "file": "scanned-messina-arrival-advice-camscanner.pdf",
+      "shipping_line": "I. Messina (K) Ltd (scanned, other failing type)",
+      "layout": "Image-only CamScanner-style scan of an ARRIVAL ADVICE/PROFORMA INVOICE; 'CONTAINER DEPOSIT CHARGES' 2,250.00 is the first charge; Grand Total 4,508.20 USD includes the deposit.",
+      "pages": 1,
+      "scanned": true,
+      "currency": "USD",
+      "expected_invoice_total": 4508.2,
+      "included_deposit": 2250.0,
+      "expected_amount": 2258.2,
+      "invoices": [
+        {
+          "invoice_no": null,
+          "total": 4508.2,
+          "deposit": 2250.0
+        }
+      ],
+      "actual_result_pattern": "MISMATCH (e.g. 4901.98)",
+      "expected_amount_rule": "expected_amount = expected_invoice_total - included_deposit"
+    }
+  ]
+}

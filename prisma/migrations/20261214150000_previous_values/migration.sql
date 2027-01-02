@@ -1,0 +1,33 @@
+CREATE TABLE "PreviousValue" (
+    "rowId" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "recordDate" TIMESTAMP(3),
+    "clientGroup" TEXT NOT NULL DEFAULT '',
+    "reference" TEXT NOT NULL DEFAULT '',
+    "description" TEXT NOT NULL DEFAULT '',
+    "searchText" TEXT NOT NULL DEFAULT '',
+    "hsCode" TEXT NOT NULL DEFAULT '',
+    "importDutyPct" DOUBLE PRECISION,
+    "excisePct" DOUBLE PRECISION,
+    "vatPct" DOUBLE PRECISION,
+    "qty" DOUBLE PRECISION,
+    "grossKg" DOUBLE PRECISION,
+    "netKg" DOUBLE PRECISION,
+    "fobUsd" DOUBLE PRECISION,
+    "fobPerKgUsd" DOUBLE PRECISION,
+    "customsValueUsd" DOUBLE PRECISION,
+    "lineTaxesKes" DOUBLE PRECISION,
+    "templatePayableKes" DOUBLE PRECISION,
+    "containers" TEXT NOT NULL DEFAULT '',
+    "sourceLabel" TEXT NOT NULL DEFAULT '',
+    "valuesFlag" TEXT NOT NULL DEFAULT '',
+    "correctedHs" TEXT NOT NULL DEFAULT '',
+    "correctedDutyPct" DOUBLE PRECISION,
+    "note" TEXT NOT NULL DEFAULT '',
+    "consignee" TEXT NOT NULL DEFAULT '',
+    "supplier" TEXT NOT NULL DEFAULT '',
+    "idfNo" TEXT NOT NULL DEFAULT '',
+    CONSTRAINT "PreviousValue_pkey" PRIMARY KEY ("rowId")
+);
+
+CREATE INDEX "PreviousValue_kind_recordDate_idx" ON "PreviousValue"("kind", "recordDate");

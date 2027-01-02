@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: python3 -m pip install -r vendor/dutycalc/app/requirements.txt
+      - run: npm test

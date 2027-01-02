@@ -1,0 +1,46 @@
+"""Browser test v1.2.0: Confirm IDF DUTY (import IDF PDF, freight prompt, checks) + screenshot."""
+import os, re, sys
+from playwright.sync_api import sync_playwright
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8766"
+PIN = os.environ.get("PIN", "1234")
+SHOTS = os.environ.get("SHOTS", "/workspace/duty-calculator/ui-screenshots")
+IDF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "IDF-26MBAIM007097824.pdf")
+fails = []
+def check(c, m):
+    print(("PASS " if c else "FAIL ") + m)
+    if not c: fails.append(m)
+with sync_playwright() as p:
+    try: b = p.chromium.launch(channel="chrome")
+    except Exception: b = p.chromium.launch()
+    pg = b.new_context(viewport={"width": 1600, "height": 1250}).new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("dialog", lambda d: d.accept("QA") if d.type == "prompt" else d.accept())
+    pg.goto(BASE); pg.wait_for_selector("#pin"); pg.fill("#pin", PIN); pg.fill("#initials", "QA"); pg.click("#loginBtn")
+    pg.wait_for_selector("#grid tbody tr[data-row]", timeout=15000)
+    check(pg.locator("header button", has_text="Confirm IDF DUTY").count() == 1 and pg.locator("header button", has_text="Cross Check ACD").count() == 1, "top buttons named Confirm IDF DUTY / Cross Check ACD")
+    pg.set_input_files("#idfFile", IDF)
+    pg.wait_for_selector("#idfOut:not(.hidden)", timeout=20000); pg.wait_for_timeout(2500)
+    st = pg.inner_text("#idfStatus")
+    check("3 items read" in st and "87,200.00" in st and "124,000.00" in st, "status: 3 items, FOB 87,200, net 124,000")
+    check(pg.evaluate("job.lines.map(l => l.desc).join('|')") == "JAW CRUSHER|CONE CRUSHER|VIBRATING SCREEN", "descriptions cleaned")
+    check(abs(pg.evaluate("+job.params.fx") - 129.890001353) < 1e-9, "B6 = IDF FX 129.890001353")
+    check(pg.input_value('[data-p="freight"]') == "", "B7 left blank")
+    check(pg.input_value('[data-h="consignee"]').startswith("Wantong") and pg.input_value('[data-h="idf_no"]') == "26MBAIM007097824", "importer + IDF no filled")
+    com = pg.inner_text("#comments")
+    check("Freight (B7) is blank" in com, "open check for blank freight")
+    check("net mass" in com, "net-mass-as-GW check shown")
+    pg.evaluate("window.scrollTo(0,0)")
+    pg.screenshot(path=f"{SHOTS}/15-confirm-idf-duty-imported.png", full_page=True)
+    pg.fill("#idfCnt", "2x40"); pg.wait_for_timeout(1800)
+    com = pg.inner_text("#comments")
+    check("Freight USD 0 entered but 2x40 expects USD 6,000" in com, "container size -> expected-freight check")
+    pg.fill("#idfFr", "6000"); pg.wait_for_timeout(1800)
+    check(pg.input_value('[data-p="freight"]') == "6000" and "expects" not in pg.inner_text("#comments"), "freight typed -> check clears")
+    tot = pg.evaluate("last.res.totals.total")
+    check(tot > 0, f"duty calculated: KES {tot:,.2f}")
+    pg.locator("#idfSection").screenshot(path=f"{SHOTS}/16-confirm-idf-duty-freight-entered.png")
+    pg.evaluate("window.scrollTo(0,0)")
+    pg.screenshot(path=f"{SHOTS}/17-confirm-idf-duty-calculated.png", full_page=True)
+    check(not errs, "no page errors " + "; ".join(errs))
+    b.close()
+print("FAILED:" if fails else "ALL PASSED", fails); sys.exit(1 if fails else 0)
