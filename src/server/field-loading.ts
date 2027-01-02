@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import type { Principal } from "@/lib/permissions";
 import { canConfirmFieldLoading, canDecideGateTruckChange, canEditFieldLoading, canUndoFieldLoading } from "@/lib/permissions";
 import { clockTime, isoDate, nairobiToday } from "@/lib/dates";
@@ -60,6 +61,7 @@ export type FieldQueueRow = {
   containers: string[];
   containerLabels: string[];
   containerReservations: Record<string, string>;
+  specialTags: Record<string, string>;
   containerText: string;
   entryNumber: string;
   entryRegisteredOn: string | null;
@@ -93,7 +95,7 @@ const include = {
   client: { select: { name: true } },
   consignee: { select: { name: true } },
   shippingLine: { select: { name: true } },
-  containers: { select: { number: true, size: true, containerType: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true, ownFleetReservation: { select: { reservedBy: { select: { name: true } } } } }, orderBy: { number: "asc" as const } },
+  containers: { select: { number: true, size: true, containerType: true, transportType: true, dg: true, weightKg: true, gatedInDate: true, gateEstimated: true, dischargeDate: true, dischargeEstimated: true, ownFleetReservation: { select: { reservedBy: { select: { name: true } } } } }, orderBy: { number: "asc" as const } },
   doRecord: { select: { issued: true, issuedAt: true } },
   fieldLoadings: { include: { confirmedBy: { select: { name: true } }, gatePass: { select: { id: true, reference: true } }, lines: { include: { truck: { select: { id: true, registration: true, driver: { select: { phone: true } } } } } } }, orderBy: { confirmedAt: "desc" as const } },
   doFollowUps: { orderBy: { chasedAt: "desc" as const }, select: { id: true, chasedAt: true, chasedByName: true, note: true } },
@@ -119,7 +121,7 @@ function toRow(bl: {
   client: { name: string };
   consignee: { name: string };
   shippingLine: { name: string } | null;
-  containers: { number: string; size?: string | null; containerType?: string | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean; ownFleetReservation?: { reservedBy: { name: string } } | null }[];
+  containers: { number: string; size?: string | null; containerType?: string | null; transportType?: string | null; dg?: boolean | null; weightKg?: { toString(): string } | number | null; gatedInDate: Date | null; gateEstimated?: boolean; dischargeDate: Date | null; dischargeEstimated?: boolean; ownFleetReservation?: { reservedBy: { name: string } } | null }[];
   doRecord: { issued: boolean; issuedAt: Date | null } | null;
   doFollowUps: FieldFollowUp[];
   fieldLoadings: { id: string; loadedOn: Date; loadedByName: string; trucks: string; notes: string; transportCompany: string; confirmedAt: Date; gateOutAt?: Date | null; gatePass?: { id: string; reference: string } | null; confirmedBy: { name: string }; lines: { id: string; containerNumber: string; plate: string; ownerName?: string | null; ownerPhone?: string | null; source?: string | null; truckId?: string | null; gateOutAt?: Date | null; truck?: { driver?: { phone: string | null } | null } | null }[] }[];
@@ -155,6 +157,10 @@ function toRow(bl: {
     containers: openNumbers,
     containerLabels: openNumbers.map((number) => containerWeightLabel(number, weightOf(number) == null ? null : Number(weightOf(number)))),
     containerReservations: Object.fromEntries(bl.containers.flatMap((container) => container.ownFleetReservation?.reservedBy.name ? [[container.number, container.ownFleetReservation.reservedBy.name]] : [])),
+    specialTags: Object.fromEntries(bl.containers.flatMap((container) => {
+      const label = specialCargoLabel({ transportType: container.transportType, containerType: container.containerType, dg: container.dg });
+      return label ? [[container.number, label]] : [];
+    })),
     containerText: containerSummary((covered ? numbers : openNumbers).map((number) => ({ number, weightKg: weightOf(number) == null ? null : Number(weightOf(number)) }))),
     entryNumber: (bl.officeEntryNumber || "").trim(),
     entryRegisteredOn: isoDate(bl.entryRegisteredAt),
@@ -371,6 +377,7 @@ export type FieldGatePassLine = {
   consignee: string;
   destination: string;
   container: string;
+  specialTag?: string | null;
   reservedByName: string;
   truck: string;
   driverPhone: string;
@@ -446,7 +453,7 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
       loadings: {
         include: {
           lines: { include: { truck: { select: { driver: { select: { phone: true } } } } } },
-          bl: { select: { id: true, blNumber: true, officeEntryNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } }, containers: { select: { number: true, ownFleetReservation: { select: { reservedBy: { select: { name: true } } } } } } } },
+          bl: { select: { id: true, blNumber: true, officeEntryNumber: true, officeClient: true, officeClientOther: true, finalDestinationTown: true, client: { select: { name: true } }, consignee: { select: { name: true } }, containers: { select: { number: true, transportType: true, containerType: true, dg: true, ownFleetReservation: { select: { reservedBy: { select: { name: true } } } } } } } },
         },
       },
     },
@@ -471,6 +478,10 @@ async function listGatePasses(): Promise<FieldGatePassView[]> {
           consignee: gatePassConsigneeLabel(loading.bl.consignee.name, loading.bl.blNumber),
           destination: destinationLabel(loading.bl.finalDestinationTown),
           container: line.containerNumber,
+          specialTag: (() => {
+            const box = loading.bl.containers.find((container) => container.number.replace(/\s+/g, "").toUpperCase() === (line.containerNumber || "").replace(/\s+/g, "").toUpperCase());
+            return box ? specialCargoLabel({ transportType: box.transportType, containerType: box.containerType, dg: box.dg }) : null;
+          })(),
           reservedByName: loading.bl.containers.find((container) => container.number.replace(/\s+/g, "").toUpperCase() === (line.containerNumber || "").replace(/\s+/g, "").toUpperCase())?.ownFleetReservation?.reservedBy.name || "",
           truck: line.plate,
           driverPhone: fieldDriverPhone("ownerPhone" in line ? line.ownerPhone : "", line.truck?.driver?.phone),

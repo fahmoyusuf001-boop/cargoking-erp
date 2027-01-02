@@ -5,6 +5,8 @@ import {
   quoteTransport,
   transportTypeFromIso,
   transportTypeFromStored,
+  specialCargoCounts,
+  specialCargoLabel,
   underRateCard,
 } from "../src/lib/transport-rates";
 
@@ -68,5 +70,12 @@ describe("transport rate card", () => {
     });
     expect(money.lines.find((line) => line.key === "transportation")?.label).toBe("TRANSPORTATION (2 × KSH 200,000 OPEN TOP — NAIROBI)");
     expect(money.totalKsh).toBe(400000);
+  });
+
+  it("labels special cargo and counts open top and DG", () => {
+    expect(specialCargoLabel({ transportType: "OPEN_TOP" })).toBe("OPEN TOP");
+    expect(specialCargoLabel({ dg: true, transportType: "NORMAL" })).toBe("DG");
+    expect(specialCargoLabel({ transportType: "NORMAL" })).toBeNull();
+    expect(specialCargoCounts([{ label: "OPEN TOP" }, { label: "DG" }, { label: "OPEN TOP" }]).text).toBe("Special cargo: 2 Open Top, 1 Dangerous (DG)");
   });
 });

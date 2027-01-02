@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { TransportTabs } from "@/components/transport-tabs";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { formatNairobiStamp } from "@/lib/dates";
 import { containerSummary } from "@/lib/office";
 import { can } from "@/lib/permissions";
@@ -12,7 +13,8 @@ export default async function TransportAlertsPage() {
   const alerts = await transportAlerts();
   return (
     <>
-      <div className="page-head"><div><p className="label">Transport</p><h1>Alerts</h1><p>No pop-ups. A container still not loaded 3 days after the first one on the BL is flagged here.</p></div></div>
+      <SpecialCargoBanner />
+      <div className="page-head"><div><p className="label">Transport</p><h1>Alerts</h1><p>No pop-ups. A container still not loaded 3 days after the first one on the BL is flagged here. A newly marked open top or DG container is listed here once.</p></div></div>
       <TransportTabs active="alerts" />
       <table>
         <thead><tr><th>When</th><th>BL</th><th>Alert</th><th>Status</th><th></th></tr></thead>

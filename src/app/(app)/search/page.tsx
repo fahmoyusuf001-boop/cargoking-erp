@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DocLink } from "@/components/file-link";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { parseMonthQuery } from "@/lib/dates";
 import { containerSummary } from "@/lib/office";
 import { can, isAdmin } from "@/lib/permissions";
@@ -40,7 +41,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             <tbody>
               {row.containers.map((container) => (
                 <tr key={container.id}>
-                  <td>{container.number}</td>
+                  <td>{container.number}<SpecialCargoTag label={container.specialTag} /></td>
                   <td>{container.size}</td>
                   <td>{container.truck || "—"}</td>
                   <td>{container.loading || "—"}</td>

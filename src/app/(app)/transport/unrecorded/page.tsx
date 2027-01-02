@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TransportTabs } from "@/components/transport-tabs";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { formatDisplayDate } from "@/lib/dates";
 import { containerTripStatus, notRecordedContainers, unrecordedMatches } from "@/lib/unrecorded-trips";
 import { can } from "@/lib/permissions";
@@ -68,7 +69,7 @@ export default async function UnrecordedTripsPage({ searchParams }: { searchPara
                 <tbody>
                   {waiting.map((container) => (
                     <tr key={container.id}>
-                      <td>{container.number || "Number not listed"}{container.number && fuelPaid[fuelContainerKey(container.number)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(container.number)])}</span> : null}</td>
+                      <td>{container.number || "Number not listed"}<SpecialCargoTag label={container.specialTag} />{container.number && fuelPaid[fuelContainerKey(container.number)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(container.number)])}</span> : null}</td>
                       <td>{container.size || "—"}</td>
                       <td><span className="pill amber">{containerTripStatus(false)}</span></td>
                       <td>{container.number && canRecord ? <Link className="btn secondary" href={`/transport/trip?bl=${encodeURIComponent(row.blNumber)}&container=${encodeURIComponent(container.number)}`}>Record trip</Link> : null}</td>
@@ -87,7 +88,7 @@ export default async function UnrecordedTripsPage({ searchParams }: { searchPara
                     <tbody>
                       {row.containers.map((container) => (
                         <tr key={container.id}>
-                          <td>{container.number || "Number not listed"}{container.number && fuelPaid[fuelContainerKey(container.number)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(container.number)])}</span> : null}</td>
+                          <td>{container.number || "Number not listed"}<SpecialCargoTag label={container.specialTag} />{container.number && fuelPaid[fuelContainerKey(container.number)] ? <span className="pill green"> {fuelPaidLabel(fuelPaid[fuelContainerKey(container.number)])}</span> : null}</td>
                           <td>{container.size || "—"}</td>
                           <td><span className={`pill ${container.recorded ? "green" : "amber"}`}>{containerTripStatus(container.recorded)}</span></td>
                           <td>{container.truck || "—"}</td>

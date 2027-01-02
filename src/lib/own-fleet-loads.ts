@@ -38,6 +38,7 @@ export type OwnFleetStage = "awaiting" | "pending" | "gateout";
 export type OwnFleetMatchRow = {
   containerId: string;
   containerNumber: string;
+  specialTag?: string | null;
   blId: string;
   blNumber: string;
   client: string;

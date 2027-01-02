@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { DocLink } from "@/components/file-link";
 import { GuaranteeCopyActions } from "@/components/guarantee-copy-actions";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { UploadSlot } from "@/components/upload-slot";
 import { formatDisplayDate, formatNairobiStamp } from "@/lib/dates";
 import { eirSlot } from "@/lib/office";
@@ -55,7 +56,7 @@ export default async function EmptyFilePage({ params, searchParams }: { params: 
       {row.released ? <p className="pill green">Guarantee released {formatDisplayDate(row.releasedAt)}</p> : null}
       {row.containers.map((container) => (
         <section className="section" key={container.id}>
-          <h2>{container.size} {container.number}</h2>
+          <h2>{container.size} {container.number} <SpecialCargoTag label={container.specialTag} /></h2>
           <p>Truck {container.truck || "—"} · Driver {container.driver || "—"} · Loaded {formatDisplayDate(container.loadingDate) || "Not loaded"}</p>
           {editable ? (
             <>

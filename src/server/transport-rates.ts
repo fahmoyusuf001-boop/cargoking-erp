@@ -15,6 +15,7 @@ import {
 import { OfficeError } from "@/server/office-store";
 
 export async function listTransportRateCards(): Promise<TransportRateRow[]> {
+  if (!prisma.transportRateCard?.findMany) return [];
   const rows = await prisma.transportRateCard.findMany({ orderBy: [{ destination: "asc" }, { containerType: "asc" }] });
   return rows.map((row) => ({
     containerType: row.containerType,
@@ -60,6 +61,8 @@ export async function saveContainerTransportType(actor: Principal, containerId: 
   const container = await prisma.container.findUnique({ where: { id: containerId }, select: { id: true, blId: true, number: true, transportType: true } });
   if (!container) throw new OfficeError("Container not found", 404);
   await prisma.container.update({ where: { id: container.id }, data: { transportType: type } });
+  const { raiseSpecialCargoAlert } = await import("@/server/special-cargo");
+  await raiseSpecialCargoAlert(container.id);
   await prisma.auditLog.create({
     data: {
       userId: actor.id,

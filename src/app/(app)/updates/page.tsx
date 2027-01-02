@@ -11,6 +11,9 @@ import { can, canEditUpdates } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { pendingDeleteBlIds } from "@/server/flow-store";
 import { SearchBanner } from "@/components/search-banner";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import { listUpdates, type UpdateRow } from "@/server/office-store";
 import { searchInModule } from "@/server/module-search";
 import { formatDisplayDate } from "@/lib/dates";
@@ -167,6 +170,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
       containers={row.containers.map((container) => ({
         number: container.number,
         sizeType: `${container.size} ${containerKindLabel(container.kind)}`,
+        tag: specialCargoLabel({ transportType: container.transportType, containerType: container.kind, dg: container.dg, dangerousCargo: row.dangerousCargo }),
         discharge: `${formatDisplayDate(container.dischargeDate)}${container.dischargeEstimated ? " Est." : ""}`,
         gateIn: container.gatedInDate ? `${formatDisplayDate(container.gatedInDate)}${container.gateEstimated ? " Est." : ""}` : "",
       }))}
@@ -195,6 +199,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   );
   return (
     <UpdatesAccordion>
+      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <SearchBanner notice={notice} />

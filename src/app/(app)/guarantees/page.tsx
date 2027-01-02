@@ -6,6 +6,8 @@ import { formatMoney } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { specialCargoLabel } from "@/lib/transport-rates";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 
 export default async function GuaranteesPage() {
   const user = (await getCurrentUser())!;
@@ -26,7 +28,7 @@ export default async function GuaranteesPage() {
             {rows.map((row) => (
               <tr key={row.id}>
                 <td><Link href={`/bls/${row.blId}`}>{row.bl.blNumber}{containerSummary(row.bl.containers) ? ` ${containerSummary(row.bl.containers)}` : ""}</Link></td>
-                <td>{row.container.number}</td>
+                <td>{row.container.number}<SpecialCargoTag label={specialCargoLabel({ transportType: row.container.transportType, containerType: row.container.containerType, dg: row.container.dg })} /></td>
                 <td>{row.depot || "—"}</td>
                 <td>{row.dropStatus}</td>
                 <td>{formatDisplayDate(isoDate(row.expiryDate))}</td>

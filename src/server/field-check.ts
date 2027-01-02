@@ -5,6 +5,7 @@ import { writeAudit } from "@/lib/audit";
 import { fieldTripMismatch, isOtherTruck, plateKey, undoLoadingIssue, type FieldTripSide } from "@/lib/field-loading";
 import { normaliseContainer } from "@/lib/transport";
 import { prisma } from "@/lib/prisma";
+import { specialCargoLabel } from "@/lib/transport-rates";
 import { ACTIVE_TRIP } from "@/lib/active-trip";
 import { OfficeError } from "@/server/office-store";
 
@@ -15,6 +16,7 @@ export type FieldCheckLine = {
   client: string;
   consignee: string;
   container: string;
+  specialTag?: string | null;
   loadedOn: string | null;
   loadedByName: string;
   plate: string;
@@ -40,7 +42,7 @@ export async function listFieldChecks(): Promise<FieldCheckLine[]> {
   const loads = await prisma.fieldLoading.findMany({
     where: { gateOutAt: { not: null } },
     include: {
-      bl: { include: { client: true, consignee: true, containers: { select: { number: true } } } },
+      bl: { include: { client: true, consignee: true, containers: { select: { number: true, transportType: true, containerType: true, dg: true } } } },
       confirmedBy: { select: { name: true } },
       lines: true,
       captures: { include: { recordedBy: { select: { name: true } } } },
@@ -82,6 +84,10 @@ export async function listFieldChecks(): Promise<FieldCheckLine[]> {
         client,
         consignee: load.bl.consignee.name || "—",
         container: line.container || "—",
+        specialTag: (() => {
+          const box = load.bl.containers.find((item) => containerKey(item.number) === containerKey(line.container));
+          return box ? specialCargoLabel({ transportType: box.transportType, containerType: box.containerType, dg: box.dg }) : null;
+        })(),
         loadedOn: isoDate(load.loadedOn),
         loadedByName: load.loadedByName,
         plate: line.plate || "—",

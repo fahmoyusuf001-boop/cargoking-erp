@@ -136,6 +136,19 @@ export function quoteTransport(input: {
   };
 }
 
+export function specialCargoLabel(container: TransportContainer & { dangerousCargo?: boolean | null }): string | null {
+  const type = transportTypeFromStored(container);
+  if (type !== "NORMAL") return TRANSPORT_TYPE_LABEL[type];
+  if (container.dg || container.dangerousCargo) return "DG";
+  return null;
+}
+
+export function specialCargoCounts(rows: { label: string }[]): { openTop: number; dg: number; text: string } {
+  const openTop = rows.filter((row) => row.label === "OPEN TOP").length;
+  const dg = rows.filter((row) => row.label === "DG").length;
+  return { openTop, dg, text: `Special cargo: ${openTop} Open Top, ${dg} Dangerous (DG)` };
+}
+
 export function underRateCard(entered: number, quoted: number | null): boolean {
   if (quoted == null || !(quoted > 0)) return false;
   return Math.round(entered * 100) < Math.round(quoted * 100);

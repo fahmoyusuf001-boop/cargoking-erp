@@ -12,6 +12,7 @@ import { ensureOfficeRoles, listPeople } from "@/server/flow-store";
 import { readDailyLimit } from "@/server/ai-chat";
 import { readOwnFleetSettings } from "@/server/own-fleet-loads";
 import { readSpareRepeatSettings } from "@/server/spares";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const user = (await getCurrentUser())!;
@@ -30,6 +31,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const choices = ROLE_PRESETS.filter((role) => ["OWNER", "UPDATES", "DELIVERY", "ACCOUNTANT", "EMPTY", "TRANSPORT_CLERK", "SPARES_CLERK", "JOB_CARD_CLERK", "CUSTOMS", "PUMP_ATTENDANT", "OTHER"].includes(role.key));
   return (
     <>
+      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">

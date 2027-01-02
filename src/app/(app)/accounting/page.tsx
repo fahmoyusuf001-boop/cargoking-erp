@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { AccountsNav } from "@/components/accounts-nav";
 import { BlMark } from "@/components/bl-mark";
 import { CorrectionBanner } from "@/components/correction-banner";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 import { DocLink, SheetLink } from "@/components/file-link";
 import { Tabs } from "@/components/tabs";
 import { formatDisplayDate } from "@/lib/dates";
@@ -40,6 +41,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
     : [];
   return (
     <>
+      <SpecialCargoBanner />
       <CorrectionBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}

@@ -7,6 +7,7 @@ import { dashboardFor } from "@/server/flow-store";
 import { listOwnFleetLoads } from "@/server/own-fleet-loads";
 import { AiChat } from "@/components/ai-chat";
 import { OwnFleetLoadsPanel } from "@/components/own-fleet-loads";
+import { SpecialCargoBanner } from "@/components/special-cargo-banner";
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; station?: string }> }) {
   const user = await getCurrentUser();
@@ -29,6 +30,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const cards = [...groups.entries()];
   return (
     <>
+      <SpecialCargoBanner />
       {query.ok ? <p className="flash good">{query.ok}</p> : null}
       {query.error ? <p className="flash bad">{query.error}</p> : null}
       <div className="page-head">

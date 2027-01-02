@@ -11,6 +11,7 @@ export type UnrecordedContainer = {
   id: string;
   number: string;
   size: string;
+  specialTag?: string | null;
   recorded: boolean;
   truck: string;
   loadingDate: string | null;
@@ -73,7 +74,7 @@ export function unrecordedBl(input: {
   client: string;
   consignee: string;
   dischargeDate: string;
-  containers: { id: string; number: string; size: string }[];
+  containers: { id: string; number: string; size: string; specialTag?: string | null }[];
   trips: UnrecordedTrip[];
   expectedCount?: number | null;
 }): UnrecordedBl | null {
@@ -83,6 +84,7 @@ export function unrecordedBl(input: {
       id: container.id,
       number: container.number,
       size: container.size,
+      specialTag: container.specialTag || null,
       recorded: Boolean(trip),
       truck: trip?.truck || "",
       loadingDate: trip?.loadingDate || null,

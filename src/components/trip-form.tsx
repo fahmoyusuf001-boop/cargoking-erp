@@ -6,9 +6,10 @@ import Link from "next/link";
 import { CONTAINER_MISSING, TRUCK_MISSING, TRUCK_OPEN, cityKey, containerShapeOk, normaliseContainer, rateOverridden } from "@/lib/transport";
 import { DRIVER_MILEAGE_AMOUNTS, DRIVER_MILEAGE_AMOUNT_REQUIRED, DRIVER_MILEAGE_LOCKED, truckMileageLocked } from "@/lib/driver-mileage";
 import { reservedTruckIssue, trucksForReservedContainer } from "@/lib/own-fleet-loads";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 
 type Truck = { id: string; plate: string; type: string; open: boolean; owner: string; company: string; ownerName?: string; ownerOther?: string; truckCompany?: string; transporterName?: string; ownerCompany?: string; driverName: string; driverPhone: string; driverIdNo: string; driverLicence: string };
-type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number; reservedByName?: string };
+type Box = { id: string; number: string; raw: string; size: string; blNumber: string; consignee: string; client: string; total: number; loaded: number; reservedByName?: string; specialTag?: string | null; destination?: string };
 type LooseBl = { blNumber: string; consignee: string };
 
 export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mileageLocks = [], allowedTruckOwners = [], initialContainer = "", initialBl = "" }: { trucks: Truck[]; containers: Box[]; looseBls: LooseBl[]; rates: { name: string; amount: number | null }[]; canAddRate: boolean; mileageLocks?: { nameKey: string; label: string }[]; allowedTruckOwners?: string[]; initialContainer?: string; initialBl?: string }) {
@@ -147,6 +148,7 @@ export function TripForm({ trucks, containers, looseBls, rates, canAddRate, mile
           {containerError ? <p className="field-error" role="alert">{containerError}</p> : null}
           {box ? <p>BL {box.blNumber} · {box.size} · {box.consignee} · {box.loaded} of {box.total} loaded</p> : initialBl ? <p>BL {initialBl}</p> : null}
           {box?.reservedByName ? <p className="muted">Reserved for CK trucks by {box.reservedByName}</p> : null}
+          {box?.specialTag ? <p><SpecialCargoTag label={box.specialTag} />{box.destination ? ` · rate card for ${box.destination}` : ""}</p> : null}
           <input type="hidden" name="blLock" value={box ? `${box.blNumber}|${box.size}|${box.consignee}` : ""} />
         </>
       )}

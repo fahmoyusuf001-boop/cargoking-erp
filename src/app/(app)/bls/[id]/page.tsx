@@ -8,7 +8,8 @@ import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/d
 import { formatMoney } from "@/lib/money";
 import { arrivalLabel } from "@/lib/vessel-arrival";
 import { containerSummary } from "@/lib/office";
-import { equipmentHint, TRANSPORT_TYPES, TRANSPORT_TYPE_LABEL } from "@/lib/transport-rates";
+import { equipmentHint, specialCargoLabel, TRANSPORT_TYPES, TRANSPORT_TYPE_LABEL } from "@/lib/transport-rates";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 import { can, canConfirmVesselArrival, canOverrideReady } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { STAGES } from "@/lib/stages";
@@ -180,7 +181,7 @@ export default async function BlPage({
             <tbody>
               {view.containers.map((container) => (
                 <tr key={container.id}>
-                  <td>{container.number}</td>
+                  <td>{container.number} <SpecialCargoTag label={specialCargoLabel({ transportType: container.transportType, containerType: container.type, dg: container.dg })} /></td>
                   <td>{container.size}{container.type}</td>
                   <td>{container.status}</td>
                   <td>{formatDisplayDate(container.dischargeDate)}{container.dischargeEstimated ? <> <span className="pill amber">Est.</span></> : null}</td>
@@ -414,7 +415,7 @@ export default async function BlPage({
               <input type="hidden" name="blId" value={loaded.full.id} />
               <input type="hidden" name="containerId" value={container.id} />
               <input type="hidden" name="_back" value={`/bls/${loaded.full.id}`} />
-              <strong style={{ gridColumn: "1 / -1" }}>{container.number}</strong>
+              <strong style={{ gridColumn: "1 / -1" }}>{container.number} <SpecialCargoTag label={specialCargoLabel({ transportType: container.transportType, containerType: container.type, dg: container.dg })} /></strong>
               <label className="field">Depot<input name="depot" defaultValue={container.guarantee?.depot || ""} /></label>
               <label className="field">Type
                 <select name="guaranteeType" defaultValue={container.guarantee?.type || "BANK_GUARANTEE"}>

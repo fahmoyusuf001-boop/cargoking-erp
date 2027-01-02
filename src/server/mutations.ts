@@ -195,6 +195,7 @@ export async function addContainer(user: Principal, blId: string, fields: Record
       number: fields.number.trim(),
       size: fields.size.trim(),
       containerType: kind,
+      transportType: kind === "OPEN_TOP" || kind === "FLAT_RACK" || kind === "REEFER" ? kind : fields.dg === "yes" ? "DG" : "NORMAL",
       seal: fields.seal || null,
       weightKg: fields.weightKg ? Number(fields.weightKg) : null,
       status: fields.status || "EXPECTED",
@@ -205,6 +206,11 @@ export async function addContainer(user: Principal, blId: string, fields: Record
       shortLanding: fields.shortLanding === "yes",
     },
   });
+  const saved = await prisma.container.findFirst({ where: { blId, number: fields.number.trim() }, select: { id: true } });
+  if (saved) {
+    const { raiseSpecialCargoAlert } = await import("@/server/special-cargo");
+    await raiseSpecialCargoAlert(saved.id);
+  }
 }
 
 export async function addLoose(user: Principal, blId: string, fields: Record<string, string>) {
@@ -869,6 +875,11 @@ export async function importBlRows(user: Principal, rows: Cell[][], confirm: boo
         create: { blId: bl.id, number: row.containerNumber, size: row.size || "40", containerType: kind, transportType, seal: row.seal },
         update: { size: row.size || "40", containerType: kind, transportType },
       });
+      const saved = await prisma.container.findUnique({ where: { blId_number: { blId: bl.id, number: row.containerNumber } }, select: { id: true } });
+      if (saved) {
+        const { raiseSpecialCargoAlert } = await import("@/server/special-cargo");
+        await raiseSpecialCargoAlert(saved.id);
+      }
     }
     if (row.cargoType !== "CONTAINERISED" && row.pieces) {
       await prisma.looseCargoLine.create({

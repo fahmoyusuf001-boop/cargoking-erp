@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createContext, useContext, useState } from "react";
 import { BlMark } from "@/components/bl-mark";
 
-type ContainerLine = { number: string; sizeType: string; discharge: string; gateIn: string };
+type ContainerLine = { number: string; sizeType: string; discharge: string; gateIn: string; tag?: string | null };
 
 const Accordion = createContext<{ openId: string | null; toggle: (id: string) => void }>({
   openId: null,
@@ -45,7 +45,7 @@ export function ContainerPanel({
           <div className="container-lines">
             {containers.length ? containers.map((container) => (
               <span key={container.number}>
-                {container.number} {container.sizeType} disch {container.discharge}
+                {container.number} {container.sizeType}{container.tag ? ` · ${container.tag}` : ""} disch {container.discharge}
                 {container.gateIn ? ` · gate in ${container.gateIn}` : ""}
               </span>
             )) : <span>No containers</span>}

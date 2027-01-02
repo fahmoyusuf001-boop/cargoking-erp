@@ -7,11 +7,14 @@ import { DRIVER_MILEAGE_AMOUNTS, DRIVER_MILEAGE_AMOUNT_REQUIRED, DRIVER_MILEAGE_
 import { tripPrintHref, tripPrintLabel } from "@/lib/transport-print";
 import { TripTruckChangeButton } from "@/components/trip-truck-change";
 import { TripDeleteButton } from "@/components/trip-delete";
+import { SpecialCargoTag } from "@/components/special-cargo-tag";
 
 export type PayableTrip = {
   id: string;
   date: string;
   container: string;
+  specialTag?: string | null;
+  rateNote?: string | null;
   fuelBadge?: string;
   pumpFuelBlock?: string;
   blNumber: string;
@@ -116,6 +119,8 @@ export function TripPayTable({ rows, canPay, canClose, canEdit, canOverrideMilea
                 </td>
                 <td>
                   {row.container}{row.fuelBadge ? <span className="pill green"> {row.fuelBadge}</span> : null}
+                  <SpecialCargoTag label={row.specialTag} />
+                  {row.rateNote ? <small style={{ display: "block" }}>{row.rateNote}</small> : null}
                   {row.pumpFuelBlock ? <small className="flash bad" style={{ display: "block" }}>{row.pumpFuelBlock}</small> : null}
                   {row.pumpFuelBlock && canEdit && !row.paid ? (
                     <form action="/api/transport/pump-fuel" method="post">
