@@ -87,7 +87,7 @@ export async function spareTabBadges(user: Principal): Promise<SpareTabBadges> {
           noPartsNeeded: true,
           partsDone: true,
           jobType: true,
-          signatures: { select: { role: true, paper: true, paperConfirmed: true } },
+          signatures: { select: { role: true, paper: true, paperConfirmed: true, signerName: true } },
           issues: { select: { status: true, lines: { select: { oldPartReturned: true, oldPartQty: true, noOldPart: true, noOldPartReason: true, noOldPartApproved: true } } } },
         },
       }) : Promise.resolve([]),

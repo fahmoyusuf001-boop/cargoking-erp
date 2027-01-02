@@ -399,8 +399,10 @@ describe("AYG AUTO SPARES rules", () => {
     expect(sparePartsPerTenThousandKm(4, 20000)).toBe(2);
     expect(isJobCardClerk(clerk)).toBe(true);
     expect(canOpenSpareJobCard(clerk)).toBe(true);
-    expect(canCloseSpareJobCard(clerk)).toBe(false);
-    expect(canCloseSpareJobCard(manager)).toBe(true);
+    expect(canCloseSpareJobCard(clerk)).toBe(true);
+    expect(canCloseSpareJobCard(manager)).toBe(false);
+    expect(canCloseSpareJobCard(makePrincipal(["OWNER"]))).toBe(true);
+    expect(canCloseSpareJobCard(makePrincipal(["OTHER"], { name: "Yard Supervisor" }), "Yard Supervisor")).toBe(true);
     expect(canSeeSpareCost(clerk)).toBe(false);
     expect(canSeeSpares(clerk)).toBe(true);
     expect(isSparesOnlyUser(clerk)).toBe(true);

@@ -19,8 +19,8 @@ export const SPARE_JOB_STEPS = [
   { step: 1, title: "Truck and work", actor: "Job card clerk" },
   { step: 2, title: "Work and parts", actor: "Job card clerk and store clerk" },
   { step: 3, title: "Signatures", actor: "Driver, mechanic, supervisor or assistant, and Ali" },
-  { step: 4, title: "Finish job", actor: "Spares manager" },
-  { step: 5, title: "Closed", actor: "Spares manager" },
+  { step: 4, title: "Finish job", actor: "Job card clerk or supervisor" },
+  { step: 5, title: "Closed", actor: "Job card clerk or supervisor" },
 ] as const;
 
 export const SPARE_JOB_STEP_COUNT = 4;
@@ -260,7 +260,7 @@ export type SpareJobStepInput = {
   partsDone?: boolean;
   timeOut?: Date | string | null;
   inspectionReport?: string;
-  signatures: { role: string; paper?: boolean; paperConfirmed?: boolean }[];
+  signatures: { role: string; paper?: boolean; paperConfirmed?: boolean; signerName?: string }[];
   lines: {
     status: string;
     oldPartReturned?: boolean;

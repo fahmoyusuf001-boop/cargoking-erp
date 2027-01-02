@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { canSeeSpareJobCardRequests, canSeeSpares } from "@/lib/permissions";
 import { formatNairobiDateTime } from "@/lib/dates";
-import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobNextLine, spareJobOldPartStatus, spareJobOldPartWaitingLine } from "@/lib/spares-jobs";
+import { SPARE_JOB_SIGNATURES, SPARE_JOB_STEPS, SPARE_SIGNED_ON_PAPER, spareJobActorLine, spareJobNextLine, spareJobOldPartStatus, spareJobOldPartWaitingLine } from "@/lib/spares-jobs";
 import { getCurrentUser } from "@/lib/session";
 import { jobCardConfirmNames, jobCardPeople, spareJobCardDetail } from "@/server/spares-jobs";
 import { SpareJobFinishForm } from "@/components/spare-job-finish-form";
@@ -45,6 +45,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
       <div className="spare-job-progress" aria-label={`Step ${Math.min(step, 4)} of 4`}><span style={{ width: `${Math.min(step, 4) / 4 * 100}%` }} /></div>
       <p className="spare-job-step">Step {Math.min(step, 4)} of 4 · {title}</p>
       <p className="spare-job-next">{spareJobNextLine(step)}</p>
+      {card.status !== "CLOSED" ? <p className="muted">Who acts now: {spareJobActorLine(step)}</p> : null}
       <p><b>{card.plate}</b> · Bill to {card.ownerName}{card.jobType === "SERVICE" && card.status === "OPEN" ? <> · <span className="spare-service-pending">Service pending</span></> : null}</p>
       {card.overdue ? <p className="flash bad">Open more than 3 days.</p> : null}
 
@@ -214,7 +215,7 @@ export default async function SpareJobCardPage({ params, searchParams }: { param
               today={card.today}
               requireLastServiceKm={spareRequireLastServiceMileage()}
             />
-          ) : <p className="muted">Spares manager writes the inspection report and finishes this job card.</p>}
+          ) : <p className="muted">Job card clerk or supervisor writes the inspection report and finishes this job card.</p>}
         </section>
       ) : null}
 

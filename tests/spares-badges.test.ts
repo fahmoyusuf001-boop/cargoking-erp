@@ -51,7 +51,8 @@ describe("spares tab badges", () => {
     expect(spareJobCardWaitsOn(manager, waitingAli)).toBe(true);
     expect(spareJobCardWaitsOn(manager, clerkStep)).toBe(false);
     expect(spareJobCardWaitsOn(manager, finish)).toBe(false);
-    expect(spareJobCardWaitsOn(manager, { ...finish, jobType: "SERVICE" })).toBe(true);
+    expect(spareJobCardWaitsOn(jobClerk, finish)).toBe(true);
+    expect(spareJobCardWaitsOn(manager, { ...finish, jobType: "SERVICE" })).toBe(false);
     expect(spareJobCardWaitsOn(jobClerk, { ...clerkStep, jobType: "SERVICE" })).toBe(true);
     expect(spareJobCardWaitsOn(jobClerk, clerkStep)).toBe(true);
     expect(spareJobCardWaitsOn(jobClerk, waitingAli)).toBe(false);
@@ -69,6 +70,7 @@ describe("spares tab badges", () => {
     expect([waiting, card({ signatures: frontSigned })].filter((row) => spareJobCardWaitsOn(manager, row))).toHaveLength(2);
     expect([signed, card({ signatures: frontSigned })].filter((row) => spareJobCardWaitsOn(manager, row))).toHaveLength(1);
     expect(spareJobCardWaitsOn(manager, signed)).toBe(false);
+    expect(spareJobCardWaitsOn(jobClerk, signed)).toBe(true);
   });
 
   it("counts every approval the user can decide and drops by one after a decision", () => {

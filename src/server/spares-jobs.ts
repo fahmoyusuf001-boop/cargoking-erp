@@ -586,7 +586,7 @@ export async function spareJobCardDetail(user: Principal, id: string) {
     canOpen: canOpenSpareJobCard(user),
     canWork: canWorkSpareJobCard(user),
     canApprove: canApproveSpares(user),
-    canClose: canCloseSpareJobCard(user),
+    canClose: canCloseSpareJobCard(user, card.signatures.find((sig) => sig.role === "SUPERVISOR")?.signerName),
     seeCost,
     lastRecordedKm: await lastTruckRecordedKm(card.truckId),
     lastEngineHours: await lastTruckEngineHours(card.truckId),
@@ -875,9 +875,11 @@ export async function approveSpareJobParts(user: Principal, jobCardId: string) {
 }
 
 export async function saveSpareJobInspectionReport(user: Principal, jobCardId: string, report: string, form?: FormData) {
-  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can write the close inspection report", 403);
   const card = await loadCard(jobCardId);
   assertOpen(card);
+  if (!canCloseSpareJobCard(user, card.signatures.find((sig) => sig.role === "SUPERVISOR")?.signerName)) {
+    throw new OfficeError("Only a job card clerk, the supervisor, or an admin can write the inspection report", 403);
+  }
   const inspectionReport = text(report);
   const issue = spareJobInspectionIssue(inspectionReport);
   if (issue) throw new OfficeError(issue);
@@ -896,9 +898,11 @@ export async function openSpareOilChangeJob(user: Principal, input: {
   serviceNote: string;
   dashboardPhoto?: { bytes: Buffer; mime: string; name: string } | null;
 }) {
-  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can raise the Oil Change job card", 403);
   const card = await loadCard(input.jobCardId);
   assertOpen(card);
+  if (!canCloseSpareJobCard(user, card.signatures.find((sig) => sig.role === "SUPERVISOR")?.signerName)) {
+    throw new OfficeError("Only a job card clerk, the supervisor, or an admin can raise the Oil Change job card", 403);
+  }
   const inspectionReport = text(input.report) || card.inspectionReport;
   const reportIssue = spareJobInspectionIssue(inspectionReport);
   if (reportIssue) throw new OfficeError(reportIssue);
@@ -1023,9 +1027,11 @@ export async function openSpareOilChangeJob(user: Principal, input: {
 }
 
 export async function finishSpareJobCard(user: Principal, jobCardId: string, report: string, form?: FormData) {
-  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can close a job card", 403);
   const card = await loadCard(jobCardId);
   assertOpen(card);
+  if (!canCloseSpareJobCard(user, card.signatures.find((sig) => sig.role === "SUPERVISOR")?.signerName)) {
+    throw new OfficeError("Only a job card clerk, the supervisor, or an admin can finish a job card", 403);
+  }
   const inspectionReport = text(report) || card.inspectionReport;
   if (card.jobType === "SERVICE") {
     const reportIssue = spareJobInspectionIssue(inspectionReport);
@@ -1107,9 +1113,10 @@ export async function finishSpareJobCard(user: Principal, jobCardId: string, rep
 }
 
 export async function closeSpareJobCard(user: Principal, jobCardId: string, form?: FormData) {
-  if (!canCloseSpareJobCard(user)) throw new OfficeError("Only a Spares manager or admin can close a job card", 403);
   const card = await loadCard(jobCardId);
   assertOpen(card);
+  const supervisorName = card.signatures.find((sig) => sig.role === "SUPERVISOR")?.signerName;
+  if (!canCloseSpareJobCard(user, supervisorName)) throw new OfficeError("Only a job card clerk, the supervisor, or an admin can close a job card", 403);
   const detail = await spareJobCardDetail(user, jobCardId);
   if (detail.signatures.some((sig) => sig.paper && !sig.paperConfirmed)) {
     throw new OfficeError("Confirm the paper upload matches before closing");

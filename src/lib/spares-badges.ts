@@ -8,6 +8,7 @@ import {
   canSeeSpares,
   canUseSparesAccounts,
   canUseTyresTab,
+  canCloseSpareJobCard,
   canWorkSpareJobCard,
   isAdmin,
   isJobCardClerk,
@@ -57,8 +58,9 @@ function signed(card: SpareJobBadgeCard, role: string): boolean {
 /** A job card counts when the next action belongs to this user. */
 export function spareJobCardWaitsOn(user: Principal | null | undefined, card: SpareJobBadgeCard): boolean {
   if (!user || card.status !== "OPEN") return false;
-  if (card.jobType === "SERVICE" && (canWorkSpareJobCard(user) || canApproveSpares(user))) return true;
   const step = spareJobCurrentStep(card);
+  const supervisorName = card.signatures.find((row) => row.role === "SUPERVISOR")?.signerName;
+  if ((step === 4 || card.jobType === "SERVICE") && canCloseSpareJobCard(user, supervisorName)) return true;
   const frontDone = signed(card, "DRIVER_HANDOVER") && signed(card, "MECHANIC") && signed(card, "SUPERVISOR");
   const aliDone = signed(card, "SPARES_MANAGER");
   const paperWaiting = card.signatures.some((row) => row.paper && !row.paperConfirmed);

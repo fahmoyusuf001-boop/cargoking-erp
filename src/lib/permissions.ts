@@ -394,8 +394,12 @@ export function canWorkSpareJobCard(user: Principal | null | undefined): boolean
   return isJobCardClerk(user) || isSparesClerk(user) || isSparesManager(user);
 }
 
-export function canCloseSpareJobCard(user: Principal | null | undefined): boolean {
-  return isSparesManager(user);
+/** Finish job is for job card clerks, the supervisor who signed, and admins. The Spares manager does not own this step. */
+export function canCloseSpareJobCard(user: Principal | null | undefined, supervisorName?: string | null): boolean {
+  if (!user) return false;
+  if (isAdmin(user) || isSuperAdmin(user) || isJobCardClerk(user)) return true;
+  const signed = (supervisorName || "").trim().toLowerCase();
+  return Boolean(signed) && user.name.trim().toLowerCase() === signed;
 }
 
 export function canReceiveSpares(user: Principal | null | undefined): boolean {
