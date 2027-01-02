@@ -10,6 +10,7 @@ import { companyEmailIssue, normalizeEmail } from "@/lib/email-policy";
 import { TRANSPORT_PAY, canEditUpdates, isAdmin, permissionsFor, ROLE_PRESETS, seesDoEntryAlert, type Principal } from "@/lib/permissions";
 import { listPendingGateTruckChanges } from "@/server/field-loading";
 import { tripStatementLines } from "@/server/transport-store";
+import { applyQuotedTransport, assertTransportRateAllowed } from "@/server/transport-rates";
 import { findUserByEmail } from "@/lib/users";
 import {
   blWithContainers,
@@ -930,7 +931,7 @@ export async function listStatements(user?: Principal) {
     const gateIn = facts.gate || "";
     const monthKey = monthKeyFromDate(gateIn);
     const state = await monthState(monthKey);
-    const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
+    const draft = await applyQuotedTransport(bl.id, draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length));
     if (payment) {
       draft.shippingAmount = num(payment.amount);
       draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
@@ -985,7 +986,7 @@ export async function getStatement(id: string, actor: Principal) {
   if (!bl) return null;
   const settings = await getSettings();
   const payment = doPayment(bl)!;
-  const draft = draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length);
+  const draft = await applyQuotedTransport(bl.id, draftFrom(bl.accounting, cargoOf(bl.cargoType), settings.usdToKsh, bl.finalDestinationTown, bl.containers.length));
   draft.shippingAmount = num(payment.amount);
   draft.shippingCurrency = payment.currency === "USD" ? "USD" : "KSH";
   const monthKey = monthKeyFromDate(containerFacts(bl).gate);
@@ -1065,6 +1066,11 @@ export async function saveStatement(actor: Principal, blId: string, raw: Record<
     draft.destination = bl.finalDestinationTown;
   } else {
     draft.destination = normalizeTown(listedDestination(draft.destination, towns) || draft.destination);
+  }
+  const quoted = await assertTransportRateAllowed(actor, bl.id, draft.destination, draft.transportPerContainer ?? 0);
+  if (!quoted.blocked && quoted.perContainer != null && draft.transportPerContainer === quoted.perContainer) {
+    draft.transportation = quoted.total;
+    draft.transportLabel = quoted.label;
   }
   const issues = statementIssues(draft, { portCfs: hasCfs });
   if (issues.length) throw new OfficeError(issues[0]);

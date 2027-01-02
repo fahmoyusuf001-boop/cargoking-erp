@@ -8,6 +8,7 @@ import { formatDisplayDate, formatMonthLabel, formatNairobiStamp } from "@/lib/d
 import { formatMoney } from "@/lib/money";
 import { arrivalLabel } from "@/lib/vessel-arrival";
 import { containerSummary } from "@/lib/office";
+import { equipmentHint, TRANSPORT_TYPES, TRANSPORT_TYPE_LABEL } from "@/lib/transport-rates";
 import { can, canConfirmVesselArrival, canOverrideReady } from "@/lib/permissions";
 import { slotMeta } from "@/lib/slots";
 import { STAGES } from "@/lib/stages";
@@ -171,6 +172,9 @@ export default async function BlPage({
       {view.containers.length ? (
         <section className="section" id="containers">
           <h2>Containers</h2>
+          {equipmentHint({ description: view.goodsDescription, sizes: view.containers.map((container) => container.size), types: view.containers.map((container) => container.type) }) && view.containers.some((container) => (container.transportType || "NORMAL") === "NORMAL") ? (
+            <p className="flash bad">This BL description or size hints at {equipmentHint({ description: view.goodsDescription, sizes: view.containers.map((container) => container.size), types: view.containers.map((container) => container.type) })}. Confirm the transport type on each container.</p>
+          ) : null}
           <table>
             <thead><tr><th>Number</th><th>Size</th><th>Status</th><th>Discharge</th><th>Free days end</th></tr></thead>
             <tbody>
@@ -192,6 +196,7 @@ export default async function BlPage({
                 <span>Weight kg</span><b>{container.weightKg ?? "—"}</b>
                 <span>Station</span><b>{container.station || "—"}</b>
                 <span>DG / short-landed</span><b>{container.dg ? "DG " : ""}{container.shortLanding ? "Short-landed" : "—"}</b>
+                <span>Transport type</span><b>{TRANSPORT_TYPE_LABEL[(container.transportType || "NORMAL") as keyof typeof TRANSPORT_TYPE_LABEL] || container.transportType || "NORMAL"}</b>
                 {container.guarantee ? (
                   <>
                     <span>Empty</span><b>{container.guarantee.dropStatus} · depot {container.guarantee.depot || "—"}</b>
@@ -203,6 +208,19 @@ export default async function BlPage({
               </div>
             ))}
           </ContainerSwitch>
+          {clearing || accounts ? view.containers.map((container) => (
+            <form key={`type-${container.id}`} className="form-grid" style={{ marginTop: 12 }} action="/api/admin/transport-rates" method="post">
+              <input type="hidden" name="action" value="container-type" />
+              <input type="hidden" name="containerId" value={container.id} />
+              <input type="hidden" name="back" value={`/bls/${loaded.full.id}`} />
+              <label className="field">{container.number} transport type
+                <select name="transportType" defaultValue={container.transportType || "NORMAL"}>
+                  {TRANSPORT_TYPES.map((type) => <option key={type} value={type}>{TRANSPORT_TYPE_LABEL[type]}</option>)}
+                </select>
+              </label>
+              <button className="btn secondary" type="submit">Save transport type</button>
+            </form>
+          )) : null}
           {clearing ? (
             <form className="form-grid" style={{ marginTop: 12 }} action="/api/forms" method="post">
               <input type="hidden" name="_action" value="add-container" />

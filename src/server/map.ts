@@ -291,6 +291,7 @@ export function toFullBl(
         number: container.number,
         size: container.size,
         type: container.containerType,
+        transportType: container.transportType,
         seal: container.seal,
         weightKg: num(container.weightKg),
         status: container.status,

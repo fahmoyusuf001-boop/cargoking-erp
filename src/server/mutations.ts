@@ -17,6 +17,7 @@ import { can, canOverrideReady, type Principal } from "@/lib/permissions";
 import { assertReadyAction, missingItems } from "@/lib/ready-gate";
 import { canUploadSlot, slotMeta, uploadMime } from "@/lib/slots";
 import { entryNumberIssue, parseContainerKind } from "@/lib/office";
+import { transportTypeFromIso } from "@/lib/transport-rates";
 import { parseBlMatrix, parseStatementMatrix, renderStatement, type BillableBl, type Cell } from "@/lib/statement";
 import { writeAudit } from "@/lib/audit";
 import { canonicalOwnerCompanyName } from "@/lib/transport";
@@ -859,12 +860,14 @@ export async function importBlRows(user: Principal, rows: Cell[][], confirm: boo
       }));
     if (!existing) await prisma.customsCase.create({ data: { blId: bl.id, entryNumber: row.entryNumber || null } });
     if (row.containerNumber) {
-      const kind = parseContainerKind(row.containerType);
+      const isoType = transportTypeFromIso(row.containerType) || transportTypeFromIso(row.size);
+      const kind = parseContainerKind(row.containerType) || (isoType === "OPEN_TOP" ? "OPEN_TOP" : isoType === "FLAT_RACK" ? "FLAT_RACK" : isoType === "REEFER" ? "REEFER" : null);
       if (!kind) throw new AppError(`Container ${row.containerNumber} on ${row.blNumber} has no container type. Choose General, High Cube, Reefer, Open Top, Flat Rack or Tank.`);
+      const transportType = isoType || (kind === "OPEN_TOP" || kind === "FLAT_RACK" || kind === "REEFER" ? kind : "NORMAL");
       await prisma.container.upsert({
         where: { blId_number: { blId: bl.id, number: row.containerNumber } },
-        create: { blId: bl.id, number: row.containerNumber, size: row.size || "40", containerType: kind, seal: row.seal },
-        update: { size: row.size || "40", containerType: kind },
+        create: { blId: bl.id, number: row.containerNumber, size: row.size || "40", containerType: kind, transportType, seal: row.seal },
+        update: { size: row.size || "40", containerType: kind, transportType },
       });
     }
     if (row.cargoType !== "CONTAINERISED" && row.pieces) {

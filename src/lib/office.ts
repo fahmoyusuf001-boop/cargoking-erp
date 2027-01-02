@@ -636,6 +636,8 @@ export type AccountingDraft = {
   transportation: number;
   transportPerContainer?: number | null;
   containerCount?: number | null;
+  transportLabel?: string | null;
+  transportBlock?: string | null;
   destination: string;
   extraTransport: number;
   other: { description: string; amount: number }[];
@@ -684,9 +686,10 @@ export function accountingBreakdown(draft: AccountingDraft): { lines: Accounting
     { key: "operations", label: "OPERATIONS", currency: "KSH", original: draft.operations, ksh: toKsh(draft.operations, "KSH", rate) },
     {
       key: "transportation",
-      label: draft.transportPerContainer != null && draft.containerCount
+      label: draft.transportLabel
+        || (draft.transportPerContainer != null && draft.containerCount
         ? `TRANSPORTATION (${draft.containerCount} × KSH ${draft.transportPerContainer.toLocaleString("en-KE")} — ${normalizeTown(draft.destination) || "DESTINATION"})`
-        : "TRANSPORTATION",
+        : "TRANSPORTATION"),
       currency: "KSH",
       original: draft.transportation,
       ksh: toKsh(draft.transportation, "KSH", rate),

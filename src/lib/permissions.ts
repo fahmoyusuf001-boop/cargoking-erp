@@ -617,6 +617,7 @@ export function officeLinks(user: Principal): OfficeLink[] {
   if (canSeePreviousValues(user)) links.push({ href: "/customs/previous-values", label: "Previous Values", heading: canUseCustoms(user) ? undefined : "Customs Desk" });
   if (isAdmin(user)) {
     links.push({ href: "/admin/approvals", label: "Approvals", exact: true });
+    links.push({ href: "/admin/transport-rates", label: "Transport rates", exact: true });
     links.push({ href: "/admin/missing", label: "Missing attachments", exact: true });
     links.push({ href: "/admin", label: "Users", exact: true });
     links.push({ href: "/admin/client-portal", label: "Client Portal", exact: true });

@@ -52,6 +52,7 @@ export type FullBl = {
     number: string;
     size: string;
     type: string;
+    transportType?: string;
     seal: string | null;
     weightKg: number | null;
     status: string;
@@ -246,6 +247,7 @@ export function projectBl(full: FullBl, user: Principal) {
       number: container.number,
       size: container.size,
       type: container.type,
+      transportType: container.transportType,
       seal: container.seal,
       weightKg: container.weightKg,
       status: container.status,
